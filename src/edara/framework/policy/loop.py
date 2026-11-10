@@ -554,6 +554,20 @@ reservation. These checks cannot authorize unknown retries or new spending.
         """Read an atomic R1 command receipt even if its caller died before finishing its job."""
         from ..research.service import ResearchService
         service = ResearchService(self.db.conn)
+        if decision.action == "review_portfolio":
+            from ..research.idea_portfolio import latest_for_candidates
+
+            candidates = list(decision.parameters.get("candidate_version_ids", []))
+            saved = latest_for_candidates(self.db.conn, candidates)
+            if saved and saved.get("job_id") == child["job_id"]:
+                return {
+                    "status": "done",
+                    "review_status": "reused",
+                    "portfolio_id": saved["portfolio_id"],
+                    "receipt": saved["receipt"],
+                    "reused": True,
+                }
+            return None
         if decision.action=='author_artifact' and decision.artifact_kind=='experiment_plan':
             from ..experiments import store as experiment_store
             saved=[r for r in experiment_store.values(self.db.conn,'design_resolutions') if r['job_id']==child['job_id'] and r.get('result')]
@@ -601,6 +615,13 @@ reservation. These checks cannot authorize unknown retries or new spending.
         if decision.action == "select_candidate" and command["job_id"] == child["job_id"]:
             result = {"status": "done", "version_id": receipt["version_id"], "promotion": receipt,
                       "comparison": decision.parameters.get("comparison", [])}
+            portfolio_id = decision.parameters.get("portfolio_id")
+            if portfolio_id:
+                from ..research.idea_portfolio import get
+
+                portfolio = get(self.db.conn, portfolio_id)
+                if portfolio:
+                    result["idea_portfolio"] = portfolio["receipt"]
             if decision.input_contract_version:
                 result["selection_explanations"] = {key: decision.parameters[key] for key in
                     ("uncertainty", "limitations", "notes", "comparison_scope") if key in decision.parameters}

@@ -1,5 +1,12 @@
 # 变更记录
 
+## 2026-11-10：可信约束 Idea Portfolio（X158）
+
+- 新增显式 `idea-portfolio/v1`：三个独立 Idea 方向、每 lineage 一次修复、一次独立 `review_portfolio` 和确定性 `idea-portfolio-receipt/v1`。
+- `select_candidate` 在 portfolio 模式只接受 receipt winner；新颖性不足显式标记 `novelty_limited`，不会伪造 Review 通过或自动重发 reviewer 失败。
+- 新增 `idea-portfolio-report` 只读复算 `Trusted Yield@3`；旧单路 Policy、KDD/Proposal/Plan 报告和费用/unknown 行为保持兼容。
+- 定向测试覆盖方向、repair、hard fail、stale、reviewer 失败、winner 选择和 fake 端到端 Plan。
+
 ## 2026-11-09：三臂 Idea 对照与成熟度敏感性（X157）
 
 - 新增 `ai-scientist-v2` Idea arm 和显式 external import；旧 EvoScientist 默认及两臂 v1 报告保持兼容。

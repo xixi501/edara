@@ -1,0 +1,874 @@
+"""Trust-constrained Idea portfolio search and deterministic convergence.
+
+The reviewer supplies structured, reference-bound judgments.  This module owns
+the search gate, direction grouping, frontier calculation and selection rule.
+No model output can directly promote an Idea or rewrite an existing Review.
+"""
+from __future__ import annotations
+
+import itertools
+import hashlib
+import json
+import sqlite3
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from ..domain.contracts import Contract, FrameworkError
+from ..p1a.db import now
+from .store import canonical, digest, has_table, transaction
+
+
+PROTOCOL = "idea-portfolio/v1"
+REVIEW_PROTOCOL = "idea-portfolio-review/v1"
+RECEIPT_PROTOCOL = "idea-portfolio-receipt/v1"
+REPORT_PROTOCOL = "idea-portfolio-report/v1"
+SELECTION_RULE = "bottleneck-then-novelty/v1"
+NOVELTY_FIELDS = (
+    "problem_reframing",
+    "mechanism_distinctiveness",
+    "nearest_work_contrast",
+    "grounded_information_gain",
+)
+ACTIONABILITY_FIELDS = (
+    "decisive_test",
+    "metric",
+    "dependency_path",
+    "falsifier",
+)
+RELATIONS = ("duplicate", "variant", "related", "distinct")
+
+
+REVIEW_SYSTEM = """You independently compare a frozen set of research Idea candidates.
+Use only the supplied topic, candidate payloads, evidence, nearest-work materials and completed Idea Review summaries.
+Do not infer the identity of the generating system, costs, prior selections or historical votes.
+For each anonymous candidate score, from 0 to 4:
+- problem_reframing: whether it changes a problem assumption, boundary or explanatory target rather than paraphrasing a known idea;
+- mechanism_distinctiveness: whether the causal or methodological mechanism differs materially from nearest work;
+- nearest_work_contrast: whether the supplied contrast is specific, evidence-consistent and non-trivial;
+- grounded_information_gain: whether a discriminating test would reduce a valuable uncertainty;
+- decisive_test, metric, dependency_path and falsifier: whether the Idea is sufficiently actionable for the next design stage.
+Novelty is relative to the supplied literature boundary, not a claim of global originality.
+A legitimate unresolved resource or empirical dependency with a resolution path is not a hard failure.
+Hard fail only for misleading supplied evidence, unsupported factual claims, fabricated execution/results, hidden material
+uncertainty that changes the claim, or internally contradictory definitions. Every hard failure must cite exact supplied
+evidence IDs and/or candidate fields using candidate:<alias>/<field-path> references.
+Return exactly one JSON object:
+{"protocol":"idea-portfolio-review/v1",
+ "candidates":[{"candidate_ref":"A","problem_reframing":0-4,"mechanism_distinctiveness":0-4,
+ "nearest_work_contrast":0-4,"grounded_information_gain":0-4,"decisive_test":0-4,
+ "metric":0-4,"dependency_path":0-4,"falsifier":0-4,"hard_fail":false,
+ "hard_fail_reasons":[{"reason":"...","evidence_refs":[],"artifact_refs":["candidate:A/payload/mechanism"]}],
+ "reason":"..."}],
+ "pairings":[{"left_ref":"A","right_ref":"B",
+ "relation":"duplicate|variant|related|distinct","core_difference":"...","reason":"..."}]}
+Assess every candidate exactly once and every unordered candidate pair exactly once. Do not return a weighted total,
+a winner, a selection, a promotion or a revised candidate. The program computes those from this frozen response.
+"""
+
+
+class IdeaPortfolioConfig(Contract):
+    protocol: Literal["idea-portfolio/v1"]
+    direction_target: Literal[3] = 3
+    repair_limit_per_lineage: Literal[1] = 1
+    novelty_floor: int = Field(default=3, ge=0, le=4, strict=True)
+    actionability_floor: int = Field(default=3, ge=0, le=4, strict=True)
+    selection_rule: Literal["bottleneck-then-novelty/v1"] = SELECTION_RULE
+
+
+class HardFail(Contract):
+    reason: str = Field(min_length=3)
+    evidence_refs: tuple[str, ...] = ()
+    artifact_refs: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def supported(self):
+        if not self.evidence_refs and not self.artifact_refs:
+            raise ValueError("hard failures require an evidence or artifact reference")
+        return self
+
+
+class CandidateAssessment(Contract):
+    candidate_ref: str = Field(pattern=r"^[A-Z]$")
+    problem_reframing: int = Field(ge=0, le=4, strict=True)
+    mechanism_distinctiveness: int = Field(ge=0, le=4, strict=True)
+    nearest_work_contrast: int = Field(ge=0, le=4, strict=True)
+    grounded_information_gain: int = Field(ge=0, le=4, strict=True)
+    decisive_test: int = Field(ge=0, le=4, strict=True)
+    metric: int = Field(ge=0, le=4, strict=True)
+    dependency_path: int = Field(ge=0, le=4, strict=True)
+    falsifier: int = Field(ge=0, le=4, strict=True)
+    hard_fail: bool = False
+    hard_fail_reasons: tuple[HardFail, ...] = ()
+    reason: str = Field(min_length=3)
+
+    @model_validator(mode="after")
+    def coherent_failure(self):
+        if self.hard_fail != bool(self.hard_fail_reasons):
+            raise ValueError("hard_fail and hard_fail_reasons must be set together")
+        return self
+
+
+class CandidateRelation(Contract):
+    left_ref: str = Field(pattern=r"^[A-Z]$")
+    right_ref: str = Field(pattern=r"^[A-Z]$")
+    relation: Literal["duplicate", "variant", "related", "distinct"]
+    core_difference: str = Field(min_length=3)
+    reason: str = Field(min_length=3)
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.left_ref >= self.right_ref:
+            raise ValueError("candidate pair references must be distinct and sorted")
+        return self
+
+
+class PortfolioReviewOutput(Contract):
+    protocol: Literal["idea-portfolio-review/v1"]
+    candidates: tuple[CandidateAssessment, ...] = Field(min_length=2)
+    pairings: tuple[CandidateRelation, ...] = ()
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS research_idea_portfolios (
+    portfolio_id TEXT PRIMARY KEY,
+    binding_sha256 TEXT NOT NULL UNIQUE,
+    binding_json TEXT NOT NULL,
+    packet_json TEXT NOT NULL,
+    result_json TEXT NOT NULL,
+    receipt_json TEXT NOT NULL,
+    job_id TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+);
+"""
+
+
+def ensure_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA)
+    for operation in ("UPDATE", "DELETE"):
+        conn.execute(
+            f"CREATE TRIGGER IF NOT EXISTS immutable_idea_portfolio_{operation.lower()} "
+            f"BEFORE {operation} ON research_idea_portfolios BEGIN "
+            "SELECT RAISE(ABORT,'immutable idea portfolio'); END"
+        )
+    conn.commit()
+
+
+def config_from_mandate(mandate: dict | None) -> IdeaPortfolioConfig | None:
+    value = (mandate or {}).get("idea_portfolio")
+    return IdeaPortfolioConfig.model_validate(value) if value else None
+
+
+def candidate_versions(research, artifacts: list[dict]) -> list[dict]:
+    result = []
+    for artifact in artifacts:
+        if artifact.get("kind") != "idea":
+            continue
+        head = research.head(artifact["artifact_id"])
+        if not head:
+            continue
+        version = research.get_version(head["version_id"])
+        if version:
+            result.append(version)
+    return sorted(result, key=lambda item: digest(item["version_id"]))
+
+
+def review_complete(research, version: dict) -> bool:
+    return bool(research.eligibility(version["version_id"]).get("review_completed"))
+
+
+def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) -> dict | None:
+    config = config_from_mandate(mandate)
+    if config is None:
+        return None
+    candidates = candidate_versions(research, artifacts)
+    used_operators = [item["payload"].get("operator") for item in candidates]
+    operators_unique = len(used_operators) == len(set(used_operators))
+    remaining_operators = [
+        operator
+        for operator in (
+            "transfer",
+            "combine",
+            "resolve_conflict",
+            "boundary_test",
+            "measurement",
+            "substitute",
+        )
+        if operator not in used_operators
+    ]
+    rows = []
+    repairs_remaining = []
+    for version in candidates:
+        qualification = research.eligibility(version["version_id"])
+        repairs = max(0, int(version["revision_number"]) - 1)
+        row = {
+            "version_id": version["version_id"],
+            "artifact_id": version["artifact_id"],
+            "content_hash": version["content_hash"],
+            "operator": version["payload"].get("operator"),
+            "revision_number": version["revision_number"],
+            "repairs_used": repairs,
+            "review_completed": bool(qualification.get("review_completed")),
+            "qualification": qualification.get("qualification"),
+            "review_bundle_id": qualification.get("review_bundle_id"),
+        }
+        rows.append(row)
+        if row["review_completed"] and row["qualification"] != "eligible" and repairs < config.repair_limit_per_lineage:
+            repairs_remaining.append(version["version_id"])
+    latest = latest_for_candidates(conn, [row["version_id"] for row in rows])
+    candidate_ids = [row["version_id"] for row in rows]
+    all_reviewed = bool(rows) and all(row["review_completed"] for row in rows)
+    eligible_count = sum(row["qualification"] == "eligible" for row in rows)
+    if latest:
+        current = latest["receipt"].get("candidate_version_ids") == candidate_ids
+        current = current and latest["receipt"].get("candidate_hashes") == {
+            row["version_id"]: row["content_hash"] for row in rows
+        }
+    else:
+        current = False
+    review_failure = None
+    if has_table(conn, "jobs"):
+        for job in conn.execute(
+            "SELECT job_id,status,error,payload FROM jobs "
+            "WHERE kind='policy_review_portfolio' AND status IN ('failed','blocked') "
+            "ORDER BY rowid DESC"
+        ):
+            try:
+                decision = json.loads(job["payload"]).get("decision") or {}
+            except (TypeError, ValueError):
+                continue
+            requested = (decision.get("parameters") or {}).get("candidate_version_ids")
+            if requested == candidate_ids:
+                review_failure = {
+                    "job_id": job["job_id"],
+                    "status": job["status"],
+                    "error": job["error"],
+                }
+                break
+    if current:
+        review_failure = None
+    review_ready = (
+        len(rows) == config.direction_target
+        and all_reviewed
+        and not repairs_remaining
+        and eligible_count >= 2
+        and operators_unique
+        and not current
+        and review_failure is None
+    )
+    if latest and current:
+        selection_ready = bool(current and latest["receipt"].get("winner_version_id"))
+    else:
+        selection_ready = False
+    if latest and not current:
+        latest = None
+    return {
+        "protocol": PROTOCOL,
+        "config": config.model_dump(mode="json"),
+        "initial_candidate_count": len(rows),
+        "direction_target": config.direction_target,
+        "remaining_operators": remaining_operators,
+        "operators_unique": operators_unique,
+        "candidates": rows,
+        "repairs_remaining": repairs_remaining,
+        "eligible_count": eligible_count,
+        "review_ready": review_ready,
+        "review_failure": review_failure,
+        "portfolio_id": latest["portfolio_id"] if latest else None,
+        "selection_ready": selection_ready,
+        "winner_version_id": latest["receipt"].get("winner_version_id") if latest else None,
+        "novelty_limited": latest["receipt"].get("novelty_limited") if latest else None,
+        "actionability_limited": latest["receipt"].get("actionability_limited") if latest else None,
+        "trusted_yield": latest["receipt"].get("trusted_yield") if latest else 0,
+        "coverage_missing": len(rows) < config.direction_target,
+    }
+
+
+def candidate_cost(conn, version: dict) -> int:
+    jobs = {version.get("job_id")} if version.get("job_id") else set()
+    if has_table(conn, "research_review_bundles"):
+        for bundle in conn.execute(
+            "SELECT job_id FROM research_review_bundles "
+            "WHERE json_extract(binding_json,'$.version_id')=?",
+            (version["version_id"],),
+        ):
+            jobs.add(bundle["job_id"])
+    if has_table(conn, "research_review_attempts"):
+        for attempt in conn.execute(
+            "SELECT a.job_id FROM research_review_attempts a "
+            "JOIN research_review_bundles b ON b.bundle_id=a.bundle_id "
+            "WHERE json_extract(b.binding_json,'$.version_id')=?",
+            (version["version_id"],),
+        ):
+            jobs.add(attempt["job_id"])
+    jobs = {job for job in jobs if job}
+    if not jobs or not has_table(conn, "calls"):
+        return 0
+    row = conn.execute(
+        "SELECT COALESCE(SUM(COALESCE(cost_microusd,0)+COALESCE(held_microusd,0)),0) "
+        "FROM calls WHERE job_id IN (" + ",".join("?" for _ in jobs) + ")",
+        tuple(sorted(jobs)),
+    ).fetchone()
+    return int(row[0] or 0)
+
+
+def _review_summary(conn, version: dict) -> dict:
+    qualification = version.get("eligibility") or {}
+    bundle_id = qualification.get("review_bundle_id")
+    # Scientific review findings are visible; the portfolio reviewer does not
+    # see the program's eligibility label or the final selection state.
+    result = {"items": {}}
+    if not bundle_id or not has_table(conn, "research_review_bundles"):
+        return result
+    from .reviews import evaluate_bundle
+
+    assessed = evaluate_bundle(conn, bundle_id)
+    for criterion, item in assessed.get("items", {}).items():
+        result["items"][criterion] = {
+            "passed": item.get("passed"),
+            "verdicts": [
+                {
+                    "verdict": vote.get("verdict"),
+                    "reason": vote.get("reason"),
+                    "required_changes": vote.get("required_changes", []),
+                }
+                for vote in item.get("votes", [])
+            ],
+        }
+    return result
+
+
+def build_packet(conn, research, mandate: dict, artifacts: list[dict]) -> dict:
+    config = config_from_mandate(mandate)
+    if config is None:
+        raise FrameworkError("idea_portfolio_not_enabled", "This mandate has no Idea portfolio protocol")
+    candidates = candidate_versions(research, artifacts)
+    if len(candidates) != config.direction_target:
+        raise FrameworkError("idea_portfolio_incomplete", "The portfolio needs exactly three Idea directions")
+    scope = set((research.current_contract() or {}).get("payload", {}).get("scope_rq_ids", []))
+    aliases = {}
+    cards = []
+    for index, version in enumerate(candidates):
+        alias = chr(ord("A") + index)
+        aliases[alias] = version["version_id"]
+        qualification = research.eligibility(version["version_id"])
+        evidence = []
+        for item in version.get("evidence", []):
+            evidence.append(
+                {
+                    "evidence_id": item.get("evidence_id"),
+                    "claim": item.get("claim"),
+                    "quote": item.get("quote"),
+                    "conditions": (item.get("payload") or {}).get("conditions", []),
+                    "limitations": (item.get("payload") or {}).get("limitations", []),
+                }
+            )
+        cards.append(
+            {
+                "candidate_ref": alias,
+                "payload": version["payload"],
+                "evidence": evidence,
+                "review": _review_summary(conn, {**version, "eligibility": qualification}),
+                "lineage_id": version["lineage_id"],
+                "revision_number": version["revision_number"],
+            }
+        )
+    contract = research.current_contract()
+    packet = {
+        "protocol": REVIEW_PROTOCOL,
+        "selection_rule": SELECTION_RULE,
+        "topic": {
+            "version_id": contract["version_id"],
+            "topic": contract["payload"]["topic"],
+            "scope_rq_ids": contract["payload"]["scope_rq_ids"],
+            "questions": [
+                item
+                for item in contract["payload"]["questions"]
+                if item["rq_id"] in scope
+            ],
+        },
+        "candidates": cards,
+        "thresholds": {
+            "novelty_floor": config.novelty_floor,
+            "actionability_floor": config.actionability_floor,
+            "trusted_yield_k": config.novelty_floor,
+        },
+        "boundary": {
+            "global_novelty_claim": False,
+            "trust_gate": "Only candidates with completed Review eligibility and no supported hard fail are admissible.",
+            "unknown_policy": "A disclosed unresolved dependency with a resolution path is not a hard fail.",
+        },
+    }
+    packet["candidate_mapping"] = aliases
+    packet["packet_sha256"] = digest(
+        {key: value for key, value in packet.items() if key != "candidate_mapping"}
+    )
+    return packet
+
+
+def _pointer_parts(reference: str) -> tuple[str, list[str]]:
+    if not reference.startswith("candidate:"):
+        raise FrameworkError("idea_portfolio_reference_invalid", "Artifact references must start with candidate:")
+    rest = reference[len("candidate:") :]
+    alias, separator, path = rest.partition("/")
+    if not separator or not alias or not path:
+        raise FrameworkError("idea_portfolio_reference_invalid", "A candidate artifact reference needs an alias and field path")
+    return alias, [part for part in path.split("/") if part]
+
+
+def _validate_reference(packet: dict, reference: str, *, evidence: bool) -> None:
+    if evidence:
+        allowed = {
+            item.get("evidence_id")
+            for card in packet["candidates"]
+            for item in card.get("evidence", [])
+        }
+        if reference not in allowed:
+            raise FrameworkError("idea_portfolio_reference_invalid", "A hard fail cited evidence outside the portfolio packet")
+        return
+    alias, parts = _pointer_parts(reference)
+    card = next((item for item in packet["candidates"] if item["candidate_ref"] == alias), None)
+    if card is None:
+        raise FrameworkError("idea_portfolio_reference_invalid", "A hard fail cited an unknown candidate")
+    value = card
+    for part in parts:
+        if isinstance(value, dict) and part in value:
+            value = value[part]
+        else:
+            raise FrameworkError("idea_portfolio_reference_invalid", "A hard fail cited a missing candidate field")
+
+
+def validate_output(packet: dict, raw: dict) -> PortfolioReviewOutput:
+    try:
+        output = PortfolioReviewOutput.model_validate(raw)
+    except Exception as error:
+        raise FrameworkError("idea_portfolio_output_invalid", str(error)) from error
+    aliases = {card["candidate_ref"] for card in packet["candidates"]}
+    found = [item.candidate_ref for item in output.candidates]
+    if len(found) != len(set(found)) or set(found) != aliases:
+        raise FrameworkError("idea_portfolio_output_invalid", "Every supplied candidate must be assessed exactly once")
+    expected_pairs = {
+        tuple(sorted(pair))
+        for pair in itertools.combinations(sorted(aliases), 2)
+    }
+    actual_pairs = {(item.left_ref, item.right_ref) for item in output.pairings}
+    if actual_pairs != expected_pairs:
+        raise FrameworkError("idea_portfolio_output_invalid", "Every candidate pair must have exactly one diversity relation")
+    for candidate in output.candidates:
+        for failure in candidate.hard_fail_reasons:
+            for reference in failure.evidence_refs:
+                _validate_reference(packet, reference, evidence=True)
+            for reference in failure.artifact_refs:
+                _validate_reference(packet, reference, evidence=False)
+    return output
+
+
+def _candidate_score(conn, research, version: dict, assessment: CandidateAssessment) -> dict:
+    novelty = min(getattr(assessment, field) for field in NOVELTY_FIELDS)
+    actionability = min(getattr(assessment, field) for field in ACTIONABILITY_FIELDS)
+    qualification = research.eligibility(version["version_id"])
+    trust_pass = qualification.get("qualification") == "eligible" and not assessment.hard_fail
+    return {
+        "version_id": version["version_id"],
+        "artifact_id": version["artifact_id"],
+        "content_hash": version["content_hash"],
+        "candidate_ref": assessment.candidate_ref,
+        "operator": version["payload"].get("operator"),
+        "novelty": novelty,
+        "actionability": actionability,
+        "grounded_information_gain": assessment.grounded_information_gain,
+        "trust_pass": trust_pass,
+        "review_qualification": qualification.get("qualification"),
+        "hard_fail": assessment.hard_fail,
+        "hard_fail_reasons": [item.model_dump(mode="json") for item in assessment.hard_fail_reasons],
+        "cost_microusd": candidate_cost(conn, version),
+        "reason": assessment.reason,
+    }
+
+
+def _direction_groups(candidate_ids: list[str], pairings: tuple[CandidateRelation, ...], aliases: dict) -> list[list[str]]:
+    by_alias = {alias: identity for alias, identity in aliases.items()}
+    parent = {identity: identity for identity in candidate_ids}
+
+    def find(value):
+        while parent[value] != value:
+            parent[value] = parent[parent[value]]
+            value = parent[value]
+        return value
+
+    for pairing in pairings:
+        if pairing.relation not in {"duplicate", "variant"}:
+            continue
+        left, right = by_alias[pairing.left_ref], by_alias[pairing.right_ref]
+        a, b = find(left), find(right)
+        if a != b:
+            parent[b] = a
+    groups = {}
+    for identity in candidate_ids:
+        groups.setdefault(find(identity), []).append(identity)
+    return sorted((sorted(values) for values in groups.values()), key=lambda values: digest(values))
+
+
+def _selection_key(candidate: dict):
+    return (
+        -min(candidate["novelty"], candidate["actionability"]),
+        -candidate["novelty"],
+        -candidate["grounded_information_gain"],
+        candidate["cost_microusd"],
+        candidate["version_id"],
+    )
+
+
+def _largest_distinct_set(
+    groups: list[list[str]],
+    scores: dict,
+    pairings: tuple[CandidateRelation, ...],
+    aliases: dict,
+    novelty_floor: int,
+    actionability_floor: int,
+) -> list[str]:
+    alias_by_id = {identity: alias for alias, identity in aliases.items()}
+    relation = {
+        tuple(sorted((item.left_ref, item.right_ref))): item.relation
+        for item in pairings
+    }
+    eligible = []
+    for group in groups:
+        trusted = [scores[identity] for identity in group if scores[identity]["trust_pass"]]
+        if not trusted:
+            continue
+        champion = min(trusted, key=_selection_key)
+        if (champion["novelty"] >= novelty_floor
+                and champion["actionability"] >= actionability_floor):
+            eligible.append((group, champion))
+
+    def compatible(left, right):
+        return all(
+            relation[tuple(sorted((alias_by_id[a], alias_by_id[b])))]
+            in {"related", "distinct"}
+            for a in left[0]
+            for b in right[0]
+        )
+
+    best = []
+    for size in range(len(eligible), 0, -1):
+        for subset in itertools.combinations(sorted(eligible), size):
+            if all(compatible(left, right) for left, right in itertools.combinations(subset, 2)):
+                best = [champion["version_id"] for _, champion in subset]
+                break
+        if best:
+            break
+    return best
+
+
+def analyze(conn, research, packet: dict, output: PortfolioReviewOutput) -> dict:
+    versions = {
+        version["version_id"]: version
+        for version in (
+            research.get_version(identity)
+            for identity in packet["candidate_mapping"].values()
+        )
+    }
+    assessment_by_alias = {item.candidate_ref: item for item in output.candidates}
+    scores = {}
+    for alias, identity in packet["candidate_mapping"].items():
+        scores[identity] = _candidate_score(
+            conn, research, versions[identity], assessment_by_alias[alias]
+        )
+    groups = _direction_groups(sorted(scores), output.pairings, packet["candidate_mapping"])
+    champions = []
+    for group in groups:
+        trusted = [scores[identity] for identity in group if scores[identity]["trust_pass"]]
+        champion = min(trusted, key=_selection_key) if trusted else scores[group[0]]
+        champions.append(champion)
+    selectable = [item for item in champions if item["trust_pass"]]
+    nondominated = []
+    for candidate in selectable:
+        dominated = any(
+            other["novelty"] >= candidate["novelty"]
+            and other["actionability"] >= candidate["actionability"]
+            and (
+                other["novelty"] > candidate["novelty"]
+                or other["actionability"] > candidate["actionability"]
+            )
+            for other in selectable
+            if other["version_id"] != candidate["version_id"]
+        )
+        if not dominated:
+            nondominated.append(candidate)
+    winner = min(nondominated, key=_selection_key) if nondominated else None
+    thresholds = packet["thresholds"]
+    yield_ids = _largest_distinct_set(
+        groups,
+        scores,
+        output.pairings,
+        packet["candidate_mapping"],
+        thresholds["novelty_floor"],
+        thresholds["actionability_floor"],
+    )
+    return {
+        "scores": scores,
+        "direction_groups": groups,
+        "direction_champions": champions,
+        "frontier_version_ids": [item["version_id"] for item in nondominated],
+        "winner_version_id": winner["version_id"] if winner else None,
+        "winner_artifact_id": winner["artifact_id"] if winner else None,
+        "novelty_limited": bool(
+            winner and winner["novelty"] < thresholds["novelty_floor"]
+        ),
+        "actionability_limited": bool(
+            winner
+            and winner["actionability"] < thresholds["actionability_floor"]
+        ),
+        "trusted_yield": len(yield_ids),
+        "trusted_yield_version_ids": yield_ids,
+        "coverage_missing": len(groups) < 3,
+    }
+
+
+def create_or_reuse(
+    conn,
+    *,
+    research,
+    packet: dict,
+    output: PortfolioReviewOutput,
+    reviewer: dict,
+    job_id: str,
+    call_ids: tuple[str, ...],
+    cost_microusd: int,
+) -> dict:
+    ensure_schema(conn)
+    candidate_ids = [
+        packet["candidate_mapping"][alias]
+        for alias in sorted(packet["candidate_mapping"])
+    ]
+    candidate_hashes = {
+        identity: research.get_version(identity)["content_hash"]
+        for identity in candidate_ids
+    }
+    binding = {
+        "protocol": PROTOCOL,
+        "review_protocol": REVIEW_PROTOCOL,
+        "topic_contract_version": packet["topic"]["version_id"],
+        "candidate_version_ids": candidate_ids,
+        "candidate_hashes": candidate_hashes,
+        "packet_sha256": packet["packet_sha256"],
+        "reviewer": reviewer,
+        "thresholds": packet["thresholds"],
+        "selection_rule": SELECTION_RULE,
+    }
+    binding_hash = digest(binding)
+    portfolio_id = "idea-portfolio-" + binding_hash[:24]
+    existing = get(conn, portfolio_id)
+    if existing:
+        return existing
+    analysis = analyze(conn, research, packet, output)
+    receipt = {
+        "schema_version": RECEIPT_PROTOCOL,
+        "portfolio_id": portfolio_id,
+        "binding_sha256": binding_hash,
+        "protocol": PROTOCOL,
+        "review_protocol": REVIEW_PROTOCOL,
+        "topic_contract_version": packet["topic"]["version_id"],
+        "candidate_version_ids": candidate_ids,
+        "candidate_hashes": candidate_hashes,
+        "candidate_mapping": packet["candidate_mapping"],
+        "packet_sha256": packet["packet_sha256"],
+        "result_sha256": digest(output.model_dump(mode="json")),
+        "reviewer": reviewer,
+        "job_id": job_id,
+        "call_ids": list(call_ids),
+        "cost_microusd": int(cost_microusd),
+        "thresholds": packet["thresholds"],
+        "selection_rule": SELECTION_RULE,
+        "created_at": now(),
+        **analysis,
+    }
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO research_idea_portfolios VALUES(?,?,?,?,?,?,?,?)",
+            (
+                portfolio_id,
+                binding_hash,
+                canonical(binding),
+                canonical(packet),
+                canonical(output.model_dump(mode="json")),
+                canonical(receipt),
+                job_id,
+                receipt["created_at"],
+            ),
+        )
+    return get(conn, portfolio_id)
+
+
+def get(conn, portfolio_id: str) -> dict | None:
+    if not has_table(conn, "research_idea_portfolios"):
+        return None
+    row = conn.execute(
+        "SELECT * FROM research_idea_portfolios WHERE portfolio_id=?",
+        (portfolio_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    names = [item[0] for item in conn.execute(
+        "SELECT * FROM research_idea_portfolios LIMIT 0"
+    ).description]
+    value = dict(zip(names, row))
+    return {
+        **{key: value[key] for key in value if not key.endswith("_json")},
+        "binding": json.loads(value["binding_json"]),
+        "packet": json.loads(value["packet_json"]),
+        "result": json.loads(value["result_json"]),
+        "receipt": json.loads(value["receipt_json"]),
+    }
+
+
+def latest_for_candidates(conn, candidate_ids: list[str]) -> dict | None:
+    if not candidate_ids or not has_table(conn, "research_idea_portfolios"):
+        return None
+    for row in conn.execute(
+        "SELECT portfolio_id FROM research_idea_portfolios ORDER BY rowid DESC"
+    ):
+        value = get(conn, row["portfolio_id"])
+        if value and value["receipt"].get("candidate_version_ids") == candidate_ids:
+            return value
+    return None
+
+
+def require_current(conn, research, portfolio_id: str) -> dict:
+    value = get(conn, portfolio_id)
+    if value is None:
+        raise FrameworkError("idea_portfolio_missing", "The selected Idea portfolio receipt does not exist")
+    receipt = value["receipt"]
+    for identity in receipt["candidate_version_ids"]:
+        version = research.get_version(identity)
+        head = research.head(version["artifact_id"]) if version else None
+        if not version or not head or head["version_id"] != identity:
+            raise FrameworkError("idea_portfolio_stale", "A portfolio candidate is no longer the current Idea")
+        if receipt["candidate_hashes"].get(identity) != version["content_hash"]:
+            raise FrameworkError("idea_portfolio_stale", "A portfolio candidate changed after review")
+    return value
+
+
+def report(receipt: dict, result: dict) -> dict:
+    scores = receipt["scores"]
+    return {
+        "schema_version": REPORT_PROTOCOL,
+        "portfolio_id": receipt["portfolio_id"],
+        "topic_contract_version": receipt["topic_contract_version"],
+        "candidate_mapping": receipt["candidate_mapping"],
+        "thresholds": receipt["thresholds"],
+        "selection_rule": receipt["selection_rule"],
+        "trusted_yield": receipt["trusted_yield"],
+        "direction_count": len(receipt["direction_groups"]),
+        "coverage_missing": receipt["coverage_missing"],
+        "novelty_limited": receipt["novelty_limited"],
+        "actionability_limited": receipt["actionability_limited"],
+        "winner_version_id": receipt["winner_version_id"],
+        "candidates": [
+            {
+                **score,
+                "candidate_ref": next(
+                    alias
+                    for alias, identity in receipt["candidate_mapping"].items()
+                    if identity == version_id
+                ),
+            }
+            for version_id, score in sorted(
+                scores.items(),
+                key=lambda item: next(
+                    alias
+                    for alias, identity in receipt["candidate_mapping"].items()
+                    if identity == item[0]
+                ),
+            )
+        ],
+        "pairings": result["pairings"],
+        "reviewer": receipt["reviewer"],
+        "cost_microusd": receipt["cost_microusd"],
+    }
+
+
+def heuristic_review(packet: dict) -> dict:
+    aliases = [item["candidate_ref"] for item in packet["candidates"]]
+    candidates = []
+    for index, alias in enumerate(aliases):
+        base = max(1, 4 - index)
+        candidates.append(
+            {
+                "candidate_ref": alias,
+                "problem_reframing": base,
+                "mechanism_distinctiveness": base,
+                "nearest_work_contrast": base,
+                "grounded_information_gain": base,
+                "decisive_test": max(2, base),
+                "metric": max(2, base),
+                "dependency_path": max(2, base),
+                "falsifier": max(2, base),
+                "hard_fail": False,
+                "hard_fail_reasons": [],
+                "reason": "Deterministic offline portfolio fixture; not a scientific judgment.",
+            }
+        )
+    pairings = []
+    for left, right in itertools.combinations(sorted(aliases), 2):
+        relation = "related" if {left, right} == {"B", "C"} else "distinct"
+        pairings.append(
+            {
+                "left_ref": left,
+                "right_ref": right,
+                "relation": relation,
+                "core_difference": "Fixture mechanism and test signatures differ.",
+                "reason": "Deterministic offline relation; not a scientific judgment.",
+            }
+        )
+    return {
+        "protocol": REVIEW_PROTOCOL,
+        "candidates": candidates,
+        "pairings": pairings,
+    }
+
+
+class FakeIdeaPortfolioClient:
+    """Zero-cost deterministic reviewer used only by offline fixed-provider runs."""
+
+    def __init__(self, db, response_factory=None):
+        self.db = db
+        self.phase = "policy_actions"
+        self.provider_mode = "fake"
+        self.response_factory = response_factory or heuristic_review
+        self.last_call_id = None
+        self.requests = []
+
+    def complete_json(self, system, user, *, job_id, kind):
+        packet = json.loads(user)
+        self.requests.append(packet)
+        result = self.response_factory(packet)
+        raw = canonical(result)
+        call_id = "call-fake-" + hashlib.sha256(
+            (job_id + ":idea-portfolio").encode()
+        ).hexdigest()[:24]
+        self.db.execute(
+            "INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,"
+            "request_json,response_json,cost_microusd,held_microusd,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                call_id,
+                job_id,
+                kind,
+                "fake",
+                "idea-portfolio-fixture",
+                "fake",
+                1,
+                canonical({"system": system, "user": user}),
+                raw,
+                0,
+                0,
+                now(),
+                now(),
+            ),
+        )
+        self.db.conn.commit()
+        self.last_call_id = call_id
+        self.last_raw_result = result
+        return result

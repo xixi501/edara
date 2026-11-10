@@ -1,5 +1,13 @@
 # 评价与验收
 
+## X158：可信约束 Idea Portfolio 与 Grounded Yield
+
+`idea-portfolio/v1` 将 Idea 生成视为受可信约束的质量多样性搜索，而不是一次文本打分。每个 topic 先冻结三个不同 lineage/operator 的方向，每个方向最多依据自己的独立 Idea Review 修复一次，随后由一个独立 reviewer 对匿名候选输出四个 novelty 子项、四个 actionability 子项、带引用 hard fail 和完整 pairwise `duplicate/variant/related/distinct` 关系。系统以 bottleneck 最小值、方向合并和确定性 frontier 计算 receipt；reviewer 不产生 winner、promotion 或加权总分。
+
+`Trusted Yield@3` 的主口径是：在可信候选内，按 `duplicate/variant` 合并方向后，能同时满足 novelty 与 actionability 阈值并保持 `related/distinct` 的最大候选数。报告另列 `novelty_limited`、`actionability_limited`、方向覆盖、hard fail、候选成本和 winner。低于 novelty 目标不阻断后续 Method/Proposal/Plan，但在 receipt 中显式标记；没有可信候选或 receipt stale 时不得选择。`idea-portfolio-report/v1` 只读复算并校验 receipt，不改变旧 KDD、Proposal 或 Plan 报告。
+
+自动化测试只证明选择、拒绝、stale 和费用/unknown 边界；单个 LLM 的 novelty/actionability 判断仍不是全局新颖性或人工同行评审。不得据此声明 SOTA、RSI、显著优于 baseline 或所有 topic 都能交付。
+
 ## X151：原生开题至 Policy 首步的离线接线
 
 新增固定响应测试从公开输入准备、原生 bootstrap、轮次创建和 rubric 绑定开始，实际进入 PolicyWorkerManager、R2 和原 Dispatcher，以一个真实待答动作结束；不手工设研究树或科学通过状态。覆盖两个目标的单题、双题及混合目标并发；另注入一题首步前错误，验证另一题继续、消息/错误码可见、精确身份的 JSON/HTML 部分交付可读且没有虚构 Policy 行。未知 ID 仍拒绝读取，已有轮次目标不可改。

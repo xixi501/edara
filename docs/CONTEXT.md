@@ -1,5 +1,13 @@
 # E-DARA 上下文与决策记录
 
+## 2026-11-10：可信约束 Idea Portfolio（X158）
+
+用户确认先保留当前本地开发版本并将它作为 GitHub `main` 的权威快照；远端稳定性分叉不纳入本批。新的研究方向定为“可信是硬约束、Grounded Novelty 是可信候选内的选择目标”，第一版只在显式 `idea-portfolio/v1` 中启用三个 Idea 方向、每 lineage 一次修复和一次独立 portfolio review。
+
+实现将 reviewer 的科学分数与确定性控制分离：reviewer 只返回子项、引用和 pairwise 关系；程序计算 bottleneck、方向组、frontier、`Trusted Yield@3` 和 winner。`select_candidate` 只能使用当前 receipt winner；新颖性低时保留 `novelty_limited`，没有可信候选或 receipt stale 时拒绝选择。Reviewer 失败、unknown、格式错误和预算中止不自动重发，也不制造科学通过。
+
+相关 Feature、架构、操作和评测说明见 `P333-X158`、`docs/ARCHITECTURE.md`、`docs/OPERATIONS.md` 与 `evaluation/README.md`。当前仅完成 fixed-provider/离线验收；真实探针、3-topic pilot、人工校准、benchmark 和 RSI 均未启动，不能从结构测试推断研究效果。
+
 ## 2026-11-05：通用目标传播与早期错误修复（X151）
 
 用户授权修复原生轮次目标传播及首步前错误展示，补齐从开题到 Policy 首步的两个目标、单题/多题离线测试；不改 rubrics 或指导，不启动付费调用，不恢复封存 run。原轮次预览/创建增加显式目标，默认仍严格评审；共享 benchmark 初始化及原生重新开题沿用该目标，既有轮次不可改。Policy 先绑定原 R2 运行身份，失败保留消息/错误码；Batch 从原结果展示根因，缺少 Policy 行时按精确执行与轮次导出部分成果。

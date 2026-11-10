@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+## 可信约束 Idea Portfolio（X158）
+
+`idea-portfolio/v1` 是显式 opt-in 的 Idea 级搜索协议。mandate 必须同时绑定三个候选位、每 lineage 最多一次科学修复、唯一 `review_portfolio` 权限和 `bottleneck-then-novelty/v1` 选择规则；未配置该协议的 run 不暴露该动作。三个初始候选必须是不同 artifact lineage、不同 operator；同 artifact 修订只替换原 lineage，第一版不允许第四个方向补位。作者 output schema 直接限制当前可用 operator，Policy 不能靠重命名绕过方向约束。
+
+候选先各自走既有 `stage-rubrics/v7` Idea Review。可修复候选在每个 lineage 内最多修订一次；最终候选集冻结后，系统只调用一次独立 `review_portfolio`。该 reviewer 仅收到系统投影的匿名候选、已准入证据、公开 nearest-work 材料和 Review 摘要，输出带精确引用的四个 novelty 子项、四个 actionability 子项、hard fail 和完整 pairwise relation；不得返回 winner、promotion、分数加权或候选修订。
+
+`idea-portfolio-receipt/v1` 固化候选 hash、匿名映射、packet/response hash、独立 reviewer profile、调用回执、费用、方向组、frontier、`Trusted Yield@3` 和 winner。`novelty_bottleneck` 与 `actionability_bottleneck` 取各自子项最小值；frontier 目标使用 `min(novelty, actionability)`、novelty、information gain、已记录候选成本和稳定 hash。没有候选通过既有 Review 且无已支撑 hard fail 时不得选择；新颖性低于目标时仍可选 frontier 最优者，但必须标记 `novelty_limited`。`select_candidate` 必须携带当前 receipt，且目标只能是确定性 winner。reviewer 失败、unknown、格式错误或预算中止不产生 receipt，也不会被自动重发。
+
 ## 轮次目标与首步前错误交付（X151）
 
 原生轮次预览请求接受 `completion_target`，仅允许 `plan_reviewed` 或 `plan_delivered`；省略时保持严格目标。该值进入预览摘要、轮次身份和不可变创建回执，随后绑定 mandate、轮次树和执行配置。共享 benchmark 初始化显式传入冻结目标；原生 fresh-derived 开题沿用已保存的轮次目标。再次采用既有轮次时，目标不一致立即拒绝，不重写旧树或放宽科学资格。

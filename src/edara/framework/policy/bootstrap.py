@@ -323,7 +323,7 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
               execution_id: str | None = None, resume: bool = False, fault=None,
               require_supplementary_search: bool | None = None,
               evidence_search_policy=_UNSET, literature_preferences=None, round_id=None, planning_context=None,
-              scope_guidance_version=None, seed_document_titles=None) -> dict:
+              scope_guidance_version=None, seed_document_titles=None, idea_portfolio=None) -> dict:
     """Start/replay one explicit workspace command; never adopt historical runs."""
     from .guidance import SCOPE_VERSIONS, scope_prompt
     if scope_guidance_version not in (None, *SCOPE_VERSIONS):
@@ -351,6 +351,12 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
         planning_context = previous_request.get('planning_context')
     if planning_context is not None and (not isinstance(planning_context, str) or not planning_context.strip()):
         raise FrameworkError('startup_input_invalid', 'Planning context must be explicit nonempty source text')
+    if idea_portfolio is None and previous_request is not None:
+        idea_portfolio = previous_request.get("idea_portfolio")
+    if idea_portfolio is not None:
+        from ..research.idea_portfolio import IdeaPortfolioConfig
+
+        idea_portfolio = IdeaPortfolioConfig.model_validate(idea_portfolio).model_dump(mode="json")
     if evidence_search_policy is _UNSET:
         evidence_search_policy = (previous_request.get('evidence_search_policy') if previous_request is not None
                                   else round_record['evidence_search_policy'] if round_record else SEARCH_POLICY)
@@ -370,6 +376,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                "require_supplementary_search": require_supplementary_search}
     if planning_context is not None:
         request['planning_context'] = planning_context
+    if idea_portfolio is not None:
+        request['idea_portfolio'] = idea_portfolio
     if scope_guidance_version is not None:
         request['scope_guidance_version'] = scope_guidance_version
     if seed_document_titles is not None:
@@ -425,6 +433,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                                for name, client in (("planner", planner), ("audit", auditor)) if getattr(client, "profile", None) is not None}}
         if evidence_search_policy:
             config['evidence_search_policy'] = evidence_search_policy
+        if idea_portfolio is not None:
+            config['idea_portfolio'] = idea_portfolio
         if literature_preferences:
             config['literature_preferences'] = literature_preferences
         if round_record:
@@ -507,7 +517,12 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                         manifest['round_contract_binding']=bind_startup_contract(db.conn,round_id=round_id,
                             contract_version=contract['version_id'],execution_id=execution['execution_id'],
                             planner_job_id=planner_job,audit_job_id=audit_job)
-                    mandate = science.ensure_mandate(contract["version_id"], require_supplementary_search=require_supplementary_search, evidence_search_policy=evidence_search_policy)
+                    mandate = science.ensure_mandate(
+                        contract["version_id"],
+                        require_supplementary_search=require_supplementary_search,
+                        evidence_search_policy=evidence_search_policy,
+                        idea_portfolio=idea_portfolio,
+                    )
                     policy_version = execution["config"].get("review_policy_version")
                     if round_id:
                         manifest['review_policy_version']=policy_version

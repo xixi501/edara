@@ -122,6 +122,13 @@ def idea_output_schema(packet):
     schema["properties"]["evidence_ids"] = {"type": "array", "minItems": 1,
                                             "items": {"type": "string", "enum": list(permitted)}}
     schema["required"] = [*schema.get("required", []), "evidence_ids"]
+    portfolio = packet.get("idea_portfolio") or {}
+    allowed_operators = portfolio.get("allowed_operators")
+    if allowed_operators:
+        schema["properties"]["operator"] = {
+            "type": "string",
+            "enum": list(allowed_operators),
+        }
     # Use the same closed representation shown on the effective provider wire.
     return OutputContract(role="policy_author_idea", schema=schema,
         semantic_validator=IDEA_AUTHOR_CONTRACT).model_dump(mode="json", by_alias=True)["schema"]

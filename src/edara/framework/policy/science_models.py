@@ -6,10 +6,11 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from ..domain.contracts import Contract
+from ..research.idea_portfolio import IdeaPortfolioConfig
 
 
 DESIGN_ACTIONS = ("organize_evidence", "inspect", "seek_evidence", "admit_evidence", "assess_evidence", "author_artifact", "focus_candidate",
-           "review_version", "select_candidate", "conclude", "request_user_input")
+           "review_version", "review_portfolio", "select_candidate", "conclude", "request_user_input")
 EXPERIMENT_ACTIONS = ("prepare_resources", "implement_experiment", "verify_implementation",
                       "execute_experiment", "analyze_result", "review_result", "synthesize_study", "handoff_writing")
 EXPERIMENT_KINDS = ("experiment_plan", "result_assessment", "study_synthesis")
@@ -42,6 +43,7 @@ class MandatePolicy(Contract):
     scientific_caps: dict[str, int] = Field(default_factory=dict)
     require_supplementary_search: bool = False
     evidence_search_policy: Literal["topic-first-atom/v1", "topic-core-first-atom/v2", "idea-first-evidence/v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    idea_portfolio: IdeaPortfolioConfig | None = Field(default=None, exclude_if=lambda value: value is None)
     active: bool = True
     plan_proposal_version_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     preparation_plan_version_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -54,6 +56,9 @@ class MandatePolicy(Contract):
             raise ValueError("Topic-first-atom requires the frozen supplementary-search obligation")
         if self.candidate_target > self.candidate_max or not set(self.allowed_actions) <= set(ACTIONS):
             raise ValueError("Invalid candidate allocation or action authority")
+        if self.idea_portfolio and (self.candidate_target != 3 or self.candidate_max != 3
+                                    or "review_portfolio" not in self.allowed_actions):
+            raise ValueError("Idea portfolio requires three candidate slots and review_portfolio authority")
         if any(type(value) is not int or value < 0 for value in self.scientific_caps.values()):
             raise ValueError("Scientific caps must be explicit nonnegative integer authorizations")
         return self

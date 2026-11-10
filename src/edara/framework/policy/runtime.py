@@ -44,9 +44,12 @@ def freeze_runtime_config(config: dict) -> dict:
     from ..execution.retained_liabilities import validate_config as validate_retained_billing
     validate_retained_billing(config)
     from .research_rounds import validate_config as validate_round
+    from ..research.idea_portfolio import IdeaPortfolioConfig
     validate_round(config)
     validate_policy(config.get("evidence_search_policy"))
     validate_preferences(config.get("literature_preferences"))
+    if config.get("idea_portfolio"):
+        IdeaPortfolioConfig.model_validate(config["idea_portfolio"])
     validate_config(config)
     if config.get("runtime_config_schema") == "execution-config/v1":
         return json.loads(json.dumps(config))
@@ -124,6 +127,52 @@ def build_reviewers(db, config: dict, *, mode: str, budget_microusd: int,
 
     return ([configured(path, f"research-reviewer-{index + 1}") for index, path in enumerate(paths)],
             configured(arbiter_path, "research-arbiter") if arbiter_path and (not light or stage is None) else None)
+
+
+def build_portfolio_reviewer(db, config: dict, *, mode: str, budget_microusd: int):
+    """Create the one independent cross-candidate reviewer under the frozen profile."""
+    from ..research.idea_portfolio import FakeIdeaPortfolioClient
+
+    if not config.get("idea_portfolio"):
+        return None, None
+    if mode == "fake":
+        client = FakeIdeaPortfolioClient(db)
+        descriptor = {
+            "reviewer_id": "fixture-idea-portfolio-reviewer",
+            "model_family": "fixture-idea-portfolio",
+            "config_hash": hashlib.sha256(b"fixture-idea-portfolio/v1").hexdigest(),
+        }
+        return client, descriptor
+    path = config.get("portfolio_review_model_config")
+    if not path:
+        raise FrameworkError(
+            "idea_portfolio_reviewer_required",
+            "Idea portfolio mode requires portfolio_review_model_config",
+        )
+    profile = load_profile(path)
+    author_path = config.get("p2_model_config")
+    if author_path:
+        author = load_profile(author_path)
+        if author.model_family == profile.model_family:
+            raise FrameworkError(
+                "idea_portfolio_reviewer_not_independent",
+                "The portfolio reviewer must use a model family independent from the Idea author",
+            )
+    config_hash = hashlib.sha256(
+        json.dumps(profile.model_dump(mode="json"), sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    descriptor = {
+        "reviewer_id": "idea-portfolio-reviewer",
+        "model_family": profile.model_family,
+        "config_hash": config_hash,
+    }
+    client = LiveModelClient(
+        db,
+        profile,
+        budget_microusd=budget_microusd,
+        phase="policy_actions",
+    )
+    return client, descriptor
 
 
 class StopPolicy:
@@ -230,12 +279,16 @@ def build(workspace: str | Path, config: dict) -> Runtime:
     review_keys = ("review_model_configs", "review_arbiter_model_config", "alignment_model_configs", "alignment_arbiter_model_config")
     reviewers, arbiter = (build_reviewers(memory, config, mode="live", budget_microusd=budget)
                          if any(config.get(key) for key in review_keys) else ([], None))
+    portfolio_reviewer, portfolio_reviewer_descriptor = build_portfolio_reviewer(
+        memory, config, mode="live", budget_microusd=budget
+    )
+    p2_clients = _p2_clients(memory, config, budget)
     dispatcher = Dispatcher(workspace, mode="live",
                             p3_editor=client("p3_editor_model_config", "p3"),
                             p3_reviewer=client("p3_reviewer_model_config", "p3"),
                             p4b_generator=client("p4b_generator_model_config", "p4b"),
                             p4b_judge=client("p4b_judge_model_config", "p4b"),
-                            p2_clients=_p2_clients(memory, config, budget),
+                            p2_clients=p2_clients,
                             p2_parser_config=p2_parser,
                             supplement_search=_search(config),
                             scout_search=_search(config),
@@ -247,6 +300,8 @@ def build(workspace: str | Path, config: dict) -> Runtime:
                             coverage_judge=CoverageJudge(coverage_client, min_papers=min_papers, max_papers=max_papers),
                             min_papers=min_papers, max_papers=max_papers,
                             reviewers=reviewers, arbiter=arbiter, evidence_assessor=coverage_client,
+                            portfolio_reviewer=portfolio_reviewer,
+                            portfolio_reviewer_descriptor=portfolio_reviewer_descriptor,
                             experiment_clients={kind: client(kind + "_model_config", "experiment") for kind in
                                 (("experiment_plan",) if config.get('authorization_scope') == 'research_plan' else
                                  ("experiment_plan", "result_assessment", "study_synthesis", "implementation",

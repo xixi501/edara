@@ -517,7 +517,7 @@ def compact_decision_observation(view, *, atom_summary=False, author_handoff_pro
         "coverage_scope", "coverage_unavailable", "research_blockers", "requests", "rejected_conclusions",
         "author_review_routing", "pending_author_reviews", "author_material_waits", "preparation_responsibility",
         "preparation_guidance", "preparation_design_tasks", "preparation_task_runtime", "preparation_tasks",
-        "plan_repair_routing"))
+        "plan_repair_routing", "idea_portfolio"))
     if user_response_protocol:
         result["responses"] = deepcopy(view.get("responses", []))
     if research_only:

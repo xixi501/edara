@@ -184,6 +184,7 @@ def binding_errors(action, kind, operation, target, parents, view):
 def offers_from_view(view):
     mandate, research = view.get('mandate') or {}, view.get('research') or {}
     contract = research.get('topic_contract') or {}
+    portfolio = view.get('idea_portfolio') or {}
     input_contract = view.get('offer_contract_version')
     if input_contract not in INPUT_CONTRACTS:
         raise FrameworkError('offer_contract_invalid', 'Unsupported Offer input contract')
@@ -256,7 +257,7 @@ def offers_from_view(view):
                                     'parent_versions': list(parents), 'parameters': params or {}})
         if task_blocked(view, action, failure_task['operation'], failure_task['targets']):
             reasons.append('task_isolated_after_recovery')
-        paid = action in {'organize_evidence', 'author_artifact', 'assess_evidence', 'admit_evidence', 'review_version', 'prepare_resources', 'implement_experiment', 'verify_implementation'} or op in {'atom_evidence', 'atom_evidence_batch'}
+        paid = action in {'organize_evidence', 'author_artifact', 'assess_evidence', 'admit_evidence', 'review_version', 'review_portfolio', 'prepare_resources', 'implement_experiment', 'verify_implementation'} or op in {'atom_evidence', 'atom_evidence_batch'}
         if paid and remaining <= 0:
             reasons.append('budget_unavailable')
         from .action_contract import task_schema
@@ -295,6 +296,17 @@ def offers_from_view(view):
             params = {**(params or {}), 'allowed_target_rq_ids': permitted_rqs}
             aliases = [alias for alias, entry in catalog.items() if entry['kind'] == 'rq' and entry['id'] in permitted_rqs]
             schema['properties']['target_rq_refs']['items'] = {'type': 'string', 'enum': aliases} if aliases else False
+        if action == 'review_portfolio':
+            candidate_ids = list((params or {}).get('candidate_version_ids', []))
+            aliases = [alias for alias, entry in action_catalog.items()
+                       if entry['kind'] == 'version' and entry['id'] in candidate_ids]
+            schema['properties']['candidate_refs']['items'] = (
+                {'type': 'string', 'enum': aliases} if aliases else False
+            )
+            schema['properties']['candidate_refs']['minItems'] = len(candidate_ids)
+            schema['properties']['candidate_refs']['maxItems'] = len(candidate_ids)
+        if action == 'select_candidate' and (params or {}).get('portfolio_id'):
+            schema['properties']['portfolio_id'] = {'const': params['portfolio_id']}
         if action == 'seek_evidence':
             from .search_contract import limits
             bounds = limits({'search_limits': view.get('search_limits', {}),
@@ -484,6 +496,11 @@ def offers_from_view(view):
                 add('admit_evidence', op='read_sections', params={'source': 'sections', 'paper_id': paper['paper_id'], 'section_ids': [section['section_id']]}, summary='Extract unread section: '+section.get('title', ''), blocked=('recover_original_source_operation',) if paper.get('recovery_pending') else ())
     add('assess_evidence', op='assess', summary='Assess content against selected problems', blocked=() if any(r['kind']=='evidence' for r in catalog.values()) else ('body_evidence_required',))
     add('author_artifact', kind='idea', op='create', summary='Create a distinct evidence-grounded candidate')
+    if portfolio.get('review_ready') and not portfolio.get('portfolio_id'):
+        candidate_ids = tuple(item['version_id'] for item in portfolio.get('candidates', []))
+        add('review_portfolio', parents=candidate_ids,
+            params={'candidate_version_ids': list(candidate_ids)},
+            summary='Compare the frozen Idea directions once and compute the trusted frontier')
     if plan_scope and plan_proposal and not any(v['kind'] == 'experiment_plan' and
             any(d['version_id'] == plan_proposal_id for d in v.get('dependencies', [])) for v in versions):
         add('author_artifact', kind='experiment_plan', op='create', parents=(plan_proposal_id,),
@@ -520,7 +537,7 @@ def offers_from_view(view):
                     if kind == 'experiment_plan' else
                     'Reopen this qualified '+kind+' to revise its own scientific definition before rebuilding '
                     'dependent artifacts; bind new evidence, a downstream Review or an explicit user change')
-        if kind == 'idea' or tree and kind in {'method', 'experiment_plan'}:
+        if (kind == 'idea' and not portfolio) or tree and kind in {'method', 'experiment_plan'}:
             add('author_artifact', kind=kind, op='fork', target=target, parents=parents, params={'fork': True}, summary='Preserve a mutually exclusive scientific alternative to '+item['artifact_id'])
             if not tree:
                 add('focus_candidate', op='focus', target=target, params={},
@@ -528,7 +545,13 @@ def offers_from_view(view):
         if (pending or not qual.get('review_bundle_id')) and (not plan_scope or kind == 'experiment_plan'):
             add('review_version', op='recover' if pending else 'review', target=target,
                 params={'bundle_id': pending['bundle_id']} if pending and pending.get('bundle_id') else {}, summary='Recover original review' if pending else 'Request independent review')
-        if kind == 'idea' and qual.get('qualification') == 'eligible' and target != selected:
+        if kind == 'idea' and portfolio:
+            if (portfolio.get('selection_ready') and target == portfolio.get('winner_version_id')
+                    and target != selected):
+                add('select_candidate', op='select', target=target,
+                    params={'portfolio_id': portfolio['portfolio_id']},
+                    summary='Select the deterministic trusted-frontier winner')
+        elif kind == 'idea' and qual.get('qualification') == 'eligible' and target != selected:
             add('select_candidate', op='select', target=target, summary='Select qualified candidate '+item['artifact_id'])
         if kind == 'idea' and (target == selected or tree and target in tree.get('active_version_ids', [])) or kind == 'method':
             child = {'idea': 'method', 'method': 'proposal'}[kind]
@@ -742,6 +765,14 @@ def compile_selection(offer, selection):
             params['reopen_source_sha256']=offer.catalog[trigger['trigger_ref']]['source_sha256']
             if trigger['trigger_kind']=='new_evidence':
                 basis=tuple(dict.fromkeys([*basis,params['reopen_basis']['trigger_ref']]))
+    if offer.action == 'review_portfolio':
+        candidate_ids = list(refs(task.get('candidate_refs', []), {'version'}))
+        if len(candidate_ids) != len(set(candidate_ids)) or set(candidate_ids) != set(offer.parent_versions):
+            raise FrameworkError(
+                'invalid_policy_selection',
+                'Portfolio review must cover exactly the frozen Idea candidate set',
+            )
+        params['candidate_version_ids'] = candidate_ids
     if offer.action == 'select_candidate' and offer.operation != 'withdraw':
         comparison = list(task['comparison'])
         concise = offer.input_contract_version == INPUT_CONTRACT
@@ -774,6 +805,8 @@ def compile_selection(offer, selection):
         compared = [c['version_id'] for c in params['comparison']]
         if len(set(compared)) != len(compared) or offer.target_version not in compared:
             raise FrameworkError('invalid_policy_selection', 'Comparison must include the selected candidate once and no duplicates')
+        if task.get('portfolio_id'):
+            params['portfolio_id'] = task['portfolio_id']
     if offer.action == 'conclude':
         from .science_models import conclusion_field_errors
         errors = conclusion_field_errors(offer.operation, task.get('scope'), task.get('alternatives'))

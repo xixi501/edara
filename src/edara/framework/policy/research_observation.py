@@ -497,7 +497,9 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
             remaining = max(0, budget_microusd - (spent_microusd or 0))
         legal = [{"action": "inspect", "reason": "Read exact version, review, source or evidence detail"}]
         if contract and science.get("mandate"):
-            legal += [{"action": name} for name in ACTIONS if name != "inspect"]
+            legal += [{"action": name} for name in ACTIONS
+                      if name != "inspect"
+                      and (name != "review_portfolio" or science.get("idea_portfolio"))]
             mandate = science["mandate"]
             legal = [item for item in legal if item["action"] in mandate["allowed_actions"]]
             if not mandate.get("active", False):
@@ -537,6 +539,8 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                    "uploads": [{key: value for key, value in item.items() if key in {"source", "document_sha256", "title", "exists"}} for item in uploads],
                    "active_candidate_artifact_ids": sorted(active_candidates),
                     "assessments": assessment}
+        if science.get("idea_portfolio"):
+            binding["idea_portfolio"] = science["idea_portfolio"]
         # Runtime attempts and partial collection do not stale the original
         # action's recovery. Exact experimental inputs remain bound by R5/R2.
         binding["experimental_inputs"] = experiments.get("scientific_snapshot", {})

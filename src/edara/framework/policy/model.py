@@ -12,7 +12,7 @@ from .offers import OfferSelection, PolicyOffer
 
 DECISION_SYSTEM = """You are the research Policy planner. Propose exactly one authorized next action.
 Return a JSON object matching these fields:
-{"action":"inspect|seek_evidence|admit_evidence|assess_evidence|author_artifact|review_version|select_candidate|conclude|request_user_input",
+{"action":"inspect|seek_evidence|admit_evidence|assess_evidence|author_artifact|review_version|review_portfolio|select_candidate|conclude|request_user_input",
 "mandate_version":"copy mandate.version_id","observation_id":"copy observation_id",
 "contract_version":"copy research.topic_contract.version_id","expected_selection_revision":0,
 "target":null,"target_version":null,"expected_head":null,"parent_versions":[],"artifact_kind":null,
@@ -23,6 +23,11 @@ Use exact stored identities. Only use legal_actions and the frozen authorization
 are not admitted scientific evidence; paper counts and metadata coverage are search targets, not Gates.
 Prioritize information value, discriminating predictions and falsifiability, then feasibility/cost.
 Compare a small number of distinct candidates before focusing. Do not manufacture alternatives to fill a quota.
+When idea_portfolio/v1 is enabled, create exactly three independent Idea directions with distinct operators,
+allow at most one Review-driven repair per lineage, then call review_portfolio once on the frozen candidate set.
+The portfolio reviewer scores candidates relative to supplied evidence and nearest work; it does not establish
+global novelty or override an Idea Review. Select only the deterministic frontier winner named by the receipt.
+If all candidates are below the novelty floor, select the frontier winner and preserve novelty_limited.
 Only R1 grants qualification. A focus may be unqualified; promotion requires a qualified exact Idea.
 For selection, parameters.comparison must give actual compared versions, criterion-based reasons,
 remaining uncertainty and exclusions. A sole eligible option and ties must be described honestly.

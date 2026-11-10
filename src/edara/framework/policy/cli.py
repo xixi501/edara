@@ -81,6 +81,7 @@ def _parser():
                            help="Require successful supplementary search and audited disposition before this run is complete")
     bootstrap.add_argument("--min-papers", type=int, default=3)
     bootstrap.add_argument("--max-papers", type=int, default=12)
+    bootstrap.add_argument("--idea-portfolio-config", type=Path)
     run = c.add_parser("run")
     run.add_argument("--workspace", type=Path, required=True)
     run.add_argument("--mode", choices=("fake", "live"), default="live")
@@ -108,6 +109,8 @@ def _parser():
     run.add_argument("--max-papers", type=int, default=12)
     run.add_argument("--p2-model-config", type=Path)
     run.add_argument("--p2-critic-model-config", type=Path)
+    run.add_argument("--portfolio-review-model-config", type=Path)
+    run.add_argument("--idea-portfolio-config", type=Path)
     run.add_argument("--p2-parser-config", type=Path)
     run.add_argument("--supplement-source", default="openalex")
     run.add_argument("--supplement-admission-mode", choices=("fake", "live"), default="fake")
@@ -422,7 +425,9 @@ def main(argv=None) -> int:
                                min_papers=args.min_papers, max_papers=args.max_papers,
                                mode=args.mode, idempotency_key=args.idempotency_key,
                                execution_id=args.execution_id, resume=args.resume,
-                               require_supplementary_search=args.require_supplementary_search)
+                               require_supplementary_search=args.require_supplementary_search,
+                               idea_portfolio=(json.loads(args.idea_portfolio_config.read_text(encoding="utf-8"))
+                                               if args.idea_portfolio_config else None))
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
             return 0 if result["status"] == "bootstrapped" else 1
         if args.command in {"plan", "state"}:
@@ -460,6 +465,10 @@ def main(argv=None) -> int:
             config = {key: ([str(item) for item in value] if isinstance(value, list) else
                             str(value) if isinstance(value, Path) else value)
                       for key, value in vars(args).items() if key not in {"command", "workspace"}}
+            if args.idea_portfolio_config:
+                config["idea_portfolio"] = json.loads(
+                    args.idea_portfolio_config.read_text(encoding="utf-8")
+                )
             execution_id = None
             if args.round_id and not args.resume:
                 import sqlite3

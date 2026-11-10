@@ -264,6 +264,17 @@ class ResearchActions:
             # sent only if the recovered opinions actually have a dispute.
             if arbiter and not attempted:
                 self._credential_available(arbiter.client)
+        elif action == "review_portfolio":
+            client = self.dispatcher.portfolio_reviewer
+            if client is None:
+                raise FrameworkError(
+                    "idea_portfolio_reviewer_required",
+                    "Configure the independent Idea portfolio reviewer",
+                )
+            context = current_context(self.db.conn) or {}
+            existing = self._existing_portfolio(decision, context.get("job_id"))
+            if existing is None:
+                self._credential_available(client, decision=decision)
         elif action == "seek_evidence":
             params = decision.get('parameters') or {}
             members = params.get('members') or []
@@ -796,6 +807,31 @@ class ResearchActions:
             mechanisms.update(packet["materials"][0]["payload"].get("mechanism_ids", []))
             packet["materials"].extend(self.research._material("mechanism", identity) for identity in sorted(mechanisms))
             packet["materials"] = _filter_artifact(packet["materials"], set(packet["topic"]["scope_rq_ids"]))
+            portfolio = self.science.observation(include_history=False).get("idea_portfolio")
+            if portfolio:
+                previous = self.research.get_version(decision["target_version"]) if decision.get("target_version") else None
+                if previous:
+                    allowed_operators = [previous["payload"].get("operator")]
+                else:
+                    allowed_operators = list(portfolio.get("remaining_operators", []))
+                if not allowed_operators:
+                    raise FrameworkError(
+                        "idea_portfolio_direction_limit",
+                        "The three Idea direction slots already have distinct operators",
+                    )
+                packet["idea_portfolio"] = {
+                    "protocol": portfolio["protocol"],
+                    "allowed_operators": allowed_operators,
+                    "repairs_used": (
+                        max(0, int(previous["revision_number"]) - 1) if previous else 0
+                    ),
+                    "repair_limit": portfolio["config"]["repair_limit_per_lineage"],
+                }
+                packet["authoring_guidance"] += (
+                    " This run uses idea-portfolio/v1. Preserve the delegated lineage and operator. "
+                    "A repair must resolve evidence, falsifiability or actionability defects without "
+                    "renaming the same mechanism to imitate a new research direction."
+                )
         from .search_obligations import current_policy, CORE_PROTOCOL
         if current_policy(self.db.conn)==CORE_PROTOCOL:
             from .topic_core import author_context
@@ -950,6 +986,63 @@ class ResearchActions:
             value = prior if prior is not None else self.science._receipt(key, request, {'packet':packet,'packet_sha256':digest(packet)})
         return deepcopy(value['packet'])
 
+    def _portfolio_packet_for_job(self, decision, job):
+        from ..research import idea_portfolio
+        from ..execution.store import transaction
+
+        candidates = list((decision.get("parameters") or {}).get("candidate_version_ids", []))
+        status = (self.science.observation(include_history=False).get("idea_portfolio") or {})
+        expected = [item["version_id"] for item in status.get("candidates", [])]
+        if not candidates or candidates != expected:
+            raise FrameworkError(
+                "idea_portfolio_candidate_set_mismatch",
+                "Portfolio review must bind the exact current candidate set",
+            )
+        packet = idea_portfolio.build_packet(
+            self.db.conn,
+            self.research,
+            self.science.mandate() or {},
+            self.research.snapshot()["artifacts"],
+        )
+        request = {
+            "kind": "idea-portfolio-packet",
+            "decision_sha256": digest(decision),
+            "candidate_version_ids": candidates,
+            "packet_sha256": packet["packet_sha256"],
+        }
+        key = "idea-portfolio-packet:" + job
+        prior = self.science._replay(key, request)
+        if prior is not None:
+            return prior["packet"]
+        with transaction(self.db.conn):
+            prior = self.science._replay(key, request)
+            value = (
+                prior
+                if prior is not None
+                else self.science._receipt(
+                    key,
+                    request,
+                    {"packet": packet, "packet_sha256": packet["packet_sha256"]},
+                )
+            )
+        return value["packet"]
+
+    def _existing_portfolio(self, decision, job=None):
+        from ..research.idea_portfolio import latest_for_candidates
+
+        candidates = list((decision.get("parameters") or {}).get("candidate_version_ids", []))
+        existing = latest_for_candidates(self.db.conn, candidates)
+        if existing is None:
+            return None
+        reviewer = self.dispatcher.portfolio_reviewer_descriptor
+        if existing["receipt"].get("reviewer") != reviewer:
+            return None
+        packet_job = job or current_context(self.db.conn)["parent_job_id"]
+        packet = self._portfolio_packet_for_job(decision, packet_job)
+        if existing["packet"].get("packet_sha256") != packet.get("packet_sha256"):
+            return None
+        return existing
+
     def _preflight_cost(self, decision, job):
         """Check complete known inputs after audit conditions, without reserving a workflow."""
         from ..p1a.client import LiveModelClient
@@ -1000,6 +1093,31 @@ class ResearchActions:
                 bundle = {"stage": version["kind"], "packet": self.research.review_packet(version["version_id"]),
                           "policy": _freeze_prompts(policy), "attempts": []}
             self._review_cost(bundle, self._review_suite(version)[0], job)
+        elif action == "review_portfolio":
+            from ..p1a.client import LiveModelClient
+            from ..execution.service import RuntimeService
+            from ..research.idea_portfolio import REVIEW_SYSTEM
+
+            existing = self._existing_portfolio(decision, job)
+            if existing is None:
+                client = self.dispatcher.portfolio_reviewer
+                if client is None:
+                    raise FrameworkError(
+                        "idea_portfolio_reviewer_required",
+                        "Configure the independent Idea portfolio reviewer",
+                    )
+                packet = self._portfolio_packet_for_job(decision, job)
+                review_input = {
+                    key: value for key, value in packet.items()
+                    if key != "candidate_mapping"
+                }
+                if isinstance(client, LiveModelClient):
+                    prepared = client.prepare_json(
+                        REVIEW_SYSTEM,
+                        json.dumps(review_input, ensure_ascii=False, sort_keys=True),
+                        kind="research_idea_portfolio_reviewer",
+                    )
+                    cost = prepared.quote.cost_bound_microusd
         elif action == "assess_evidence":
             client = self.dispatcher.evidence_assessor or getattr(self.dispatcher.coverage_judge, "client", None)
             if isinstance(client, LiveModelClient):
@@ -1079,6 +1197,18 @@ class ResearchActions:
                 validate_idea_evidence(payload, packet)
             except FrameworkError as error:
                 raise semantic_failure(self.db, client, error, "scientific-author/v1") from error
+        if kind == "idea" and packet.get("idea_portfolio"):
+            allowed_operators = packet["idea_portfolio"]["allowed_operators"]
+            if payload.get("operator") not in allowed_operators:
+                raise semantic_failure(
+                    self.db,
+                    client,
+                    FrameworkError(
+                        "idea_portfolio_operator_invalid",
+                        "The Idea operator must follow the frozen portfolio direction slot",
+                    ),
+                    "scientific-author/v1",
+                )
         fork = bool((decision.get("parameters") or {}).get("fork"))
         from . import research_tree as tree
         fork_kinds = tree.ROUTE_KINDS if tree.in_execution(self.db.conn) else {'idea'}
@@ -1166,6 +1296,74 @@ class ResearchActions:
         return {"status": "done", "review_status": result["status"], "bundle_id": bundle["bundle_id"],
                 "version_id": version["version_id"], "eligibility": self.research.eligibility(version["version_id"])}
 
+    def _review_portfolio(self, decision, job):
+        from ..research.idea_portfolio import (
+            REVIEW_SYSTEM,
+            create_or_reuse,
+            validate_output,
+        )
+
+        existing = self._existing_portfolio(decision, job)
+        if existing is not None:
+            return {
+                "status": "done",
+                "review_status": "reused",
+                "portfolio_id": existing["portfolio_id"],
+                "receipt": existing["receipt"],
+                "reused": True,
+            }
+        client = self.dispatcher.portfolio_reviewer
+        descriptor = self.dispatcher.portfolio_reviewer_descriptor
+        if client is None or descriptor is None:
+            raise FrameworkError(
+                "idea_portfolio_reviewer_required",
+                "Configure the independent Idea portfolio reviewer",
+            )
+        packet = self._portfolio_packet_for_job(decision, job)
+        review_input = {
+            key: value for key, value in packet.items()
+            if key != "candidate_mapping"
+        }
+        raw = client.complete_json(
+            REVIEW_SYSTEM,
+            json.dumps(review_input, ensure_ascii=False, sort_keys=True),
+            job_id=job,
+            kind="research_idea_portfolio_reviewer",
+        )
+        try:
+            output = validate_output(packet, raw)
+        except FrameworkError as error:
+            raise semantic_failure(self.db, client, error, "idea-portfolio-review/v1") from error
+        calls = self.db.fetchall(
+            "SELECT call_id FROM calls WHERE job_id=? ORDER BY rowid",
+            (job,),
+        )
+        call_ids = tuple(item["call_id"] for item in calls)
+        cost = sum(
+            int(item["cost_microusd"] or 0) + int(item["held_microusd"] or 0)
+            for item in self.db.fetchall(
+                "SELECT cost_microusd,held_microusd FROM calls WHERE job_id=?",
+                (job,),
+            )
+        )
+        record = create_or_reuse(
+            self.db.conn,
+            research=self.research,
+            packet=packet,
+            output=output,
+            reviewer=descriptor,
+            job_id=job,
+            call_ids=call_ids,
+            cost_microusd=cost,
+        )
+        return {
+            "status": "done",
+            "review_status": "complete",
+            "portfolio_id": record["portfolio_id"],
+            "receipt": record["receipt"],
+            "reused": False,
+        }
+
     def _review_cost(self, bundle, reviewers, job):
         from ..p1a.client import LiveModelClient
         from ..research.reviews import _frozen_system
@@ -1220,12 +1418,30 @@ class ResearchActions:
         qualification = self.research.eligibility(version["version_id"])
         if qualification["qualification"] != "eligible":
             raise FrameworkError("candidate_ineligible", "Scientific qualification is required before selection")
+        portfolio = None
+        mandate = self.science.mandate() or {}
+        if mandate.get("idea_portfolio"):
+            from ..research.idea_portfolio import require_current
+
+            portfolio_id = (decision.get("parameters") or {}).get("portfolio_id")
+            if not portfolio_id:
+                raise FrameworkError(
+                    "idea_portfolio_review_required",
+                    "Portfolio mode requires its deterministic review receipt",
+                )
+            portfolio = require_current(self.db.conn, self.research, portfolio_id)
+            if version["version_id"] != portfolio["receipt"].get("winner_version_id"):
+                raise FrameworkError(
+                    "idea_portfolio_frontier_mismatch",
+                    "Selection must use the deterministic trusted-frontier winner",
+                )
         receipt = self.research.promote({"candidate_version_id": version["version_id"], "expected_candidate_head": decision["expected_head"],
             "expected_topic_contract_version": decision["contract_version"], "expected_selection_revision": decision["expected_selection_revision"],
             "review_bundle_id": qualification["review_bundle_id"], "binding_fingerprint": qualification["binding_fingerprint"],
             "idempotency_key": job + ":selection", "reason": decision["reason"], "comparison_refs": ids,
             "execution_context": self._context(job, "policy-selector")})
-        result = {"status": "done", "version_id": version["version_id"], "promotion": receipt, "comparison": comparison}
+        result = {"status": "done", "version_id": version["version_id"], "promotion": receipt, "comparison": comparison,
+                  **({"idea_portfolio": portfolio["receipt"]} if portfolio else {})}
         if concise:
             result["selection_explanations"] = {key: decision["parameters"][key]
                 for key in ("uncertainty", "limitations", "notes", "comparison_scope") if key in decision["parameters"]}

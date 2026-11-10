@@ -41639,6 +41639,112 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X158",
+      "title": "Trust-constrained Idea portfolio search",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Single-path Idea authoring can converge to safe, evidence-compatible directions without making the basis of novelty or the convergence choice explicit.",
+      "expected_behavior": "An explicitly enabled idea-portfolio/v1 run creates three distinct Idea lineages, permits one review-driven repair per lineage, performs one independent structured portfolio review, and permits selection only from the deterministic trusted frontier winner. Default single-path behavior, historical records and unknown semantics remain unchanged.",
+      "non_goals": [
+        "No global novelty claim, SOTA claim, execution authorization, real paid run, RSI claim or replacement of the existing Idea Review rubric."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy research tree",
+        "Idea selection",
+        "Portfolio reporting"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X149",
+          "P333-X157"
+        ],
+        "components": [
+          "Existing ResearchService versions, stage Review, Policy offers, R2 operation journal and IdeaBench reporting"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/trusted-idea-frontier-20261110",
+        "commit": "1d78bd9ff2c889e4541bc8f2b78ecce568307c02",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "4ae3ce041e6aec79bfb4fc1a27c07756796fc2dffd6ab384ca5962bf2a493c9b",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/action_contract.py",
+            "sha256": "a1666ac4f135d11a4a94f905cff7353724a4c75078179fb9980687dd2d3fd851"
+          },
+          {
+            "path": "src/edara/framework/policy/actions.py",
+            "sha256": "e5674b2edc566e283faa59ed3f6b0abeb2104f01a5e655ca68ee8b451fa7f446"
+          },
+          {
+            "path": "src/edara/framework/policy/offers.py",
+            "sha256": "2a0ac9dd2e3f2acc15bc2925643e0af24de983a65b5067c3697f95243186a08a"
+          },
+          {
+            "path": "src/edara/framework/research/service.py",
+            "sha256": "cfcd5b6d5ac4c3b70da5221b80ae90cc57e0d11c1e8b559fa7f93ccdb015e42b"
+          }
+        ],
+        "observation": "The user requested an opt-in trusted Idea portfolio after freezing the current local branch as origin/main."
+      },
+      "implementation": {
+        "boundary": "Offline fixed-provider and deterministic portfolio control only; live provider execution is deferred.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/research/idea_portfolio.py",
+          "src/edara/framework/policy/action_contract.py",
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/policy/offers.py",
+          "src/edara/framework/policy/science_models.py",
+          "src/edara/framework/bench/idea_portfolio_report.py",
+          "tests/framework/test_idea_portfolio.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_idea_portfolio.py::test_portfolio_is_ready_only_after_three_independent_reviewed_directions",
+          "tests/framework/test_idea_portfolio.py::test_one_portfolio_review_freezes_receipt_and_controls_selection",
+          "tests/framework/test_idea_portfolio.py::test_selected_portfolio_direction_reaches_a_reviewed_plan_in_fake_pipeline"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Offline fixed-provider fixtures and deterministic receipt recomputation; no historical run mutation."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

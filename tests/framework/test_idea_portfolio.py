@@ -1,0 +1,692 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.execution.context import execution_scope, job_scope
+from edara.framework.policy.dispatch import Dispatcher
+from edara.framework.policy.entrypoints import start_job
+from edara.framework.policy.author_contract import idea_output_schema
+from edara.framework.policy.models import PolicyDecision
+from edara.framework.policy.offers import OfferSelection, offer_to_decision, offers_from_view
+from edara.framework.policy.research_observation import snapshot
+from edara.framework.policy.science import PolicyScienceService
+from edara.framework.research.fake import fake_reviewers
+from edara.framework.research.idea_portfolio import (
+    IdeaPortfolioConfig,
+    FakeIdeaPortfolioClient,
+    get,
+    heuristic_review,
+    project_status,
+    require_current,
+    validate_output,
+)
+from edara.framework.bench.idea_portfolio_report import build_report
+from edara.framework.research.service import ResearchService
+from edara.framework.research.store import digest
+from tests.framework.test_research_versions import (
+    approve,
+    idea_request,
+    research,
+)
+from tests.framework.experiment_fixture import make_version
+from tests.framework.test_policy_experiments import authorize
+
+
+CONFIG = {
+    "protocol": "idea-portfolio/v1",
+    "direction_target": 3,
+    "repair_limit_per_lineage": 1,
+    "novelty_floor": 3,
+    "actionability_floor": 3,
+    "selection_rule": "bottleneck-then-novelty/v1",
+}
+
+
+def _candidates(db, service, contract):
+    values = []
+    for index, operator in enumerate(("measurement", "boundary_test", "transfer"), 1):
+        payload = {
+            "title": f"Portfolio candidate {index}",
+            "gap_id": "g",
+            "operator": operator,
+            "mechanism": f"Mechanism {index} changes the declared comparison.",
+            "prediction": f"Prediction {index} changes the observable contrast.",
+            "falsifier": f"Falsifier {index} leaves the contrast unchanged.",
+            "evidence_ids": ["e1", "e2"],
+            "mechanism_ids": [],
+            "rq_ids": ["rq-1"],
+        }
+        version = service.create_version(
+            idea_request(
+                contract,
+                artifact=f"idea-{index}",
+                key=f"portfolio-create-{index}",
+                payload=payload,
+            )
+        )
+        assert approve(db, service, version, key=f"portfolio-review-{index}")[
+            "qualification"
+        ] == "eligible"
+        values.append(service.get_version(version["version_id"]))
+    return values
+
+
+def _configured(research, client=None):
+    db, service, contract = research
+    science = PolicyScienceService(db.conn)
+    science.initialize()
+    mandate = science.ensure_mandate(
+        contract["version_id"],
+        idea_portfolio=IdeaPortfolioConfig.model_validate(CONFIG),
+    )
+    candidates = _candidates(db, service, contract)
+    science.sync_families()
+    reviewer = client or FakeIdeaPortfolioClient(db)
+    dispatcher = Dispatcher(
+        db.path.parent,
+        mode="fake",
+        reviewers=fake_reviewers(db),
+        portfolio_reviewer=reviewer,
+        portfolio_reviewer_descriptor={
+            "reviewer_id": "fixture-idea-portfolio-reviewer",
+            "model_family": "fixture-idea-portfolio",
+            "config_hash": digest("fixture-idea-portfolio/v1"),
+        },
+    )
+    return db, service, contract, science, mandate, candidates, dispatcher
+
+
+def _dispatch(db, dispatcher, decision, *, key):
+    with execution_scope(
+        db,
+        kind="idea-portfolio-test",
+        budget_microusd=1000,
+        config={"mode": "fake", "policy_protocol": "research/v1"},
+    ):
+        job = start_job(
+            db,
+            kind="policy_action",
+            phase="policy_actions",
+            payload={"step_id": key, "decision": decision.model_dump(mode="json")},
+            action_budget_microusd=1000,
+        )
+        dispatcher.set_execution_context(
+            {"source": "test", "actor": "fixture", "policy_step_id": key},
+            decision,
+        )
+        with job_scope(db, job):
+            return dispatcher.dispatch(decision)
+
+
+def _review_decision(contract, mandate, candidate_ids):
+    return PolicyDecision(
+        action="review_portfolio",
+        mandate_version=mandate["mandate_version"],
+        observation_id="fixture-observation",
+        contract_version=contract["version_id"],
+        parent_versions=tuple(candidate_ids),
+        reason="Evaluate the frozen Idea directions once",
+        proposed_change="Compare evidence-grounded novelty and actionability",
+        expected_information_or_resolution="A deterministic trusted frontier",
+        strategy={"kind": "review_portfolio", "mechanism": "Grounded quality diversity"},
+        budget_microusd=1000,
+        parameters={"candidate_version_ids": list(candidate_ids)},
+    )
+
+
+def _select_decision(contract, mandate, winner, candidate_ids, portfolio_id):
+    return PolicyDecision(
+        action="select_candidate",
+        mandate_version=mandate["mandate_version"],
+        observation_id="fixture-observation",
+        contract_version=contract["version_id"],
+        target_version=winner,
+        expected_head=winner,
+        expected_selection_revision=0,
+        reason="Select the deterministic trusted-frontier winner",
+        proposed_change="Select the reviewed frontier winner",
+        expected_information_or_resolution="Continue the strongest trusted direction",
+        strategy={"kind": "select_candidate", "mechanism": "Trusted frontier"},
+        budget_microusd=0,
+        parameters={
+            "portfolio_id": portfolio_id,
+            "comparison": [
+                {
+                    "version_id": identity,
+                    "reason": "Compared in the frozen portfolio",
+                    "criteria": [
+                        {
+                            "criterion": "trusted_frontier",
+                            "assessment": "Evaluated by the frozen portfolio receipt.",
+                            "evidence_refs": [],
+                        }
+                    ],
+                }
+                for identity in candidate_ids
+            ],
+        },
+    )
+
+
+def test_portfolio_is_ready_only_after_three_independent_reviewed_directions(research):
+    db, service, contract, science, mandate, candidates, _ = _configured(research)
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    assert status["initial_candidate_count"] == 3
+    assert status["eligible_count"] == 3
+    assert status["review_ready"] is True
+    view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
+    offers = offers_from_view(view)
+    review = [item for item in offers if item.action == "review_portfolio"]
+    assert len(review) == 1 and review[0].enabled
+    assert set(review[0].parent_versions) == {item["version_id"] for item in candidates}
+    aliases = [
+        alias
+        for alias, item in review[0].catalog.items()
+        if item["kind"] == "version" and item["id"] in review[0].parent_versions
+    ]
+    decision = offer_to_decision(
+        review[0],
+        OfferSelection(
+            offer_id=review[0].offer_id,
+            reason="Review the frozen directions once",
+            research_task={
+                "purpose": "Compare the frozen Idea directions",
+                "candidate_refs": aliases,
+            },
+        ),
+    )
+    assert decision.action == "review_portfolio"
+    assert set(decision.parameters["candidate_version_ids"]) == set(review[0].parent_versions)
+
+
+def test_one_portfolio_review_freezes_receipt_and_controls_selection(research):
+    db, service, contract, science, mandate, candidates, dispatcher = _configured(research)
+    candidate_ids = [
+        item["version_id"]
+        for item in project_status(
+            db.conn, service, mandate, service.snapshot()["artifacts"]
+        )["candidates"]
+    ]
+    result = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, candidate_ids),
+        key="portfolio-review",
+    )
+    receipt = result["receipt"]
+    assert receipt["trusted_yield"] == 2
+    assert receipt["winner_version_id"] == candidate_ids[0]
+    assert receipt["novelty_limited"] is False
+    assert db.fetchone(
+        "SELECT COUNT(*) n FROM research_idea_portfolios"
+    )["n"] == 1
+    selected = _dispatch(
+        db,
+        dispatcher,
+        _select_decision(
+            contract,
+            mandate,
+            receipt["winner_version_id"],
+            candidate_ids,
+            receipt["portfolio_id"],
+        ),
+        key="portfolio-select",
+    )
+    assert selected["idea_portfolio"]["portfolio_id"] == receipt["portfolio_id"]
+    assert service.current_selection()["version_id"] == receipt["winner_version_id"]
+
+
+def test_portfolio_review_is_reused_without_a_second_model_call(research):
+    db, service, contract, _, mandate, _, dispatcher = _configured(research)
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    candidate_ids = [item["version_id"] for item in status["candidates"]]
+    first = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, candidate_ids),
+        key="portfolio-review-first",
+    )
+    calls = db.fetchone("SELECT COUNT(*) n FROM calls")["n"]
+    second = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, candidate_ids),
+        key="portfolio-review-second",
+    )
+    assert second["portfolio_id"] == first["portfolio_id"]
+    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == calls
+
+
+def test_low_novelty_selects_best_trusted_candidate_and_marks_limit(research):
+    def low(packet):
+        value = heuristic_review(packet)
+        for candidate in value["candidates"]:
+            candidate.update(
+                problem_reframing=2,
+                mechanism_distinctiveness=2,
+                nearest_work_contrast=2,
+                grounded_information_gain=2,
+                decisive_test=3,
+                metric=3,
+                dependency_path=3,
+                falsifier=3,
+            )
+        return value
+
+    db, service, contract, _, mandate, _, dispatcher = _configured(
+        research, client=FakeIdeaPortfolioClient(None, response_factory=low)
+    )
+    dispatcher.portfolio_reviewer.db = db
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    candidate_ids = [item["version_id"] for item in status["candidates"]]
+    result = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, candidate_ids),
+        key="portfolio-low",
+    )
+    assert result["receipt"]["novelty_limited"] is True
+    assert result["receipt"]["winner_version_id"] == candidate_ids[0]
+
+
+def test_stale_portfolio_cannot_authorize_selection(research):
+    db, service, contract, _, mandate, _, dispatcher = _configured(research)
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    candidate_ids = [item["version_id"] for item in status["candidates"]]
+    result = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, candidate_ids),
+        key="portfolio-review",
+    )
+    winner = service.get_version(result["receipt"]["winner_version_id"])
+    changed = service.create_version(
+        idea_request(
+            contract,
+            artifact=winner["artifact_id"],
+            head=winner["version_id"],
+            key="portfolio-winner-change",
+            payload={**winner["payload"], "title": "Changed after portfolio review"},
+        )
+    )
+    with pytest.raises(FrameworkError) as error:
+        require_current(db.conn, service, result["portfolio_id"])
+    assert error.value.code == "idea_portfolio_stale"
+    with pytest.raises(FrameworkError) as error:
+        _dispatch(
+            db,
+            dispatcher,
+            _select_decision(
+                contract,
+                mandate,
+                changed["version_id"],
+                [changed["version_id"]],
+                result["portfolio_id"],
+            ),
+            key="portfolio-select-stale",
+        )
+    assert error.value.code in {
+        "idea_portfolio_stale",
+        "idea_portfolio_frontier_mismatch",
+        "candidate_ineligible",
+        "invalid_comparison",
+    }
+
+
+def test_supported_hard_fail_and_duplicate_group_are_applied_by_receipt(research):
+    def hard_fail(packet):
+        value = heuristic_review(packet)
+        candidates = {item["candidate_ref"]: item for item in value["candidates"]}
+        candidates["C"]["hard_fail"] = True
+        candidates["C"]["hard_fail_reasons"] = [
+            {
+                "reason": "The candidate contradicts the supplied bounded observation.",
+                "evidence_refs": ["e1"],
+                "artifact_refs": ["candidate:C/payload/mechanism"],
+            }
+        ]
+        value["pairings"][0].update(
+            relation="duplicate",
+            core_difference="No material mechanism difference in the frozen fixture.",
+        )
+        return value
+
+    db, service, contract, _, mandate, _, dispatcher = _configured(
+        research, client=FakeIdeaPortfolioClient(None, response_factory=hard_fail)
+    )
+    dispatcher.portfolio_reviewer.db = db
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    candidate_ids = [item["version_id"] for item in status["candidates"]]
+    result = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, candidate_ids),
+        key="portfolio-hard-fail",
+    )
+    receipt = result["receipt"]
+    assert receipt["scores"][candidate_ids[2]]["trust_pass"] is False
+    assert len(receipt["direction_groups"]) == 2
+    assert receipt["trusted_yield"] == 1
+    assert receipt["winner_version_id"] == candidate_ids[0]
+
+
+def test_invalid_pairwise_coverage_is_rejected_before_receipt(research):
+    db, service, contract, _, mandate, _, _ = _configured(research)
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    from edara.framework.research.idea_portfolio import build_packet
+
+    packet = build_packet(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    raw = heuristic_review(packet)
+    raw["pairings"] = raw["pairings"][:-1]
+    with pytest.raises(FrameworkError) as error:
+        validate_output(packet, raw)
+    assert error.value.code == "idea_portfolio_output_invalid"
+
+
+def test_failed_portfolio_review_is_not_offered_for_automatic_resend(research):
+    class FailingClient(FakeIdeaPortfolioClient):
+        def complete_json(self, system, user, *, job_id, kind):
+            super().complete_json(system, user, job_id=job_id, kind=kind)
+            raise FrameworkError("fixture_worker_failed", "Fixture review failure")
+
+    db, service, contract, _, mandate, _, dispatcher = _configured(
+        research, client=FailingClient(None)
+    )
+    dispatcher.portfolio_reviewer.db = db
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    candidate_ids = [item["version_id"] for item in status["candidates"]]
+    with pytest.raises(FrameworkError):
+        _dispatch(
+            db,
+            dispatcher,
+            _review_decision(contract, mandate, candidate_ids),
+            key="portfolio-failed",
+        )
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    assert status["review_ready"] is False
+    assert status["review_failure"]["status"] == "failed"
+    view = snapshot(
+        db.conn,
+        protocol="research/offers-v2",
+        budget_microusd=1000,
+    )
+    assert not [
+        item
+        for item in offers_from_view(view)
+        if item.action == "review_portfolio" and item.enabled
+    ]
+
+
+def test_read_only_portfolio_report_recomputes_receipt(research, tmp_path):
+    db, service, contract, _, mandate, _, dispatcher = _configured(research)
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    candidate_ids = [item["version_id"] for item in status["candidates"]]
+    result = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, candidate_ids),
+        key="portfolio-report",
+    )
+    value = build_report(db.path.parent, result["portfolio_id"])
+    assert value["portfolio"]["portfolio_id"] == result["portfolio_id"]
+    assert value["portfolio"]["trusted_yield"] == 2
+    assert all(value["verification"].values())
+
+
+def test_selection_must_match_deterministic_frontier_winner(research):
+    db, service, contract, _, mandate, _, dispatcher = _configured(research)
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    candidate_ids = [item["version_id"] for item in status["candidates"]]
+    reviewed = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, candidate_ids),
+        key="portfolio-winner-review",
+    )
+    wrong = next(
+        identity
+        for identity in candidate_ids
+        if identity != reviewed["receipt"]["winner_version_id"]
+    )
+    with pytest.raises(FrameworkError) as error:
+        _dispatch(
+            db,
+            dispatcher,
+            _select_decision(
+                contract,
+                mandate,
+                wrong,
+                [wrong],
+                reviewed["portfolio_id"],
+            ),
+            key="portfolio-wrong-winner",
+        )
+    assert error.value.code == "idea_portfolio_frontier_mismatch"
+
+
+def test_default_mandate_never_exposes_portfolio_action(research):
+    db, _, contract = research
+    science = PolicyScienceService(db.conn)
+    science.initialize()
+    science.ensure_mandate(contract["version_id"])
+    view = snapshot(
+        db.conn,
+        protocol="research/offers-v2",
+        budget_microusd=1000,
+    )
+    assert view.get("idea_portfolio") is None
+    assert not [
+        item
+        for item in offers_from_view(view)
+        if item.action == "review_portfolio"
+    ]
+
+
+def test_portfolio_author_schema_restricts_the_direction_operator():
+    packet = {
+        "author_contract_version": "idea-evidence/v1",
+        "evidence": [{"evidence_id": "e1"}],
+        "idea_portfolio": {"allowed_operators": ["measurement"]},
+    }
+    schema = idea_output_schema(packet)
+    assert schema["properties"]["operator"]["enum"] == ["measurement"]
+
+
+def test_one_repaired_but_ineligible_lineage_does_not_consume_a_direction_slot(research):
+    db, service, contract = research
+    science = PolicyScienceService(db.conn)
+    science.initialize()
+    mandate = science.ensure_mandate(
+        contract["version_id"],
+        idea_portfolio=IdeaPortfolioConfig.model_validate(CONFIG),
+    )
+    candidates = _candidates(db, service, contract)
+    first = candidates[0]
+    revised = service.create_version(
+        idea_request(
+            contract,
+            artifact=first["artifact_id"],
+            head=first["version_id"],
+            key="repair-once",
+            payload={**first["payload"], "mechanism": "A repaired mechanism statement."},
+        )
+    )
+    assert approve(
+        db,
+        service,
+        revised,
+        key="repair-once-review",
+        overrides={"grounding": "partial"},
+    )["qualification"] == "ineligible"
+    science.sync_families()
+    status = project_status(
+        db.conn,
+        service,
+        mandate,
+        service.snapshot()["artifacts"],
+    )
+    repaired = next(
+        item for item in status["candidates"]
+        if item["artifact_id"] == first["artifact_id"]
+    )
+    assert repaired["repairs_used"] == 1
+    assert repaired["qualification"] == "ineligible"
+    assert repaired["version_id"] not in status["repairs_remaining"]
+    assert status["eligible_count"] == 2
+    assert status["review_ready"] is True
+    view = snapshot(
+        db.conn,
+        protocol="research/offers-v2",
+        budget_microusd=1000,
+    )
+    revise = [
+        item
+        for item in offers_from_view(view)
+        if item.action == "author_artifact"
+        and item.operation == "revise"
+        and item.target_version == repaired["version_id"]
+    ]
+    assert len(revise) == 1
+    assert revise[0].enabled is False
+    assert "idea_portfolio_repair_limit" in revise[0].blocking_reasons
+
+
+def test_selected_portfolio_direction_reaches_a_reviewed_plan_in_fake_pipeline(research):
+    db, service, contract, science, mandate, _, dispatcher = _configured(research)
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    candidate_ids = [item["version_id"] for item in status["candidates"]]
+    reviewed = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, candidate_ids),
+        key="portfolio-e2e-review",
+    )
+    selected = _dispatch(
+        db,
+        dispatcher,
+        _select_decision(
+            contract,
+            mandate,
+            reviewed["receipt"]["winner_version_id"],
+            candidate_ids,
+            reviewed["portfolio_id"],
+        ),
+        key="portfolio-e2e-select",
+    )
+    method = make_version(
+        service,
+        contract,
+        "method",
+        {
+            "title": "Measure the selected portfolio direction",
+            "steps": ["Measure each independent unit under both conditions."],
+            "validation": ["Compare the prespecified unit-level contrast."],
+            "required_evidence": ["e1"],
+        },
+        [selected["version_id"]],
+        artifact="method-portfolio",
+    )
+    assert approve(db, service, method, key="method-portfolio-review")[
+        "qualification"
+    ] == "eligible"
+    proposal = make_version(
+        service,
+        contract,
+        "proposal",
+        {
+            "title": "A bounded portfolio study",
+            "problem": "The selected contrast has not been measured.",
+            "gap": "The empirical difference is unknown.",
+            "idea": "Measure the selected bounded contrast prospectively.",
+            "method": ["Measure independent units under both conditions."],
+            "validation": ["Report every declared unit outcome."],
+            "rq_coverage": {"rq-1": "direct"},
+        },
+        [method["version_id"]],
+        artifact="proposal-portfolio",
+    )
+    assert approve(db, service, proposal, key="proposal-portfolio-review")[
+        "qualification"
+    ] == "eligible"
+    authorize(db, science, key="authorize-portfolio-plan")
+    plan_mandate = science.mandate()
+    plan = make_version(
+        service,
+        contract,
+        "experiment_plan",
+        {
+            "proposal_version_id": proposal["version_id"],
+            "mandate_version": plan_mandate["mandate_version"],
+            "rq_ids": ["rq-1"],
+            "purpose": "feasibility",
+            "objective": "Measure the selected prospective contrast.",
+            "hypothesis": "The selected contrast changes the outcome.",
+            "alternative_explanations": ["A unit imbalance explains the contrast."],
+            "conditions": ["baseline", "candidate"],
+            "falsification": "No contrast appears across the declared units.",
+            "independent_unit": "case",
+            "sampling_plan": "Use both declared cases once per condition.",
+            "sample_size_rationale": "A bounded feasibility check, not a population estimate.",
+            "units": ["case-a", "case-b"],
+            "randomization": "Use the disclosed fixed execution order.",
+            "seeds": [41],
+            "protocol": [
+                {
+                    "node_id": "contrast",
+                    "kind": "compute",
+                    "purpose": "Compute the declared paired contrast.",
+                }
+            ],
+            "data": [],
+            "analysis": {
+                "estimand": "Mean paired contrast over the declared cases.",
+                "metrics": ["mean_contrast"],
+                "independent_unit": "case",
+                "aggregation": "Mean paired difference.",
+                "missing_rule": "error",
+                "exclusion_rules": [],
+                "uncertainty_method": "Report both case outcomes.",
+                "interpretation_rules": ["No population-level conclusion follows."],
+            },
+            "resource_requirements": {
+                "backend": "fixture",
+                "timeout_seconds": 5,
+            },
+            "stop_conditions": ["Stop at the declared fixture bound."],
+            "decision_rules": ["Malformed output requires technical investigation."],
+            "limitations": ["This is a fixed-provider feasibility fixture."],
+        },
+        [proposal["version_id"]],
+        artifact="plan-portfolio",
+    )
+    approved = approve(db, service, plan, key="plan-portfolio-review")
+    assert approved["review_completed"] is True
+    assert approved["qualification"] == "eligible"
+    assert plan["dependencies"][0]["version_id"] == proposal["version_id"]

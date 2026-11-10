@@ -1,0 +1,67 @@
+{
+  "schema_version": "edara.idea-portfolio-offline/v1",
+  "recorded_at_utc": "2026-11-10T00:00:00Z",
+  "status": "passed",
+  "source_revision": "pending-feature-commit",
+  "protocol": "idea-portfolio/v1",
+  "feature_id": "P333-X158",
+  "offline_boundaries": true,
+  "mechanisms_verified": true,
+  "live_models_called": 0,
+  "paid_runs_started": 0,
+  "historical_runs_modified": false,
+  "targeted_gate": {
+    "tests": 209,
+    "passed": 209,
+    "failed": 0,
+    "duration_seconds": 60.17,
+    "scope": "Idea portfolio, Policy Offer/action, Review, Plan tree/repair, IdeaBench and adjacent regression"
+  },
+  "feature_specific": {
+    "tests": 14,
+    "passed": 14,
+    "failed": 0,
+    "coverage": [
+      "three distinct Idea directions and operators",
+      "one repair per lineage",
+      "independent portfolio review and deterministic receipt",
+      "trust hard fail and duplicate/variant collapsing",
+      "novelty-limited frontier winner",
+      "stale receipt and frontier mismatch rejection",
+      "reviewer failure without automatic resend",
+      "read-only receipt recomputation",
+      "fake evidence-to-reviewed-Plan pipeline"
+    ]
+  },
+  "known_baseline_failures": [
+    {
+      "test": "tests/framework/test_policy_offer_integration.py::test_required_zero_hit_search_needs_a_bound_model_disposition_before_completion[False]",
+      "result": "failed in both feature branch and clean main checkpoint 1d78bd9ff2; expected output_blocked, observed paused",
+      "basis_commit": "1d78bd9ff2c889e4541bc8f2b78ecce568307c02"
+    },
+    {
+      "test": "tests/framework/test_idea_author_contract.py::test_invalid_idea_citations_block_at_common_output_boundary_and_cannot_buy_rewrite",
+      "result": "3 parameterized failures reproduced in the same clean main checkpoint; one original request produced 3 recorded prepares",
+      "basis_commit": "1d78bd9ff2c889e4541bc8f2b78ecce568307c02"
+    },
+    {
+      "test": "tests/framework/test_policy_experiments.py::test_default_proposal_mandate_cannot_purchase_plan_or_execution",
+      "result": "Reproduced at the clean main checkpoint; expected output_blocked, observed paused.",
+      "basis_commit": "1d78bd9ff2c889e4541bc8f2b78ecce568307c02"
+    },
+    {
+      "test": "tests/framework/test_policy_experiments.py::test_unknown_experiment_blocks_dependent_author_and_preserves_original_facts",
+      "result": "Reproduced at the clean main checkpoint; expected output_blocked, observed paused.",
+      "basis_commit": "1d78bd9ff2c889e4541bc8f2b78ecce568307c02"
+    }
+  ],
+  "artifacts": {
+    "feature": "src/edara/framework/research/idea_portfolio.py",
+    "tests": "tests/framework/test_idea_portfolio.py",
+    "report_cli": "edara-bench idea-portfolio-report"
+  },
+  "scientific_acceptance": false,
+  "global_novelty_claim": false,
+  "sota_or_rsi_claim": false,
+  "next_gate": "A separately authorized live topic probe and human-calibrated comparison are required before making research-effect claims."
+}

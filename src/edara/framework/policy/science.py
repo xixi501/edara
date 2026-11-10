@@ -157,7 +157,8 @@ class PolicyScienceService:
             raise FrameworkError("mandate_inactive", "The mandate no longer authorizes automatic work")
         return mandate
 
-    def ensure_mandate(self, contract_version, *, require_supplementary_search=None, evidence_search_policy=None):
+    def ensure_mandate(self, contract_version, *, require_supplementary_search=None, evidence_search_policy=None,
+                       idea_portfolio=None):
         self._require()
         with transaction(self.conn):
             existing = self.mandate()
@@ -169,13 +170,25 @@ class PolicyScienceService:
                 if (require_supplementary_search is not None and
                         existing.get("require_supplementary_search", False) != require_supplementary_search):
                     raise FrameworkError("mandate_requirement_conflict", "Startup cannot replace an existing run requirement")
+                if idea_portfolio is not None and existing.get("idea_portfolio") != idea_portfolio:
+                    raise FrameworkError("mandate_requirement_conflict", "Startup cannot replace an existing Idea portfolio policy")
                 if existing["topic_contract_version"] != contract_version:
                     policy = MandatePolicy.model_validate({key: existing[key] for key in MandatePolicy.model_fields if key in existing}).model_dump(mode="json")
                     return self._save_mandate({**policy, "topic_contract_version": contract_version,
                         "contract_change": {"previous_contract_version": existing["topic_contract_version"],
                                             "authorized_current_contract_version": contract_version}}, existing["mandate_version"])
                 return existing
-            return self._save_mandate({**MandatePolicy(require_supplementary_search=bool(require_supplementary_search), evidence_search_policy=evidence_search_policy).model_dump(mode="json"), "topic_contract_version": contract_version}, None)
+            policy = MandatePolicy(
+                candidate_target=3 if idea_portfolio else 2,
+                candidate_max=3,
+                require_supplementary_search=bool(require_supplementary_search),
+                evidence_search_policy=evidence_search_policy,
+                idea_portfolio=idea_portfolio,
+            )
+            return self._save_mandate({
+                **policy.model_dump(mode="json"),
+                "topic_contract_version": contract_version,
+            }, None)
 
     def _save_mandate(self, body, previous):
         body = research_rounds.stamp(self.conn, body)
@@ -224,6 +237,8 @@ class PolicyScienceService:
             policy.update(authorization_scope=scope, research_tree=config['research_tree'], target_stage='experiment_plan',
                 allowed_actions=list(DESIGN_ACTIONS) + (['prepare_resources', 'implement_experiment', 'verify_implementation'] if scope == tree.SCOPE else []),
                 allowed_artifact_kinds=['idea', 'method', 'proposal', 'experiment_plan'], active=True)
+            policy.pop('idea_portfolio', None)
+            policy['allowed_actions'] = [item for item in policy['allowed_actions'] if item != 'review_portfolio']
             policy.pop('plan_proposal_version_id', None)
             policy.pop('preparation_plan_version_id', None)
             with transaction(self.conn):
@@ -320,6 +335,7 @@ class PolicyScienceService:
         policy.update(target_stage="experiment_plan", active=True,
             allowed_actions=["inspect", "author_artifact", "review_version", "conclude", "request_user_input"],
             allowed_artifact_kinds=["experiment_plan"], plan_proposal_version_id=expected_proposal_version)
+        policy.pop("idea_portfolio", None)
         body = {"schema_version": "plan-only-authorization/v1", "scope": "plan",
             "expected_mandate_version": expected_mandate_version, "expected_proposal_version": expected_proposal_version,
             "topic_contract_version": current["topic_contract_version"], "proposal_content_hash": proposal["content_hash"],
@@ -354,6 +370,7 @@ class PolicyScienceService:
             plan_proposal_version_id=plan["payload"]["proposal_version_id"],
             allowed_actions=["inspect", "author_artifact", "review_version", "prepare_resources", "implement_experiment",
                              "verify_implementation", "conclude", "request_user_input"], allowed_artifact_kinds=["experiment_plan"])
+        policy.pop("idea_portfolio", None)
         body = {"scope": "preparation", "expected_plan_version": expected_plan_version,
                 "expected_mandate_version": expected_mandate_version, "proposed_policy": policy,
                 "plan_content_hash": plan["content_hash"], "budget": RuntimeService(self.conn).budget(),
@@ -705,6 +722,11 @@ class PolicyScienceService:
                 mapped = self.family_for(head['version_id']) if head and research_rounds.belongs(self.conn, head) else None
                 family = mapped or family
             parent_families = {self.family_for(v) for v in decision.get("parent_versions") or []} - {None}
+            if action == "review_portfolio":
+                # A portfolio intentionally spans the independently reviewed
+                # Idea families. It is an evaluation over those routes, not a
+                # new scientific family or a merge of their ancestry.
+                family, parent_families = "topic", set()
             if (not family and not target and not decision.get("parent_versions")
                     and action in {"seek_evidence", "admit_evidence", "assess_evidence"}):
                 # Evidence offers have no artifact target. Their selected
@@ -1679,6 +1701,12 @@ historical step counts as authority to continue or a reason to block.
                     "conclusions": [{**report, "current_applicable": self._conclusion_applicable(report)}
                         for report in self._values("policy_science_conclusions")], "focus": self.focus(),
                     "legacy_unbound": self.mandate() is None}
+            if current_mandate and current_mandate.get("idea_portfolio"):
+                from ..research.idea_portfolio import project_status
+
+                value["idea_portfolio"] = project_status(
+                    self.conn, self.research, current_mandate, current
+                )
             if not include_history:
                 value['history_projection'] = 'current-only/v1'
             return value

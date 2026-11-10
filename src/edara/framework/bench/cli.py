@@ -124,6 +124,10 @@ def _parser():
     maturity.add_argument('--root', type=Path, action='append', required=True)
     maturity.add_argument('--output', type=Path, required=True)
     maturity.add_argument('--stage', choices=('proposal', 'plan'), required=True)
+    portfolio_report = c.add_parser('idea-portfolio-report')
+    portfolio_report.add_argument('--workspace', type=Path, required=True)
+    portfolio_report.add_argument('--portfolio-id')
+    portfolio_report.add_argument('--output', type=Path, required=True)
     judge = c.add_parser('ideabench-judge')
     judge.add_argument('--bundle', type=Path, required=True)
     judge.add_argument('--official-source', type=Path, required=True)
@@ -292,6 +296,17 @@ def main(argv=None) -> int:
                 'missing': value['missing'],
             })
             return 0 if value['available'] else 1
+        if args.command == 'idea-portfolio-report':
+            from .idea_portfolio_report import write_report
+
+            value = write_report(args.workspace, args.output, args.portfolio_id)
+            _print({
+                'output': str(args.output),
+                'portfolio_id': value['portfolio']['portfolio_id'],
+                'trusted_yield': value['portfolio']['trusted_yield'],
+                'winner_version_id': value['portfolio']['winner_version_id'],
+            })
+            return 0
         if args.command == 'ideabench-judge':
             from .ideabench_eval import judge_bundle, load_protocol
             from ..policy.runtime import load_profile

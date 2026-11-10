@@ -744,6 +744,17 @@ def action_errors(state, decision):
         return ['parent_ineligible'] if any(q != 'eligible' for q in branch.get('parent_qualifications', {}).values()) else []
     if action in {'inspect', 'request_user_input', 'seek_evidence', 'admit_evidence', 'assess_evidence', 'organize_evidence'}:
         return []
+    if action == 'review_portfolio':
+        current = {
+            version_id
+            for branch in state.get('branches', [])
+            if branch.get('state') not in {'abandoned', 'exhausted'}
+            for version_id in branch.get('current_version_ids', [])
+        }
+        parents = set(decision.get('parent_versions', []))
+        if len(parents) < 2 or not parents <= current:
+            return ['research_tree_inactive_path']
+        return []
     if action == 'author_artifact' and decision.get('artifact_kind') == 'idea' and not decision.get('target_version'):
         return [] if state['status'] != 'inconclusive' else ['research_tree_exhausted']
     scope = {v for v in [decision.get('target_version'), *decision.get('parent_versions', [])] if v}

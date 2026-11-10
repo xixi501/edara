@@ -41704,7 +41704,8 @@
         "commits": [
           "0d37f14e29c4069e879a3c1683717fc2472d1f67",
           "e59eefe0bedf1ea59aa987e92a7103114fce7f79",
-          "b078b10f6b52a2209cc581a22aacf12fc195e994"
+          "b078b10f6b52a2209cc581a22aacf12fc195e994",
+          "bd3b2d0b099df182a508e286d795b851d432db96"
         ],
         "paths": [
           "src/edara/framework/research/idea_portfolio.py",
@@ -41748,11 +41749,11 @@
         ]
       },
       "result": {
-        "bound_commit": "b078b10f6b52a2209cc581a22aacf12fc195e994",
+        "bound_commit": "bd3b2d0b099df182a508e286d795b851d432db96",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/idea-portfolio-offline-20261110.json",
         "schema_version": "edara.idea-portfolio-offline/v1",
-        "sha256": "ec77ef251d17279057d97639bbf3539a83b30f331bacb29c5c29e2c91d63b0a4",
+        "sha256": "3a6d3f5b311ac07ba1ed125db34c7a443460fff990f3eb76e4b3a195316b1095",
         "verdict": true,
         "verdict_field": "mechanisms_verified"
       },
@@ -41761,7 +41762,8 @@
         "commits": [
           "0d37f14e29c4069e879a3c1683717fc2472d1f67",
           "e59eefe0bedf1ea59aa987e92a7103114fce7f79",
-          "b078b10f6b52a2209cc581a22aacf12fc195e994"
+          "b078b10f6b52a2209cc581a22aacf12fc195e994",
+          "bd3b2d0b099df182a508e286d795b851d432db96"
         ],
         "preserve_evidence": true
       }
@@ -41826,7 +41828,9 @@
       },
       "implementation": {
         "boundary": "New evidence-assessment calls only; historical responses, correction slots, budgets and unknown holds remain immutable.",
-        "commits": [],
+        "commits": [
+          "bd3b2d0b099df182a508e286d795b851d432db96"
+        ],
         "paths": [
           "src/edara/framework/policy/actions.py",
           "src/edara/framework/execution/output_catalog.py",
@@ -41866,17 +41870,19 @@
         ]
       },
       "result": {
-        "bound_commit": "7e764d1379f23c8278840adb4e75cd75569b30ae",
+        "bound_commit": "bd3b2d0b099df182a508e286d795b851d432db96",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/evidence-assessment-alias-20261110.json",
         "schema_version": "edara.evidence-assessment-alias/v1",
-        "sha256": "e058b44f58602687159fc75893651b9b8b7dcb055533ef7cf0139edd267078eb",
+        "sha256": "d1bd68dfb30b647a39efac91955a1a8940604f1863f72b6fead50e6c5cc52134",
         "verdict": true,
         "verdict_field": "mechanisms_verified"
       },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "bd3b2d0b099df182a508e286d795b851d432db96"
+        ],
         "preserve_evidence": true
       }
     }

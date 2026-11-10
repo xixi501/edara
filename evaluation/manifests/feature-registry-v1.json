@@ -41705,7 +41705,8 @@
           "0d37f14e29c4069e879a3c1683717fc2472d1f67",
           "e59eefe0bedf1ea59aa987e92a7103114fce7f79",
           "b078b10f6b52a2209cc581a22aacf12fc195e994",
-          "bd3b2d0b099df182a508e286d795b851d432db96"
+          "bd3b2d0b099df182a508e286d795b851d432db96",
+          "b1ec0f9dd5b2ebfa2f9e7c9cfe4b9382a83e6969"
         ],
         "paths": [
           "src/edara/framework/research/idea_portfolio.py",
@@ -41750,11 +41751,11 @@
         ]
       },
       "result": {
-        "bound_commit": "bd3b2d0b099df182a508e286d795b851d432db96",
+        "bound_commit": "b1ec0f9dd5b2ebfa2f9e7c9cfe4b9382a83e6969",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/idea-portfolio-offline-20261110.json",
         "schema_version": "edara.idea-portfolio-offline/v1",
-        "sha256": "3a6d3f5b311ac07ba1ed125db34c7a443460fff990f3eb76e4b3a195316b1095",
+        "sha256": "d20472b17022f5f7ebc0f9ba51c3cdb34f572e8bc80ca1f4381f2c92f4e20d83",
         "verdict": true,
         "verdict_field": "mechanisms_verified"
       },
@@ -41764,7 +41765,8 @@
           "0d37f14e29c4069e879a3c1683717fc2472d1f67",
           "e59eefe0bedf1ea59aa987e92a7103114fce7f79",
           "b078b10f6b52a2209cc581a22aacf12fc195e994",
-          "bd3b2d0b099df182a508e286d795b851d432db96"
+          "bd3b2d0b099df182a508e286d795b851d432db96",
+          "b1ec0f9dd5b2ebfa2f9e7c9cfe4b9382a83e6969"
         ],
         "preserve_evidence": true
       }
@@ -41871,11 +41873,11 @@
         ]
       },
       "result": {
-        "bound_commit": "bd3b2d0b099df182a508e286d795b851d432db96",
+        "bound_commit": "b1ec0f9dd5b2ebfa2f9e7c9cfe4b9382a83e6969",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/evidence-assessment-alias-20261110.json",
         "schema_version": "edara.evidence-assessment-alias/v1",
-        "sha256": "d1bd68dfb30b647a39efac91955a1a8940604f1863f72b6fead50e6c5cc52134",
+        "sha256": "e4dbf3e22e1874b7d5d094f5d7c2d21fac6d79f5639bdfcc9d4a5fc467615642",
         "verdict": true,
         "verdict_field": "mechanisms_verified"
       },

@@ -285,6 +285,18 @@ def test_three_arm_report_keeps_edara_source_cohorts_separate(
         'source_cohorts'][source]['metrics']['idea_overlap']['left_wins'] == 1
     assert report['pairings']['evoscientist-ai-scientist-v2'][
         'paired_denominator'] == 1
+    pair_report = build_three_arm_idea_report(
+        edara_bundle=bundles['edara'],
+        edara_judge=tmp_path / 'edara' / 'judge',
+        edara_semantic=tmp_path / 'edara' / 'semantic',
+        ai_scientist_v2_bundle=bundles['ai-scientist-v2'],
+        ai_scientist_v2_judge=tmp_path / 'ai-scientist-v2' / 'judge',
+        ai_scientist_v2_semantic=tmp_path / 'ai-scientist-v2' / 'semantic',
+        output=tmp_path / 'report-pair',
+    )
+    assert pair_report['arms_included'] == ['edara', 'ai-scientist-v2']
+    assert set(pair_report['pairings']) == {'edara-ai-scientist-v2'}
+    assert 'evoscientist' not in pair_report['arms']
 
 
 def test_maturity_proposal_projection_uses_parent_idea_prediction(

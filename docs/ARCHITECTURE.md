@@ -1203,7 +1203,7 @@ IdeaBench 对照复用原 R2 调用和费用机制；直接生成使用独立 `i
 
 Idea-level 对照另用 `ideabench-idea-candidate/v1` 和 `ideabench-external-candidate/v1`。每题只冻结一个 terminal Idea：优先当前选中或活跃路径，否则取最后 authored head；`unqualified` 只作为状态元数据，不作为外部评分过滤条件。E-DARA 原生文本为 `mechanism + prediction`，外部系统使用其单一 hypothesis；两边都保留原文、hash、source revision 和检索回执。`ideabench-freeze-idea-evaluation`、`ideabench-judge` 与 `ideabench-idea-report` 分开报告 available、missing、paired 和逐项指标，不生成综合分。
 
-三臂扩展保留上述单候选规则，并新增 `ai-scientist-v2` arm。`ideabench-import-external --arm` 显式绑定外部系统；`ideabench-idea-report-v2` 分别生成 E-DARA/EvoScientist、E-DARA/AI-Scientist-v2 和 EvoScientist/AI-Scientist-v2 配对。E-DARA 历史 Idea 来自多个 source revision，因此 v2 不在混合源码上生成正式总体均值，只按 exact source revision cohort 报告；外部臂也保留自身 source commit、adapter hash、模型配置、检索模式和 single-final 约束。
+三臂扩展保留上述单候选规则，并新增 `ai-scientist-v2` arm。`ideabench-import-external --arm` 显式绑定外部系统；`ideabench-idea-report-v2` 分别生成 E-DARA/EvoScientist、E-DARA/AI-Scientist-v2 和 EvoScientist/AI-Scientist-v2 配对。两个外部臂的 bundle、judge 与 semantic 输入可成组独立提供，因此可先冻结已完成臂的正式配对，再在后续臂完成后追加三臂报告；`arms_included` 和 `pairings` 明确记录实际可用范围。E-DARA 历史 Idea 来自多个 source revision，因此 v2 不在混合源码上生成正式总体均值，只按 exact source revision cohort 报告；外部臂也保留自身 source commit、adapter hash、模型配置、检索模式和 single-final 约束。
 
 成熟度敏感性不是新的系统主比较。`ideabench-export-maturity --stage proposal|plan` 只读现有 E-DARA 研究库：Proposal 投影使用最终 Proposal 的 `idea` 加其父 Idea 的 `prediction`，Plan 投影使用最终 Plan 的 `hypothesis`。两者分别冻结和评测，覆盖缺失题显式保留，不替代终态 Idea，也不把 Plan 阶段成本或后续设计优势计为 Idea 生成优势。
 

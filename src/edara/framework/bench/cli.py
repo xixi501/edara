@@ -100,6 +100,14 @@ def _parser():
     idea_report_v2 = c.add_parser('ideabench-idea-report-v2')
     for name in (
         'edara-bundle','edara-judge','edara-semantic',
+    ):
+        idea_report_v2.add_argument(
+            '--' + name,
+            dest=name.replace('-', '_'),
+            type=Path,
+            required=True,
+        )
+    for name in (
         'evoscientist-bundle','evoscientist-judge','evoscientist-semantic',
         'ai-scientist-v2-bundle','ai-scientist-v2-judge',
         'ai-scientist-v2-semantic',
@@ -108,7 +116,7 @@ def _parser():
             '--' + name,
             dest=name.replace('-', '_'),
             type=Path,
-            required=True,
+            required=False,
         )
     idea_report_v2.add_argument('--output', type=Path, required=True)
     maturity = c.add_parser('ideabench-export-maturity')

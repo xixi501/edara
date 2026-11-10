@@ -157,7 +157,7 @@ Plan 要求分类验收覆盖初稿和修订稿的未分类来源范围、已有
 
 外评入口为 `ideabench-freeze-evaluation`、`ideabench-judge`、`ideabench-semantic`。语义指标用官方 `microsoft/deberta-xlarge-mnli` 对目标摘要计算 BERTScore，同时保留 ROUGE/BLEU；排序用参考假设和唯一 Plan 假设。默认 GPT-4o 尚未配置时保留 pending，不能将其分数填为零。用户明确指定替代评委时，通过 `--alternate-judge-model` 冻结独立评测：报告请求模型、实际返回模型、提示、参数、原文和费用，并注明评委替换；这不补齐 GPT-4o 结果，也不支持与官方模型成绩直接比较。替代选择测试覆盖原提示保持、默认拒绝替换、显式模型匹配、冻结结果禁止重新标注、缺失案例不调用，以及解析失败/unknown/预算与免费重放。单次无对照开发运行不能证明指导收益、rubrics 优势、RSI 或 SOTA。
 
-P333-X157 将 Idea-level 评测扩展为 E-DARA、EvoScientist 和 AI-Scientist-v2 三臂。每题仍只允许一个终态 Idea；外部 `--arm` 显式绑定，`ideabench-idea-report-v2` 分开输出三组配对。E-DARA 的历史 mixed-source candidates 只在 exact source revision cohort 内汇总，不生成跨源码正式均值。现有两臂 v1 报告保持兼容。
+P333-X157 将 Idea-level 评测扩展为 E-DARA、EvoScientist 和 AI-Scientist-v2 三臂。每题仍只允许一个终态 Idea；外部 `--arm` 显式绑定，`ideabench-idea-report-v2` 分开输出三组配对。两个外部臂的 bundle/judge/semantic 必须成组提供，但可只提供已完成的臂生成正式子集报告，报告以 `arms_included` 和 `pairings` 标明范围。E-DARA 的历史 mixed-source candidates 只在 exact source revision cohort 内汇总，不生成跨源码正式均值。现有两臂 v1 报告保持兼容。
 
 成熟度敏感性通过 `ideabench-export-maturity` 从现有 E-DARA 数据库确定性投影：Proposal 为最终 Proposal `idea` 加父 Idea `prediction`，Plan 为最终 Plan `hypothesis`。两者分别冻结和评测，覆盖不足时显式 missing；它们只检查终态 Idea 是否偏保守，不能替代主表、按结果挑选最佳投影或混入系统级成本。验收覆盖第三臂 schema/freeze/report、source cohort 隔离、11 Idea、8 Proposal、5 Plan 的投影规则和旧两臂回归。
 

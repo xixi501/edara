@@ -4,6 +4,7 @@
 
 - 新增 `ai-scientist-v2` Idea arm 和显式 external import；旧 EvoScientist 默认及两臂 v1 报告保持兼容。
 - 新增 `ideabench-idea-report-v2`，分开生成三组外部配对；E-DARA mixed-source 结果只在 exact source cohort 内汇总。
+- `ideabench-idea-report-v2` 支持按已完成外部臂生成正式子集报告；三份外部输入必须成组提供，`arms_included` 与 `pairings` 明确范围，后续臂完成后可追加完整三臂报告。
 - 新增 `ideabench-export-maturity`，从现有数据库只读导出 Proposal 和 Plan 敏感性；不重跑 E-DARA，不替代终态 Idea 主比较。
 - 三臂、source-cohort 隔离、Proposal/Plan 投影及旧两臂行为纳入定向测试。
 

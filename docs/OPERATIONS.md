@@ -160,7 +160,7 @@ Plan 作者遇到资源引用错误时，先区分登记 ID、未绑定能力需
 
 Idea-level 外部导入使用 `edara-bench ideabench-import-external --case CASE --input ADAPTER --output EXPORTS --arm evoscientist|ai-scientist-v2`。旧调用省略 `--arm` 时保持 EvoScientist 默认。外部 adapter 只能写一个 terminal candidate；查询、工具、过滤、模型、token、耗时和费用留在仓库外并以其 hash 绑定，缺失候选不得补生成。
 
-三臂分析分别冻结三份 bundle，并对需要外部评审的两臂运行原 `ideabench-judge` 和 `ideabench-semantic`。`edara-bench ideabench-idea-report-v2` 生成逐对结果；涉及 E-DARA 的正式均值只存在于 exact source revision cohort，不得把不同源码版本合成单一系统均值。两套外部臂的 source commit、adapter、模型和 retrieval mode 同样不得混合。默认 judge 仍是 GPT-4o；显式 `GLM-5.3-flash` 只标记 provisional substitute。
+三臂分析分别冻结三份 bundle，并对需要外部评审的两臂运行原 `ideabench-judge` 和 `ideabench-semantic`。`edara-bench ideabench-idea-report-v2` 生成逐对结果；外部臂的三个输入必须成组提供，但可只提供其中一个臂先生成正式子集报告，`arms_included` 与 `pairings` 不得暗示尚未完成的臂。涉及 E-DARA 的正式均值只存在于 exact source revision cohort，不得把不同源码版本合成单一系统均值。两套外部臂的 source commit、adapter、模型和 retrieval mode 同样不得混合。默认 judge 仍是 GPT-4o；显式 `GLM-5.3-flash` 只标记 provisional substitute。
 
 `edara-bench ideabench-export-maturity --batch FROZEN --root RUNS --output EXPORTS --stage proposal|plan` 从现有 E-DARA 数据库只读导出成熟度敏感性。Proposal 使用最终 Proposal `idea` 与父 Idea `prediction` 的确定性拼接；Plan 使用最终 Plan `hypothesis`。导出后可分别 freeze、judge、semantic 并与同一外部 Idea candidates 生成独立 v2 报告。敏感性表只用于判断终态 Idea 是否被早期表述低估，不能替换主表、best-of 或进入 SOTA 声明。
 

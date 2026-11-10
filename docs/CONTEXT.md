@@ -16,7 +16,9 @@
 
 新调用改为只让模型返回稳定短引用 `p1..pn` / `e1..en`，程序按当前 packet 精确还原内部 ID；source observation、inference 和 missing evidence 仍写入 reason 和 limitations。live 证据评估及修复另用有界 profile；历史响应和未知调用不被删除或重放。相关离线测试已通过，真实重跑仍未开始。
 
-随后使用有界 profile 的真实探针已通过证据评估和短引用修复，但暴露了 portfolio 路由门缺失：第一个 lineage 的 active Idea 被允许提前生成 Method。探针已停止；Offer 和最终 binding 现在都要求 `selection_ready` receipt winner。新增 winner 失效、superseding receipt、禁止直接改选 sibling、下游 reopen 预算和二次失效停机测试后，portfolio 定向测试为 18 项通过。当前没有继续付费重跑。
+随后使用有界 profile 的真实探针已通过证据评估和短引用修复，但暴露了 portfolio 路由门缺失：第一个 lineage 的 active Idea 被允许提前生成 Method。探针已停止；Offer 和最终 binding 现在都要求 `selection_ready` receipt winner。新增 winner 失效、superseding receipt、禁止直接改选 sibling、下游 reopen 预算和二次失效停机测试后，portfolio 定向测试为 19 项通过。当前没有继续付费重跑。
+
+r3 使用新源码和 `$7` 硬上限复验后，首个 Idea 经一次 Review-driven 修复成为 eligible，但进一步的 Offer 投影显示 `author_artifact` 同时被 `qualified_route_progress_available`、repair limit 和 qualified-reopen 条件阻止。单路 progress guard 在 portfolio 中错误地把“已有合格前沿”解释为“不能创建新方向”，导致第二、第三 lineage 无法出现；系统只能继续 inspect/admit evidence。r3 在 24 步后由操作者停止，结算 `$0.971372`、占款零、unknown 零；没有 Method 或 portfolio receipt。该 run 只作为诊断证据保留，修复后需新 r4 身份。
 
 ## 2026-11-05：通用目标传播与早期错误修复（X151）
 

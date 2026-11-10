@@ -223,6 +223,68 @@ def test_portfolio_is_ready_only_after_three_independent_reviewed_directions(res
     assert set(decision.parameters["candidate_version_ids"]) == set(review[0].parent_versions)
 
 
+def test_eligible_first_direction_cannot_block_a_new_portfolio_candidate(research, monkeypatch):
+    db, service, contract = research
+    science = PolicyScienceService(db.conn)
+    science.initialize()
+    science.ensure_mandate(
+        contract["version_id"],
+        idea_portfolio=IdeaPortfolioConfig.model_validate(CONFIG),
+    )
+    version = service.create_version(
+        idea_request(
+            contract,
+            artifact="idea-first-direction",
+            key="first-direction",
+            payload={
+                "title": "First eligible direction",
+                "gap_id": "g",
+                "operator": "measurement",
+                "mechanism": "Mechanism one changes the declared comparison.",
+                "prediction": "Prediction one changes the observable contrast.",
+                "falsifier": "Falsifier one leaves the contrast unchanged.",
+                "evidence_ids": ["e1", "e2"],
+                "mechanism_ids": [],
+                "rq_ids": ["rq-1"],
+            },
+        )
+    )
+    assert approve(db, service, version, key="first-direction-review")[
+        "qualification"
+    ] == "eligible"
+    science.sync_families()
+    view = snapshot(
+        db.conn,
+        protocol="research/offers-v2",
+        budget_microusd=1000,
+    )
+    assert view["idea_portfolio"]["initial_candidate_count"] == 1
+    assert view["idea_portfolio"]["coverage_missing"] is True
+
+    from edara.framework.policy import reopening
+    from edara.framework.policy.action_contract import binding_errors
+
+    monkeypatch.setattr(reopening, "advancing", lambda view: True)
+    errors = binding_errors(
+        "author_artifact",
+        "idea",
+        "create",
+        None,
+        (),
+        view,
+    )
+    assert "qualified_route_progress_available" not in errors
+    offers = offers_from_view(view)
+    new_candidates = [
+        item for item in offers
+        if item.action == "author_artifact"
+        and item.artifact_kind == "idea"
+        and item.operation == "create"
+    ]
+    assert len(new_candidates) == 1
+    assert new_candidates[0].enabled is True
+
+
 def test_one_portfolio_review_freezes_receipt_and_controls_selection(research):
     db, service, contract, science, mandate, candidates, dispatcher = _configured(research)
     candidate_ids = [

@@ -12,6 +12,7 @@
 - 新增显式 `idea-portfolio/v1`：三个独立 Idea 方向、每 lineage 一次修复、一次独立 `review_portfolio` 和确定性 `idea-portfolio-receipt/v1`。
 - `select_candidate` 在 portfolio 模式只接受 receipt winner；新颖性不足显式标记 `novelty_limited`，不会伪造 Review 通过或自动重发 reviewer 失败。
 - 选中 winner 被下游 Review 精确路由到 Idea 时，允许一次自动回溯：修订并重审 Idea，旧 receipt 失效，再生成带失效依据的 superseding receipt；不能直接改选 sibling，第二次失效进入用户决策。
+- r3 真实探针证明首条 eligible Idea 会被单路 progress guard 错当成“禁止新候选”；portfolio 模式现允许继续建立不同 lineage/operator，其他容量、Review 和 receipt Gate 不变。
 - 新增 `idea-portfolio-report` 只读复算 `Trusted Yield@3`；旧单路 Policy、KDD/Proposal/Plan 报告和费用/unknown 行为保持兼容。
 - 定向测试覆盖方向、repair、hard fail、stale、reviewer 失败、winner 选择和 fake 端到端 Plan。
 

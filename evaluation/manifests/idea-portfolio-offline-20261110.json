@@ -18,8 +18,8 @@
     "scope": "Idea portfolio, Policy Offer/action, Review, Plan tree/repair, IdeaBench and adjacent regression"
   },
   "feature_specific": {
-    "tests": 18,
-    "passed": 18,
+    "tests": 19,
+    "passed": 19,
     "failed": 0,
     "coverage": [
       "three distinct Idea directions and operators",
@@ -32,6 +32,7 @@
       "downstream reopen after a prior local repair without reopening the repair budget",
       "second winner invalidation stops for user decision",
       "previous winner failure is excluded from the anonymous reviewer packet",
+      "an eligible first direction cannot block new portfolio candidates",
       "order-independent candidate set binding",
       "topic-contract and candidate Review state invalidation",
       "reviewer failure without automatic resend",
@@ -45,11 +46,29 @@
     "failed": 0,
     "duration_seconds": 5.86,
     "test_file_total": {
-      "tests": 18,
-      "passed": 18,
+      "tests": 19,
+      "passed": 19,
       "failed": 0
     },
     "scope": "Selected-winner invalidation, superseding receipt lineage, bounded reselection, downstream reopen budget and anonymous-packet non-leakage"
+  },
+  "r3_live_diagnostic": {
+    "case_id": "ib-f86a56859279460a3c012c51",
+    "source_revision": "d0892cad725047cac71055112913215b6c51dba6",
+    "status": "deterministic_engineering_block",
+    "policy_steps": 24,
+    "settled_microusd": 971372,
+    "held_microusd": 0,
+    "unknown_settlements": 0,
+    "idea_versions": 2,
+    "idea_lineages": 1,
+    "method_versions": 0,
+    "portfolio_receipts": 0,
+    "finding": "qualified_route_progress_available blocked creation of a new independent Idea after the first repaired lineage became eligible.",
+    "stop_method": "operator_interrupt_after_deterministic_failure",
+    "replay_or_resume": false,
+    "terminal_workspace": "staging/idea-portfolio-probe-ib-f86-20261110-r3",
+    "closeout_manifest": "staging/idea-portfolio-probe-ib-f86-20261110-r3/closeout-audit.json"
   },
   "benchmark_startup_regression": {
     "tests": 48,

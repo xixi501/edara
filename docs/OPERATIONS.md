@@ -6,6 +6,8 @@
 
 Policy 菜单只在三个方向已创建、各自 Review 已终止、待修复方向已用完一次修复且至少两个候选 eligible 时显示 `review_portfolio`。三方向 operator 必须不同；达到三个 direction 后不能创建第四个，也不能用 fork 伪装新方向。当前方向的修订保留原 artifact lineage。正式 portfolio review 成功后，只有 receipt winner 才暴露 `select_candidate`；选择动作必须复用该 receipt 的原 observation 和候选 head。若没有可信候选或 receipt 已因候选修订 stale，选择必须失败并保留候选、Review、失败和费用。
 
+第一个候选即使已经 eligible，也不能触发单路模式下的“已有合格前沿，禁止新 Idea”限制。portfolio 在达到三方向前应继续创建不同 lineage/operator 的候选；这里的放开只取消错误的前沿短路，不放宽候选容量、科学 Review 或最终 receipt winner 选择。
+
 `edara-bench idea-portfolio-report --workspace WORKSPACE [--portfolio-id ID] --output PATH` 只读复算 receipt，输出 `idea-portfolio-report/v1`、候选逐项分数、方向组、`Trusted Yield@3`、winner、成本与 recomputation checks；不调用模型、不改变运行。Portfolio reviewer 失败或 unknown 不自动重试；先用现有人工技术恢复入口检查原调用。
 
 选中后先按既有 `plan-repair-routing/v1` 分流：工程失败走技术恢复，Method／Proposal／Plan 自身可修的问题只改自身，缺证据先有界补证；只有独立 Review 明确把阻塞责任路由到 winner 时才上溯 Idea。上溯只能通过原 Review 的精确 `reopen_basis` 修订 winner；修订稿必须重新通过 Idea Review，旧 receipt 随即 stale。系统随后用当前三个候选重新执行一次 `review_portfolio`，新 receipt 记录其取代的旧 receipt 与失效依据。任何 sibling 都必须在新 receipt 中重新成为确定性 winner，不能直接沿用旧选择。第二次 winner 失效时 `review_ready=false`、`reselect_exhausted=true`，Policy 应调用 `request_user_input` 或走已有受限结束路径；不能重复自动重选。

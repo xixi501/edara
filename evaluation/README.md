@@ -6,7 +6,9 @@
 
 首次真实探针暴露 GLM `output_correction` 在 `131072` 输出上限下等待 30 分钟后 `ReadTimeout`，原操作被保留为 `outcome_unknown`，占款约 `$0.173535`，没有任何自动重发。后续 live 证据评估和字段修复应使用有界 profile；该运行不是 portfolio 质量结果，也不能用于新旧新颖性比较。证据摘要见 [X159 manifest](manifests/evidence-assessment-alias-20261110.json)。
 
-有界 profile 的第二次真实探针通过短引用路径后，暴露了一个独立的 portfolio 推进门缺失：系统在只有一个 Idea lineage 时就开始 Method。探针已在 Method v2 后停止，已结算约 `$0.802387`、占款为零；没有生成 portfolio receipt，也没有进入第二/第三个方向。Offer 与最终 binding 已增加 `selection_ready` receipt winner 门；后续又补齐选中 winner 被下游 Review 推翻时的 superseding receipt、旧选择失效、禁止直接改选 sibling、下游 reopen 预算和二次失效停机。`tests/framework/test_idea_portfolio.py` 18 项通过，仍不是有效 portfolio 真实结果。
+有界 profile 的第二次真实探针通过短引用路径后，暴露了一个独立的 portfolio 推进门缺失：系统在只有一个 Idea lineage 时就开始 Method。探针已在 Method v2 后停止，已结算约 `$0.802387`、占款为零；没有生成 portfolio receipt，也没有进入第二/第三个方向。Offer 与最终 binding 已增加 `selection_ready` receipt winner 门；后续又补齐选中 winner 被下游 Review 推翻时的 superseding receipt、旧选择失效、禁止直接改选 sibling、下游 reopen 预算和二次失效停机。`tests/framework/test_idea_portfolio.py` 19 项通过，仍不是有效 portfolio 真实结果。
+
+r3 新身份真实复验又在三方向扩展前发现：首个 Idea 修复并 eligible 后，单路 `qualified_route_progress_available` 保护仍会阻止创建新的独立 Idea，系统只能在证据读取之间循环，无法达到三个 direction。r3 在 24 步后停止，结算 `$0.971372`、占款和 unknown 均为零，只有 1 个 lineage、2 个 Idea 版本、0 个 Method、0 个 receipt。该 run 只作为真实工程失败证据；portfolio 定向测试现为 19 项通过，并需新 r4 身份复验。
 
 ## X158：可信约束 Idea Portfolio 与 Grounded Yield
 

@@ -8,7 +8,8 @@
     "short_refs": "Models receive p1..pn and e1..en aliases; the program restores exact frozen IDs.",
     "strict_schema": "Unknown, duplicate, foreign, truncated, or extra assessment fields remain rejected.",
     "transport_boundary": "A live evidence assessment and its correction should use a bounded profile; a dispatched timeout remains outcome_unknown and is not replayed.",
-    "portfolio_gate": "With idea-portfolio/v1 active, Method authoring requires a selection_ready portfolio receipt and the selected winner; active-path status alone is insufficient."
+    "portfolio_gate": "With idea-portfolio/v1 active, Method authoring requires a selection_ready portfolio receipt and the selected winner; active-path status alone is insufficient.",
+    "portfolio_expansion": "An eligible existing Idea direction cannot trigger the single-route progress guard against creating the remaining independent Idea directions."
   },
   "tests": {
     "alias_schema": {
@@ -24,7 +25,7 @@
     },
     "portfolio_gate": {
       "command": "PYTHONPATH=src python tools/test_runner.py run -- tests/framework/test_idea_portfolio.py -q",
-      "passed": 18,
+      "passed": 19,
       "failed": 0
     }
   },
@@ -33,7 +34,8 @@
     "full IDs are restored only by the current packet mapping",
     "legacy exact full-ID fixtures normalize without weakening extra-field rejection",
     "the observed live timeout remains an unknown operation and is not retried",
-    "the live probe cannot advance from one active Idea lineage to Method before portfolio selection"
+    "the live probe cannot advance from one active Idea lineage to Method before portfolio selection",
+    "an eligible first Idea does not block creation of a new portfolio candidate"
   ],
   "live_probe": {
     "case_id": "ib-f86a56859279460a3c012c51",

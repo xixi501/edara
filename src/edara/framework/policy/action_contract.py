@@ -698,7 +698,7 @@ def binding_errors(action, kind, operation, target, parents, view):
         if (version and view.get('qualified_reopen_protocol') == RESEARCH_PROTOCOL
                 and version.get('eligibility', {}).get('qualification') == 'eligible' and operation != 'reopen'):
             errors.append('qualified_plan_requires_new_basis' if version['kind'] == 'experiment_plan' else 'qualified_research_requires_new_basis')
-        if kind == 'idea' and not target and advancing(view):
+        if kind == 'idea' and not target and advancing(view) and not portfolio:
             errors.append('qualified_route_progress_available')
         if kind not in DESIGN and not (plan_scope and kind == 'experiment_plan'):
             errors.append('artifact_kind_outside_design_protocol')

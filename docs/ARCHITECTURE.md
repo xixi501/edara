@@ -4,6 +4,8 @@
 
 `idea-portfolio/v1` 是显式 opt-in 的 Idea 级搜索协议。mandate 必须同时绑定三个候选位、每 lineage 最多一次常规科学修复、最多一次选中 winner 后的自动重选链、唯一 `review_portfolio` 权限和 `bottleneck-then-novelty/v1` 选择规则；未配置该协议的 run 不暴露该动作。三个初始候选必须是不同 artifact lineage、不同 operator；同 artifact 修订只替换原 lineage，第一版不允许第四个方向补位。作者 output schema 直接限制当前可用 operator，Policy 不能靠重命名绕过方向约束。
 
+portfolio 模式下，已有一条 eligible 路线不得关闭新的独立 Idea 创建。单路运行的 `qualified_route_progress_available` 防止系统在已有合格前沿时重复造候选；portfolio 的方向覆盖义务与它冲突，因此该检查只对非 portfolio run 生效。候选容量、方向 operator、repair limit 和 `review_portfolio` receipt 仍是独立 Gate。
+
 候选先各自走既有 `stage-rubrics/v7` Idea Review。可修复候选在每个 lineage 内最多修订一次；最终候选集冻结后，系统只调用一次独立 `review_portfolio`。该 reviewer 仅收到系统投影的匿名候选、已准入证据、公开 nearest-work 材料和 Review 摘要，输出带精确引用的四个 novelty 子项、四个 actionability 子项、hard fail 和完整 pairwise relation；不得返回 winner、promotion、分数加权或候选修订。
 
 `idea-portfolio-receipt/v1` 固化候选 hash、匿名映射、packet/response hash、独立 reviewer profile、调用回执、费用、方向组、frontier、`Trusted Yield@3` 和 winner。`novelty_bottleneck` 与 `actionability_bottleneck` 取各自子项最小值；frontier 目标使用 `min(novelty, actionability)`、novelty、information gain、已记录候选成本和稳定 hash。没有候选通过既有 Review 且无已支撑 hard fail 时不得选择；新颖性低于目标时仍可选 frontier 最优者，但必须标记 `novelty_limited`。`select_candidate` 必须携带当前 receipt，且目标只能是确定性 winner。reviewer 失败、unknown、格式错误或预算中止不产生 receipt，也不会被自动重发。

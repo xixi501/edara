@@ -40,6 +40,7 @@ CONFIG = {
     "protocol": "idea-portfolio/v1",
     "direction_target": 3,
     "repair_limit_per_lineage": 1,
+    "winner_reselection_limit": 1,
     "novelty_floor": 3,
     "actionability_floor": 3,
     "selection_rule": "bottleneck-then-novelty/v1",
@@ -138,7 +139,15 @@ def _review_decision(contract, mandate, candidate_ids):
     )
 
 
-def _select_decision(contract, mandate, winner, candidate_ids, portfolio_id):
+def _select_decision(
+    contract,
+    mandate,
+    winner,
+    candidate_ids,
+    portfolio_id,
+    *,
+    expected_selection_revision=0,
+):
     return PolicyDecision(
         action="select_candidate",
         mandate_version=mandate["mandate_version"],
@@ -146,7 +155,7 @@ def _select_decision(contract, mandate, winner, candidate_ids, portfolio_id):
         contract_version=contract["version_id"],
         target_version=winner,
         expected_head=winner,
-        expected_selection_revision=0,
+        expected_selection_revision=expected_selection_revision,
         reason="Select the deterministic trusted-frontier winner",
         proposed_change="Select the reviewed frontier winner",
         expected_information_or_resolution="Continue the strongest trusted direction",
@@ -182,6 +191,15 @@ def test_portfolio_is_ready_only_after_three_independent_reviewed_directions(res
     assert status["review_ready"] is True
     view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
     offers = offers_from_view(view)
+    assert not [
+        item for item in offers
+        if item.enabled and item.action == "author_artifact" and item.artifact_kind == "method"
+    ]
+    from edara.framework.policy.action_contract import binding_errors
+    assert "idea_portfolio_selection_required" in binding_errors(
+        "author_artifact", "method", "create", None,
+        (candidates[0]["version_id"],), view,
+    )
     review = [item for item in offers if item.action == "review_portfolio"]
     assert len(review) == 1 and review[0].enabled
     assert set(review[0].parent_versions) == {item["version_id"] for item in candidates}
@@ -359,6 +377,285 @@ def test_stale_portfolio_cannot_authorize_selection(research):
         "candidate_ineligible",
         "invalid_comparison",
     }
+
+
+def test_invalidated_winner_requires_a_superseding_receipt_and_new_selection(research):
+    db, service, contract, _, mandate, _, dispatcher = _configured(research)
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    first_candidates = [item["version_id"] for item in status["candidates"]]
+    first = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, first_candidates),
+        key="invalidation-review-first",
+    )
+    first_receipt = first["receipt"]
+    _dispatch(
+        db,
+        dispatcher,
+        _select_decision(
+            contract,
+            mandate,
+            first_receipt["winner_version_id"],
+            first_candidates,
+            first_receipt["portfolio_id"],
+        ),
+        key="invalidation-select-first",
+    )
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    assert status["selected_portfolio_valid"] is True
+    assert status["winner_reopen_available"] is True
+
+    old_winner = service.get_version(first_receipt["winner_version_id"])
+    revised = service.create_version(
+        idea_request(
+            contract,
+            artifact=old_winner["artifact_id"],
+            head=old_winner["version_id"],
+            key="invalidation-winner-revision",
+            payload={
+                **old_winner["payload"],
+                "mechanism": "A downstream contradiction changes the causal mechanism.",
+            },
+        )
+    )
+    assert approve(
+        db,
+        service,
+        revised,
+        key="invalidation-winner-review",
+    )["qualification"] == "eligible"
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    second_candidates = [item["version_id"] for item in status["candidates"]]
+    assert status["invalidated_portfolio_id"] == first_receipt["portfolio_id"]
+    assert status["invalidated_winner_version_id"] == old_winner["version_id"]
+    assert status["selected_portfolio_valid"] is False
+    assert status["reselect_required"] is True
+    assert status["reselect_exhausted"] is False
+    assert status["review_ready"] is True
+    assert next(
+        item for item in status["candidates"]
+        if item["version_id"] == revised["version_id"]
+    )["portfolio_state"] == "invalidated_winner_lineage"
+
+    second = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, second_candidates),
+        key="invalidation-review-second",
+    )
+    second_receipt = second["receipt"]
+    assert second_receipt["supersedes_portfolio_id"] == first_receipt["portfolio_id"]
+    assert second_receipt["invalidated_winner_version_id"] == old_winner["version_id"]
+    assert second_receipt["invalidation_ref"].startswith(
+        "idea-portfolio-invalidation-"
+    )
+    assert second_receipt["reselect_generation"] == 1
+    assert dispatcher.portfolio_reviewer.requests[-1].get("portfolio_lineage") is None
+    assert "supersedes_portfolio_id" not in dispatcher.portfolio_reviewer.requests[-1]
+    report = build_report(db.path.parent, second_receipt["portfolio_id"])
+    assert report["portfolio"]["supersedes_portfolio_id"] == first_receipt["portfolio_id"]
+    assert report["portfolio"]["reselect_generation"] == 1
+
+    with pytest.raises(FrameworkError) as error:
+        require_current(db.conn, service, first_receipt["portfolio_id"])
+    assert error.value.code == "idea_portfolio_stale"
+    _dispatch(
+        db,
+        dispatcher,
+        _select_decision(
+            contract,
+            mandate,
+            second_receipt["winner_version_id"],
+            second_candidates,
+            second_receipt["portfolio_id"],
+            expected_selection_revision=1,
+        ),
+        key="invalidation-select-second",
+    )
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    assert status["selected_portfolio_id"] == second_receipt["portfolio_id"]
+    assert status["selected_portfolio_valid"] is True
+    assert status["winner_reopen_available"] is False
+
+
+def test_second_winner_invalidation_requests_user_instead_of_reopening_again(research):
+    db, service, contract, _, mandate, _, dispatcher = _configured(research)
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    first_candidates = [item["version_id"] for item in status["candidates"]]
+    first = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, first_candidates),
+        key="bounded-review-first",
+    )
+    _dispatch(
+        db,
+        dispatcher,
+        _select_decision(
+            contract,
+            mandate,
+            first["receipt"]["winner_version_id"],
+            first_candidates,
+            first["receipt"]["portfolio_id"],
+        ),
+        key="bounded-select-first",
+    )
+    old_winner = service.get_version(first["receipt"]["winner_version_id"])
+    revised = service.create_version(
+        idea_request(
+            contract,
+            artifact=old_winner["artifact_id"],
+            head=old_winner["version_id"],
+            key="bounded-winner-revision-first",
+            payload={**old_winner["payload"], "prediction": "The first downstream result disagrees."},
+        )
+    )
+    approve(db, service, revised, key="bounded-winner-review-first")
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    second_candidates = [item["version_id"] for item in status["candidates"]]
+    second = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, second_candidates),
+        key="bounded-review-second",
+    )
+    _dispatch(
+        db,
+        dispatcher,
+        _select_decision(
+            contract,
+            mandate,
+            second["receipt"]["winner_version_id"],
+            second_candidates,
+            second["receipt"]["portfolio_id"],
+            expected_selection_revision=1,
+        ),
+        key="bounded-select-second",
+    )
+    second_winner = service.get_version(second["receipt"]["winner_version_id"])
+    second_revision = service.create_version(
+        idea_request(
+            contract,
+            artifact=second_winner["artifact_id"],
+            head=second_winner["version_id"],
+            key="bounded-winner-revision-second",
+            payload={
+                **second_winner["payload"],
+                "falsifier": "A second downstream result invalidates the selected direction.",
+            },
+        )
+    )
+    approve(db, service, second_revision, key="bounded-winner-review-second")
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    assert status["selected_portfolio_valid"] is False
+    assert status["reselect_exhausted"] is True
+    assert status["review_ready"] is False
+    assert status["selection_ready"] is False
+    view = snapshot(
+        db.conn,
+        protocol="research/offers-v2",
+        budget_microusd=1000,
+    )
+    assert not [
+        item for item in offers_from_view(view)
+        if item.action == "review_portfolio" and item.enabled
+    ]
+    from edara.framework.policy.action_contract import binding_errors
+    assert "idea_portfolio_reselection_limit" in binding_errors(
+        "review_portfolio",
+        None,
+        "review",
+        None,
+        tuple(item["version_id"] for item in status["candidates"]),
+        view,
+    )
+
+
+def test_selected_winner_can_use_one_downstream_reopen_after_its_local_repair(research):
+    db, service, contract, _, mandate, candidates, dispatcher = _configured(research)
+    for index, candidate in enumerate(candidates):
+        revised = service.create_version(
+            idea_request(
+                contract,
+                artifact=candidate["artifact_id"],
+                head=candidate["version_id"],
+                key=f"repaired-before-portfolio-{index}",
+                payload={
+                    **candidate["payload"],
+                    "mechanism": candidate["payload"]["mechanism"] + " Repaired once.",
+                },
+            )
+        )
+        approve(
+            db,
+            service,
+            revised,
+            key=f"repaired-before-portfolio-review-{index}",
+        )
+    status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
+    )
+    assert all(item["repairs_used"] == 1 for item in status["candidates"])
+    assert status["review_ready"] is True
+    candidate_ids = [item["version_id"] for item in status["candidates"]]
+    reviewed = _dispatch(
+        db,
+        dispatcher,
+        _review_decision(contract, mandate, candidate_ids),
+        key="repaired-portfolio-review",
+    )
+    _dispatch(
+        db,
+        dispatcher,
+        _select_decision(
+            contract,
+            mandate,
+            reviewed["receipt"]["winner_version_id"],
+            candidate_ids,
+            reviewed["receipt"]["portfolio_id"],
+        ),
+        key="repaired-portfolio-select",
+    )
+    view = snapshot(
+        db.conn,
+        protocol="research/offers-v2",
+        budget_microusd=1000,
+    )
+    from edara.framework.policy.action_contract import binding_errors
+
+    reopen_errors = binding_errors(
+        "author_artifact",
+        "idea",
+        "reopen",
+        reviewed["receipt"]["winner_version_id"],
+        (),
+        view,
+    )
+    assert "idea_portfolio_repair_limit" not in reopen_errors
+    revise_errors = binding_errors(
+        "author_artifact",
+        "idea",
+        "revise",
+        reviewed["receipt"]["winner_version_id"],
+        (),
+        view,
+    )
+    assert "idea_portfolio_repair_limit" in revise_errors
 
 
 def test_supported_hard_fail_and_duplicate_group_are_applied_by_receipt(research):

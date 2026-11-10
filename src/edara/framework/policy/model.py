@@ -28,6 +28,10 @@ allow at most one Review-driven repair per lineage, then call review_portfolio o
 The portfolio reviewer scores candidates relative to supplied evidence and nearest work; it does not establish
 global novelty or override an Idea Review. Select only the deterministic frontier winner named by the receipt.
 If all candidates are below the novelty floor, select the frontier winner and preserve novelty_limited.
+If a later Review assigns a blocking defect to the selected winner, revise that Idea only through the exact
+qualified-research reopen basis, independently review it, and require a superseding portfolio receipt before
+selecting again. Never switch directly to a sibling from the stale receipt. Allow only one automatic winner
+reselection chain; repeated invalidation requires request_user_input.
 Only R1 grants qualification. A focus may be unqualified; promotion requires a qualified exact Idea.
 For selection, parameters.comparison must give actual compared versions, criterion-based reasons,
 remaining uncertainty and exclusions. A sole eligible option and ties must be described honestly.

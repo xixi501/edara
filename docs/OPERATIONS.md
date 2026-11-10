@@ -2,11 +2,21 @@
 
 ## Idea Portfolio 的显式配置与只读报告（X158）
 
-新研究轮次只有在 bootstrap 时显式提供 `idea_portfolio`（CLI 为 `--idea-portfolio-config`）才启用 `idea-portfolio/v1`。配置固定 `direction_target=3`、`repair_limit_per_lineage=1`、默认 `novelty_floor=3` 和 `actionability_floor=3`；启用后 candidate target/max 均为 3，未配置的旧轮次不自动采用。live run 的 Policy 执行配置必须同时提供独立的 `portfolio_review_model_config`；缺失或与 Idea author 同模型族时在派发前失败，不回退到其他模型。
+新研究轮次只有在 bootstrap 时显式提供 `idea_portfolio`（CLI 为 `--idea-portfolio-config`）才启用 `idea-portfolio/v1`。配置固定 `direction_target=3`、`repair_limit_per_lineage=1`、`winner_reselection_limit=1`、默认 `novelty_floor=3` 和 `actionability_floor=3`；启用后 candidate target/max 均为 3，未配置的旧轮次不自动采用。live run 的 Policy 执行配置必须同时提供独立的 `portfolio_review_model_config`；缺失或与 Idea author 同模型族时在派发前失败，不回退到其他模型。
 
 Policy 菜单只在三个方向已创建、各自 Review 已终止、待修复方向已用完一次修复且至少两个候选 eligible 时显示 `review_portfolio`。三方向 operator 必须不同；达到三个 direction 后不能创建第四个，也不能用 fork 伪装新方向。当前方向的修订保留原 artifact lineage。正式 portfolio review 成功后，只有 receipt winner 才暴露 `select_candidate`；选择动作必须复用该 receipt 的原 observation 和候选 head。若没有可信候选或 receipt 已因候选修订 stale，选择必须失败并保留候选、Review、失败和费用。
 
 `edara-bench idea-portfolio-report --workspace WORKSPACE [--portfolio-id ID] --output PATH` 只读复算 receipt，输出 `idea-portfolio-report/v1`、候选逐项分数、方向组、`Trusted Yield@3`、winner、成本与 recomputation checks；不调用模型、不改变运行。Portfolio reviewer 失败或 unknown 不自动重试；先用现有人工技术恢复入口检查原调用。
+
+选中后先按既有 `plan-repair-routing/v1` 分流：工程失败走技术恢复，Method／Proposal／Plan 自身可修的问题只改自身，缺证据先有界补证；只有独立 Review 明确把阻塞责任路由到 winner 时才上溯 Idea。上溯只能通过原 Review 的精确 `reopen_basis` 修订 winner；修订稿必须重新通过 Idea Review，旧 receipt 随即 stale。系统随后用当前三个候选重新执行一次 `review_portfolio`，新 receipt 记录其取代的旧 receipt 与失效依据。任何 sibling 都必须在新 receipt 中重新成为确定性 winner，不能直接沿用旧选择。第二次 winner 失效时 `review_ready=false`、`reselect_exhausted=true`，Policy 应调用 `request_user_input` 或走已有受限结束路径；不能重复自动重选。
+
+## 证据评估短引用与传输上限（X159）
+
+新的 live `policy_evidence_assessment` 必须使用当前 packet 的 `p1..pn` / `e1..en` 短引用。模型输出只允许 `EvidenceAssessmentWire` 的五个字段；source observation、inference 和 missing evidence 的解释写入 `reason`，限制写入 `limitations`。系统只按同一 packet 的精确映射还原完整 ID，不能接受近似 ID、重复问题、未知证据或额外字段。
+
+证据评估和其字段纠错应使用独立的 GLM profile，`max_output_tokens` 建议不超过 `32768`，传输等待不得超过结构化输出的实际需要；不要复用 `131072` 上限的通用配置。该限制只改变容量和传输，不改变模型、提示、rubric、科学接受、预算或 unknown 处理。若已发送请求得到 `ReadTimeout`，仍记为 `outcome_unknown`，不自动重发；需要保留原 run 并以新冻结身份重跑。
+
+启用 `idea-portfolio/v1` 时，未形成 `selection_ready` receipt 前不得创建 Method。Offer 菜单不显示该动作，最终 `author_artifact` 校验再次要求父 Idea 是当前 receipt winner 且已 selection；只处于 active path 不等于可以推进。
 
 ## 已授权模型恢复与批次调度（X125/X154）
 

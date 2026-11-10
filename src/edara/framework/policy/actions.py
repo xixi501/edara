@@ -30,10 +30,12 @@ ACTIONS = set(AVAILABLE_ACTIONS)
 
 
 ASSESS_SYSTEM = """Assess only the supplied evidence against the specified research problems.
-Return {"assessments":[{"problem_id":"...","verdict":"supports|contradicts|mixed|insufficient",
-"evidence_refs":[],"reason":"...","limitations":[]}]}.
-Cover every supplied problem exactly once and cite only supplied evidence IDs. Distinguish source observations
-from inference and missing evidence. This assessment neither grants stage qualification nor closes a problem."""
+Return exactly {"assessments":[{"problem_ref":"p1","verdict":"supports|contradicts|mixed|insufficient",
+"evidence_refs":["e1"],"reason":"...","limitations":[]}]}.
+Use the short problem_ref and evidence_ref aliases supplied in the packet; never copy or invent long internal IDs.
+Place the distinction between source observations, inference and missing evidence in reason and limitations.
+Do not add any other fields. Cover every supplied problem exactly once and cite only supplied evidence aliases.
+This assessment neither grants stage qualification nor closes a problem."""
 
 
 class EvidenceAssessmentItem(Contract):
@@ -46,6 +48,76 @@ class EvidenceAssessmentItem(Contract):
 
 class EvidenceAssessment(Contract):
     assessments: tuple[EvidenceAssessmentItem, ...]
+
+
+class EvidenceAssessmentWireItem(Contract):
+    problem_ref: str
+    verdict: str
+    evidence_refs: tuple[str, ...] = ()
+    reason: str = Field(min_length=3)
+    limitations: tuple[str, ...] = ()
+
+
+class EvidenceAssessmentWire(Contract):
+    assessments: tuple[EvidenceAssessmentWireItem, ...]
+
+
+def _assessment_aliases(packet: dict) -> tuple[dict[str, str], dict[str, str]]:
+    problems = packet.get("problems") or []
+    evidence = packet.get("evidence") or []
+    if not problems:
+        problems = [
+            {"problem_id": identity}
+            for identity in (packet.get("task") or {}).get("problem_ids", [])
+        ]
+    problem_refs = {
+        f"p{index}": item["problem_id"]
+        for index, item in enumerate(problems, 1)
+    }
+    evidence_refs = {
+        f"e{index}": item["evidence_id"]
+        for index, item in enumerate(evidence, 1)
+    }
+    return problem_refs, evidence_refs
+
+
+def _assessment_wire_packet(packet: dict, problem_refs: dict[str, str], evidence_refs: dict[str, str]) -> dict:
+    """Project long internal identities to stable short aliases for model output."""
+    value = json.loads(json.dumps(packet, ensure_ascii=False))
+    for index, item in enumerate(value.get("problems") or [], 1):
+        item["problem_ref"] = f"p{index}"
+        item.pop("problem_id", None)
+    for index, item in enumerate(value.get("evidence") or [], 1):
+        item["evidence_ref"] = f"e{index}"
+        item.pop("evidence_id", None)
+    task = value.get("task")
+    if isinstance(task, dict):
+        task.pop("problem_ids", None)
+        task["problem_refs"] = list(problem_refs)
+    return value
+
+
+def _normalize_assessment_aliases(raw, problem_refs: dict[str, str], evidence_refs: dict[str, str]):
+    """Accept historical full-ID fixtures while freezing short aliases for new calls."""
+    if not isinstance(raw, dict):
+        return raw
+    value = json.loads(json.dumps(raw, ensure_ascii=False))
+    reverse_problems = {identity: ref for ref, identity in problem_refs.items()}
+    reverse_evidence = {identity: ref for ref, identity in evidence_refs.items()}
+    assessments = value.get("assessments")
+    if not isinstance(assessments, list):
+        return value
+    for item in assessments:
+        if not isinstance(item, dict):
+            continue
+        problem_id = item.get("problem_id")
+        if "problem_ref" not in item and problem_id in reverse_problems:
+            item["problem_ref"] = reverse_problems[problem_id]
+            item.pop("problem_id", None)
+        refs = item.get("evidence_refs")
+        if isinstance(refs, list):
+            item["evidence_refs"] = [reverse_evidence.get(ref, ref) for ref in refs]
+    return value
 
 
 class ResearchActions:
@@ -726,12 +798,35 @@ class ResearchActions:
         if client is None or not decision.get("problem_ids"):
             raise FrameworkError("evidence_assessment_required", "Evidence assessment requires a configured assessor and explicit problems")
         packet = self._packet(decision)
-        raw = client.complete_json(ASSESS_SYSTEM, json.dumps(packet, ensure_ascii=False, sort_keys=True),
+        problem_refs, evidence_refs = _assessment_aliases(packet)
+        wire_packet = _assessment_wire_packet(packet, problem_refs, evidence_refs)
+        raw = client.complete_json(ASSESS_SYSTEM, json.dumps(wire_packet, ensure_ascii=False, sort_keys=True),
                                    job_id=job, kind="policy_evidence_assessment")
         try:
-            result = EvidenceAssessment.model_validate(raw)
+            draft = EvidenceAssessmentWire.model_validate(
+                _normalize_assessment_aliases(raw, problem_refs, evidence_refs))
         except ValueError as error:
             raise semantic_failure(self.db, client, error, "evidence-assessment/v1") from error
+        try:
+            result = EvidenceAssessment.model_validate({
+                "assessments": [
+                    {
+                        "problem_id": problem_refs[item.problem_ref],
+                        "verdict": item.verdict,
+                        "evidence_refs": [evidence_refs[ref] for ref in item.evidence_refs],
+                        "reason": item.reason,
+                        "limitations": item.limitations,
+                    }
+                    for item in draft.assessments
+                ]
+            })
+        except (KeyError, ValueError) as error:
+            raise semantic_failure(
+                self.db,
+                client,
+                FrameworkError("invalid_assessment", "Assessment contains an unknown short reference"),
+                "evidence-assessment/v1",
+            ) from error
         ids = [item.problem_id for item in result.assessments]
         visible = {item["evidence_id"] for item in packet["evidence"]}
         if len(ids) != len(set(ids)) or set(ids) != set(decision["problem_ids"]):
@@ -1322,7 +1417,7 @@ class ResearchActions:
         packet = self._portfolio_packet_for_job(decision, job)
         review_input = {
             key: value for key, value in packet.items()
-            if key != "candidate_mapping"
+            if key not in {"candidate_mapping", "portfolio_lineage"}
         }
         raw = client.complete_json(
             REVIEW_SYSTEM,

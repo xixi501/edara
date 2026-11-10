@@ -41648,7 +41648,7 @@
         "cross-stage"
       ],
       "problem": "Single-path Idea authoring can converge to safe, evidence-compatible directions without making the basis of novelty or the convergence choice explicit.",
-      "expected_behavior": "An explicitly enabled idea-portfolio/v1 run creates three distinct Idea lineages, permits one review-driven repair per lineage, performs one independent structured portfolio review, and permits selection only from the deterministic trusted frontier winner. Default single-path behavior, historical records and unknown semantics remain unchanged.",
+      "expected_behavior": "An explicitly enabled idea-portfolio/v1 run creates three distinct Idea lineages, permits one review-driven repair per lineage, performs one independent structured portfolio review, and permits selection only from the deterministic trusted frontier winner. A downstream Review may route a blocking defect to the selected winner, which requires an exact qualified-research reopen, a new Idea Review and a superseding portfolio receipt; no sibling can inherit the old receipt. One automatic winner-reselection chain is allowed, after which repeated invalidation requests a user decision. Default single-path behavior, historical records and unknown semantics remain unchanged.",
       "non_goals": [
         "No global novelty claim, SOTA claim, execution authorization, real paid run, RSI claim or replacement of the existing Idea Review rubric."
       ],
@@ -41710,6 +41710,7 @@
           "src/edara/framework/research/idea_portfolio.py",
           "src/edara/framework/policy/action_contract.py",
           "src/edara/framework/policy/actions.py",
+          "src/edara/framework/policy/model.py",
           "src/edara/framework/policy/offers.py",
           "src/edara/framework/policy/science_models.py",
           "src/edara/framework/bench/idea_portfolio_report.py",
@@ -41720,6 +41721,9 @@
         "fixed_tests": [
           "tests/framework/test_idea_portfolio.py::test_portfolio_is_ready_only_after_three_independent_reviewed_directions",
           "tests/framework/test_idea_portfolio.py::test_one_portfolio_review_freezes_receipt_and_controls_selection",
+          "tests/framework/test_idea_portfolio.py::test_invalidated_winner_requires_a_superseding_receipt_and_new_selection",
+          "tests/framework/test_idea_portfolio.py::test_second_winner_invalidation_requests_user_instead_of_reopening_again",
+          "tests/framework/test_idea_portfolio.py::test_selected_winner_can_use_one_downstream_reopen_after_its_local_repair",
           "tests/framework/test_idea_portfolio.py::test_selected_portfolio_direction_reaches_a_reviewed_plan_in_fake_pipeline"
         ],
         "historical_backtest": {
@@ -41759,6 +41763,120 @@
           "e59eefe0bedf1ea59aa987e92a7103114fce7f79",
           "b078b10f6b52a2209cc581a22aacf12fc195e994"
         ],
+        "preserve_evidence": true
+      }
+    },
+    {
+      "feature_id": "P333-X159",
+      "title": "Stable short references for evidence assessment",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Structured evidence assessment forced the model to reproduce long internal problem IDs and evidence IDs; a live response truncated one ID and added undeclared explanation fields, while the correction request inherited an excessive output ceiling.",
+      "expected_behavior": "New evidence-assessment calls receive stable p1..pn and e1..en aliases, the output schema permits only those aliases and declared fields, and the consumer restores exact full IDs using the current packet. Historical exact full-ID fixtures normalize without accepting unknown, duplicate, foreign, or extra content. Evidence assessment and correction use a bounded live profile; a dispatched timeout remains outcome_unknown. While idea-portfolio/v1 is active, no Method offer or author action is valid before a portfolio receipt selects its winner.",
+      "non_goals": [
+        "No rubric, model, prompt, scientific acceptance, budget, or unknown replay change; no historical response mutation."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Policy evidence assessment",
+        "Structured output correction",
+        "Output catalog"
+      ],
+      "dependencies": {
+        "feature_ids": [
+          "P333-X149",
+          "P333-X158"
+        ],
+        "components": [
+          "Existing Policy actions, output catalog, R2 operation journal and budget ledger"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/trusted-idea-frontier-20261110",
+        "commit": "7e764d1379f23c8278840adb4e75cd75569b30ae",
+        "dirty": true,
+        "dirty_patch_sha256": "84559c828b6c5864408ea96096a64b6d21dd1d54e73ebd7d38286a7e4fe0d474",
+        "input_bundle_sha256": "a21db88a1748944af772f2952bbb1c56b7abbfe9affdcf41aef4f06b71d328bc",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/actions.py",
+            "sha256": "f952fbfd33b03d22ef72fc52cedefddedd349c871a70bea59813127d44ab4df3"
+          },
+          {
+            "path": "src/edara/framework/execution/output_catalog.py",
+            "sha256": "7ebdc2b56b2366fd416ad5c6520f82f81b9f9a5ba884eb1d1eb472be51c318ff"
+          },
+          {
+            "path": "src/edara/framework/policy/offers.py",
+            "sha256": "1113eb55bf4895150dc3de70a2c163ce82d8ecc8b3e0a663b7ba5ed721867824"
+          },
+          {
+            "path": "src/edara/framework/policy/action_contract.py",
+            "sha256": "02c5ca22d9fd44f6fb201102a4ad8a7e07d6116cfc7cf57d01c56ffe1c44a1fe"
+          }
+        ],
+        "observation": "Registered from the first live Idea portfolio probe; the old run is preserved as outcome_unknown."
+      },
+      "implementation": {
+        "boundary": "New evidence-assessment calls only; historical responses, correction slots, budgets and unknown holds remain immutable.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/execution/output_catalog.py",
+          "tests/framework/test_evidence_assessment_aliases.py",
+          "tests/framework/test_policy_offer_integration.py",
+          "tests/framework/test_idea_portfolio.py",
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md",
+          "docs/CONTEXT.md",
+          "CHANGELOG.md"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_evidence_assessment_aliases.py",
+          "tests/framework/test_policy_offer_integration.py"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "The live probe is preserved as an unknown operation and is not replayed; structural tests use fixed fixtures."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_boundaries",
+            "evidence_field": "offline_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "mechanisms_verified",
+            "evidence_field": "mechanisms_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": {
+        "bound_commit": "7e764d1379f23c8278840adb4e75cd75569b30ae",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/evidence-assessment-alias-20261110.json",
+        "schema_version": "edara.evidence-assessment-alias/v1",
+        "sha256": "e058b44f58602687159fc75893651b9b8b7dcb055533ef7cf0139edd267078eb",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
         "preserve_evidence": true
       }
     }

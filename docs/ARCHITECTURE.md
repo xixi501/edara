@@ -2,11 +2,25 @@
 
 ## 可信约束 Idea Portfolio（X158）
 
-`idea-portfolio/v1` 是显式 opt-in 的 Idea 级搜索协议。mandate 必须同时绑定三个候选位、每 lineage 最多一次科学修复、唯一 `review_portfolio` 权限和 `bottleneck-then-novelty/v1` 选择规则；未配置该协议的 run 不暴露该动作。三个初始候选必须是不同 artifact lineage、不同 operator；同 artifact 修订只替换原 lineage，第一版不允许第四个方向补位。作者 output schema 直接限制当前可用 operator，Policy 不能靠重命名绕过方向约束。
+`idea-portfolio/v1` 是显式 opt-in 的 Idea 级搜索协议。mandate 必须同时绑定三个候选位、每 lineage 最多一次常规科学修复、最多一次选中 winner 后的自动重选链、唯一 `review_portfolio` 权限和 `bottleneck-then-novelty/v1` 选择规则；未配置该协议的 run 不暴露该动作。三个初始候选必须是不同 artifact lineage、不同 operator；同 artifact 修订只替换原 lineage，第一版不允许第四个方向补位。作者 output schema 直接限制当前可用 operator，Policy 不能靠重命名绕过方向约束。
 
 候选先各自走既有 `stage-rubrics/v7` Idea Review。可修复候选在每个 lineage 内最多修订一次；最终候选集冻结后，系统只调用一次独立 `review_portfolio`。该 reviewer 仅收到系统投影的匿名候选、已准入证据、公开 nearest-work 材料和 Review 摘要，输出带精确引用的四个 novelty 子项、四个 actionability 子项、hard fail 和完整 pairwise relation；不得返回 winner、promotion、分数加权或候选修订。
 
 `idea-portfolio-receipt/v1` 固化候选 hash、匿名映射、packet/response hash、独立 reviewer profile、调用回执、费用、方向组、frontier、`Trusted Yield@3` 和 winner。`novelty_bottleneck` 与 `actionability_bottleneck` 取各自子项最小值；frontier 目标使用 `min(novelty, actionability)`、novelty、information gain、已记录候选成本和稳定 hash。没有候选通过既有 Review 且无已支撑 hard fail 时不得选择；新颖性低于目标时仍可选 frontier 最优者，但必须标记 `novelty_limited`。`select_candidate` 必须携带当前 receipt，且目标只能是确定性 winner。reviewer 失败、unknown、格式错误或预算中止不产生 receipt，也不会被自动重发。
+
+选中后若 Method／Proposal／Plan 的独立 Review 把具体阻塞责任路由到 winner Idea，系统复用 `qualified-research-reopen/v1` 修订该 Idea，重新完成 Idea Review，再生成新的匿名 portfolio packet。新 receipt 以 `supersedes_portfolio_id`、`invalidation_ref`、`invalidated_winner_version_id`、`reselect_reason` 和 `reselect_generation` 记录失效链；旧 receipt、旧 selection、旧 Review 和失败不改写。新 receipt 出现前，旧 receipt winner 不得继续 Method，也不得直接拿旧 receipt 改选 sibling。若 winner 已彻底不成立，新的 portfolio review 会在当前候选集上重新计算可信 frontier；它可以选择其他候选，但必须由 review 重新产生，不能人工把第二名提升为 winner。
+
+自动 winner 重选链最多一次。第一次失效可完成上述“修订、重审、新 receipt、重新选择”；同一新 winner 再次失效时 `reselect_exhausted=true`，停止 portfolio 自动重选并进入用户决策或既有受限结束路径，而不是继续消耗模型调用或降低 Gate。
+
+## 证据评估短引用传输（X159）
+
+新调用中的 `policy_evidence_assessment` 不再要求模型复写长 `problem_id` 或 `evidence_id`。系统按冻结顺序投影稳定的 `p1..pn` 与 `e1..en` 别名，输出 schema 只允许这些短引用；消费者再按当前 packet 的精确映射还原完整 ID。这样截断长哈希会变成 schema 失败，而不会伪造一个近似但错误的科研引用。
+
+模型必须把“source observation / inference / missing evidence”的区别写入既有 `reason` 与 `limitations`，不得新增 `note`、`verdict_source_note` 等未声明字段。历史 fake fixture 或旧调用若携带完整且精确匹配的 ID，可在进入当前消费者前规范化为同一短引用；未知、重复、越界或额外字段仍拒绝。原响应、纠错槽位、费用和 unknown 语义不变。
+
+live 证据评估应使用独立的有界 profile，而不是沿用可分配 `131072` 输出的通用 GLM 上限。结构化证据评估及字段修复只获得足够覆盖冻结 schema 的输出上限和较短传输等待；这不改变模型、科学提示、rubric、预算账本或 unknown 不盲重发规则。
+
+真实探针还验证了 portfolio 的推进门：`idea-portfolio/v1` 活跃时，只有 `selection_ready` 的 receipt winner 才暴露从 Idea 到 Method 的 `author_artifact`；Offer 生成和最终 action binding 两层同时检查，未完成的 Idea 集合不能被当前 active version 绕过。
 
 ## 轮次目标与首步前错误交付（X151）
 

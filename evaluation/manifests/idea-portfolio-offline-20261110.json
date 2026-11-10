@@ -18,8 +18,8 @@
     "scope": "Idea portfolio, Policy Offer/action, Review, Plan tree/repair, IdeaBench and adjacent regression"
   },
   "feature_specific": {
-    "tests": 15,
-    "passed": 15,
+    "tests": 18,
+    "passed": 18,
     "failed": 0,
     "coverage": [
       "three distinct Idea directions and operators",
@@ -28,12 +28,28 @@
       "trust hard fail and duplicate/variant collapsing",
       "novelty-limited frontier winner",
       "stale receipt and frontier mismatch rejection",
+      "selected-winner invalidation and one bounded superseding receipt",
+      "downstream reopen after a prior local repair without reopening the repair budget",
+      "second winner invalidation stops for user decision",
+      "previous winner failure is excluded from the anonymous reviewer packet",
       "order-independent candidate set binding",
       "topic-contract and candidate Review state invalidation",
       "reviewer failure without automatic resend",
       "read-only receipt recomputation",
       "fake evidence-to-reviewed-Plan pipeline"
     ]
+  },
+  "winner_invalidation_extension": {
+    "tests": 3,
+    "passed": 3,
+    "failed": 0,
+    "duration_seconds": 5.86,
+    "test_file_total": {
+      "tests": 18,
+      "passed": 18,
+      "failed": 0
+    },
+    "scope": "Selected-winner invalidation, superseding receipt lineage, bounded reselection, downstream reopen budget and anonymous-packet non-leakage"
   },
   "benchmark_startup_regression": {
     "tests": 48,

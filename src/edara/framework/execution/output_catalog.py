@@ -39,7 +39,7 @@ _MODELS = {
     "startup_audit": ("policy.bootstrap", "StartupAudit"),
     "coverage": ("topic.models", "CoverageAssessment"),
     "policy_decision": ("policy.intent", "ActionIntent"),
-    "policy_evidence_assessment": ("policy.actions", "EvidenceAssessment"),
+    "policy_evidence_assessment": ("policy.actions", "EvidenceAssessmentWire"),
     "implementation": ("experiments.models", "ImplementationBundle"),
     "preparation_step": ("experiments.preparation", "PreparationStep"),
     "reference_analyst": ("experiments.models", "ReferenceImplementation"),
@@ -420,13 +420,20 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
             schema = preparation_output_schema(packet)
             metadata.update(protocol=packet['protocol'], plan_version_id=packet['plan_version_id'])
         if kind == "policy_evidence_assessment":
-            item = schema["$defs"]["EvidenceAssessmentItem"]["properties"]
+            item = schema["$defs"]["EvidenceAssessmentWireItem"]["properties"]
             item["verdict"] = {"enum": ["supports", "contradicts", "mixed", "insufficient"]}
             if packet:
-                item["problem_id"] = {"enum": list(packet.get("task", {}).get("problem_ids", []))}
-                item["evidence_refs"] = _strings([e["evidence_id"] for e in packet.get("evidence", [])])
-                _exact_assessments(schema, 'EvidenceAssessmentItem', 'problem_id', list(packet.get('task', {}).get('problem_ids', [])))
-                schema['$defs']['EvidenceAssessmentItem']['allOf'] = [{
+                problem_count = len(
+                    packet.get("problems")
+                    or (packet.get("task") or {}).get("problem_ids")
+                    or []
+                )
+                problem_refs = [f"p{index}" for index in range(1, problem_count + 1)]
+                evidence_refs = [f"e{index}" for index, _ in enumerate(packet.get("evidence") or [], 1)]
+                item["problem_ref"] = {"enum": problem_refs}
+                item["evidence_refs"] = _strings(evidence_refs)
+                _exact_assessments(schema, 'EvidenceAssessmentWireItem', 'problem_ref', problem_refs)
+                schema['$defs']['EvidenceAssessmentWireItem']['allOf'] = [{
                     'if': {'properties': {'verdict': {'enum': ['supports', 'contradicts', 'mixed']}}, 'required': ['verdict']},
                     'then': {'properties': {'evidence_refs': {'minItems': 1}}}}]
     elif kind.startswith("policy_author_") and kind[len("policy_author_"):] in _AUTHORS:

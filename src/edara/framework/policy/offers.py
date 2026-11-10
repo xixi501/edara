@@ -553,7 +553,17 @@ def offers_from_view(view):
                     summary='Select the deterministic trusted-frontier winner')
         elif kind == 'idea' and qual.get('qualification') == 'eligible' and target != selected:
             add('select_candidate', op='select', target=target, summary='Select qualified candidate '+item['artifact_id'])
-        if kind == 'idea' and (target == selected or tree and target in tree.get('active_version_ids', [])) or kind == 'method':
+        if kind == 'idea' and portfolio:
+            idea_can_advance = (
+                portfolio.get('selection_ready')
+                and target == portfolio.get('winner_version_id')
+                and target == selected
+            )
+        else:
+            idea_can_advance = kind == 'idea' and (
+                target == selected or tree and target in tree.get('active_version_ids', [])
+            )
+        if idea_can_advance or kind == 'method':
             child = {'idea': 'method', 'method': 'proposal'}[kind]
             if not any(a['kind'] == child and any(d['version_id'] == target for d in a.get('dependencies', [])) for a in versions):
                 add('author_artifact', kind=child, op='create', parents=(target,), summary='Design '+child+' from this exact '+kind)

@@ -718,7 +718,14 @@ def binding_errors(action, kind, operation, target, parents, view):
         if kind == 'idea' and target and portfolio:
             current = next((item for item in portfolio.get('candidates', [])
                             if item.get('version_id') == target), None)
-            if current and current.get('repairs_used', 0) >= portfolio.get('config', {}).get('repair_limit_per_lineage', 1):
+            winner_reopen = bool(
+                operation == 'reopen'
+                and portfolio.get('winner_reopen_available')
+                and target == portfolio.get('winner_version_id')
+                and target == selected
+            )
+            if (current and current.get('repairs_used', 0) >= portfolio.get('config', {}).get('repair_limit_per_lineage', 1)
+                    and not winner_reopen):
                 errors.append('idea_portfolio_repair_limit')
         if version and any(p.get('version_id') == target for p in view.get('technical_pending', [])):
             errors.append('recover_original_review')
@@ -729,6 +736,11 @@ def binding_errors(action, kind, operation, target, parents, view):
                 errors.append('parent_ineligible')
             elif kind == 'method' and not view.get('research_tree') and ps[0]['version_id'] != selected:
                 errors.append('parent_not_selected')
+            if kind == 'method' and portfolio:
+                if not portfolio.get('selection_ready'):
+                    errors.append('idea_portfolio_selection_required')
+                elif len(ps) != 1 or ps[0]['version_id'] != portfolio.get('winner_version_id') or ps[0]['version_id'] != selected:
+                    errors.append('idea_portfolio_winner_required')
     if action == 'select_candidate' and operation != 'withdraw':
         if not version or version['kind'] != 'idea' or version.get('eligibility', {}).get('qualification') != 'eligible':
             errors.append('candidate_ineligible')
@@ -740,6 +752,8 @@ def binding_errors(action, kind, operation, target, parents, view):
     if action == 'review_portfolio':
         if not portfolio:
             errors.append('idea_portfolio_not_enabled')
+        elif portfolio.get('reselect_exhausted'):
+            errors.append('idea_portfolio_reselection_limit')
         elif not portfolio.get('review_ready'):
             if portfolio.get('review_failure'):
                 errors.append('idea_portfolio_review_failed')

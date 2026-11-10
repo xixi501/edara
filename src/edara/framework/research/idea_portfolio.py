@@ -71,6 +71,7 @@ class IdeaPortfolioConfig(Contract):
     protocol: Literal["idea-portfolio/v1"]
     direction_target: Literal[3] = 3
     repair_limit_per_lineage: Literal[1] = 1
+    winner_reselection_limit: Literal[1] = 1
     novelty_floor: int = Field(default=3, ge=0, le=4, strict=True)
     actionability_floor: int = Field(default=3, ge=0, le=4, strict=True)
     selection_rule: Literal["bottleneck-then-novelty/v1"] = SELECTION_RULE
@@ -177,6 +178,89 @@ def review_complete(research, version: dict) -> bool:
     return bool(research.eligibility(version["version_id"]).get("review_completed"))
 
 
+def _saved_selection_jobs(conn):
+    if not has_table(conn, "jobs"):
+        return
+    for saved in conn.execute(
+        "SELECT payload FROM jobs WHERE status='done' ORDER BY rowid DESC"
+    ):
+        try:
+            payload = json.loads(saved["payload"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        decision = payload.get("decision") or payload
+        if decision.get("action") == "select_candidate":
+            yield decision
+
+
+def selected_receipt(conn, research) -> dict | None:
+    """Return the successful portfolio selection that still owns current selection."""
+    selection = research.current_selection()
+    if not selection:
+        return None
+    for decision in _saved_selection_jobs(conn):
+        portfolio_id = (decision.get("parameters") or {}).get("portfolio_id")
+        if not portfolio_id or decision.get("target_version") != selection.get("version_id"):
+            continue
+        value = get(conn, portfolio_id)
+        if value and value["receipt"].get("winner_version_id") == selection["version_id"]:
+            return value
+    return None
+
+
+def winner_invalidation(conn, research, selected: dict | None) -> dict | None:
+    """Describe exact facts that make a previously selected winner unusable."""
+    if selected is None:
+        return None
+    receipt = selected["receipt"]
+    winner = receipt.get("winner_version_id")
+    version = research.get_version(winner) if winner else None
+    qualification = research.eligibility(winner) if version else {}
+    score = (receipt.get("scores") or {}).get(winner) or {}
+    head = research.head(version["artifact_id"]) if version else None
+    contract = research.current_contract() or {}
+    reasons = []
+    if receipt.get("topic_contract_version") != contract.get("version_id"):
+        reasons.append("topic_contract_changed")
+    if not version:
+        reasons.append("winner_missing")
+    elif not head or head.get("version_id") != winner:
+        reasons.append("winner_version_superseded")
+    if version and receipt.get("candidate_hashes", {}).get(winner) != version.get("content_hash"):
+        reasons.append("winner_content_changed")
+    if version and (
+        score.get("review_completed") != bool(qualification.get("review_completed"))
+        or score.get("review_qualification") != qualification.get("qualification")
+        or score.get("review_bundle_id") != qualification.get("review_bundle_id")
+        or score.get("review_binding_fingerprint") != qualification.get("binding_fingerprint")
+    ):
+        reasons.append("winner_review_changed")
+    if not reasons:
+        return None
+    facts = {
+        "protocol": "idea-portfolio-invalidation/v1",
+        "portfolio_id": receipt["portfolio_id"],
+        "winner_version_id": winner,
+        "current_head_version_id": head.get("version_id") if head else None,
+        "current_head_content_hash": head.get("content_hash") if head else None,
+        "current_head_artifact_id": head.get("artifact_id") if head else None,
+        "topic_contract_version": contract.get("version_id"),
+        "review_completed": bool(qualification.get("review_completed")),
+        "review_qualification": qualification.get("qualification"),
+        "review_bundle_id": qualification.get("review_bundle_id"),
+        "review_binding_fingerprint": qualification.get("binding_fingerprint"),
+        "reasons": reasons,
+    }
+    return {
+        **facts,
+        "supersedes_portfolio_id": receipt["portfolio_id"],
+        "invalidated_winner_version_id": winner,
+        "invalidation_ref": "idea-portfolio-invalidation-" + digest(facts)[:24],
+        "reselect_generation": int(receipt.get("reselect_generation") or 0) + 1,
+        "reselect_reason": ", ".join(reasons),
+    }
+
+
 def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) -> dict | None:
     config = config_from_mandate(mandate)
     if config is None:
@@ -215,10 +299,10 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         rows.append(row)
         if row["review_completed"] and row["qualification"] != "eligible" and repairs < config.repair_limit_per_lineage:
             repairs_remaining.append(version["version_id"])
-    latest = latest_for_candidates(conn, [row["version_id"] for row in rows])
     candidate_ids = [row["version_id"] for row in rows]
     all_reviewed = bool(rows) and all(row["review_completed"] for row in rows)
     eligible_count = sum(row["qualification"] == "eligible" for row in rows)
+    latest = latest_for_candidates(conn, candidate_ids)
     if latest:
         current = latest["receipt"].get("candidate_version_ids") == candidate_ids
         current = current and latest["receipt"].get("candidate_hashes") == {
@@ -231,6 +315,47 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
             require_current(conn, research, latest["portfolio_id"])
         except FrameworkError:
             current = False
+    selected = selected_receipt(conn, research)
+    invalidation = winner_invalidation(conn, research, selected)
+    selected_valid = bool(selected and invalidation is None)
+    if latest and not current:
+        latest = None
+    if selected_valid:
+        active = selected
+    else:
+        active = latest
+    reselect_exhausted = bool(
+        invalidation
+        and active is None
+        and invalidation["reselect_generation"] > config.winner_reselection_limit
+    )
+    invalidated_ids = {
+        version_id
+        for version_id in (
+            invalidation.get("invalidated_winner_version_id") if invalidation else None,
+            (active or {}).get("receipt", {}).get("winner_version_id"),
+            (selected or {}).get("receipt", {}).get("winner_version_id") if selected_valid else None,
+        )
+        if version_id
+    }
+    for row in rows:
+        if (
+            row["version_id"] == (invalidation or {}).get("current_head_version_id")
+            and row["artifact_id"] == (invalidation or {}).get("current_head_artifact_id")
+        ):
+            row["portfolio_state"] = "invalidated_winner_lineage"
+        elif row["version_id"] == (invalidation or {}).get("invalidated_winner_version_id"):
+            row["portfolio_state"] = "invalidated_winner"
+        elif row["version_id"] in invalidated_ids:
+            row["portfolio_state"] = (
+                "selected_winner"
+                if selected_valid and row["version_id"] == selected["receipt"]["winner_version_id"]
+                else "portfolio_winner"
+            )
+        elif row["qualification"] == "eligible":
+            row["portfolio_state"] = "eligible"
+        else:
+            row["portfolio_state"] = row["qualification"] or "unreviewed"
     review_failure = None
     if has_table(conn, "jobs"):
         for job in conn.execute(
@@ -251,7 +376,7 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
                     "error": job["error"],
                 }
                 break
-    if current:
+    if active:
         review_failure = None
     review_ready = (
         len(rows) == config.direction_target
@@ -259,15 +384,11 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         and not repairs_remaining
         and eligible_count >= 2
         and operators_unique
-        and not current
+        and active is None
+        and not reselect_exhausted
         and review_failure is None
     )
-    if latest and current:
-        selection_ready = bool(current and latest["receipt"].get("winner_version_id"))
-    else:
-        selection_ready = False
-    if latest and not current:
-        latest = None
+    selection_ready = bool(active and active["receipt"].get("winner_version_id"))
     return {
         "protocol": PROTOCOL,
         "config": config.model_dump(mode="json"),
@@ -280,12 +401,27 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         "eligible_count": eligible_count,
         "review_ready": review_ready,
         "review_failure": review_failure,
-        "portfolio_id": latest["portfolio_id"] if latest else None,
+        "portfolio_id": active["portfolio_id"] if active else None,
         "selection_ready": selection_ready,
-        "winner_version_id": latest["receipt"].get("winner_version_id") if latest else None,
-        "novelty_limited": latest["receipt"].get("novelty_limited") if latest else None,
-        "actionability_limited": latest["receipt"].get("actionability_limited") if latest else None,
-        "trusted_yield": latest["receipt"].get("trusted_yield") if latest else 0,
+        "winner_version_id": active["receipt"].get("winner_version_id") if active else None,
+        "novelty_limited": active["receipt"].get("novelty_limited") if active else None,
+        "actionability_limited": active["receipt"].get("actionability_limited") if active else None,
+        "trusted_yield": active["receipt"].get("trusted_yield") if active else 0,
+        "selected_portfolio_id": selected["portfolio_id"] if selected else None,
+        "selected_portfolio_valid": selected_valid,
+        "winner_reopen_available": bool(
+            selected_valid
+            and int(selected["receipt"].get("reselect_generation") or 0)
+            < config.winner_reselection_limit
+        ),
+        "invalidated_portfolio_id": invalidation["supersedes_portfolio_id"] if invalidation else None,
+        "invalidated_winner_version_id": invalidation.get("invalidated_winner_version_id") if invalidation else None,
+        "invalidation_ref": invalidation.get("invalidation_ref") if invalidation else None,
+        "reselect_required": bool(invalidation and active is None),
+        "reselect_exhausted": reselect_exhausted,
+        "reselect_generation": int((active or selected or {}).get("receipt", {}).get(
+            "reselect_generation"
+        ) or 0),
         "coverage_missing": len(rows) < config.direction_target,
     }
 
@@ -351,6 +487,13 @@ def build_packet(conn, research, mandate: dict, artifacts: list[dict]) -> dict:
     candidates = candidate_versions(research, artifacts)
     if len(candidates) != config.direction_target:
         raise FrameworkError("idea_portfolio_incomplete", "The portfolio needs exactly three Idea directions")
+    selected = selected_receipt(conn, research)
+    invalidation = winner_invalidation(conn, research, selected)
+    if invalidation and invalidation["reselect_generation"] > config.winner_reselection_limit:
+        raise FrameworkError(
+            "idea_portfolio_reselection_limit",
+            "The selected winner was invalidated again after one automatic reselection; request a user decision",
+        )
     scope = set((research.current_contract() or {}).get("payload", {}).get("scope_rq_ids", []))
     aliases = {}
     cards = []
@@ -405,6 +548,16 @@ def build_packet(conn, research, mandate: dict, artifacts: list[dict]) -> dict:
             "unknown_policy": "A disclosed unresolved dependency with a resolution path is not a hard fail.",
         },
     }
+    if invalidation:
+        receipt = selected["receipt"]
+        packet["portfolio_lineage"] = {
+            "protocol": "idea-portfolio-lineage/v1",
+            "supersedes_portfolio_id": receipt["portfolio_id"],
+            "invalidation_ref": invalidation["invalidation_ref"],
+            "invalidated_winner_version_id": invalidation["invalidated_winner_version_id"],
+            "reselect_reason": invalidation["reselect_reason"],
+            "reselect_generation": invalidation["reselect_generation"],
+        }
     packet["candidate_mapping"] = aliases
     packet["packet_sha256"] = digest(
         {key: value for key, value in packet.items() if key != "candidate_mapping"}
@@ -647,6 +800,27 @@ def create_or_reuse(
     cost_microusd: int,
 ) -> dict:
     ensure_schema(conn)
+    lineage = packet.get("portfolio_lineage")
+    if lineage:
+        prior = get(conn, lineage.get("supersedes_portfolio_id"))
+        observed = winner_invalidation(conn, research, selected_receipt(conn, research))
+        if (
+            prior is None
+            or observed is None
+            or lineage.get("protocol") != "idea-portfolio-lineage/v1"
+            or lineage.get("invalidation_ref") != observed.get("invalidation_ref")
+            or lineage.get("invalidated_winner_version_id")
+            != observed.get("invalidated_winner_version_id")
+            or lineage.get("reselect_generation") != observed.get("reselect_generation")
+            or prior["receipt"].get("winner_version_id")
+            != lineage.get("invalidated_winner_version_id")
+            or int(prior["receipt"].get("reselect_generation") or 0) + 1
+            != lineage.get("reselect_generation")
+        ):
+            raise FrameworkError(
+                "idea_portfolio_lineage_invalid",
+                "The reselection lineage does not match the selected winner's invalidation",
+            )
     candidate_ids = [
         packet["candidate_mapping"][alias]
         for alias in sorted(packet["candidate_mapping"])
@@ -665,6 +839,7 @@ def create_or_reuse(
         "reviewer": reviewer,
         "thresholds": packet["thresholds"],
         "selection_rule": SELECTION_RULE,
+        "portfolio_lineage": lineage,
     }
     binding_hash = digest(binding)
     portfolio_id = "idea-portfolio-" + binding_hash[:24]
@@ -690,6 +865,13 @@ def create_or_reuse(
         "cost_microusd": int(cost_microusd),
         "thresholds": packet["thresholds"],
         "selection_rule": SELECTION_RULE,
+        "supersedes_portfolio_id": (lineage or {}).get("supersedes_portfolio_id"),
+        "invalidation_ref": (lineage or {}).get("invalidation_ref"),
+        "invalidated_winner_version_id": (lineage or {}).get(
+            "invalidated_winner_version_id"
+        ),
+        "reselect_reason": (lineage or {}).get("reselect_reason"),
+        "reselect_generation": int((lineage or {}).get("reselect_generation") or 0),
         "created_at": now(),
         **analysis,
     }
@@ -784,6 +966,11 @@ def report(receipt: dict, result: dict) -> dict:
         "candidate_mapping": receipt["candidate_mapping"],
         "thresholds": receipt["thresholds"],
         "selection_rule": receipt["selection_rule"],
+        "supersedes_portfolio_id": receipt.get("supersedes_portfolio_id"),
+        "invalidation_ref": receipt.get("invalidation_ref"),
+        "invalidated_winner_version_id": receipt.get("invalidated_winner_version_id"),
+        "reselect_reason": receipt.get("reselect_reason"),
+        "reselect_generation": int(receipt.get("reselect_generation") or 0),
         "trusted_yield": receipt["trusted_yield"],
         "direction_count": len(receipt["direction_groups"]),
         "coverage_missing": receipt["coverage_missing"],

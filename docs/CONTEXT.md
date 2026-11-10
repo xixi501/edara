@@ -6,7 +6,17 @@
 
 实现将 reviewer 的科学分数与确定性控制分离：reviewer 只返回子项、引用和 pairwise 关系；程序计算 bottleneck、方向组、frontier、`Trusted Yield@3` 和 winner。`select_candidate` 只能使用当前 receipt winner；新颖性低时保留 `novelty_limited`，没有可信候选或 receipt stale 时拒绝选择。Reviewer 失败、unknown、格式错误和预算中止不自动重发，也不制造科学通过。
 
+选中后的恢复边界也已明确：工程问题不重开 Idea；下游自身缺陷只修下游；只有独立 Review 的 `upstream_change` 指向 winner 时才按 `qualified-research-reopen/v1` 修订 Idea。修订并重审后必须生成 superseding portfolio receipt，旧 receipt 和旧 selection 保持只读；任何 sibling 都要在新 receipt 中重新成为 winner。自动 winner 重选链最多一次，再次失效进入用户决策。
+
 相关 Feature、架构、操作和评测说明见 `P333-X158`、`docs/ARCHITECTURE.md`、`docs/OPERATIONS.md` 与 `evaluation/README.md`。当前仅完成 fixed-provider/离线验收；真实探针、3-topic pilot、人工校准、benchmark 和 RSI 均未启动，不能从结构测试推断研究效果。
+
+## 2026-11-10：证据评估短引用传输（X159）
+
+首次真实 Idea portfolio 探针在第一个 Idea 的 Review 后暴露了两个不同问题：GLM 证据评估原响应截断了一个长 `problem_id`，并附加了未声明解释字段；随后 `output_correction` 请求在通用 `131072` 输出上限下等待至 `ReadTimeout`，被保留为 `outcome_unknown`，没有自动重发或改写。
+
+新调用改为只让模型返回稳定短引用 `p1..pn` / `e1..en`，程序按当前 packet 精确还原内部 ID；source observation、inference 和 missing evidence 仍写入 reason 和 limitations。live 证据评估及修复另用有界 profile；历史响应和未知调用不被删除或重放。相关离线测试已通过，真实重跑仍未开始。
+
+随后使用有界 profile 的真实探针已通过证据评估和短引用修复，但暴露了 portfolio 路由门缺失：第一个 lineage 的 active Idea 被允许提前生成 Method。探针已停止；Offer 和最终 binding 现在都要求 `selection_ready` receipt winner。新增 winner 失效、superseding receipt、禁止直接改选 sibling、下游 reopen 预算和二次失效停机测试后，portfolio 定向测试为 18 项通过。当前没有继续付费重跑。
 
 ## 2026-11-05：通用目标传播与早期错误修复（X151）
 

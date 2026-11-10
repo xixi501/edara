@@ -83,8 +83,8 @@ class SearchResponse:
 class EvidenceResponse(FakeStageClient):
     def response(self, packet):
         assert packet["evidence"] and packet["problems"]
-        return {"assessments": [{"problem_id": problem["problem_id"], "verdict": "supports",
-                    "evidence_refs": [packet["evidence"][0]["evidence_id"]],
+        return {"assessments": [{"problem_ref": problem["problem_ref"], "verdict": "supports",
+                    "evidence_refs": [packet["evidence"][0]["evidence_ref"]],
                     "reason": "The cited observation motivates this prospective question; it does not establish its answer.",
                     "limitations": ["Only a fixed source fixture was assessed."]} for problem in packet["problems"]]}
 

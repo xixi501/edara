@@ -1,9 +1,17 @@
 # 变更记录
 
+## 2026-11-10：证据评估短引用与传输边界（X159）
+
+- `policy_evidence_assessment` 新调用改用 `p1/e1` 短引用，程序按当前 packet 精确映射回完整问题与证据 ID，避免长哈希截断被当成近似引用。
+- 额外解释字段继续拒绝；source observation、inference 和 missing evidence仍写入 `reason`/`limitations`，历史完整 ID fixture 可无损规范化。
+- live 探针发现通用 `131072` 输出上限导致证据修复等待至 `ReadTimeout`；本次保留原 `outcome_unknown`，后续使用独立有界 profile，不盲重发旧请求。
+- 有界 profile 的真实复测又发现 portfolio 在仅有单一 Idea lineage 时提前开放 Method；Offer 与最终 binding 已同时要求当前 receipt winner，探针在 Method 前停止，未继续付费路线。
+
 ## 2026-11-10：可信约束 Idea Portfolio（X158）
 
 - 新增显式 `idea-portfolio/v1`：三个独立 Idea 方向、每 lineage 一次修复、一次独立 `review_portfolio` 和确定性 `idea-portfolio-receipt/v1`。
 - `select_candidate` 在 portfolio 模式只接受 receipt winner；新颖性不足显式标记 `novelty_limited`，不会伪造 Review 通过或自动重发 reviewer 失败。
+- 选中 winner 被下游 Review 精确路由到 Idea 时，允许一次自动回溯：修订并重审 Idea，旧 receipt 失效，再生成带失效依据的 superseding receipt；不能直接改选 sibling，第二次失效进入用户决策。
 - 新增 `idea-portfolio-report` 只读复算 `Trusted Yield@3`；旧单路 Policy、KDD/Proposal/Plan 报告和费用/unknown 行为保持兼容。
 - 定向测试覆盖方向、repair、hard fail、stale、reviewer 失败、winner 选择和 fake 端到端 Plan。
 

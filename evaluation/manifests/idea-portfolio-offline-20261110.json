@@ -2,7 +2,7 @@
   "schema_version": "edara.idea-portfolio-offline/v1",
   "recorded_at_utc": "2026-11-10T00:00:00Z",
   "status": "passed",
-  "source_revision": "e59eefe0bedf1ea59aa987e92a7103114fce7f79",
+  "source_revision": "b078b10f6b52a2209cc581a22aacf12fc195e994",
   "protocol": "idea-portfolio/v1",
   "feature_id": "P333-X158",
   "offline_boundaries": true,
@@ -34,6 +34,13 @@
       "read-only receipt recomputation",
       "fake evidence-to-reviewed-Plan pipeline"
     ]
+  },
+  "benchmark_startup_regression": {
+    "tests": 48,
+    "passed": 48,
+    "failed": 0,
+    "duration_seconds": 330.44,
+    "scope": "AIIB and IdeaBench native startup propagation including idea_portfolio policy"
   },
   "known_baseline_failures": [
     {

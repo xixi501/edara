@@ -209,6 +209,7 @@ def bootstrap_case(batch_path, entry, root, config, *, mode='live', bootstrap_op
     start = bootstrap(base / 'topics', case['topic'], files=files, mode=mode,
         budget_microusd=config['budget_microusd'], idempotency_key='aiib-startup:'+case['case_id'],
         scope_guidance_version=config.get('scope_guidance_version'),
+        idea_portfolio=config.get('idea_portfolio'),
         require_supplementary_search=True, evidence_search_policy='idea-first-evidence/v3',
         seed_document_titles={d['sha256']:r['title'] for d,r in zip(entry['documents'],case['references'])},
         planning_context=json.dumps({'source_type':'official_inspiration_pdfs', 'references':case['references']},ensure_ascii=False),

@@ -174,6 +174,7 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
         out_of_scope=['Executing experiments or claiming unperformed results.'],
         planning_context=json.dumps({'source_type':'provided_reference_abstracts', 'references':case['references']}, ensure_ascii=False),
         scope_guidance_version=config.get('scope_guidance_version'),
+        idea_portfolio=config.get('idea_portfolio'),
         require_supplementary_search=True, evidence_search_policy=SEARCH_POLICY, **options)
     if start.get('status') != 'bootstrapped':
         return {'case_id':case['case_id'], 'phase':'bootstrap', **start}

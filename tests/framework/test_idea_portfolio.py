@@ -1408,13 +1408,10 @@ def test_eligible_direction_is_locked_while_new_direction_remains_offered(resear
         assert tree.view(db.conn)["status"] == "active"
         view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
         offers = offers_from_view(view)
-        focus = [
-            item for item in offers
-            if item.action == "focus_candidate" and item.operation == "activate_path"
-            and item.target_version == first["version_id"]
-        ]
-        assert focus and not focus[0].enabled
-        assert "research_tree_path_active" in focus[0].blocking_reasons
+        # Portfolio flow is program-scheduled: route navigation is not offered
+        # at all, so an eligible direction cannot be re-focused by the model.
+        focus = [item for item in offers if item.action == "focus_candidate"]
+        assert focus == []
         revisions = [
             item for item in offers
             if item.action == "author_artifact" and item.artifact_kind == "idea"

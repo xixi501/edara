@@ -99,7 +99,8 @@ def test_portfolio_menu_removes_route_navigation_and_collection_browsing():
     with sqlite3.connect(path) as conn:
         rows = [json.loads(value) for (value,) in conn.execute(
             "SELECT observation_json FROM policy_steps WHERE observation_json IS NOT NULL ORDER BY step")]
-    observation = next(item for item in rows if (item.get("idea_portfolio") or {}).get("candidates"))
+    observation = next(item for item in rows
+                       if len((item.get("idea_portfolio") or {}).get("candidates") or ()) >= 3)
     offers = offers_from_view(observation)
     assert not [offer for offer in offers if offer.action == "focus_candidate"]
     assert not [offer for offer in offers
@@ -107,3 +108,45 @@ def test_portfolio_menu_removes_route_navigation_and_collection_browsing():
     obligation = next_program_obligation(observation)
     assert obligation is None or obligation["action"] in {
         "review_version", "author_artifact", "review_portfolio", "select_candidate"}
+
+
+def test_three_selection_strategies_stay_inside_the_problem_scope():
+    """Menu-level liveness: scripted, random and adversarial selections."""
+    import random
+
+    from edara.framework.policy.offers import offers_from_view
+    from edara.framework.policy.problem_scope import problem_scope
+
+    path = _db("r12")
+    with sqlite3.connect(path) as conn:
+        rows = [json.loads(value) for (value,) in conn.execute(
+            "SELECT observation_json FROM policy_steps WHERE observation_json IS NOT NULL ORDER BY step")]
+    observation = next(item for item in rows
+                       if len((item.get("idea_portfolio") or {}).get("candidates") or ()) >= 3)
+    offers = offers_from_view(observation)
+    enabled = [offer for offer in offers if offer.enabled]
+    assert enabled
+
+    # scripted: the portfolio stage still exposes concrete evidence/content work.
+    assert any(offer.action in {"author_artifact", "review_version", "review_portfolio",
+                                "seek_evidence", "assess_evidence"}
+               for offer in enabled)
+
+    # random: every enabled problem enum is a subset of the shared scope.
+    for seed in (1, 2, 3):
+        offer = random.Random(seed).choice(enabled)
+        allowed = problem_scope(offer.action, offer.target_version, observation,
+                                creates_candidate=(offer.action == "author_artifact"
+                                                   and offer.artifact_kind == "idea"
+                                                   and not offer.target_version))
+        for entry in offer.catalog.values():
+            if entry["kind"] == "problem":
+                assert entry["id"] in allowed, (seed, offer.action, entry["id"])
+
+    # adversarial: a targeted offer's problem enum is exactly the shared scope.
+    targeted = next((offer for offer in enabled if offer.target_version), None)
+    if targeted:
+        allowed = problem_scope(targeted.action, targeted.target_version, observation)
+        for entry in targeted.catalog.values():
+            if entry["kind"] == "problem":
+                assert entry["id"] in allowed

@@ -1,0 +1,38 @@
+from edara.framework.policy.program_schedule import next_program_obligation
+
+
+def _view(candidates, **portfolio):
+    return {"idea_portfolio": {"candidates": candidates, **portfolio}}
+
+
+def test_open_direction_is_reviewed_before_any_new_direction():
+    view = _view([{"version_id": "v1", "review_completed": False}])
+    assert next_program_obligation(view) == {
+        "action": "review_version", "target": "v1",
+        "reason": "program: finish the open direction Review before adding or selecting"}
+
+
+def test_recorded_repair_is_used_before_adding_a_direction():
+    view = _view([{"version_id": "v1", "review_completed": True, "qualification": "ineligible"}],
+                 repairs_remaining=["v1"])
+    assert next_program_obligation(view)["action"] == "author_artifact"
+    assert next_program_obligation(view)["target"] == "v1"
+
+
+def test_third_direction_is_created_by_the_program_until_the_frontier():
+    view = _view([{"version_id": "v1", "review_completed": True, "qualification": "eligible"}])
+    assert next_program_obligation(view)["action"] == "author_artifact"
+    assert next_program_obligation(view)["target"] is None
+
+
+def test_review_portfolio_is_scheduled_once_three_directions_are_frozen():
+    view = _view([{"version_id": f"v{i}", "review_completed": True,
+                   "qualification": "eligible" if i == 0 else "ineligible"} for i in range(3)],
+                 review_ready=True, repairs_remaining=[])
+    assert next_program_obligation(view)["action"] == "review_portfolio"
+    done = {**view, "idea_portfolio": {**view["idea_portfolio"], "portfolio_id": "p1"}}
+    assert next_program_obligation(done) is None
+
+
+def test_no_program_obligation_outside_a_portfolio_stage():
+    assert next_program_obligation({}) is None

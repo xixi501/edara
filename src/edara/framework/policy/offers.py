@@ -623,6 +623,13 @@ def offers_from_view(view):
         add('select_candidate', op='withdraw', params={'operation': 'withdraw'}, summary='Withdraw current selection at a safe boundary')
     add('conclude', op='inconclusive', summary='Conclude within a stated scope and preserve unresolved questions')
     add('request_user_input', op='request', summary='Ask for a necessary user decision or resource')
+    if portfolio and not portfolio.get('portfolio_id'):
+        # Portfolio flow is program-owned. Route navigation and raw collection
+        # browsing only let the model wander; the menu keeps concrete content,
+        # evidence, Review and the deterministic frontier actions.
+        offers = [offer for offer in offers
+                  if offer.action != 'focus_candidate'
+                  and not (offer.action == 'inspect' and (offer.parameters or {}).get('collection'))]
     return offers
 
 

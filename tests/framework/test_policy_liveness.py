@@ -89,3 +89,21 @@ def test_liveness_tool_reproduces_the_old_commit_failure(probe, commit, tmp_path
     finally:
         subprocess.run(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
                        capture_output=True, text=True)
+
+
+def test_portfolio_menu_removes_route_navigation_and_collection_browsing():
+    from edara.framework.policy.offers import offers_from_view
+    from edara.framework.policy.program_schedule import next_program_obligation
+
+    path = _db("r12")
+    with sqlite3.connect(path) as conn:
+        rows = [json.loads(value) for (value,) in conn.execute(
+            "SELECT observation_json FROM policy_steps WHERE observation_json IS NOT NULL ORDER BY step")]
+    observation = next(item for item in rows if (item.get("idea_portfolio") or {}).get("candidates"))
+    offers = offers_from_view(observation)
+    assert not [offer for offer in offers if offer.action == "focus_candidate"]
+    assert not [offer for offer in offers
+                if offer.action == "inspect" and (offer.parameters or {}).get("collection")]
+    obligation = next_program_obligation(observation)
+    assert obligation is None or obligation["action"] in {
+        "review_version", "author_artifact", "review_portfolio", "select_candidate"}

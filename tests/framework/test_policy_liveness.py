@@ -150,3 +150,33 @@ def test_three_selection_strategies_stay_inside_the_problem_scope():
         for entry in targeted.catalog.values():
             if entry["kind"] == "problem":
                 assert entry["id"] in allowed
+
+
+def test_portfolio_obligation_locks_menu_to_single_progress_step():
+    from edara.framework.policy.offers import offers_from_view
+    from edara.framework.policy.program_schedule import next_program_obligation
+
+    path = _db("r7")
+    with sqlite3.connect(path) as conn:
+        rows = {step: json.loads(value) for step, value in conn.execute(
+            "SELECT step, observation_json FROM policy_steps "
+            "WHERE step IN (16,17,19,23) AND observation_json IS NOT NULL")}
+    assert sorted(rows) == [16, 17, 19, 23]
+    for step, observation in rows.items():
+        obligation = next_program_obligation(observation)
+        assert obligation is not None, step
+        enabled = [offer for offer in offers_from_view(observation) if offer.enabled]
+        assert len(enabled) == 1, (step, obligation, [(offer.action, offer.target_version) for offer in enabled])
+        offer = enabled[0]
+        if offer.action == obligation["action"]:
+            assert offer.target_version == obligation.get("target"), (step, offer.target_version, obligation)
+        else:
+            # A Review waiting on a mandatory search/repair yields exactly its
+            # preparation action, never a generic inspect/conclude/admission.
+            assert obligation["action"] == "review_version", (step, obligation)
+            if offer.action == "seek_evidence":
+                assert offer.operation in {"atom_evidence_batch", "atom_evidence"}, (step, offer.operation)
+            else:
+                assert offer.action == "author_artifact", (step, offer.action)
+                assert offer.target_version == obligation.get("target"), (step, offer.target_version)
+        assert offer.action not in {"inspect", "conclude", "admit_evidence"}, (step, offer.action)

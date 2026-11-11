@@ -543,7 +543,7 @@ def offers_from_view(view):
         kind, target = item['kind'], item['version_id']
         # Route navigation survives a missing Proposal binding. In particular,
         # an active Plan must still expose backtracking after its parent changes.
-        if tree and kind in {'idea', 'method', 'experiment_plan'}:
+        if tree and kind in ({'method', 'experiment_plan'} if portfolio else {'idea', 'method', 'experiment_plan'}):
             add('focus_candidate', op='activate_path', target=target,
                 params={'tree_operation': 'activate_path'},
                 summary='Choose this research route and record priority: '+item['artifact_id'])
@@ -627,30 +627,58 @@ def offers_from_view(view):
         add('select_candidate', op='withdraw', params={'operation': 'withdraw'}, summary='Withdraw current selection at a safe boundary')
     add('conclude', op='inconclusive', summary='Conclude within a stated scope and preserve unresolved questions')
     add('request_user_input', op='request', summary='Ask for a necessary user decision or resource')
-    if portfolio and not portfolio.get('portfolio_id'):
-        # Portfolio flow is program-owned. Route navigation and raw collection
-        # browsing only let the model wander; the menu keeps concrete content,
-        # evidence, Review and the deterministic frontier actions.
+    if portfolio and not portfolio.get('selected_portfolio_valid') and not portfolio.get('portfolio_exhausted'):
         from .program_schedule import next_program_obligation
         obligation = next_program_obligation(view)
         if obligation:
             action, target = obligation['action'], obligation.get('target')
-            allowed = {'inspect', 'request_user_input', 'conclude'}
-            if action in {'review_version', 'author_artifact'}:
-                allowed |= {'review_version', 'author_artifact', 'seek_evidence',
-                            'assess_evidence', 'admit_evidence'}
-            elif action == 'review_portfolio':
-                allowed |= {'review_portfolio'}
-            elif action == 'select_candidate':
-                allowed |= {'select_candidate'}
-            def program_block(offer):
-                if offer.action in allowed and (target is None or not offer.target_version
-                                                or offer.target_version == target):
-                    return offer
-                return offer.model_copy(update={
-                    'enabled': False,
-                    'blocking_reasons': tuple(dict.fromkeys([*offer.blocking_reasons,
-                                                             'program_obligation_' + action]))})
+            direct_ready = any(
+                offer.enabled and offer.action == action and offer.target_version == target
+                for offer in offers
+            )
+            if direct_ready:
+                def program_block(offer):
+                    if offer.action == action and offer.target_version == target:
+                        return offer
+                    return offer.model_copy(update={
+                        'enabled': False,
+                        'blocking_reasons': tuple(dict.fromkeys([*offer.blocking_reasons,
+                                                                 'program_obligation_' + action]))})
+            else:
+                from .search_obligations import source_revision
+                if (action == 'review_version' and target and source_revision(view, target)
+                        and any(o.enabled and o.action == 'author_artifact' and o.target_version == target for o in offers)):
+                    def program_block(offer):
+                        if offer.action == 'author_artifact' and offer.target_version == target:
+                            return offer
+                        return offer.model_copy(update={
+                            'enabled': False,
+                            'blocking_reasons': tuple(dict.fromkeys([*offer.blocking_reasons,
+                                                                     'program_obligation_' + action]))})
+                elif (action == 'review_version'
+                        and any(o.enabled and o.action == 'seek_evidence'
+                                and o.operation in {'atom_evidence_batch', 'atom_evidence'} for o in offers)):
+                    def program_block(offer):
+                        if offer.action == 'seek_evidence' and offer.operation in {'atom_evidence_batch', 'atom_evidence'}:
+                            return offer
+                        return offer.model_copy(update={
+                            'enabled': False,
+                            'blocking_reasons': tuple(dict.fromkeys([*offer.blocking_reasons,
+                                                                     'program_obligation_' + action]))})
+                else:
+                    evidence_actions = {'organize_evidence', 'seek_evidence', 'admit_evidence', 'assess_evidence'}
+                    has_evidence_work = any(o.enabled and o.action in evidence_actions for o in offers)
+                    allowed = evidence_actions if has_evidence_work else (
+                        evidence_actions | {'inspect', 'request_user_input', 'conclude'}
+                    )
+                    def program_block(offer):
+                        if offer.action in allowed and (target is None or not offer.target_version
+                                                        or offer.target_version == target):
+                            return offer
+                        return offer.model_copy(update={
+                            'enabled': False,
+                            'blocking_reasons': tuple(dict.fromkeys([*offer.blocking_reasons,
+                                                                     'program_obligation_' + action]))})
             offers = [program_block(offer) for offer in offers]
         offers = [offer for offer in offers
                   if offer.action != 'focus_candidate'

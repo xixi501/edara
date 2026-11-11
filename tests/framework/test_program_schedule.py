@@ -36,3 +36,23 @@ def test_review_portfolio_is_scheduled_once_three_directions_are_frozen():
 
 def test_no_program_obligation_outside_a_portfolio_stage():
     assert next_program_obligation({}) is None
+
+
+def test_select_candidate_remains_the_obligation_after_portfolio_receipt():
+    view = _view([{"version_id": "v0", "review_completed": True, "qualification": "eligible"},
+                  {"version_id": "v1", "review_completed": True, "qualification": "ineligible"},
+                  {"version_id": "v2", "review_completed": True, "qualification": "ineligible"}],
+                 portfolio_id="p1", review_ready=False, selection_ready=True,
+                 winner_version_id="v0", selected_portfolio_valid=False)
+    assert next_program_obligation(view) == {
+        "action": "select_candidate", "target": "v0",
+        "reason": "program: apply the deterministic trusted frontier"}
+
+
+def test_selected_portfolio_and_exhausted_portfolio_end_the_stage():
+    base = _view([{"version_id": "v0", "review_completed": True, "qualification": "eligible"}],
+                 portfolio_id="p1", selection_ready=True, winner_version_id="v0")
+    assert next_program_obligation({**base, "idea_portfolio": {**base["idea_portfolio"],
+                                                               "selected_portfolio_valid": True}}) is None
+    assert next_program_obligation({**base, "idea_portfolio": {**base["idea_portfolio"],
+                                                               "portfolio_exhausted": True}}) is None

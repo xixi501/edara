@@ -49,6 +49,9 @@ def test_enabled_seek_offers_disappear_when_only_the_reserve_remains():
 
 def test_atom_batch_is_capped_to_the_search_allowance():
     observation = _observation()
+    # This unit isolates the budget cap; Portfolio menu locking is covered by
+    # test_policy_liveness.
+    observation.pop("idea_portfolio", None)
     observation["budget"] = {**observation.get("budget", {}), "limit_microusd": 7_000_000,
                              "available_microusd": 3_600_000}
     offers = offers_from_view(observation)

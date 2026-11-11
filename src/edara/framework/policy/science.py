@@ -796,31 +796,29 @@ class PolicyScienceService:
             strategy["evidence_basis"] = sorted(set(source_refs.values()))
             strategy["research_goal"] = (self.research.current_contract() or {}).get("content_hash")
             problems = sorted(set(decision.get("problem_ids") or []))
-            if action in {"inspect", "request_user_input"}:
-                # Administrative reads carry no scientific problem ownership.
-                problems = []
-            review_route = action in {"review_version", "review_result"} and bool(target)
-            scoped_target = action in {"author_artifact", "focus_candidate"} and bool(target)
-            relevant = []
-            for identity in problems:
-                problem = row(self.conn, "SELECT family_id FROM policy_science_problems WHERE problem_id=?", (identity,))
-                if not problem and self._bind_observed_problem(identity, family, target):
-                    problem = row(self.conn, "SELECT family_id FROM policy_science_problems WHERE problem_id=?", (identity,))
-                if not problem or (problem["family_id"] not in {family, "topic"}
-                                   and not (creates_candidate and family == "topic")):
-                    # A Review/backtrack/authoring route may inherit a mixed
-                    # problem list from the observation. Keep only problems of
-                    # this route's family or the topic; never fail the whole
-                    # action because the model added a sibling family's problem.
-                    if review_route or scoped_target:
-                        continue
-                    # A new root Idea has no ancestry yet: citing an existing
-                    # candidate's problem as motivation does not claim that
-                    # candidate's family. Evidence actions still require exact
-                    # family ancestry.
-                    raise FrameworkError("problem_unbound", identity)
-                relevant.append(identity)
-            problems = relevant
+            from .problem_scope import problem_scope
+            bindings = ({item["version_id"]: item["family_id"] for item in rows(
+                self.conn, "SELECT version_id,family_id FROM policy_science_family_bindings")}
+                if has_table(self.conn, "policy_science_family_bindings") else {})
+            families = {}
+            for version_id, family_id in bindings.items():
+                families.setdefault(family_id, []).append(version_id)
+            observed_problems = ([{"problem_id": item["problem_id"], "family_id": item["family_id"]} for item in rows(
+                self.conn, "SELECT problem_id,family_id FROM policy_science_problems")]
+                if has_table(self.conn, "policy_science_problems") else [])
+            scope_view = {
+                "problems": observed_problems,
+                "families": [{"family_id": key, "version_ids": sorted(value)} for key, value in families.items()],
+                "family_id": family,
+                "research_tree": {"active_version_ids": sorted(active_candidates)},
+            }
+            allowed = problem_scope(action, target, scope_view, creates_candidate=creates_candidate)
+            outside = [identity for identity in problems if identity not in allowed]
+            if outside and action in {"seek_evidence", "admit_evidence", "assess_evidence", "organize_evidence"}:
+                # Evidence work is the one place where an out-of-scope problem
+                # is a scientific ancestry error, not an administrative typo.
+                raise FrameworkError("problem_unbound", outside[0])
+            problems = [identity for identity in problems if identity in allowed]
             if not problems and action in SCIENTIFIC_ACTIONS:
                 problems = [self._problem(family, {"criterion": "research_design", "stage": decision.get("artifact_kind") or "evidence", "required_action": action})]
             window_id = None

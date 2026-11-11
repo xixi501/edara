@@ -402,7 +402,8 @@ class RuntimeService:
                 # A portfolio review deliberately spans every reviewed direction,
                 # including an ineligible one; only its deterministic frontier is
                 # selectable. Other DFS parents must remain exactly qualified.
-                portfolio_review = decision.get('action') == 'review_portfolio'
+                from ..policy.problem_scope import requires_eligible_parents
+                portfolio_review = not requires_eligible_parents(decision.get('action'))
                 for identity in sorted(qualified_parents):
                     qualification = research.eligibility(identity)
                     from ..policy.plan_completion import draft_authority

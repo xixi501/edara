@@ -296,6 +296,12 @@ def offers_from_view(view):
                 # evidence, never the atom whose search cannot continue.
                 action_catalog = {alias: item for alias, item in catalog.items()
                                   if item['kind'] != 'evidence' or item['id'] in permitted}
+        from .problem_scope import problem_scope
+        creates_candidate = (action == 'author_artifact' and kind == 'idea'
+                             and (not target or bool((params or {}).get('fork'))))
+        allowed_problems = problem_scope(action, target, view, creates_candidate=creates_candidate)
+        action_catalog = {alias: item for alias, item in action_catalog.items()
+                          if item['kind'] != 'problem' or item['id'] in allowed_problems}
         schema = task_schema(action, op, kind, target, action_catalog, input_contract=input_contract, disposition_contract=disposition_contract)
         repairs = (params or {}).get('source_recovery', {}).get('dependency_repairs', [])
         if action == 'author_artifact' and kind == 'idea' and any(p['owner_kind'] == 'gap' for p in repairs):
@@ -451,9 +457,23 @@ def offers_from_view(view):
                     blocked=(need['stop_reason'],) if need['stop_reason'] else (),
                     summary='Continue the original '+need['target']['requested_need']+' need: '+target['proposition'])
     if scoped and batch_targets:
+        # A single batch quote must fit the spendable part of the current
+        # balance. Keep at least one target; the remaining atoms stay in the
+        # observation and can be offered again after the next receipt.
+        available = max(0, int((view.get('budget') or {}).get('available_microusd') or 0))
+        reserve = max(0, int(view.get('budget_reserve_microusd') or 0))
+        per_target = 400_000
+        affordable = max(1, (available - reserve) // per_target)
+        capped = len(batch_targets) > affordable
+        if capped:
+            batch_targets = batch_targets[:affordable]
+            keep = {item['atom_id'] for item in batch_targets}
+            batch_aliases = {alias: item for alias, item in batch_aliases.items()
+                             if item.get('id') in keep}
         add('seek_evidence', op='atom_evidence_batch',
             params={'targets':batch_targets},
-            summary='Advance up to three independent core evidence chains in one bounded batch',
+            summary=('Advance up to three independent core evidence chains in one bounded batch'
+                     + (f' (budget-capped to {len(batch_targets)})' if capped else '')),
             catalog_override=batch_aliases)
     for query in view.get('run_requirements', {}).get('searches', []):
         add('inspect', op='search_results', params={'identity': query['job_id']}, summary='Read complete query results: '+query.get('query', ''))

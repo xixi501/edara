@@ -98,7 +98,9 @@ class ResearchBacktrackTask(ReadTask):
 
 
 class PortfolioReviewTask(ReadTask):
-    candidate_refs: tuple[str, ...] = Field(min_length=2, max_length=3)
+    # One candidate is legal only for the single-eligible fallback; the frozen
+    # offer schema raises minItems to 2 whenever at least two directions exist.
+    candidate_refs: tuple[str, ...] = Field(min_length=1, max_length=3)
 
 
 class AssessmentTask(Inquiry):
@@ -485,6 +487,11 @@ def task_schema(action, operation, kind, target, catalog, *, input_contract=None
                  expected=list(field.schema_path), actual=action, suggestion="fix_registry_schema_before_model_call")
         allowed = [alias for alias, item in catalog.items() if _matches(item, field)]
         current[field.schema_path[-1]] = {"type": "string", "enum": allowed} if allowed else False
+    if action == "review_portfolio":
+        candidates = schema.get("properties", {}).get("candidate_refs", {})
+        aliases = candidates.get("items", {}).get("enum") or []
+        candidates["maxItems"] = max(1, len(aliases))
+        candidates["minItems"] = min(2, len(aliases)) if aliases else 1
     return schema
 
 

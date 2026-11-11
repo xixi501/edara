@@ -13,7 +13,8 @@ VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION, RESPONSIBILITY_VERSI
 
 SCOPE_VERSION = "scope-calibration/v1"
 JUSTIFIED_SCOPE_VERSION = "scope-calibration/v2"
-SCOPE_VERSIONS = (SCOPE_VERSION, JUSTIFIED_SCOPE_VERSION)
+IDEA_SCOPE_VERSION = "scope-calibration/v3"
+SCOPE_VERSIONS = (SCOPE_VERSION, JUSTIFIED_SCOPE_VERSION, IDEA_SCOPE_VERSION)
 SCOPE_GUIDANCE = """
 Distinguish the user's explicit research requirements from necessary validation and
 extensions proposed by the planner. Include an extension in required scope only when
@@ -33,7 +34,7 @@ def scope_prompt(version=None):
         raise FrameworkError('scope_guidance_invalid', 'Unsupported scope guidance')
     if version == SCOPE_VERSION:
         return SCOPE_GUIDANCE
-    return SCOPE_GUIDANCE + """
+    justified = SCOPE_GUIDANCE + """
 In the existing scope explanation, identify which commitments are explicit user requirements,
 which are indispensable tests of the chosen claim, and which are optional research extensions.
 For every mandatory extension, state why the claim cannot be tested without it. A request for
@@ -42,6 +43,10 @@ Do not manufacture a broader claim merely to justify its additional validation o
 Choose a coherent claim supported by the task and material; preserve the comparisons, controls,
 measurement conditions and falsification that this claim really needs. Optional extensions
 must not become required research questions or stage-coverage obligations by default.
+"""
+    if version == JUSTIFIED_SCOPE_VERSION:
+        return justified
+    return justified + """
 Keep the scope explanation under 1200 characters. Do not repeat the research questions,
 query directions, user constraints, or out-of-scope list verbatim; summarize the commitments.
 """

@@ -33,7 +33,7 @@ def test_scope_accepts_1500_characters_and_rejects_1501():
 
 
 def test_justified_scope_guidance_states_the_length_target():
-    from edara.framework.policy.guidance import JUSTIFIED_SCOPE_VERSION, scope_prompt
+    from edara.framework.policy.guidance import IDEA_SCOPE_VERSION, scope_prompt
 
-    prompt = scope_prompt(JUSTIFIED_SCOPE_VERSION)
+    prompt = scope_prompt(IDEA_SCOPE_VERSION)
     assert "1200 characters" in prompt

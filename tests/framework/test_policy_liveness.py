@@ -206,3 +206,38 @@ def test_author_review_yields_when_menu_lock_adds_a_program_reason(tmp_path):
         assert choose(loop, {"step": 3}, observation) is None
     finally:
         database.close()
+
+
+def test_single_eligible_portfolio_offer_accepts_one_candidate():
+    from edara.framework.policy.offers import OfferSelection, compile_selection, offers_from_view
+
+    source = STAGING / "idea-portfolio-probe-ib-f86-20261111-r16"
+    path = next(source.glob("run/*/topics/*/research.db"))
+    with sqlite3.connect(path) as conn:
+        observation = json.loads(conn.execute(
+            "SELECT observation_json FROM policy_steps WHERE step=23").fetchone()[0])
+    offer = next(item for item in offers_from_view(observation)
+                 if item.action == "review_portfolio" and item.enabled)
+    schema = offer.task_schema["properties"]["candidate_refs"]
+    assert schema["minItems"] == 1 and schema["maxItems"] == 1
+    alias = next(alias for alias, item in offer.catalog.items()
+                 if item["kind"] == "version" and item["id"] in observation["idea_portfolio"]["review_candidate_ids"])
+    selection = OfferSelection(offer_id=offer.offer_id, reason="Review the only admissible direction",
+                               research_task={"purpose": "Review the single admissible direction",
+                                              "candidate_refs": [alias]})
+    decision = compile_selection(offer, selection)
+    assert decision.action == "review_portfolio"
+    assert decision.parent_versions == tuple(observation["idea_portfolio"]["review_candidate_ids"])
+
+
+def test_portfolio_offer_requires_two_refs_when_multiple_directions_exist():
+    from edara.framework.policy.action_contract import task_schema, validate_task
+
+    catalog = {f"v{i}": {"kind": "version", "id": f"rv-{i}", "artifact_kind": "idea"} for i in range(3)}
+    schema = task_schema("review_portfolio", "", None, None, catalog, input_contract="offer-input/v3")
+    assert schema["properties"]["candidate_refs"]["minItems"] == 2
+    assert schema["properties"]["candidate_refs"]["maxItems"] == 3
+    with pytest.raises(Exception):
+        validate_task({"purpose": "Compare directions", "candidate_refs": ["v0"]},
+                      action="review_portfolio", operation="", kind=None, target=None,
+                      catalog=catalog, input_contract="offer-input/v3", frozen_schema=schema)

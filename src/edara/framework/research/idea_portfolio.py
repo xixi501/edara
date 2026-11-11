@@ -71,7 +71,7 @@ revised candidate. The program computes those from this frozen response.
 class IdeaPortfolioConfig(Contract):
     protocol: Literal["idea-portfolio/v1"]
     direction_target: Literal[3] = 3
-    repair_limit_per_lineage: Literal[1] = 1
+    repair_limit_per_lineage: Literal[1, 2] = 2
     winner_reselection_limit: Literal[1] = 1
     novelty_floor: int = Field(default=3, ge=0, le=4, strict=True)
     actionability_floor: int = Field(default=3, ge=0, le=4, strict=True)

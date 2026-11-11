@@ -9,6 +9,7 @@ from ..design.stage_rubrics_v4 import SPEC as EXPLAINED_SPEC, QUESTIONS as EXPLA
 from ..design.stage_rubrics_v5 import SPEC as TIMED_SPEC, QUESTIONS as TIMED_QUESTIONS, projection as timed_projection
 from ..design.stage_rubrics_v6 import SPEC as INTEGRITY_SPEC, QUESTIONS as INTEGRITY_QUESTIONS, projection as integrity_projection
 from ..design.stage_rubrics_v7 import SPEC as RECOVERY_SPEC, QUESTIONS as RECOVERY_QUESTIONS, projection as recovery_projection
+from ..design.stage_rubrics_v8 import SPEC as IDEA_SCOPE_SPEC, QUESTIONS as IDEA_SCOPE_QUESTIONS, projection as idea_scope_projection
 from ..domain.contracts import FrameworkError
 from .models import TRANSITIONS
 from .store import digest, has_table
@@ -20,7 +21,8 @@ EXPLAINED_PROTOCOL = 'stage-rubrics/v4'
 TIMED_PROTOCOL = 'stage-rubrics/v5'
 INTEGRITY_PROTOCOL = 'stage-rubrics/v6'
 RECOVERY_PROTOCOL = 'stage-rubrics/v7'
-STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL)
+IDEA_SCOPE_PROTOCOL = 'stage-rubrics/v8'
+STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL)
 PROTOCOLS = (LEGACY_PROTOCOL, *STAGED_PROTOCOLS)
 PREFIX = 'rubric:'
 STAGES = {'idea', 'method', 'proposal', 'experiment_plan'}
@@ -196,7 +198,8 @@ def descriptor(protocol=PROTOCOL):
         EXPLAINED_PROTOCOL: (EXPLAINED_SPEC, EXPLAINED_QUESTIONS),
         TIMED_PROTOCOL: (TIMED_SPEC, TIMED_QUESTIONS),
         INTEGRITY_PROTOCOL: (INTEGRITY_SPEC, INTEGRITY_QUESTIONS),
-        RECOVERY_PROTOCOL: (RECOVERY_SPEC, RECOVERY_QUESTIONS)}[protocol]
+        RECOVERY_PROTOCOL: (RECOVERY_SPEC, RECOVERY_QUESTIONS),
+        IDEA_SCOPE_PROTOCOL: (IDEA_SCOPE_SPEC, IDEA_SCOPE_QUESTIONS)}[protocol]
     return {'protocol': protocol, 'spec_version': spec['schema_version'],
             'spec_sha256': digest(spec),
             'library_criterion_ids': [item['criterion_id'] for item in spec['criteria']],
@@ -227,6 +230,8 @@ def _content(protocol, stage):
         return {'spec': integrity_projection(stage), 'criterion_ids': list(INTEGRITY_QUESTIONS[stage])}
     if protocol == RECOVERY_PROTOCOL and stage in RECOVERY_QUESTIONS:
         return {'spec': recovery_projection(stage), 'criterion_ids': list(RECOVERY_QUESTIONS[stage])}
+    if protocol == IDEA_SCOPE_PROTOCOL and stage in IDEA_SCOPE_QUESTIONS:
+        return {'spec': idea_scope_projection(stage), 'criterion_ids': list(IDEA_SCOPE_QUESTIONS[stage])}
     return None
 
 

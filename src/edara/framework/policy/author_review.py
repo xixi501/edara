@@ -171,10 +171,10 @@ def choose(loop, step, observation):
             if isinstance(item, dict)} & GATE_CODES
         if not bundle_id and offer and (
                 (gate and gate <= GATE_CODES)
-                or (blocking == {"task_isolated_after_recovery"} and qualification_gate)):
+                or blocking == {"task_isolated_after_recovery"}):
             # A previously failed Review may be task-isolated while the draft
-            # still has mandatory searches. Yield to Policy's search/revision
-            # route instead of failing the whole program loop.
+            # still has mandatory searches or needs a revision. Yield to
+            # Policy's search/revision route instead of failing the loop.
             return None
         raise FrameworkError("author_review_waiting", "Saved draft awaits its original Review: " +
             ", ".join(offer.blocking_reasons if offer else ["review_action_unavailable"]))

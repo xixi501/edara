@@ -631,6 +631,27 @@ def offers_from_view(view):
         # Portfolio flow is program-owned. Route navigation and raw collection
         # browsing only let the model wander; the menu keeps concrete content,
         # evidence, Review and the deterministic frontier actions.
+        from .program_schedule import next_program_obligation
+        obligation = next_program_obligation(view)
+        if obligation:
+            action, target = obligation['action'], obligation.get('target')
+            allowed = {'inspect', 'request_user_input', 'conclude'}
+            if action in {'review_version', 'author_artifact'}:
+                allowed |= {'review_version', 'author_artifact', 'seek_evidence',
+                            'assess_evidence', 'admit_evidence'}
+            elif action == 'review_portfolio':
+                allowed |= {'review_portfolio'}
+            elif action == 'select_candidate':
+                allowed |= {'select_candidate'}
+            def program_block(offer):
+                if offer.action in allowed and (target is None or not offer.target_version
+                                                or offer.target_version == target):
+                    return offer
+                return offer.model_copy(update={
+                    'enabled': False,
+                    'blocking_reasons': tuple(dict.fromkeys([*offer.blocking_reasons,
+                                                             'program_obligation_' + action]))})
+            offers = [program_block(offer) for offer in offers]
         offers = [offer for offer in offers
                   if offer.action != 'focus_candidate'
                   and not (offer.action == 'inspect' and (offer.parameters or {}).get('collection'))]

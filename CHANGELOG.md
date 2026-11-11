@@ -1,5 +1,12 @@
 # 变更记录
 
+## 2026-11-11：Portfolio Review 运行时与隔离恢复修复
+
+- `review_portfolio` 允许绑定全部已评审 Idea 候选（含独立评审为 ineligible 的方向），runtime 不再要求每个 parent 都 eligible；仅确定性 frontier 可选。
+- Review route 只继承 topic/目标 family 的 problem；其他 family 的 problem 不再触发 `problem_unbound`，作者/证据动作仍要求精确 family ancestry。
+- 已保存草稿的 Review 因 `atom_search_required` 失败并被 task-isolated 时，若其余阻塞仅为检索门或仅剩 isolation，author-review router 让位给 Policy 的搜索/修订路径，不再直接 `technical_blocked`；修订产生的新版本拥有新的 Review 任务身份。
+- 上述修复与 ReviewBundle 冻结绑定共同支撑 r7～r12 诊断链；r12 已创建全部 3 个方向，因单次 search batch 报价超过剩余预算而暂停。
+
 ## 2026-11-11：ReviewBundle 冻结绑定与检索边界稳定性
 
 - `ResearchService`：已完成 Review 的 `review_packet` / `review_binding` 直接复用内在不可变字段匹配的 Bundle 所冻结的 `search_obligations`、`candidate_evidence`、`required_criteria` 与 `reference_catalog`；同一版本多 Bundle 时优先最新已完成 Bundle，其次最新可恢复 Bundle。后续 `seek_evidence`/`admit_evidence`/`assess_evidence` 不再追溯作废已完成 Review。

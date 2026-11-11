@@ -1,0 +1,91 @@
+"""Liveness probes over frozen r7/r12 databases (no model or network calls)."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+STAGING = ROOT.parents[1] / "staging" / "02_active_probes"
+
+
+def _db(probe: str) -> Path:
+    matches = sorted((STAGING / f"idea-portfolio-probe-ib-f86-20261110-{probe}").glob("run/*/topics/*/research.db"))
+    if len(matches) != 1:
+        pytest.skip(f"frozen {probe} database is unavailable")
+    return matches[0]
+
+
+def _tool(probe: str, db: Path) -> dict:
+    from tools.policy_liveness import replay_r7, replay_r12
+
+    return replay_r7(db) if probe == "r7" else replay_r12(db)
+
+
+def test_r7_review_portfolio_snapshot_is_accepted_on_current_code():
+    result = _tool("r7", _db("r7"))
+    assert result["action"] == "review_portfolio"
+    assert result["reproduced"] is False, result
+    assert result["outcome"] == "accepted"
+
+
+def test_r12_author_revision_snapshot_is_accepted_on_current_code():
+    result = _tool("r12", _db("r12"))
+    assert result["action"] == "author_artifact"
+    assert result["reproduced"] is False, result
+    foreign = "problem-7ec8868397810597ff645dd6f5109764e7ca6968735b4180fcefccc3854dc9cf"
+    with sqlite3.connect(_db("r12")) as conn:
+        row = conn.execute("SELECT family_id FROM policy_science_problems WHERE problem_id=?", (foreign,)).fetchone()
+    assert row is not None
+    assert foreign not in result.get("problem_ids", [])
+
+
+@pytest.mark.parametrize("probe", ["r7", "r12"])
+def test_frozen_probe_has_at_most_one_bundle_per_unrevised_version(probe):
+    path = _db(probe)
+    with sqlite3.connect(path) as conn:
+        versions = conn.execute(
+            "SELECT json_extract(binding_json,'$.version_id') AS version_id, COUNT(*) AS n "
+            "FROM research_review_bundles GROUP BY version_id HAVING n > 1").fetchall()
+    assert versions == [], f"{probe} has repeated bundles for one version: {versions}"
+
+
+@pytest.mark.parametrize("probe", ["r7", "r12"])
+def test_frozen_probe_never_reached_a_user_decision(probe):
+    path = _db(probe)
+    with sqlite3.connect(path) as conn:
+        statuses = [row[0] for row in conn.execute("SELECT status FROM policy_runs ORDER BY rowid")]
+    assert "needs_user_decision" not in statuses
+
+
+@pytest.mark.skipif(os.environ.get("EDARA_LIVENESS_OLD_COMMITS") != "1",
+                    reason="Set EDARA_LIVENESS_OLD_COMMITS=1 to replay against old git worktrees")
+@pytest.mark.parametrize("probe,commit", [("r7", "c3a1a921fe"), ("r12", "90d68fec")])
+def test_liveness_tool_reproduces_the_old_commit_failure(probe, commit, tmp_path):
+    """The tool is only useful if it detects the defect it was built for."""
+    database = _db(probe)
+    worktree = tmp_path / commit
+    subprocess.run(["git", "-C", str(ROOT), "worktree", "add", "--detach", str(worktree), commit],
+                   check=True, capture_output=True, text=True)
+    try:
+        tools = worktree / "tools"
+        tools.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "tools" / "policy_liveness.py", tools / "policy_liveness.py")
+        env = {**os.environ, "PYTHONPATH": str(worktree / "src")}
+        completed = subprocess.run(
+            [sys.executable, str(tools / "policy_liveness.py"), "--probe", probe,
+             f"--{probe}-db", str(database)],
+            cwd=worktree, env=env, capture_output=True, text=True, timeout=300)
+        assert completed.returncode == 0, completed.stderr
+        result = json.loads(completed.stdout)[0]
+        assert result["reproduced"] is True, result
+        assert result["code"] == ("runtime_inputs_changed" if probe == "r7" else "problem_unbound")
+    finally:
+        subprocess.run(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
+                       capture_output=True, text=True)

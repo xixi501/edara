@@ -54,7 +54,7 @@ class QueryDirection(Contract):
 
 class TopicBrief(Contract):
     topic: str = Field(min_length=3, max_length=500)
-    scope: str = Field(default="", max_length=1000)
+    scope: str = Field(default="", max_length=1500)
     research_questions: tuple[str, ...] = Field(default=(), max_length=8)
     # Optional only for historical briefs. New bootstrap requires explicit
     # one-based references and maps them to program-created contract RQ IDs.

@@ -19,3 +19,21 @@ def test_coverage_judge_fallback_never_approves_empty_corpus(tmp_path):
     result = CoverageJudge().assess(tmp_path, brief, [])
     assert result.sufficient is False
     assert result.papers == 0
+
+
+def test_scope_accepts_1500_characters_and_rejects_1501():
+    import pytest
+    from pydantic import ValidationError
+
+    base = {"topic": "code generation evaluation", "query_directions": (
+        {"name": "general", "queries": ("code generation evaluation",)},)}
+    assert len(TopicBrief(scope="x" * 1500, **base).scope) == 1500
+    with pytest.raises(ValidationError):
+        TopicBrief(scope="x" * 1501, **base)
+
+
+def test_justified_scope_guidance_states_the_length_target():
+    from edara.framework.policy.guidance import JUSTIFIED_SCOPE_VERSION, scope_prompt
+
+    prompt = scope_prompt(JUSTIFIED_SCOPE_VERSION)
+    assert "1200 characters" in prompt

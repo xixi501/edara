@@ -42,6 +42,8 @@ Do not manufacture a broader claim merely to justify its additional validation o
 Choose a coherent claim supported by the task and material; preserve the comparisons, controls,
 measurement conditions and falsification that this claim really needs. Optional extensions
 must not become required research questions or stage-coverage obligations by default.
+Keep the scope explanation under 1200 characters. Do not repeat the research questions,
+query directions, user constraints, or out-of-scope list verbatim; summarize the commitments.
 """
 
 

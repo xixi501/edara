@@ -681,3 +681,17 @@ def test_new_root_idea_may_cite_a_candidate_problem_as_motivation(research):
     receipt = science.admit(decision, _job(db, "new-root-motivation"))
     assert receipt["family_id"] == "topic"
     assert problem in receipt["problem_ids"]
+
+
+def test_review_route_filters_problems_from_another_family(research):
+    db, service, contract, science, mandate = _science(research)
+    idea = service.create_version(idea_request(contract))
+    other = service.create_version(idea_request(contract, artifact="other", key="other-review",
+        payload={**idea["payload"], "mechanism": "A different scientific mechanism."}))
+    science.sync_families()
+    foreign = science.register_problem(science.family_for(other["version_id"]),
+                                       {"criterion": "control", "stage": "idea"})
+    decision = {**_decision(mandate, idea, science, action="review_version", problems=[foreign]),
+                "artifact_kind": None}
+    receipt = science.admit(decision, _job(db, "review-route-filter"))
+    assert foreign not in receipt["problem_ids"]

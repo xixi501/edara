@@ -796,17 +796,26 @@ class PolicyScienceService:
             strategy["evidence_basis"] = sorted(set(source_refs.values()))
             strategy["research_goal"] = (self.research.current_contract() or {}).get("content_hash")
             problems = sorted(set(decision.get("problem_ids") or []))
+            review_route = action in {"review_version", "review_result"} and bool(target)
+            relevant = []
             for identity in problems:
                 problem = row(self.conn, "SELECT family_id FROM policy_science_problems WHERE problem_id=?", (identity,))
                 if not problem and self._bind_observed_problem(identity, family, target):
                     problem = row(self.conn, "SELECT family_id FROM policy_science_problems WHERE problem_id=?", (identity,))
-                if (not problem or (problem["family_id"] not in {family, "topic"}
-                        and not (creates_candidate and family == "topic"))):
+                if not problem or (problem["family_id"] not in {family, "topic"}
+                                   and not (creates_candidate and family == "topic")):
+                    # A Review route may inherit the author's mixed topic/family
+                    # motivation; only problems of this route's family or the
+                    # topic belong to its scientific strategy.
+                    if review_route:
+                        continue
                     # A new root Idea has no ancestry yet: citing an existing
                     # candidate's scientific problem as its motivation does not
                     # claim that candidate's family. Evidence actions and
                     # revisions still require exact family ancestry.
                     raise FrameworkError("problem_unbound", identity)
+                relevant.append(identity)
+            problems = relevant
             if not problems and action in SCIENTIFIC_ACTIONS:
                 problems = [self._problem(family, {"criterion": "research_design", "stage": decision.get("artifact_kind") or "evidence", "required_action": action})]
             window_id = None

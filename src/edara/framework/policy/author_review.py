@@ -164,8 +164,13 @@ def choose(loop, step, observation):
     offer = next((o for o in offers_from_view(observation) if o.action == "review_version" and o.target_version == target["version_id"]), None)
     if offer is None or not offer.enabled:
         from .search_obligations import GATE_CODES
-        if not bundle_id and offer and offer.blocking_reasons and set(offer.blocking_reasons) <= GATE_CODES:
-            return None  # Unsent Review yields to the existing Policy's required searches.
+        blocking = set(offer.blocking_reasons if offer else [])
+        gate = blocking - {"task_isolated_after_recovery"}
+        if not bundle_id and offer and gate and gate <= GATE_CODES:
+            # A previously failed Review may be task-isolated while the draft
+            # still has mandatory searches. Yield to Policy's search/revision
+            # route instead of failing the whole program loop.
+            return None
         raise FrameworkError("author_review_waiting", "Saved draft awaits its original Review: " +
             ", ".join(offer.blocking_reasons if offer else ["review_action_unavailable"]))
     decision = PolicyDecision(action="review_version", command_protocol=PROTOCOL,

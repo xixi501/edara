@@ -34,6 +34,25 @@ EXTRA_CRITERIA = {"idea": "falsifiability", "method": "identifiability", "propos
                   "study_synthesis": "claim_completeness"}
 SETS = {"evidence_ids", "mechanism_ids", "rq_ids", "required_evidence", "baseline"}
 
+# ReviewBundle freezes the search-dependent projection at send time. Matching an
+# existing bundle must use only the version's intrinsic scientific binding, so
+# later evidence searches cannot retroactively invalidate a completed Review.
+INTRINSIC_REVIEW_FIELDS = (
+    "target", "topic", "evidence", "materials", "upstream", "requirements",
+    "carried_limits", "canonical_rubrics", "review_purpose", "review_routing_protocol",
+    "review_output_requirements", "review_reference_sets", "round_id", "core_set_id",
+    "core_assessment_ids",
+)
+
+
+def _intrinsic_review_projection(packet):
+    value = {key: packet[key] for key in INTRINSIC_REVIEW_FIELDS if key in packet}
+    value["required_criteria"] = [
+        criterion for criterion in packet.get("required_criteria", [])
+        if not criterion.startswith("source:")
+    ]
+    return value
+
 
 def contract_payload(contract, *, legacy_constraints=False):
     """Normalize an explicit R1 contract without reading or writing a database."""
@@ -568,9 +587,7 @@ class ResearchService:
                 issues.extend(self._version_issues(parent, visited))
         return issues
 
-    @memoized_read
-    @research_rounds.version_scope
-    def review_packet(self, version_id, *, policy_version=None):
+    def _review_packet_body(self, version_id, *, policy_version=None, dynamic=True):
         version = self.get_version(version_id)
         if not version:
             raise FrameworkError("version_not_found", "No R1 version exists for this target")
@@ -626,14 +643,15 @@ class ResearchService:
             if version.get('source_payload'):
                 from ..experiments.definition_refs import definition_sources
                 result['definition_sources'] = definition_sources(version['source_payload'])
-        from ..policy.search_obligations import enabled as search_required, projection as search_projection
-        if search_required(self.conn, version):
-            result['search_obligations'] = search_projection(self.conn, version_id=version_id)
-        from ..policy.search_obligations import CANDIDATE_PROTOCOL
-        if version.get('provenance', {}).get('evidence_search_policy') == CANDIDATE_PROTOCOL:
-            from ..policy.candidate_evidence import packet as candidate_packet
-            result['candidate_evidence'] = candidate_packet(self.conn, version)
-            result['required_criteria'].extend(c['criterion'] for c in result['candidate_evidence']['checklist'])
+        if dynamic:
+            from ..policy.search_obligations import enabled as search_required, projection as search_projection
+            if search_required(self.conn, version):
+                result['search_obligations'] = search_projection(self.conn, version_id=version_id)
+            from ..policy.search_obligations import CANDIDATE_PROTOCOL
+            if version.get('provenance', {}).get('evidence_search_policy') == CANDIDATE_PROTOCOL:
+                from ..policy.candidate_evidence import packet as candidate_packet
+                result['candidate_evidence'] = candidate_packet(self.conn, version)
+                result['required_criteria'].extend(c['criterion'] for c in result['candidate_evidence']['checklist'])
         from ..policy.research_rounds import version_round
         if version_round(version):
             result["round_id"] = version_round(version)
@@ -670,9 +688,72 @@ class ResearchService:
         selected = stage_policy(version["kind"], policy_version or active_policy(self.conn))
         if is_light(selected["policy_version"]):
             result["review_policy_version"] = selected["policy_version"]
-            from .references import with_review_catalog
-            result = with_review_catalog(result)
+            if dynamic:
+                from .references import with_review_catalog
+                result = with_review_catalog(result)
         return result
+
+    def _matching_review_bundles(self, version_id, intrinsic_packet, *, policy_version=None):
+        """Newest completed intrinsic match first, then newest recoverable match."""
+        from .reviews import get_bundle, evaluate_bundle
+        if not has_table(self.conn, "research_review_bundles"):
+            return []
+        kind = intrinsic_packet["target"]["kind"]
+        effective_policy = stage_policy(kind, policy_version or active_policy(self.conn))["policy_version"]
+        live = _intrinsic_review_projection(intrinsic_packet)
+        candidates = []
+        for saved in self.conn.execute(
+                "SELECT bundle_id FROM research_review_bundles "
+                "WHERE json_extract(binding_json,'$.version_id')=? ORDER BY rowid DESC",
+                (version_id,)):
+            bundle = get_bundle(self.conn, saved["bundle_id"])
+            if not bundle:
+                continue
+            binding = bundle["binding"]
+            if (binding.get("version_id") != version_id
+                    or binding.get("content_hash") != intrinsic_packet["target"]["content_hash"]
+                    or binding.get("topic_contract_version") != intrinsic_packet["topic"]["version_id"]
+                    or binding.get("policy_version") != effective_policy
+                    or binding.get("round_id") != intrinsic_packet.get("round_id")):
+                continue
+            if _intrinsic_review_projection(bundle["packet"]) != live:
+                continue
+            candidates.append(bundle)
+        completed = [bundle for bundle in candidates
+                     if evaluate_bundle(self.conn, bundle["bundle_id"]).get("review_completed")]
+        return completed + [bundle for bundle in candidates if bundle not in completed]
+
+    def _post_review_evidence(self, version, bundle):
+        """Evidence admitted after this Review completed and outside the version."""
+        if not has_table(self.conn, "evidence"):
+            return []
+        boundary = max((attempt.get("finished_at") or "" for attempt in bundle.get("attempts", [])), default="")
+        boundary = boundary or bundle.get("created_at")
+        if not boundary:
+            return []
+        referenced = {item["evidence_id"] for item in version.get("evidence", [])}
+        found = []
+        for saved in self.conn.execute(
+                "SELECT evidence_id FROM evidence WHERE created_at>? ORDER BY created_at,rowid",
+                (boundary,)):
+            identity = saved["evidence_id"]
+            if identity in referenced:
+                continue
+            if not research_rounds.allows_evidence(self.conn, identity):
+                continue
+            found.append(identity)
+        return found
+
+    @memoized_read
+    @research_rounds.version_scope
+    def review_packet(self, version_id, *, policy_version=None):
+        intrinsic = self._review_packet_body(version_id, policy_version=policy_version, dynamic=False)
+        matches = self._matching_review_bundles(version_id, intrinsic, policy_version=policy_version)
+        if matches:
+            # Reuse the exact frozen packet of the bound Review. This keeps
+            # packet_hash/review_binding stable across later evidence searches.
+            return matches[0]["packet"]
+        return self._review_packet_body(version_id, policy_version=policy_version, dynamic=True)
 
     @memoized_read
     @research_rounds.version_scope
@@ -785,9 +866,14 @@ class ResearchService:
         if issues:
             result.update(qualification="stale", blocking_reasons=issues, required_actions=["revise_dependencies"])
             return result
+        from .reviews import evaluate_bundle
+        intrinsic = self._review_packet_body(version_id, dynamic=False)
+        matches = self._matching_review_bundles(version_id, intrinsic)
+        matched_completed = bool(
+            matches and evaluate_bundle(self.conn, matches[0]["bundle_id"]).get("review_completed"))
         from ..policy.search_obligations import projection as search_projection
         search_work = search_projection(self.conn, version_id=version_id)
-        if search_work['blocking_reasons']:
+        if search_work['blocking_reasons'] and not matched_completed:
             result.update(qualification='undetermined', blocking_reasons=[{'code': code} for code in search_work['blocking_reasons']],
                           required_actions=['seek_evidence'], search_obligations=search_work)
             return result
@@ -815,15 +901,9 @@ class ResearchService:
         if not has_table(self.conn, "research_review_bundles"):
             result.update(qualification="undetermined", blocking_reasons=[{"code": "reviews_missing"}], required_actions=["request_review"])
             return result
-        from .reviews import get_bundle, evaluate_bundle
         binding = self.review_binding(version_id)
-        # A bundle is matched by its complete immutable research binding, never
-        # by an artifact ID or a previous stage's accepted label.
-        matches = []
-        for row in self.conn.execute("SELECT bundle_id FROM research_review_bundles WHERE json_extract(binding_json,'$.version_id')=? ORDER BY rowid DESC", (version_id,)):
-            bundle = get_bundle(self.conn, row[0])
-            if bundle and bundle.get("binding") == binding:
-                matches.append(bundle)
+        # Completed intrinsic matches stay valid even when a newer pending
+        # Review exists; recoverable matches remain available for recovery.
         reassessment = self._compatible_review_assessment(version, binding) if is_light(strategy["policy_version"]) else None
         if not matches and reassessment:
             return self._qualify_assessment(result, reassessment["bundle"], reassessment["assessment"], delivery_due,
@@ -846,7 +926,14 @@ class ResearchService:
                           required_actions=["request_live_review"])
             return result
         assessment = evaluate_bundle(self.conn, bundle["bundle_id"])
-        return self._qualify_assessment(result, bundle, assessment, delivery_due)
+        result = self._qualify_assessment(result, bundle, assessment, delivery_due)
+        if result.get("review_completed"):
+            evidence_ids = self._post_review_evidence(version, bundle)
+            if evidence_ids:
+                result["advisory_findings"].append({
+                    "code": "post_review_evidence_available", "status": "advisory",
+                    "blocking": False, "evidence_ids": evidence_ids})
+        return result
 
     def _qualify_assessment(self, result, bundle, assessment, delivery_due, receipt=None):
         open_delivery = [identity for identity in delivery_due

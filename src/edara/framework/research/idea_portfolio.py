@@ -225,6 +225,7 @@ def repair_history(research, version: dict) -> tuple[int, int]:
     scientific = source = 0
     cache: dict = {}
     seen: set[str] = set()
+    count_source = True
     parent_id = version.get("parent_version_id")
     while parent_id and parent_id not in seen:
         seen.add(parent_id)
@@ -233,7 +234,10 @@ def repair_history(research, version: dict) -> tuple[int, int]:
             break
         if _reviewed_parent(research, parent_id, cache):
             scientific += 1
-        else:
+            # Source-boundary revisions belong to the current unreviewed cycle
+            # only; history before the latest completed Review is not charged.
+            count_source = False
+        elif count_source:
             source += 1
         parent_id = parent.get("parent_version_id")
     return scientific, source

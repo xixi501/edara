@@ -1542,3 +1542,103 @@ def test_new_direction_waits_for_the_current_direction_review(research):
             and item.operation == "create"
         ]
         assert len(create) == 1 and create[0].enabled
+
+
+def test_completed_review_survives_post_review_evidence(research):
+    db, service, contract = research
+    version = service.create_version(idea_request(contract))
+    first = approve(db, service, version)
+    assert first["qualification"] == "eligible"
+    binding = service.review_binding(version["version_id"])
+    db.execute(
+        "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?)",
+        ("post-review-evidence", "p", "s", "atom", "A later admitted observation.", "{}",
+         "Observed a bounded effect.", "admitted", "accepted_with_limits",
+         "2099-01-01T00:00:00+00:00"))
+    db.conn.commit()
+    second = service.eligibility(version["version_id"])
+    assert second["qualification"] == "eligible"
+    assert second["review_completed"] is True
+    assert second["review_bundle_id"] == first["review_bundle_id"]
+    assert second["binding_fingerprint"] == first["binding_fingerprint"]
+    assert service.review_binding(version["version_id"]) == binding
+    advisory = [item for item in second.get("advisory_findings", [])
+                if item.get("code") == "post_review_evidence_available"]
+    assert advisory and "post-review-evidence" in advisory[0]["evidence_ids"]
+
+
+def test_completed_bundle_wins_over_a_newer_pending_bundle(research):
+    db, service, contract = research
+    version = service.create_version(idea_request(contract))
+    first = approve(db, service, version)
+    assert first["qualification"] == "eligible"
+    packet = service.review_packet(version["version_id"])
+    pending = json.loads(json.dumps(packet))
+    pending["search_obligations"] = {"protocol": "fixture-dynamic/v1", "blocking_reasons": []}
+    binding = service.review_binding(version["version_id"])
+    bundle_id = "rrb-fixture-pending"
+    db.execute(
+        "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+        ("job-" + bundle_id, "fixture", "research_review_bundle", "research_review",
+         "queued", "{}", "2099-01-01T00:00:00+00:00"))
+    db.execute(
+        "INSERT INTO research_review_bundles VALUES(?,?,?,?,?,?,?,?)",
+        (bundle_id, digest({"fixture": bundle_id}), json.dumps(binding), json.dumps(pending),
+         version["kind"], json.dumps({"policy_version": first["review_policy_version"], "mode": "fake"}),
+         "job-" + bundle_id, "2099-01-01T00:00:00+00:00"))
+    db.conn.commit()
+    second = service.eligibility(version["version_id"])
+    assert second["review_bundle_id"] == first["review_bundle_id"]
+    assert second["review_completed"] is True
+    assert second["qualification"] == "eligible"
+
+
+def test_unbound_statement_is_not_offered_for_authoring(research):
+    from edara.framework.policy.search_obligations import author_basis_projection
+
+    db, service, contract = research
+    science = PolicyScienceService(db.conn)
+    science.initialize()
+    science.ensure_mandate(
+        contract["version_id"], require_supplementary_search=True,
+        evidence_search_policy="idea-first-evidence/v3")
+    db.execute(
+        "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?)",
+        ("orphan-statement", "p", "s", "statement", "An unbound statement.", "{}",
+         "Observed a bounded effect.", "admitted", "accepted_with_limits",
+         "2026-11-10T00:00:00+00:00"))
+    db.conn.commit()
+    view = {"evidence": [{"evidence_id": "orphan-statement"}],
+            "evidence_bindings": {"orphan-statement": digest("orphan")},
+            "research": {"artifacts": []}, "topic_core": {}}
+    basis = author_basis_projection(db.conn, view)
+    assert basis["evidence"]["orphan-statement"]["ready"] is False
+    assert "orphan-statement" not in basis["ready_evidence_ids"]
+    assert "technical_basis_unbound" in basis["evidence"]["orphan-statement"]["blocking_reasons"]
+
+
+def test_three_reviewed_directions_survive_cross_direction_evidence(research):
+    stack, db, service, contract, science, mandate, _ = _tree_configured(research)
+    with stack:
+        versions = []
+        for index, operator in ((1, "measurement"), (2, "boundary_test"), (3, "transfer")):
+            version = _tree_idea(service, contract, db, "idea-" + str(index), operator)
+            result = approve(db, service, version, key="cross-evidence-review-" + str(index))
+            assert result["qualification"] == "eligible"
+            versions.append(version)
+            db.execute(
+                "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("cross-evidence-" + str(index), "p", "s", "atom",
+                 "A later admitted observation " + str(index), "{}",
+                 "Observed a bounded effect.", "admitted", "accepted_with_limits",
+                 "2099-01-01T00:00:0" + str(index) + "+00:00"))
+            db.conn.commit()
+            refreshed = service.eligibility(version["version_id"])
+            assert refreshed["qualification"] == "eligible"
+            assert refreshed["review_bundle_id"] == result["review_bundle_id"]
+        status = project_status(db.conn, service, mandate, service.snapshot()["artifacts"])
+        assert status["eligible_count"] == 3
+        assert status["review_ready"] is True

@@ -621,14 +621,19 @@ def author_basis_projection(conn, view):
         return _deferred_author_basis(view,core)
     def summarize(value):
         draft = current_policy(conn) == CANDIDATE_PROTOCOL
+        unbound = bool(value['atoms'].get('unbound'))
+        reasons = list(value['blocking_reasons'])
+        if unbound and 'technical_basis_unbound' not in reasons:
+            reasons.append('technical_basis_unbound')
         bounded = [a['atom_id'] for a in value['atoms']['targets']
                    if a.get('bounded_by_search_limit')]
-        return {'ready': draft or not value['blocking_reasons'],
+        return {'ready': (not unbound) and (draft or not reasons),
                 'atom_ids': [a['atom_id'] for a in value['atoms']['targets']],
-                'blocking_reasons': [] if draft else value['blocking_reasons'],
-                **({'search_completed': not value['blocking_reasons'],
+                'blocking_reasons': [] if draft and not unbound else reasons,
+                **({'search_completed': not reasons,
                     'unsearched_atom_ids': [a['atom_id'] for a in value['atoms']['targets'] if not a['completed']],
-                    'bounded_atom_ids': bounded}
+                    'bounded_atom_ids': bounded,
+                    'unbound_atom_ids': list(value['atoms'].get('unbound') or [])}
                    if draft else {}),
                 'binding_fingerprint': digest(value)}
     evidence = {}

@@ -398,16 +398,20 @@ class RuntimeService:
                 from ..research.service import ResearchService
                 research = ResearchService(self.conn)
                 reviews = bindings.setdefault("parent_review_bindings", {})
+                decision = payload.get('decision') or {}
+                # A portfolio review deliberately spans every reviewed direction,
+                # including an ineligible one; only its deterministic frontier is
+                # selectable. Other DFS parents must remain exactly qualified.
+                portfolio_review = decision.get('action') == 'review_portfolio'
                 for identity in sorted(qualified_parents):
                     qualification = research.eligibility(identity)
                     from ..policy.plan_completion import draft_authority
-                    decision = payload.get('decision') or {}
                     kind = decision.get('artifact_kind') or payload.get('kind')
                     authority = draft_authority(self.conn, kind, sorted(qualified_parents))
                     if authority:
                         bindings.setdefault('draft_parent_bindings', {})[identity] = research.get_version(identity)['content_hash']
                         continue
-                    if qualification["qualification"] != "eligible":
+                    if qualification["qualification"] != "eligible" and not portfolio_review:
                         raise RuntimeControlError("runtime_inputs_changed", "An exact parent is no longer qualified: " + identity)
                     reviews.setdefault(identity, {key: qualification[key] for key in
                         ("review_bundle_id", "binding_fingerprint")})

@@ -24,13 +24,9 @@ def test_idea_stage_does_not_demand_method_level_matched_controls():
 def test_v8_keeps_v7_reviewer_and_arbiter_guidance():
     from edara.framework.research.reviews import _freeze_prompts
 
-    prompts = _freeze_prompts({'rubric_protocol': rubrics.IDEA_SCOPE_PROTOCOL})
-    reviewer = prompts['prompts']['reviewer']['text']
-    arbiter = prompts['prompts']['arbiter']['text']
-    for marker in ('projected calibration_examples', 'provenance as well as numerical plausibility',
-                   'constant decisions'):
-        assert marker in reviewer
-        assert marker in arbiter
+    v7 = _freeze_prompts({'rubric_protocol': rubrics.RECOVERY_PROTOCOL})
+    v8 = _freeze_prompts({'rubric_protocol': rubrics.IDEA_SCOPE_PROTOCOL})
+    assert v8['prompts'] == v7['prompts']
 
 
 def test_v8_proposal_packet_keeps_exact_upstream_and_design_comparison(research):
@@ -72,3 +68,11 @@ def test_v8_author_packet_keeps_v7_proposal_guidance(research):
         'proposed_change': 'Faithfully integrate the exact bound definitions', 'parameters': {}})
     assert 'proposed new commitment or conflicting definition' in packet['authoring_guidance']
     assert 'upstream' in packet and len(packet['upstream']) >= 2
+    assert packet['design_comparison']['bound_definitions']
+
+
+def test_every_v8_stage_has_nonempty_author_guidance():
+    for stage in rubrics.IDEA_SCOPE_QUESTIONS:
+        content = rubrics._content(rubrics.IDEA_SCOPE_PROTOCOL, stage)
+        guidance = content['spec']['stage_policy']['authoring_guidance'][stage]
+        assert isinstance(guidance, str) and len(guidance) >= 100, stage

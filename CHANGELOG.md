@@ -6,6 +6,7 @@
 - `PortfolioReviewTask.candidate_refs` 允许单候选；多候选 offer 仍由 `offers.py` 精确设置 `minItems = len(candidate_ids)`，单候选仅用于 single-eligible fallback。
 - 默认 `repair_limit_per_lineage` 从 1 改为 2；显式 1 的旧配置仍合法。
 - 新增 `scope-calibration/v3`（planner scope 目标 <=1200 字符）；`v2` 的历史字节保持不变。`bench/aiib.py` 默认 v3，CLI 增加 `--scope-guidance-version`。
+- f948 的全局 “所有 maxLength 字符串留 10%” correction 提示已回退，避免影响 topic/reason/ID 等字段；scope 采用 1500 上限与 v3 的 1200 目标。
 
 ## 2026-11-11：Portfolio Review 运行时与隔离恢复修复
 

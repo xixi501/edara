@@ -132,6 +132,16 @@
       "entry": "edara-ui",
       "tests": "tests/framework/test_ui_server.py",
       "evidence": "docs/handoffs/ui1.md; docs/handoffs/ui2.md; evaluation/manifests/ui-flow-console-20261020.json"
+    },
+    {
+      "id": "idea-review-v8-single-candidate",
+      "feature_id": "P333-X158",
+      "status": "candidate_contract_ready",
+      "entry": "edara policy review",
+      "tests": "tests/framework/test_stage_rubrics_v8.py; tests/framework/test_policy_liveness.py",
+      "evidence": "CHANGELOG.md; docs/ARCHITECTURE.md; d5d34c4932",
+      "live_activation": "not_run",
+      "scientific_validity": "not_established"
     }
   ],
   "limits": [

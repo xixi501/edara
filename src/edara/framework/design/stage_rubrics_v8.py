@@ -1,7 +1,7 @@
 """Idea-stage scope calibration: no Method-level matched-control demand."""
 from copy import deepcopy
 
-from .stage_rubrics_v7 import SPEC as PREVIOUS_SPEC, QUESTIONS as PREVIOUS_QUESTIONS, AUTHOR_GUIDANCE as PREVIOUS_AUTHOR
+from .stage_rubrics_v7 import SPEC as PREVIOUS_SPEC, QUESTIONS as PREVIOUS_QUESTIONS, AUTHOR_GUIDANCE as PREVIOUS_AUTHOR, CALIBRATION
 
 QUESTIONS = deepcopy(PREVIOUS_QUESTIONS)
 QUESTIONS['idea']['att-01'] += (
@@ -32,5 +32,5 @@ def projection(stage):
     policy = value['stage_policy']
     policy['acceptance_questions'] = {stage: deepcopy(QUESTIONS[stage])}
     policy['calibration_examples'] = {stage: deepcopy(policy['calibration_examples'].get(stage, []))}
-    policy['authoring_guidance'] = {stage: AUTHOR_GUIDANCE.get(stage, '')}
+    policy['authoring_guidance'] = {stage: AUTHOR_GUIDANCE.get(stage, CALIBRATION)}
     return value

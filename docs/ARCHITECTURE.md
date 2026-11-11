@@ -200,7 +200,7 @@ Reviewer 之间也存在判断分歧，不能把所有拒绝意见都当作正�
 | --- | --- |
 | 研究终点 | research_plan / plan_reviewed；不执行实验。 |
 | Policy / 启动范围指导 | goal-context/v6 / scope-calibration/v2（历史）或 v3（新 run）。 |
-| rubrics / 阶段 Reviewer 次数 | stage-rubrics/v6；Idea／Method／Proposal／Plan = 1／1／3／1。 |
+| rubrics / 阶段 Reviewer 次数 | stage-rubrics/v7/v8；Idea／Method／Proposal／Plan = 1／1／3／1。 |
 | Plan 字段说明 | plan-field-meaning/v1；澄清单位、条件、独立单位一致性、seed 继承与可证伪假设。 |
 | 生成与决策 | DeepSeek deepseek-flash：Topic、Policy、Idea／Method、Proposal、Plan。 |
 | 辅助判断 | AutoDL GLM-5.3-flash：动作审计、coverage／补证评估、来源准入等原有角色。 |

@@ -251,8 +251,9 @@ def test_multi_candidate_portfolio_offer_requires_its_exact_set():
     only_one = OfferSelection(offer_id=offer.offer_id, reason="Incomplete portfolio",
                               research_task={"purpose": "Compare all frozen directions",
                                              "candidate_refs": [aliases[candidate_ids[0]]]})
-    with pytest.raises(FrameworkError):
+    with pytest.raises(FrameworkError) as error:
         compile_selection(offer, only_one)
+    assert error.value.code == "invalid_policy_selection"
     complete = OfferSelection(offer_id=offer.offer_id, reason="Compare all frozen directions",
                               research_task={"purpose": "Compare all frozen directions",
                                              "candidate_refs": [aliases[v] for v in candidate_ids]})

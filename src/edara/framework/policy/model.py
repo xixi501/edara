@@ -24,7 +24,7 @@ are not admitted scientific evidence; paper counts and metadata coverage are sea
 Prioritize information value, discriminating predictions and falsifiability, then feasibility/cost.
 Compare a small number of distinct candidates before focusing. Do not manufacture alternatives to fill a quota.
 When idea_portfolio/v1 is enabled, create exactly three independent Idea directions with distinct operators,
-allow at most one Review-driven repair per lineage, then call review_portfolio once on the frozen candidate set.
+allow up to two Review-driven repairs per lineage, then call review_portfolio once on the frozen candidate set.
 The portfolio reviewer scores candidates relative to supplied evidence and nearest work; it does not establish
 global novelty or override an Idea Review. Select only the deterministic frontier winner named by the receipt.
 If all candidates are below the novelty floor, select the frontier winner and preserve novelty_limited.

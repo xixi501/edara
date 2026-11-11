@@ -166,7 +166,12 @@ def choose(loop, step, observation):
         from .search_obligations import GATE_CODES
         blocking = set(offer.blocking_reasons if offer else [])
         gate = blocking - {"task_isolated_after_recovery"}
-        if not bundle_id and offer and gate and gate <= GATE_CODES:
+        qualification_gate = {
+            item.get("code") for item in target["qualification"].get("blocking_reasons", [])
+            if isinstance(item, dict)} & GATE_CODES
+        if not bundle_id and offer and (
+                (gate and gate <= GATE_CODES)
+                or (blocking == {"task_isolated_after_recovery"} and qualification_gate)):
             # A previously failed Review may be task-isolated while the draft
             # still has mandatory searches. Yield to Policy's search/revision
             # route instead of failing the whole program loop.

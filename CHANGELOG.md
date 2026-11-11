@@ -1,5 +1,13 @@
 # 变更记录
 
+## 2026-11-11：ReviewBundle 冻结绑定与检索边界稳定性
+
+- `ResearchService`：已完成 Review 的 `review_packet` / `review_binding` 直接复用内在不可变字段匹配的 Bundle 所冻结的 `search_obligations`、`candidate_evidence`、`required_criteria` 与 `reference_catalog`；同一版本多 Bundle 时优先最新已完成 Bundle，其次最新可恢复 Bundle。后续 `seek_evidence`/`admit_evidence`/`assess_evidence` 不再追溯作废已完成 Review。
+- `eligibility`：已完成 Bundle 的资格不再因轮次后续检索状态变化而回退；新增非阻塞 `post_review_evidence_available` advisory 暴露评审后新证据。新证据仍通过新版本/修订或 `qualified-research-reopen/v1` 进入科学结论；版本内容、rubric、契约或上游资格变化仍按原规则失效。
+- `author_basis_projection`：`atoms.unbound` 非空（无 atom 关联的孤立 statement）不再标为 ready，从源头阻止草案误选 `technical_basis_unbound` 证据。
+- `repair_history`：未送审的 `source_revision` 只统计自最近一次已完成 Review 以来的未审周期，评审后的科学修复仍按整条 lineage 累计。
+- r6 真实数据库只读回放：`rv-abc03c7d005...` 与 `rv-898b5e05f230...` 均稳定命中各自已完成 Bundle，数据库零修改；孤立 statement `ev-b6e81a1afc169d5d37e02625` 不再进入 ready 列表。
+
 ## 2026-11-11：Gate 0.5 多方向纪律与检索边界自动降级
 
 - `research_tree`：新根 Idea 接管焦点时同步把树状态置为 `active`；对当前已激活分支重复 `activate_path` 直接返回 `research_tree_path_active`；探索期只能在仍需评审或仍有科学修复配额的根方向之间切换，已 `eligible` 或修复耗尽的方向不再被切回。

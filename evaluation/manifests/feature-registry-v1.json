@@ -41654,7 +41654,7 @@
         "cross-stage"
       ],
       "problem": "Single-path Idea authoring can converge to safe, evidence-compatible directions without making the basis of novelty or the convergence choice explicit.",
-      "expected_behavior": "An explicitly enabled idea-portfolio/v1 run creates three distinct Idea lineages, permits one review-driven repair per lineage, performs one independent structured portfolio review, and permits selection only from the deterministic trusted frontier winner. An eligible first direction cannot trigger the single-route progress guard against creating the remaining directions. A downstream Review may route a blocking defect to the selected winner, which requires an exact qualified-research reopen, a new Idea Review and a superseding portfolio receipt; no sibling can inherit the old receipt. One automatic winner-reselection chain is allowed, after which repeated invalidation requests a user decision. Default single-path behavior, historical records and unknown semantics remain unchanged. After three reviewed directions exhaust their repair limits, exactly one eligible direction may complete one independent single-candidate portfolio review with empty pairings; zero eligible directions or a failed exact candidate-set review records portfolio_exhausted, exposes idea_portfolio_exhausted on evidence-expansion offers, and keeps conclude/user-decision exits. While exploring, a new root Idea takes the review focus without abandoning earlier qualified roots, and selecting the winner re-points the research tree active path at that branch before Method authoring. Route configuration and Plan preview retain the frozen portfolio policy.",
+      "expected_behavior": "An explicitly enabled idea-portfolio/v1 run creates three distinct Idea lineages, permits one review-driven repair per lineage, performs one independent structured portfolio review, and permits selection only from the deterministic trusted frontier winner. An eligible first direction cannot trigger the single-route progress guard against creating the remaining directions. A downstream Review may route a blocking defect to the selected winner, which requires an exact qualified-research reopen, a new Idea Review and a superseding portfolio receipt; no sibling can inherit the old receipt. One automatic winner-reselection chain is allowed, after which repeated invalidation requests a user decision. Default single-path behavior, historical records and unknown semantics remain unchanged. After three reviewed directions exhaust their repair limits, exactly one eligible direction may complete one independent single-candidate portfolio review with empty pairings; zero eligible directions or a failed exact candidate-set review records portfolio_exhausted, exposes idea_portfolio_exhausted on evidence-expansion offers, and keeps conclude/user-decision exits. While exploring, a new root Idea takes the review focus without abandoning earlier qualified roots, and selecting the winner re-points the research tree active path at that branch before Method authoring. Route configuration and Plan preview retain the frozen portfolio policy. Completed Review bundles are frozen on the immutable version binding: later evidence searches cannot invalidate them, the newest completed bundle wins over pending bundles, and post-review evidence appears only as a non-blocking advisory; new evidence enters through a new version or the qualified reopen path. Unbound statements never enter the author ready set, and source-boundary revisions are counted per current unreviewed cycle.",
       "non_goals": [
         "No global novelty claim, SOTA claim, execution authorization, real paid run, RSI claim or replacement of the existing Idea Review rubric."
       ],
@@ -41713,7 +41713,10 @@
           "b078b10f6b52a2209cc581a22aacf12fc195e994",
           "bd3b2d0b099df182a508e286d795b851d432db96",
           "b1ec0f9dd5b2ebfa2f9e7c9cfe4b9382a83e6969",
-          "d976ba193f458b1ba4d161887f5496f35f24148f"
+          "d976ba193f458b1ba4d161887f5496f35f24148f",
+          "d7598d0b1c10b00d6eaa9105e888b0aa3a90a255",
+          "30b17422ee018f720ac58baed130a2a6a0a66f5a",
+          "d53fe607827046a144802a7e4d02faa55862d296"
         ],
         "paths": [
           "src/edara/framework/research/idea_portfolio.py",
@@ -41725,7 +41728,9 @@
           "src/edara/framework/bench/idea_portfolio_report.py",
           "tests/framework/test_idea_portfolio.py",
           "src/edara/framework/policy/research_tree.py",
-          "src/edara/framework/policy/science.py"
+          "src/edara/framework/policy/science.py",
+          "src/edara/framework/research/service.py",
+          "src/edara/framework/policy/search_obligations.py"
         ]
       },
       "acceptance": {
@@ -41739,7 +41744,14 @@
           "tests/framework/test_idea_portfolio.py::test_selected_portfolio_direction_reaches_a_reviewed_plan_in_fake_pipeline",
           "tests/framework/test_idea_portfolio.py::test_portfolio_with_priority_dfs_research_tree_end_to_end",
           "tests/framework/test_idea_portfolio.py::test_single_eligible_direction_graceful_fallback_after_repairs_exhausted",
-          "tests/framework/test_idea_portfolio.py::test_zero_eligible_directions_clean_exhaustion"
+          "tests/framework/test_idea_portfolio.py::test_zero_eligible_directions_clean_exhaustion",
+          "tests/framework/test_idea_portfolio.py::test_eligible_direction_is_locked_while_new_direction_remains_offered",
+          "tests/framework/test_idea_portfolio.py::test_new_direction_waits_for_the_current_direction_review",
+          "tests/framework/test_idea_portfolio.py::test_search_limit_recovery_blocks_user_decision_and_opens_revision_or_review",
+          "tests/framework/test_idea_portfolio.py::test_completed_review_survives_post_review_evidence",
+          "tests/framework/test_idea_portfolio.py::test_completed_bundle_wins_over_a_newer_pending_bundle",
+          "tests/framework/test_idea_portfolio.py::test_unbound_statement_is_not_offered_for_authoring",
+          "tests/framework/test_idea_portfolio.py::test_three_reviewed_directions_survive_cross_direction_evidence"
         ],
         "historical_backtest": {
           "applicable": false,

@@ -14,7 +14,7 @@
     "tests": 210,
     "passed": 210,
     "failed": 0,
-    "duration_seconds": 98.60,
+    "duration_seconds": 98.6,
     "scope": "Idea portfolio, Policy Offer/action, Review, Plan tree/repair, IdeaBench and adjacent regression"
   },
   "feature_specific": {
@@ -135,5 +135,37 @@
   "scientific_acceptance": false,
   "global_novelty_claim": false,
   "sota_or_rsi_claim": false,
-  "next_gate": "A separately authorized live topic probe and human-calibrated comparison are required before making research-effect claims."
+  "next_gate": "A separately authorized live topic probe and human-calibrated comparison are required before making research-effect claims.",
+  "review_binding_stability": {
+    "source_revision": "d53fe607827046a144802a7e4d02faa55862d296",
+    "r6_replay": {
+      "database": "/workspace/edara/staging/02_active_probes/idea-portfolio-probe-ib-f86-20261110-r6/run/ib-f86a56859279460a3c012c51/topics/propose-a-novel-research-hypothesis-grou-ceae1d6f/research.db",
+      "database_unchanged": true,
+      "direction_1_v2": {
+        "qualification": "ineligible",
+        "review_completed": true,
+        "review_bundle_id": "rrb-8e3b8968b16c4bf9a26e1fda3c8370d7",
+        "stored_bundle_count": 3
+      },
+      "direction_2_v1": {
+        "qualification": "eligible",
+        "review_completed": true,
+        "review_bundle_id": "rrb-20a2422bfd038c8c965bdc18ead2a186",
+        "stored_bundle_count": 4
+      },
+      "orphan_statement_filtered": true
+    },
+    "tests": [
+      "tests/framework/test_idea_portfolio.py::test_completed_review_survives_post_review_evidence",
+      "tests/framework/test_idea_portfolio.py::test_completed_bundle_wins_over_a_newer_pending_bundle",
+      "tests/framework/test_idea_portfolio.py::test_unbound_statement_is_not_offered_for_authoring",
+      "tests/framework/test_idea_portfolio.py::test_three_reviewed_directions_survive_cross_direction_evidence"
+    ],
+    "targeted_file": {
+      "tests": 164,
+      "passed": 164,
+      "failed": 0
+    },
+    "note": "Read-only r6 replay and offline fixed-provider regressions; no new model call or historical row change."
+  }
 }

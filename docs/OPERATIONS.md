@@ -16,6 +16,8 @@ Policy 菜单在三个方向已创建、各自 Review 已终止、待修复方�
 
 `edara-bench idea-portfolio-report --workspace WORKSPACE [--portfolio-id ID] --output PATH` 只读复算 receipt，输出 `idea-portfolio-report/v1`、候选逐项分数、方向组、`Trusted Yield@3`、winner、成本与 recomputation checks；不调用模型、不改变运行。Portfolio reviewer 失败或 unknown 不自动重试；先用现有人工技术恢复入口检查原调用。
 
+Review 绑定按版本内生字段稳定：已完成 Review 不因后续补充检索/新证据而失效；同一版本优先复用最新已完成 Bundle，其次最新可恢复 Bundle。评审后新证据以 `post_review_evidence_available` advisory 暴露，但仍须通过新版本/修订或 `qualified-research-reopen/v1` 进入结论。`atoms.unbound` 非空的孤立 statement 不得进入作者可选证据；未送审的 `source_revision` 仅按最近一次 Review 后的未审周期计数。
+
 选中后先按既有 `plan-repair-routing/v1` 分流：工程失败走技术恢复，Method／Proposal／Plan 自身可修的问题只改自身，缺证据先有界补证；只有独立 Review 明确把阻塞责任路由到 winner 时才上溯 Idea。上溯只能通过原 Review 的精确 `reopen_basis` 修订 winner；修订稿必须重新通过 Idea Review，旧 receipt 随即 stale。系统随后用当前三个候选重新执行一次 `review_portfolio`，新 receipt 记录其取代的旧 receipt 与失效依据。任何 sibling 都必须在新 receipt 中重新成为确定性 winner，不能直接沿用旧选择。第二次 winner 失效时 `review_ready=false`、`reselect_exhausted=true`，Policy 应调用 `request_user_input` 或走已有受限结束路径；不能重复自动重选。
 
 ## 证据评估短引用与传输上限（X159）

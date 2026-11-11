@@ -414,7 +414,10 @@ def offers_from_view(view):
                     'round_id':view['topic_core']['round_id'],'core_set_id':view['topic_core'].get('core_set_id'),
                     **({'identity':core_task['identity']} if core_task.get('identity') else {})},
             summary=core_task['summary'])
-    add('seek_evidence', op='search', summary='Search for evidence relevant to selected research problems')
+    from .budget_stage import search_allowance, search_budget_blocked
+    search_blocked = ('closing_reserve_protected',) if search_budget_blocked(view.get('budget')) else ()
+    add('seek_evidence', op='search', summary='Search for evidence relevant to selected research problems',
+        blocked=search_blocked)
     scoped = view.get('research_scope') is not None
     search_allowed = (view.get('core_evidence_budget') or {}).get('search_allowed', {})
     batch_targets, batch_aliases = [], {}
@@ -450,20 +453,20 @@ def offers_from_view(view):
         elif remaining_needs and search_ready:
             add('seek_evidence', op='atom_evidence', params={'identity': target['atom_id'],
                 'atom_binding': target, 'atom_evidence_limits': view['atom_evidence_limits'], 'available_needs': remaining_needs},
+                blocked=search_blocked,
                 summary='Supplement this exact atom with independently reviewed evidence: '+target['proposition'])
         for need in existing:
             if search_ready and not scoped:
                 add('seek_evidence', op='atom_evidence', params={'identity': target['atom_id'], 'evidence_target': need['target']},
-                    blocked=(need['stop_reason'],) if need['stop_reason'] else (),
+                    blocked=tuple(([need['stop_reason']] if need['stop_reason'] else []) + list(search_blocked)),
                     summary='Continue the original '+need['target']['requested_need']+' need: '+target['proposition'])
     if scoped and batch_targets:
         # A single batch quote must fit the spendable part of the current
         # balance. Keep at least one target; the remaining atoms stay in the
         # observation and can be offered again after the next receipt.
-        available = max(0, int((view.get('budget') or {}).get('available_microusd') or 0))
-        reserve = max(0, int(view.get('budget_reserve_microusd') or 0))
+        spendable = search_allowance(view.get('budget'))
         per_target = 400_000
-        affordable = max(1, (available - reserve) // per_target)
+        affordable = max(1, spendable // per_target)
         capped = len(batch_targets) > affordable
         if capped:
             batch_targets = batch_targets[:affordable]
@@ -472,6 +475,7 @@ def offers_from_view(view):
                              if item.get('id') in keep}
         add('seek_evidence', op='atom_evidence_batch',
             params={'targets':batch_targets},
+            blocked=search_blocked,
             summary=('Advance up to three independent core evidence chains in one bounded batch'
                      + (f' (budget-capped to {len(batch_targets)})' if capped else '')),
             catalog_override=batch_aliases)

@@ -695,3 +695,23 @@ def test_review_route_filters_problems_from_another_family(research):
                 "artifact_kind": None}
     receipt = science.admit(decision, _job(db, "review-route-filter"))
     assert foreign not in receipt["problem_ids"]
+
+
+def test_administrative_and_targeted_actions_filter_foreign_problems(research):
+    db, service, contract, science, mandate = _science(research)
+    idea = service.create_version(idea_request(contract))
+    other = service.create_version(idea_request(contract, artifact="other-filter", key="other-filter",
+        payload={**idea["payload"], "mechanism": "Another scientific mechanism."}))
+    science.sync_families()
+    own = science.register_problem(science.family_for(idea["version_id"]),
+                                   {"criterion": "measurement", "stage": "idea"})
+    foreign = science.register_problem(science.family_for(other["version_id"]),
+                                       {"criterion": "control", "stage": "idea"})
+    inspect_decision = {**_decision(mandate, idea, science, action="inspect", problems=[foreign]),
+                        "target_version": None, "family_id": None, "artifact_kind": None}
+    receipt = science.admit(inspect_decision, _job(db, "inspect-foreign-problem"))
+    assert receipt["problem_ids"] == []
+    revise = {**_decision(mandate, idea, science, action="author_artifact", problems=[own, foreign])}
+    receipt = science.admit(revise, _job(db, "author-mixed-problem"))
+    assert own in receipt["problem_ids"]
+    assert foreign not in receipt["problem_ids"]

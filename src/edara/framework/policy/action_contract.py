@@ -487,11 +487,8 @@ def task_schema(action, operation, kind, target, catalog, *, input_contract=None
                  expected=list(field.schema_path), actual=action, suggestion="fix_registry_schema_before_model_call")
         allowed = [alias for alias, item in catalog.items() if _matches(item, field)]
         current[field.schema_path[-1]] = {"type": "string", "enum": allowed} if allowed else False
-    if action == "review_portfolio":
-        candidates = schema.get("properties", {}).get("candidate_refs", {})
-        aliases = candidates.get("items", {}).get("enum") or []
-        candidates["maxItems"] = max(1, len(aliases))
-        candidates["minItems"] = min(2, len(aliases)) if aliases else 1
+    # The exact candidate set is installed by offers.py for review_portfolio;
+    # this generic schema must not guess it from an unfiltered catalog.
     return schema
 
 
@@ -771,7 +768,7 @@ def binding_errors(action, kind, operation, target, parents, view):
                     and not winner_reopen):
                 errors.append('idea_portfolio_candidate_already_eligible')
             recovery = source_revision(view, target)
-            if (current and current.get('repairs_used', 0) >= portfolio.get('config', {}).get('repair_limit_per_lineage', 1)
+            if (current and current.get('repairs_used', 0) >= portfolio.get('config', {}).get('repair_limit_per_lineage', 2)
                     and not winner_reopen
                     and not recovery):
                 errors.append('idea_portfolio_repair_limit')

@@ -25,8 +25,7 @@ SYSTEM = '''Repair only the listed invalid or missing output fields using the or
 Return exactly the requested repairs matching output_schema. Existing valid fields and judgments are retained by the system.
 Do not repeat the prior report, change valid scientific judgments, invent evidence, or treat formatting as scientific acceptance.
 For a missing scientific check, independently assess only that check using the original materials. Negative findings are valid.
-An undeclared field may be removed from the executable object; its original content remains permanently recorded.
-For any string with a maxLength bound, stay at least 10% below that bound; count characters before returning.'''
+An undeclared field may be removed from the executable object; its original content remains permanently recorded.'''
 CONTEXT_SYSTEM = SYSTEM + '''
 The system has already applied verified representation mappings. Repair every listed field exactly once.
 field_context contains the invalid value and, where safe, locked context from that same incomplete record.

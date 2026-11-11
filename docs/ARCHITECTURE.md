@@ -10,7 +10,7 @@ portfolio 模式下，已有一条 eligible 路线不得关闭新的独立 Idea 
 
 已 `eligible` 的候选方向在 winner 选出前受保护：重复激活当前路径、`revise`/`reopen` 已合格候选、或在当前方向尚未审完/修完时创建新方向都会被行动合同拒绝。检索配额或外部源耗尽且已无可执行 `seek_evidence` 时，系统不向用户停机：受限 atom 标记为 `searched_bounded`，草案以已声明 limitation 进入独立 Review；未送审的 source-boundary 修订不占科学修复配额，且修订只能引用已检索证据。candidate-first round 可冻结 `research_scope`，portfolio 默认将 `max_initial_queries` 放宽到 18。
 
-候选先各自走既有 `stage-rubrics/v7` Idea Review。可修复候选在每个 lineage 内最多修订一次；最终候选集冻结后，系统只调用一次独立 `review_portfolio`。该 reviewer 仅收到系统投影的匿名候选、已准入证据、公开 nearest-work 材料和 Review 摘要，输出带精确引用的四个 novelty 子项、四个 actionability 子项、hard fail 和完整 pairwise relation；不得返回 winner、promotion、分数加权或候选修订。
+候选先各自走既有 `stage-rubrics/v7`/`v8` Idea Review。可修复候选在每个 lineage 内最多修订两次；最终候选集冻结后，系统只调用一次独立 `review_portfolio`。该 reviewer 仅收到系统投影的匿名候选、已准入证据、公开 nearest-work 材料和 Review 摘要，输出带精确引用的四个 novelty 子项、四个 actionability 子项、hard fail 和完整 pairwise relation；不得返回 winner、promotion、分数加权或候选修订。
 
 `ResearchVersion` 是不可变科学对象，`ReviewBundle` 是在送审时刻对该版本及其当时已满足检索义务的证据集做出的不可变独立裁决。已完成 Review 的绑定只由内生不可变字段（版本/内容哈希、topic contract、round、阶段 policy、canonical rubrics、版本 evidence/materials/dependencies、requirements）决定；`review_packet` 与 `review_binding` 在命中内在匹配的 Bundle 后直接复用该 Bundle 冻结的 `search_obligations`、`candidate_evidence`、`required_criteria` 与 `reference_catalog`。同轮次后续的 `seek_evidence`/`admit_evidence`/`assess_evidence` 不得追溯作废已完成 Review；新证据通过新版本/修订或既有 `qualified-research-reopen/v1` 进入结论，并以非阻塞 `post_review_evidence_available` advisory 暴露。同一版本存在多个 Bundle 时优先最新已完成 Bundle，其次最新可恢复 Bundle；历史 `binding_json`/`packet_json` 零修改、原生回放。
 
@@ -40,7 +40,7 @@ Policy 在初始化前将运行身份绑定到原 R2 command；首步前失败�
 
 ## 指导校准与精确上游比较（X149）
 
-`goal-context/v6` 在 v5 上增加问题分层、最简单反例、反证迁移和上游一致性指导；`stage-rubrics/v7` 从 v6 深拷贝派生，保持 Idea／Method／Proposal／Plan 的 5／8／4／8 项职责与独立接受标准。旧提示、旧评审和旧版本绑定不变，scope v2 与模型配置未变。新版只通过显式采用生效。
+`goal-context/v6` 在 v5 上增加问题分层、最简单反例、反证迁移和上游一致性指导；`stage-rubrics/v7` 从 v6 深拷贝派生，保持 Idea／Method／Proposal／Plan 的 5／8／4／8 项职责与独立接受标准；`v8` 在 v7 上只校准 Idea 阶段职责：不要求 Method 级 parameter/FLOP-matched 对照，来源遗漏只在影响 claim 时作为当前缺陷。旧提示、旧评审和旧版本绑定不变，scope v2 的历史字节保持不变；`scope-calibration/v3` 新增 1200 字符目标。新版只通过显式采用生效。
 
 Proposal／Plan 的作者和 Reviewer 复用精确依赖祖先投影，追加绑定 Idea／Method 等定义；每条祖先检查版本、kind、hash 和 Topic 身份，再按现有 ScopeProjector 过滤。`design_comparison` 仅为这些已投影字段建立引用与字面差异索引，不读取邻支、旧票决或范围外材料，不自动判定科学冲突。作者自述修复不能替代独立 Review。
 
@@ -199,7 +199,7 @@ Reviewer 之间也存在判断分歧，不能把所有拒绝意见都当作正�
 | 配置项 | 统一选择 |
 | --- | --- |
 | 研究终点 | research_plan / plan_reviewed；不执行实验。 |
-| Policy / 启动范围指导 | goal-context/v5 / scope-calibration/v2。 |
+| Policy / 启动范围指导 | goal-context/v6 / scope-calibration/v2（历史）或 v3（新 run）。 |
 | rubrics / 阶段 Reviewer 次数 | stage-rubrics/v6；Idea／Method／Proposal／Plan = 1／1／3／1。 |
 | Plan 字段说明 | plan-field-meaning/v1；澄清单位、条件、独立单位一致性、seed 继承与可证伪假设。 |
 | 生成与决策 | DeepSeek deepseek-flash：Topic、Policy、Idea／Method、Proposal、Plan。 |

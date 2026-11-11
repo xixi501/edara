@@ -1,5 +1,12 @@
 # 变更记录
 
+## 2026-11-12：Idea 阶段审判校准与单候选 Portfolio 修复
+
+- 新增 `stage-rubrics/v8`：Idea `att-01` 只判断机制、前提和假设是否清楚相容，不要求 parameter/FLOP-matched 对照或最终实验参数；Idea `dat-01` 将不影响 claim 的来源遗漏视为 limitation/advisory。v8 接入与 v7 相同的 Reviewer/Arbiter 系统指导、ReviewPacket 上游投影和 author packet 指导。
+- `PortfolioReviewTask.candidate_refs` 允许单候选；多候选 offer 仍由 `offers.py` 精确设置 `minItems = len(candidate_ids)`，单候选仅用于 single-eligible fallback。
+- 默认 `repair_limit_per_lineage` 从 1 改为 2；显式 1 的旧配置仍合法。
+- 新增 `scope-calibration/v3`（planner scope 目标 <=1200 字符）；`v2` 的历史字节保持不变。`bench/aiib.py` 默认 v3，CLI 增加 `--scope-guidance-version`。
+
 ## 2026-11-11：Portfolio Review 运行时与隔离恢复修复
 
 - `review_portfolio` 允许绑定全部已评审 Idea 候选（含独立评审为 ineligible 的方向），runtime 不再要求每个 parent 都 eligible；仅确定性 frontier 可选。

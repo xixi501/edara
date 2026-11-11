@@ -2,9 +2,9 @@
 
 ## Idea Portfolio 的显式配置与只读报告（X158）
 
-新研究轮次只有在 bootstrap 时显式提供 `idea_portfolio`（CLI 为 `--idea-portfolio-config`）才启用 `idea-portfolio/v1`。配置固定 `direction_target=3`、`repair_limit_per_lineage=1`、`winner_reselection_limit=1`、默认 `novelty_floor=3` 和 `actionability_floor=3`；启用后 candidate target/max 均为 3，未配置的旧轮次不自动采用。live run 的 Policy 执行配置必须同时提供独立的 `portfolio_review_model_config`；缺失或与 Idea author 同模型族时在派发前失败，不回退到其他模型。
+新研究轮次只有在 bootstrap 时显式提供 `idea_portfolio`（CLI 为 `--idea-portfolio-config`）才启用 `idea-portfolio/v1`。配置固定 `direction_target=3`、`repair_limit_per_lineage=2`、`winner_reselection_limit=1`、默认 `novelty_floor=3` 和 `actionability_floor=3`；启用后 candidate target/max 均为 3，未配置的旧轮次不自动采用。live run 的 Policy 执行配置必须同时提供独立的 `portfolio_review_model_config`；缺失或与 Idea author 同模型族时在派发前失败，不回退到其他模型。
 
-Policy 菜单在三个方向已创建、各自 Review 已终止、待修复方向已用完一次修复，并且至少两个候选 eligible 时显示 `review_portfolio`；若此时恰有一个 eligible 方向，允许单候选 portfolio（空 `pairings`）优雅降级，不因其余方向失败作废整题。三方向 operator 必须不同；达到三个 direction 后不能创建第四个，也不能用 fork 伪装新方向。当前方向的修订保留原 artifact lineage。正式 portfolio review 成功后，只有 receipt winner 才暴露 `select_candidate`；选择动作必须复用该 receipt 的原 observation 和候选 head。若没有可信候选或 receipt 已因候选修订 stale，选择必须失败并保留候选、Review、失败和费用。
+Policy 菜单在三个方向已创建、各自 Review 已终止、待修复方向已用完两次修复，并且至少两个候选 eligible 时显示 `review_portfolio`；若此时恰有一个 eligible 方向，允许单候选 portfolio（空 `pairings`）优雅降级，不因其余方向失败作废整题。三方向 operator 必须不同；达到三个 direction 后不能创建第四个，也不能用 fork 伪装新方向。当前方向的修订保留原 artifact lineage。正式 portfolio review 成功后，只有 receipt winner 才暴露 `select_candidate`；选择动作必须复用该 receipt 的原 observation 和候选 head。若没有可信候选或 receipt 已因候选修订 stale，选择必须失败并保留候选、Review、失败和费用。
 
 三方向修完后若零 eligible，或精确候选集的 portfolio review 已失败且没有剩余合法选择，`idea_portfolio` 状态标记 `portfolio_exhausted=true` 并给出 `exhaustion_reason`。此时 `seek_evidence`／`admit_evidence`／`assess_evidence` 扩张 Offer 带 `idea_portfolio_exhausted` 阻塞诊断，Policy 只能使用 `conclude`、`inspect` 与用户决策出口，不得继续用补证空转消耗预算。
 
@@ -44,7 +44,7 @@ Review 绑定按版本内生字段稳定：已完成 Review 不因后续补充�
 
 ## 新指导的显式绑定（X149）
 
-待另行冻结的新 run 可选择 `policy_guidance_version="goal-context/v6"`、`rubric_policy="stage-rubrics/v7"`，保留 `scope_guidance_version="scope-calibration/v2"` 及原模型/角色。原 rubrics 采用接口先预览再保存新绑定；不能修改旧请求的 system/user 或旧 run 的配置。新版增加通用校准与精确上游对照，不新增科研任务、实验要求或评审通过捷径。离线测试不构成真实效果验收。
+待另行冻结的新 run 可选择 `policy_guidance_version="goal-context/v6"`、`rubric_policy="stage-rubrics/v8"`、`scope_guidance_version="scope-calibration/v3"` 及原模型/角色；`stage-rubrics/v7` 与 `scope-calibration/v2` 的历史字节和旧 run 保持不变。原 rubrics 采用接口先预览再保存新绑定；不能修改旧请求的 system/user 或旧 run 的配置。新版增加通用校准与精确上游对照，不新增科研任务、实验要求或评审通过捷径。离线测试不构成真实效果验收。
 
 ## 完整交付、题目预算与待答问题（X148、X150）
 

@@ -31,6 +31,6 @@ def projection(stage):
     value['criteria'] = [by_id[key] for key in QUESTIONS[stage]]
     policy = value['stage_policy']
     policy['acceptance_questions'] = {stage: deepcopy(QUESTIONS[stage])}
-    policy['calibration_examples'] = {k: deepcopy(v) for k, v in policy['calibration_examples'].items()}
-    policy['authoring_guidance'] = AUTHOR_GUIDANCE.get(stage, '')
+    policy['calibration_examples'] = {stage: deepcopy(policy['calibration_examples'].get(stage, []))}
+    policy['authoring_guidance'] = {stage: AUTHOR_GUIDANCE.get(stage, '')}
     return value

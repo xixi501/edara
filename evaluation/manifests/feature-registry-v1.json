@@ -41654,7 +41654,7 @@
         "cross-stage"
       ],
       "problem": "Single-path Idea authoring can converge to safe, evidence-compatible directions without making the basis of novelty or the convergence choice explicit.",
-      "expected_behavior": "An explicitly enabled idea-portfolio/v1 run creates three distinct Idea lineages, permits one review-driven repair per lineage, performs one independent structured portfolio review, and permits selection only from the deterministic trusted frontier winner. An eligible first direction cannot trigger the single-route progress guard against creating the remaining directions. A downstream Review may route a blocking defect to the selected winner, which requires an exact qualified-research reopen, a new Idea Review and a superseding portfolio receipt; no sibling can inherit the old receipt. One automatic winner-reselection chain is allowed, after which repeated invalidation requests a user decision. Default single-path behavior, historical records and unknown semantics remain unchanged. After three reviewed directions exhaust their repair limits, exactly one eligible direction may complete one independent single-candidate portfolio review with empty pairings; zero eligible directions or a failed exact candidate-set review records portfolio_exhausted, exposes idea_portfolio_exhausted on evidence-expansion offers, and keeps conclude/user-decision exits. While exploring, a new root Idea takes the review focus without abandoning earlier qualified roots, and selecting the winner re-points the research tree active path at that branch before Method authoring. Route configuration and Plan preview retain the frozen portfolio policy. Completed Review bundles are frozen on the immutable version binding: later evidence searches cannot invalidate them, the newest completed bundle wins over pending bundles, and post-review evidence appears only as a non-blocking advisory; new evidence enters through a new version or the qualified reopen path. Unbound statements never enter the author ready set, and source-boundary revisions are counted per current unreviewed cycle. Portfolio review may span an independently ineligible direction while only the frontier winner is selectable; review routes keep only topic and target-family problems, and a task-isolated unsent review yields to policy search or revision instead of blocking the loop.",
+      "expected_behavior": "An explicitly enabled idea-portfolio/v1 run creates three distinct Idea lineages, permits one review-driven repair per lineage, performs one independent structured portfolio review, and permits selection only from the deterministic trusted frontier winner. An eligible first direction cannot trigger the single-route progress guard against creating the remaining directions. A downstream Review may route a blocking defect to the selected winner, which requires an exact qualified-research reopen, a new Idea Review and a superseding portfolio receipt; no sibling can inherit the old receipt. One automatic winner-reselection chain is allowed, after which repeated invalidation requests a user decision. Default single-path behavior, historical records and unknown semantics remain unchanged. After three reviewed directions exhaust their repair limits, exactly one eligible direction may complete one independent single-candidate portfolio review with empty pairings; zero eligible directions or a failed exact candidate-set review records portfolio_exhausted, exposes idea_portfolio_exhausted on evidence-expansion offers, and keeps conclude/user-decision exits. While exploring, a new root Idea takes the review focus without abandoning earlier qualified roots, and selecting the winner re-points the research tree active path at that branch before Method authoring. Route configuration and Plan preview retain the frozen portfolio policy. Completed Review bundles are frozen on the immutable version binding: later evidence searches cannot invalidate them, the newest completed bundle wins over pending bundles, and post-review evidence appears only as a non-blocking advisory; new evidence enters through a new version or the qualified reopen path. Unbound statements never enter the author ready set, and source-boundary revisions are counted per current unreviewed cycle. Portfolio review may span an independently ineligible direction while only the frontier winner is selectable; review routes keep only topic and target-family problems, and a task-isolated unsent review yields to policy search or revision instead of blocking the loop. Idea-stage review uses stage-rubrics/v8, which does not demand Method-level matched controls; the single-eligible fallback may review one candidate while multi-candidate offers still require the exact candidate set; the default repair limit is two and scope-calibration/v3 is available without changing v2 historical bytes.",
       "non_goals": [
         "No global novelty claim, SOTA claim, execution authorization, real paid run, RSI claim or replacement of the existing Idea Review rubric."
       ],
@@ -41721,7 +41721,9 @@
           "f403e4c51cd56fcb609435f2bdd380a317ac198a",
           "965b9198fdfe080fe604d54dec06a63eb49493c3",
           "82fccf360e4ae1ba7d1327bd65fa9473984e7cfd",
-          "90d68fec3989a3ceebe60ec47c11033977e67037"
+          "90d68fec3989a3ceebe60ec47c11033977e67037",
+          "f948b9a6d6",
+          "10b7b88ccb"
         ],
         "paths": [
           "src/edara/framework/research/idea_portfolio.py",
@@ -41737,7 +41739,9 @@
           "src/edara/framework/research/service.py",
           "src/edara/framework/policy/search_obligations.py",
           "src/edara/framework/execution/service.py",
-          "src/edara/framework/policy/author_review.py"
+          "src/edara/framework/policy/author_review.py",
+          "src/edara/framework/design/stage_rubrics_v8.py",
+          "src/edara/framework/policy/guidance.py"
         ]
       },
       "acceptance": {

@@ -212,7 +212,10 @@ def test_single_eligible_portfolio_offer_accepts_one_candidate():
     from edara.framework.policy.offers import OfferSelection, compile_selection, offers_from_view
 
     source = STAGING / "idea-portfolio-probe-ib-f86-20261111-r16"
-    path = next(source.glob("run/*/topics/*/research.db"))
+    matches = sorted(source.glob("run/*/topics/*/research.db"))
+    if len(matches) != 1:
+        pytest.skip("frozen r16 database is unavailable")
+    path = matches[0]
     with sqlite3.connect(path) as conn:
         observation = json.loads(conn.execute(
             "SELECT observation_json FROM policy_steps WHERE step=23").fetchone()[0])
@@ -230,14 +233,28 @@ def test_single_eligible_portfolio_offer_accepts_one_candidate():
     assert decision.parent_versions == tuple(observation["idea_portfolio"]["review_candidate_ids"])
 
 
-def test_portfolio_offer_requires_two_refs_when_multiple_directions_exist():
-    from edara.framework.policy.action_contract import task_schema, validate_task
+def test_multi_candidate_portfolio_offer_requires_its_exact_set():
+    from edara.framework.domain.contracts import FrameworkError
+    from edara.framework.policy.offers import OfferSelection, compile_selection, offers_from_view
 
-    catalog = {f"v{i}": {"kind": "version", "id": f"rv-{i}", "artifact_kind": "idea"} for i in range(3)}
-    schema = task_schema("review_portfolio", "", None, None, catalog, input_contract="offer-input/v3")
-    assert schema["properties"]["candidate_refs"]["minItems"] == 2
-    assert schema["properties"]["candidate_refs"]["maxItems"] == 3
-    with pytest.raises(Exception):
-        validate_task({"purpose": "Compare directions", "candidate_refs": ["v0"]},
-                      action="review_portfolio", operation="", kind=None, target=None,
-                      catalog=catalog, input_contract="offer-input/v3", frozen_schema=schema)
+    path = _db("r7")
+    with sqlite3.connect(path) as conn:
+        observation = json.loads(conn.execute(
+            "SELECT observation_json FROM policy_steps WHERE step=23").fetchone()[0])
+    offer = next(item for item in offers_from_view(observation)
+                 if item.action == "review_portfolio" and item.enabled)
+    candidate_ids = observation["idea_portfolio"]["review_candidate_ids"]
+    assert len(candidate_ids) == 3
+    assert offer.task_schema["properties"]["candidate_refs"]["minItems"] == 3
+    aliases = {item["id"]: alias for alias, item in offer.catalog.items()
+               if item["kind"] == "version" and item["id"] in candidate_ids}
+    only_one = OfferSelection(offer_id=offer.offer_id, reason="Incomplete portfolio",
+                              research_task={"purpose": "Compare all frozen directions",
+                                             "candidate_refs": [aliases[candidate_ids[0]]]})
+    with pytest.raises(FrameworkError):
+        compile_selection(offer, only_one)
+    complete = OfferSelection(offer_id=offer.offer_id, reason="Compare all frozen directions",
+                              research_task={"purpose": "Compare all frozen directions",
+                                             "candidate_refs": [aliases[v] for v in candidate_ids]})
+    decision = compile_selection(offer, complete)
+    assert set(decision.parent_versions) == set(candidate_ids)

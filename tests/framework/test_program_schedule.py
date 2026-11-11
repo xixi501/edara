@@ -56,3 +56,10 @@ def test_selected_portfolio_and_exhausted_portfolio_end_the_stage():
                                                                "selected_portfolio_valid": True}}) is None
     assert next_program_obligation({**base, "idea_portfolio": {**base["idea_portfolio"],
                                                                "portfolio_exhausted": True}}) is None
+
+
+def test_default_repair_limit_allows_a_second_revision():
+    from edara.framework.research.idea_portfolio import IdeaPortfolioConfig
+
+    config = IdeaPortfolioConfig(protocol="idea-portfolio/v1", novelty_floor=3, actionability_floor=3)
+    assert config.repair_limit_per_lineage == 2

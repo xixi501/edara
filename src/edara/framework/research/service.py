@@ -661,9 +661,9 @@ class ResearchService:
                 result["core_assessment_ids"] = version["provenance"]["core_assessment_ids"]
                 from ..policy.topic_core import author_context
                 result["topic_core_context"] = author_context(self.conn, version=version)
-        from .rubrics import packet as rubric_packet, PREFIX, criteria_for, active as active_rubrics, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL
-        calibration = (active_rubrics(self.conn) or {}).get('protocol') == RECOVERY_PROTOCOL
-        if (active_rubrics(self.conn) or {}).get('protocol') in {INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL}:
+        from .rubrics import packet as rubric_packet, PREFIX, criteria_for, active as active_rubrics, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL
+        calibration = (active_rubrics(self.conn) or {}).get('protocol') in {RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL}
+        if (active_rubrics(self.conn) or {}).get('protocol') in {INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL}:
             from .review_ancestry import requirement_ancestors
             ancestors, unprojected = requirement_ancestors(version, self.get_version,
                 include_definitions=calibration and version['kind'] in {'proposal','experiment_plan'})

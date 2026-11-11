@@ -180,3 +180,29 @@ def test_portfolio_obligation_locks_menu_to_single_progress_step():
                 assert offer.action == "author_artifact", (step, offer.action)
                 assert offer.target_version == obligation.get("target"), (step, offer.target_version)
         assert offer.action not in {"inspect", "conclude", "admit_evidence"}, (step, offer.action)
+
+
+def test_author_review_yields_when_menu_lock_adds_a_program_reason(tmp_path):
+    """r14 Step 3: the only enabled offer was an atom batch; Review must yield."""
+    import shutil
+    from types import SimpleNamespace
+    from edara.framework.p1a.db import Database
+    from edara.framework.policy.author_review import choose
+
+    source = STAGING / "idea-portfolio-probe-ib-f86-20261111-r14"
+    matches = sorted(source.glob("run/*/topics/*/research.db"))
+    if len(matches) != 1:
+        pytest.skip("frozen r14 database is unavailable")
+    target = tmp_path / "research.db"
+    shutil.copy2(matches[0], target)
+    database = Database(target)
+    try:
+        with sqlite3.connect(target) as conn:
+            observation = json.loads(conn.execute(
+                "SELECT observation_json FROM policy_steps WHERE step=3").fetchone()[0])
+            config = json.loads(conn.execute(
+                "SELECT config_json FROM execution_state ORDER BY rowid DESC LIMIT 1").fetchone()[0])
+        loop = SimpleNamespace(db=database, config=config)
+        assert choose(loop, {"step": 3}, observation) is None
+    finally:
+        database.close()

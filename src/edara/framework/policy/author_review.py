@@ -164,7 +164,10 @@ def choose(loop, step, observation):
     offer = next((o for o in offers_from_view(observation) if o.action == "review_version" and o.target_version == target["version_id"]), None)
     if offer is None or not offer.enabled:
         from .search_obligations import GATE_CODES
-        blocking = set(offer.blocking_reasons if offer else [])
+        # program_obligation_* is a menu-ordering reason, not a scientific gate.
+        # It must never turn a saved draft's open Review into a hard stop.
+        blocking = {reason for reason in (offer.blocking_reasons if offer else ())
+                    if not reason.startswith("program_obligation_")}
         gate = blocking - {"task_isolated_after_recovery"}
         qualification_gate = {
             item.get("code") for item in target["qualification"].get("blocking_reasons", [])
@@ -177,7 +180,7 @@ def choose(loop, step, observation):
             # Policy's search/revision route instead of failing the loop.
             return None
         raise FrameworkError("author_review_waiting", "Saved draft awaits its original Review: " +
-            ", ".join(offer.blocking_reasons if offer else ["review_action_unavailable"]))
+            ", ".join(sorted(blocking) or ["review_action_unavailable"]))
     decision = PolicyDecision(action="review_version", command_protocol=PROTOCOL,
         action_contract_version=ACTION_CONTRACT, target=offer.target_version,
         reason="Program-scheduled independent Review of the saved author output",

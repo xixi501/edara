@@ -294,3 +294,8 @@ def test_complete_frozen_case_retains_search_and_reduced_budget(case,tmp_path):
     test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path,config)
     exported=json.loads((tmp_path/'export'/(case['case_id']+'.json')).read_text())
     assert exported['budget']['limit_microusd']==CAP-250_000
+
+
+def test_case_config_accepts_scope_calibration_v3(case):
+    config = case_config(case, {"scope_guidance_version": "scope-calibration/v3"}, mode="fake")
+    assert config["scope_guidance_version"] == "scope-calibration/v3"

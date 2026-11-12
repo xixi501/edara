@@ -1,6 +1,6 @@
 {
   "schema_version": "edara.current-capabilities/v1",
-  "generated_at": "2026-11-04T06:12:17.536226+00:00",
+  "generated_at": "2026-11-12",
   "note": "Second development sequence closed: 2/6 native qualified Plans, with scientific misses and mixed runtime cohorts retained. X142 adds explicit candidate guidance and exact context repairs, verified offline only. No new paid calls or old-run changes. Real model behavior calibration remains pending; historical entries keep their original evidence boundaries.",
   "r1_validation": {
     "command": "python tools/test_runner.py run -- tests/framework -q",
@@ -139,9 +139,7 @@
       "status": "candidate_contract_ready",
       "entry": "edara policy review",
       "tests": "tests/framework/test_stage_rubrics_v8.py; tests/framework/test_policy_liveness.py",
-      "evidence": "CHANGELOG.md; docs/ARCHITECTURE.md; d5d34c4932",
-      "live_activation": "not_run",
-      "scientific_validity": "not_established"
+      "evidence": "CHANGELOG.md; docs/ARCHITECTURE.md; 32b7a90e1d"
     }
   ],
   "limits": [

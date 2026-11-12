@@ -6,9 +6,12 @@ from copy import deepcopy
 from ..domain.contracts import FrameworkError
 from .store import digest
 
+PLAN_ROUTING_REFERENCE_FIELDS = ("/repair_routing/blockers/*/conflict_refs/*",)
+
 REVIEW_REFERENCE_FIELDS = (
     "/items/*/evidence_ids/*", "/items/*/artifact_refs/*", "/items/*/evidence_refs/*",
     "/carried_limits/*/evidence_refs/*",
+    *PLAN_ROUTING_REFERENCE_FIELDS,
 )
 
 def finding_reference_domains(packet, criterion, *, evidence_ids, packet_refs):

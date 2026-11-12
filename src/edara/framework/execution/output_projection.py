@@ -17,6 +17,7 @@ REVIEW_PACKET_ECHO_VERSION = "output-review-packet-echo/v1"
 UNCONSUMED_VERSION = "output-undeclared-fields/v1"
 EMPTY_COLLECTION_VERSION = "output-empty-collections/v1"
 REVIEW_REFERENCE_VERSION = "output-review-reference-types/v1"
+PLAN_ROUTING_REFERENCE_VERSION = "output-plan-routing-references/v1"
 REVIEW_CHECK_ID_VERSION = "output-review-check-identity/v1"
 SOURCE_SECTION_ID_VERSION = "output-source-section-identity/v1"
 
@@ -243,6 +244,7 @@ def projection_candidate(raw, contract, request, *, field_aliases=True):
     candidate, changes, metadata = deepcopy(raw), [], {}
     short_alias_changes = []
     check_id_changes = []
+    routing_alias_changes = []
     if not isinstance(candidate, dict) or not isinstance(request, dict):
         return None
     frozen = request.get("output_contract")
@@ -276,6 +278,20 @@ def projection_candidate(raw, contract, request, *, field_aliases=True):
         from ..research.reviews import _valid_ref
         if not isinstance(packet, dict):
             return None
+        # The historical wire omitted this declared reference position. Only
+        # the original exact packet directory can supply its representation.
+        from ..research.references import reference_aliases, PLAN_ROUTING_REFERENCE_FIELDS
+        if (packet.get('review_routing_protocol') == 'plan-repair-routing/v1'
+                and isinstance(candidate.get('repair_routing'), dict)
+                and candidate['repair_routing'].get('protocol') == 'plan-repair-routing/v1'
+                and packet.get('target', {}).get('kind') == 'experiment_plan'
+                and frozen and OutputContract.model_validate(frozen) == contract):
+            aliases = reference_aliases(packet)
+            if aliases == dict(contract.reference_aliases):
+                verified = {alias:ref for alias,ref in aliases.items() if _valid_ref(ref, packet)}
+                candidate, mapped = project_references(candidate, verified, PLAN_ROUTING_REFERENCE_FIELDS)
+                routing_alias_changes = [{**change, 'rule':'frozen_plan_routing_reference_alias'} for change in mapped]
+                changes.extend(routing_alias_changes)
         short_aliases = _short_evidence_aliases(packet, contract, frozen, field_aliases=field_aliases)
         fields = tuple(field for field in contract.reference_fields if field in REVIEW_REFERENCE_FIELDS)
         if short_aliases and fields:
@@ -336,7 +352,8 @@ def projection_candidate(raw, contract, request, *, field_aliases=True):
             metadata['unconsumed_collection_members'] = empty
             changes.extend({'rule': 'frozen_empty_collection', **item} for item in empty)
     return {'payload': candidate, 'metadata': metadata, 'changes': changes,
-            'recovery_protocol': (SOURCE_SECTION_ID_VERSION if section_id_changes else
+            'recovery_protocol': (PLAN_ROUTING_REFERENCE_VERSION if routing_alias_changes else
+                SOURCE_SECTION_ID_VERSION if section_id_changes else
                 REVIEW_CHECK_ID_VERSION if check_id_changes else
                 EMPTY_COLLECTION_VERSION if empty else UNCONSUMED_VERSION if unconsumed else REVIEW_PACKET_ECHO_VERSION if packet_echo else
                 ATOMIZER_LIMITATION_VERSION if limitation_changes else

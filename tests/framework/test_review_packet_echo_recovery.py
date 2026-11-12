@@ -56,7 +56,16 @@ def test_unproven_echo_and_invalid_scientific_output_remain_blocked(fault):
     elif fault == 'unknown_field': raw['new_conclusion'] = 'Do not discard this scientific claim.'
     elif fault == 'invalid_review': raw['verdict'] = 'invented'
     before = deepcopy(raw)
-    assert recover_projection(raw, contract, request) is None and raw == before
+    result = recover_projection(raw, contract, request)
+    if fault == 'unknown_field':
+        # Current projection preserves undeclared content outside the scientific
+        # body; it neither drops that text nor turns it into a finding.
+        assert result['payload'] == {k:v for k,v in raw.items() if k not in {'packet_id','new_conclusion'}}
+        assert any(item['value'] == raw['new_conclusion'] for item in result['metadata']['unconsumed_fields'])
+        assert contracts.validate_core_sources_review(result['payload'], packet).verdict == raw['verdict']
+    else:
+        assert result is None
+    assert raw == before
 
 
 @pytest.mark.parametrize('verdict', ['accepted', 'needs_revision'])

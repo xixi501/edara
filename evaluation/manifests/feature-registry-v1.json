@@ -42322,6 +42322,96 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X163",
+      "title": "Exact frozen Plan routing reference projection",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "A complete final independent Review used packet-bound short aliases in repair_routing.conflict_refs. The registered alias paths omitted that field, causing two structural repair requests whose repeated large enums exceeded model context.",
+      "expected_behavior": "Reuse local output projection to expand only exact frozen packet aliases in Plan repair-routing conflict references. Preserve every verdict, rationale, responsibility, required change, original raw, failed correction, held charge and correction counter. New Review contracts declare the routing reference path; legacy requests retain their exact contract and receive a separately keyed local interpretation receipt without a model call.",
+      "non_goals": [
+        "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Candidate author",
+        "Evidence-bound comparator",
+        "Independent Idea Review",
+        "Policy selection and native research tree"
+      ],
+      "dependencies": {
+        "feature_ids": [],
+        "components": [
+          "Existing Idea versions, evidence projection, independent Review, Policy Dispatcher, research tree, R2 recovery and ledger"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/trusted-idea-frontier-20261110",
+        "commit": "3eb0aa6ed4c0ca0fb7f7e4e64721d395bb581215",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "bc9773e941baf73a57c8bf5aee5cb867c9141085e310778abdf8b916927495e8",
+        "inputs": [
+          {
+            "path": "src/edara/framework/research/references.py",
+            "sha256": "976e0b45c6ab051bb4cb8ba63bbef2864a0185a9aa3d805f3e967252461562b4"
+          },
+          {
+            "path": "src/edara/framework/execution/output_projection.py",
+            "sha256": "fd1fa36ce7bcb5913abbc1df063e5840064cd371b6d68d23fdfa229acaae4ab4"
+          }
+        ],
+        "observation": "Final independent Review captured HTTP 200 with 11 partial and 37 pass judgments; two later HTTP 400 context rejections retain 1307790 microUSD holds. Native execution paused and worker exited before source edits."
+      },
+      "implementation": {
+        "boundary": "Exact packet-bound reference representation only, through existing append-only local recovery. No new scientific opinion, extra correction slot, transport retry, grant or historical rewrite.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/research/references.py",
+          "src/edara/framework/execution/output_projection.py",
+          "tests/framework/test_plan_routing_reference_projection.py",
+          "tests/framework/test_review_packet_echo_recovery.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_plan_routing_reference_projection.py::test_frozen_routing_aliases_recover_locally_without_changing_opinions",
+          "tests/framework/test_plan_routing_reference_projection.py::test_foreign_alias_or_packet_binding_cannot_recover"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs remain read-only; fixed external responses exercise actual native benchmark bootstrap and round adoption."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_comparison_boundaries",
+            "evidence_field": "checks.offline_comparison_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_plan_closed_loop",
+            "evidence_field": "checks.independent_plan_closed_loop",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

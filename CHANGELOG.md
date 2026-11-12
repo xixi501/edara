@@ -719,3 +719,7 @@
 
 - Bind optional portfolio/comparison problem references to the exact Offer schema and provide bounded original-offer correction diagnostics.
 - Explicit new `budget-reserve/v1` executions preserve the existing closing reserve for a complete current design and independent final diagnostic Review, while retaining source gaps and scientific rejection.
+
+### Exact Plan routing reference recovery
+
+- Declare Plan Review conflict-reference aliases and locally interpret legacy packet-bound aliases without resampling opinions, resetting correction attempts or releasing held charges.

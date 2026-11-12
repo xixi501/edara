@@ -303,7 +303,14 @@ def offers_from_view(view):
         from .problem_scope import problem_scope
         creates_candidate = (action == 'author_artifact' and kind == 'idea'
                              and (not target or bool((params or {}).get('fork'))))
-        allowed_problems = problem_scope(action, target, view, creates_candidate=creates_candidate)
+        family_id = (families.get(target)
+                     or next((families[p] for p in parents if p in families), None)
+                     or (params or {}).get('scope', {}).get('family_id'))
+        # New downstream artifacts have parents but no target version yet.
+        # Bind their catalog to the same family as the compiled decision,
+        # even when there is no research-tree cursor to supply an active version.
+        problem_view = {**view, 'family_id': family_id} if family_id and not target else view
+        allowed_problems = problem_scope(action, target, problem_view, creates_candidate=creates_candidate)
         action_catalog = {alias: item for alias, item in action_catalog.items()
                           if item['kind'] != 'problem' or item['id'] in allowed_problems}
         schema = task_schema(action, op, kind, target, action_catalog, input_contract=input_contract, disposition_contract=disposition_contract)
@@ -389,7 +396,7 @@ def offers_from_view(view):
             from .action_contract import need_scope_schema
             need_scope_schema(schema, params, action_catalog, batch=op == 'atom_evidence_batch')
         fields = dict(action=action, operation=op, artifact_kind=kind, target_version=target, expected_head=target,
-            parent_versions=tuple(parents), family_id=families.get(target) or next((families[p] for p in parents if p in families), None) or (params or {}).get('scope', {}).get('family_id'),
+            parent_versions=tuple(parents), family_id=family_id,
             parameters=params or {}, transition=TRANSITIONS.get(kind), budget_microusd=remaining if paid else 0,
             contract_version=contract.get('version_id'), mandate_version=mandate.get('version_id'), observation_id=view.get('observation_id'),
             expected_selection_revision=research.get('selection_revision', 0), observation_revision=view.get('scientific_snapshot_token', ''),

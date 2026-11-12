@@ -2,6 +2,8 @@
 
 ## candidate-comparison/v2 的新运行边界
 
+新建下游稿件尚无 target version 时，offer 的 problem 目录按其明确父版本的 family 构造，与编译后 decision 的 family 保持一致；不依赖研究树必须已有单活跃版本。仍只允许该 family 与 topic 的问题，不扩展到其他候选。准备新探针时分别核验这一作者入口与保存 raw 后的无重发恢复；旧基线失败、响应与费用保留，修复后的测试另记。固定 HTTP 测试还须处理当前 `cross-relation-review-batch/v1`，不能把 fixture 不识别批量输入造成的异常当成真实 provider 故障。
+
 显式提供 `idea_portfolio: {"protocol":"candidate-comparison/v2","initial_candidates":2,"max_candidates":3,"repair_limit_per_lineage":2}`；CLI 沿用 `--idea-portfolio-config`，Policy 冻结同一对象。未配置的单路运行与显式 v1 不自动切换。比较角色沿用独立 `portfolio_review_model_config`，真实调用角色为 `research_candidate_comparator`，必须与 Idea 作者模型家族不同；同族配置在发送前拒绝。缺少比较服务时记录工程原因与新颖性未确认，继续原独立科学评审，不制造比较通过回执。
 
 两个候选比较后顺序 Review，首个 eligible 即选择并继续原设计链。第三个仅由初始两个候选各自有引用的重复判断开放。科学修订替换原 lineage 当前版本并重算比较；候选均重复或修订后均不合格时明确停止。`seek_evidence`、材料准入、证据评估和技术恢复保留原入口与权限。比较输出格式问题仅走原 R2 有界新 attempt，科学意见不得借纠错改判；网络结果 unknown 保留原身份，不盲重发。

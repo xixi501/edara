@@ -1,4 +1,5 @@
 from edara.framework.policy.problem_scope import problem_scope, requires_eligible_parents
+from tests.framework.test_research_versions import research, idea_request, approve, promotion
 
 
 def _view():
@@ -42,3 +43,30 @@ def test_portfolio_review_is_the_only_action_that_may_span_ineligible_parents():
     assert requires_eligible_parents("review_portfolio") is False
     assert requires_eligible_parents("author_artifact") is True
     assert requires_eligible_parents("review_version") is True
+
+
+def test_new_method_offer_uses_parent_family_without_an_active_tree(research):
+    from edara.framework.policy.offers import offers_from_view
+    from edara.framework.policy.research_observation import snapshot
+    from tests.framework.test_policy_research_loop import seed_design_problems
+
+    db, scientific, contract = research
+    first = scientific.create_version(idea_request(contract))
+    other = scientific.create_version(idea_request(contract, artifact='other-idea', key='other-idea',
+        payload={**first['payload'], 'mechanism': 'Vary allocation timing to distinguish a separate bounded mechanism.'}))
+    approve(db, scientific, first)
+    scientific.promote(promotion(scientific, first))
+    science = seed_design_problems(db, scientific, contract, first)
+    seed_design_problems(db, scientific, contract, other)
+    view = snapshot(db.conn, budget_microusd=100_000)
+    assert not view.get('research_tree')
+    offer = next(item.model_dump(mode='json') for item in offers_from_view(view)
+                 if item.action == 'author_artifact' and item.artifact_kind == 'method'
+                 and item.parent_versions == (first['version_id'],))
+    allowed = {item['id'] for item in offer['catalog'].values() if item['kind'] == 'problem'}
+    own = science.family_for(first['version_id'])
+    foreign = science.family_for(other['version_id'])
+    assert own != foreign and offer['family_id'] == own
+    assert allowed == {item['problem_id'] for item in view['problems']
+                       if item['family_id'] in {'topic', own}}
+    assert any(item['family_id'] == foreign for item in view['problems'])

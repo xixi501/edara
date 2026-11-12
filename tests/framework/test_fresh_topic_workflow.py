@@ -248,6 +248,13 @@ def fixed_boundaries(monkeypatch,tmp_path,trace,*,relation_recovery=False,recove
             if relation_recovery and not any(x['event']=='relation_defect' for x in trace):
                 value['assessments'].append({**value['assessments'][0],'evidence_id':'foreign-candidate'})
                 trace.append({'event':'relation_defect'})
+        elif packet.get('protocol') == 'cross-relation-review-batch/v1':
+            assert all(item['target_kind']=='cross_relation' for item in packet['items'].values()),packet
+            value={'assessments':{identity:{'verdict':'accepted_with_limits',
+                'scores':{'support':4,'specificity':4},
+                'findings':[{'code':'bounded','message':'Only the measured condition is supported'}],
+                'reason':'The exact new source quote supports this scoped relation'}
+                for identity in packet['items']}}
         else:
             assert packet['target_kind']=='cross_relation',packet
             value={'verdict':'accepted_with_limits','scores':{'support':4,'specificity':4},

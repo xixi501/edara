@@ -42073,7 +42073,7 @@
     {
       "feature_id": "P333-X161",
       "title": "Native benchmark round protocol integrity and explicit Plan delivery target",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -42127,7 +42127,9 @@
       },
       "implementation": {
         "boundary": "New executions only; historical rounds, responses, failures and costs remain unchanged. Existing R2 model recovery and dedicated admission profiles are reused.",
-        "commits": [],
+        "commits": [
+          "776b2a09cf9959fbad2413abce71458c3efe9ec0"
+        ],
         "paths": [
           "src/edara/framework/policy/science_models.py",
           "src/edara/framework/policy/science.py",
@@ -42174,10 +42176,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "776b2a09cf9959fbad2413abce71458c3efe9ec0",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/native-round-integrity-20261113.json",
+        "schema_version": "edara.native-round-integrity-validation/v1",
+        "sha256": "45066c45b272881072eb7c0df57faca23f6d020c57b93a8d5b822abd3ac49fac",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "776b2a09cf9959fbad2413abce71458c3efe9ec0"
+        ],
         "preserve_evidence": true
       }
     }

@@ -1,0 +1,54 @@
+{
+  "schema_version": "edara.reserve-reviewed-closeout-validation/v1",
+  "source_revision": "f369460a3c6ad003f7c29184fee6952d394b45d4",
+  "checks": {
+    "offline_comparison_boundaries": true,
+    "independent_plan_closed_loop": true,
+    "native_reserve_closeout": true,
+    "source_gaps_remain_ineligible": true,
+    "unknown_and_inflight_preserved": true,
+    "lower_topic_and_run_budget": true
+  },
+  "final_validation": {
+    "log": "r21-final-money-integration.log",
+    "passed": 90,
+    "failed": 0,
+    "scope": "Native bootstrap/round/comparison/reserve/Plan/Review; Plan completion; typed original-offer correction; model transport recovery and held liabilities."
+  },
+  "prior_checks": [
+    {
+      "log": "r21-first-tests.log",
+      "passed": 46,
+      "failed": 0
+    },
+    {
+      "log": "r21-final-validation.log",
+      "passed": 57,
+      "failed": 0
+    }
+  ],
+  "failures_preserved": [
+    {
+      "log": "r21-native-tests.log",
+      "passed": 53,
+      "failed": 2,
+      "cause": "One archived fixture simulated a missing reference registry but used new typed diagnostics, so original correction succeeded immediately; fixture now explicitly reproduces its old untyped error. Another expected legacy v1 requests never to receive schema repair, contradicting the existing immutable-origin field repair mechanism; replaced with exact-delta, immutable-raw, bounded-replay assertions."
+    }
+  ],
+  "log_sha256s": {
+    "r21-first-tests.log": "ad2487fc053de43a6122f8efa8b419cb45aeb2f73a4656098ba7dd04733e7f96",
+    "r21-native-tests.log": "dee3e9590a11f078996d2e46994eb407ddfa41e388ec04ec007fb4d959472c89",
+    "r21-correction-focused.log": "c010028a26bc414ec459026f715fcfd588c03347a8c2f4e0c443daad9d8142b7",
+    "r21-old-contract.log": "ac4b05e78875d23055f3090b98aa3a30464c73a09f4c0287d0fa86b37c00e990",
+    "r21-correction-final.log": "f444c3668f01f4a8dccf1b735db7d0e10dd49348ae82745209b506924ab5347a",
+    "r21-final-validation.log": "18d86f6609e2db46746eea2074a70d32c4cbb8d1c63748eb0c81a0ca47263359",
+    "r21-final-money-integration.log": "1d6f01d8855ee4e5034d674e433ec2b8d1d879c1c66b9947edf14f3b40a0ee6a"
+  },
+  "historical_contract_replaced": "The closing reserve previously limited supplementary search only. New explicitly frozen budget-reserve/v1 authority bounds discretionary scientific revision at the original reserve and retains final diagnostic independent Review, without completing unmet source duties or changing scientific qualification.",
+  "limitations": [
+    "Offline fixed-response engineering verification, not real scientific validity.",
+    "Full registry CLI still rejects pre-existing P333-PLAN-ROUTING-V1 feature ID; the new feature is independently schema-validated.",
+    "No successful complete Plan exists in the preceding real execution; its failures, opinions, requests and settled charges remain preserved."
+  ],
+  "mechanisms_verified": true
+}

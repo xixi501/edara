@@ -42196,7 +42196,7 @@
     {
       "feature_id": "P333-X162",
       "title": "Scoped comparison references and budget-reserved reviewed closeout",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -42258,7 +42258,9 @@
       },
       "implementation": {
         "boundary": "New explicitly frozen closeout policy only. Existing immutable outputs use only their original correction authority and cumulative attempt limits. No scientific acceptance, budget grant, historical mutation or second runner.",
-        "commits": [],
+        "commits": [
+          "f369460a3c6ad003f7c29184fee6952d394b45d4"
+        ],
         "paths": [
           "src/edara/framework/policy/action_contract.py",
           "src/edara/framework/policy/offers.py",
@@ -42304,10 +42306,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "f369460a3c6ad003f7c29184fee6952d394b45d4",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/reserve-reviewed-closeout-20261113.json",
+        "schema_version": "edara.reserve-reviewed-closeout-validation/v1",
+        "sha256": "666a295372149b62d1ba31791e747b6b9bcd405f6d02fc40adb06bc4d9c75eee",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "f369460a3c6ad003f7c29184fee6952d394b45d4"
+        ],
         "preserve_evidence": true
       }
     }

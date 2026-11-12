@@ -1,0 +1,342 @@
+{
+  "schema_version": "edara.candidate-comparison-validation/v2",
+  "recorded_at_utc": "2026-11-12T11:40:25.489702+00:00",
+  "feature_id": "P333-X160",
+  "bound_commit": "9060c2860beb547817f2a3fdb2ba12ac5c623546",
+  "baseline_commit": "c9d4dc571c2a18ae64523f15f84df96b13c3873b",
+  "mechanisms_verified": true,
+  "offline_boundaries": true,
+  "replaced_contract": "For explicit new v2 runs, replace mandatory three distinct operators, all-lineage review/repair and unified portfolio-winner receipt with comparison before sequential independent Idea Review.",
+  "source_files": {
+    "src/edara/framework/execution/correction.py": "940f8be7b6cac82a1fa134a43abd558f6b5fcc1b539e0bf355ec0d59d70e3313",
+    "src/edara/framework/execution/output_catalog.py": "def39ca696f0c22687c90490c3236154b03761adc7620f6564193a022e6ccaab",
+    "src/edara/framework/execution/output_contract.py": "725eeac4eb1547045b9c23f19f1470ffabe452d5e2fc3fcaed9c9e53687f4599",
+    "src/edara/framework/execution/service.py": "57967e991dc6ee8c3156bf357cc034eede8ffbf7e6dd89c17195144f48de67e0",
+    "src/edara/framework/policy/action_contract.py": "99ff402460fb09b012cc4fd601dbe233c269253eb112dd49e0072de0a4de1b39",
+    "src/edara/framework/policy/actions.py": "eacda4d7e22ed4489804c32e4cf25b681347bea8b37015febdbe67b94ede0144",
+    "src/edara/framework/policy/author_review.py": "f1d9529fcf6884430d21bc4f9273205d57a54e600ed2a9dcdccb3afca1621ada",
+    "src/edara/framework/policy/bootstrap.py": "9bf57d4eb320868028919ddb91eb8e2a6b33c4fbd8f95a393e084cc351aa9ed1",
+    "src/edara/framework/policy/delivery.py": "0c9a91b04b06ce7779673936e13d2130991de191170100520df2db5805eb1353",
+    "src/edara/framework/policy/loop.py": "1a5ce78788a58493af1f059665057edec19644fccd315118187e71350cfe28b4",
+    "src/edara/framework/policy/models.py": "723760ee9d4dcf1eb8fc80479b8715de93f6f12390bb124ccf0b94289a235e10",
+    "src/edara/framework/policy/offers.py": "311661b83d71afba345de2b640cd2cdcd81d9a8977dd6cc3d66958212444750c",
+    "src/edara/framework/policy/problem_scope.py": "84302a7ef9f4b4e4bd7652c22333e37bffe4ad51d73b153eb222ff2448b38d75",
+    "src/edara/framework/policy/program_schedule.py": "a88290c3911703b5b58c34c72ca971358795a209cccd4c26ac65938b5d82be05",
+    "src/edara/framework/policy/research_tree.py": "6996f6d8da9885b65703d30b6fc6e122e9da602770b7950d9664a77055e2a42e",
+    "src/edara/framework/policy/runtime.py": "63fec4856cbb46b6f2f773c4a166d9b2d03742fdc64700244a7a3068235b0118",
+    "src/edara/framework/policy/science.py": "bb7c2dacf4fd42bab44534d02ee1e39d8276fa04f0a731349b9ee1e34dca1793",
+    "src/edara/framework/policy/science_models.py": "f56f4b98b5203780850e1123164611176db1a112eb11c668c357f64f7ab9ec58",
+    "src/edara/framework/policy/validator.py": "6d54dea9fecf8ae44c7a5d963096a0e064a5941777436bde1cc9ad23ae21275c",
+    "src/edara/framework/research/candidate_comparison.py": "cd78d04b33cd4e5444553eb071189c81bf19c79189bf67c016f07febc5b08e46",
+    "src/edara/framework/research/idea_portfolio.py": "25d54158577bed2ad75f69e4bdc094737404b3be7daf6a999ce2ca4c874c1929",
+    "src/edara/framework/topic/planner.py": "b4606f541dc30e83b904b3bf45af6d3e46d5da3a45f2f4ab6c793606a84e5a80",
+    "tests/framework/test_candidate_comparison.py": "7ccfb630ae82338667c788a15390da43784930cd8ab69c6b73547a0664fa6502",
+    "tests/framework/test_candidate_comparison_live_contract.py": "21e6001ee2f9a70c4361fd134d9142b4213293adfb4b113756f7fe5b0e69c41f",
+    "tests/framework/test_candidate_comparison_workflow.py": "1b9b6e94d388c037127198eba7fdf56549f86c8db6b59527e94cb323451d7373",
+    "tests/framework/test_output_roles.py": "847f524b50bf3169e9aa0d914a73b2def863379dfcb7286a4bba3f4112a7fb87",
+    "tests/framework/test_startup_contract_v2.py": "12da24ffb0fc907c8cb20ecc5ca194798230a6e14e44bd6b994a1942dfddc910"
+  },
+  "explicit_protocol_config": {
+    "idea_portfolio": {
+      "protocol": "candidate-comparison/v2",
+      "initial_candidates": 2,
+      "max_candidates": 3,
+      "repair_limit_per_lineage": 2
+    }
+  },
+  "checks": {
+    "offline_comparison_boundaries": true,
+    "independent_plan_closed_loop": true,
+    "startup_v2_execution_method_split": true,
+    "explicit_literature_only_preserved": true,
+    "live_contract_preflight": true,
+    "exact_candidate_and_reference_binding": true,
+    "bounded_format_attempts_preserve_existing_judgments": true,
+    "unknown_not_resent_and_liability_not_released": true,
+    "old_protocol_regression": true,
+    "full_regression_passed": false,
+    "whole_feature_registry_valid": false
+  },
+  "current_acceptance": {
+    "contract_bootstrap_correction_and_v1_regression_tests": 166,
+    "workflow_scenarios": 9,
+    "reviewed_plan_scenarios": 7,
+    "explicit_inconclusive_scenarios": 2,
+    "boundary": "Separate runs. The eight-scenario workflow used the final production implementation before the startup-v2 fixture and additional initial-evidence assertions were added. The added startup-v2 scenario used the committed file. No single clean full-suite run is claimed."
+  },
+  "workflow_scenarios": [
+    "normal",
+    "startup_v2",
+    "unavailable",
+    "service_unavailable",
+    "invalid_comparison",
+    "next_candidate",
+    "all_rejected",
+    "third_then_plan",
+    "all_duplicate"
+  ],
+  "test_runner": "python tools/test_runner.py run -- <fixed offline test node IDs>",
+  "test_runs": [
+    {
+      "label": "workflow-initial",
+      "passed": 6,
+      "failed": 0,
+      "incomplete": false,
+      "summary": "6 passed in 191.17s (0:03:11)",
+      "failures": [],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-workflow.log",
+          "sha256": "d5791d79a7510dc27e90d2f207f7e498b322a899decfe9bd0d056c528dc0762c"
+        }
+      ]
+    },
+    {
+      "label": "adjacent-regression",
+      "passed": 414,
+      "failed": 3,
+      "incomplete": true,
+      "summary": "3 failed, 414 passed in 689.12s (0:11:29)",
+      "failures": [
+        "tests/framework/test_policy_recovery.py::test_missing_method_author_does_not_spend_scientific_admission_and_new_run_can_proceed",
+        "tests/framework/test_policy_recovery.py::test_saved_author_raw_before_version_commit_resumes_without_another_model_send",
+        "tests/framework/test_fresh_topic_workflow.py::test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan"
+      ],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-regression.log",
+          "sha256": "ab1294504274562ef418474a0099d7ef728fc7dbe8f6a0880905cd63fdd47d8a"
+        }
+      ],
+      "collected": 431,
+      "not_completed": 14,
+      "exit_code": 2
+    },
+    {
+      "label": "baseline-initial-incomplete",
+      "passed": 9,
+      "failed": 3,
+      "incomplete": true,
+      "summary": "3 failed, 9 passed in 229.98s (0:03:49)",
+      "failures": [
+        "tests/framework/test_policy_recovery.py::test_missing_method_author_does_not_spend_scientific_admission_and_new_run_can_proceed",
+        "tests/framework/test_policy_recovery.py::test_saved_author_raw_before_version_commit_resumes_without_another_model_send",
+        "tests/framework/test_fresh_topic_workflow.py::test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan"
+      ],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-baseline-check.log",
+          "sha256": "c7c3b5e0b965069e060932397ffc4aa602ae252dac2b18d5c71e0833b85df7e4"
+        }
+      ]
+    },
+    {
+      "label": "baseline-failures-reproduced",
+      "passed": 0,
+      "failed": 3,
+      "incomplete": false,
+      "summary": "3 failed in 7.70s",
+      "failures": [
+        "tests/framework/test_policy_recovery.py::test_missing_method_author_does_not_spend_scientific_admission_and_new_run_can_proceed",
+        "tests/framework/test_policy_recovery.py::test_saved_author_raw_before_version_commit_resumes_without_another_model_send",
+        "tests/framework/test_fresh_topic_workflow.py::test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan"
+      ],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-baseline-failures.log",
+          "sha256": "14acdf2b55141adb4d91bbb8986df982ce770248c2224c9a5243582855a7fa39"
+        }
+      ],
+      "exit_code": 1
+    },
+    {
+      "label": "current-failures-reproduced",
+      "passed": 0,
+      "failed": 3,
+      "incomplete": false,
+      "summary": "3 failed in 7.52s",
+      "failures": [
+        "tests/framework/test_policy_recovery.py::test_missing_method_author_does_not_spend_scientific_admission_and_new_run_can_proceed",
+        "tests/framework/test_policy_recovery.py::test_saved_author_raw_before_version_commit_resumes_without_another_model_send",
+        "tests/framework/test_fresh_topic_workflow.py::test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan"
+      ],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-current-failures.log",
+          "sha256": "ae2698e00121f6a3894c4afd1abe5c8816d26cfda71ba4fb7e6761571816816e"
+        }
+      ],
+      "exit_code": 1
+    },
+    {
+      "label": "contracts-before-single-candidate-schema-fix",
+      "passed": 137,
+      "failed": 5,
+      "incomplete": false,
+      "summary": "5 failed, 137 passed in 184.20s (0:03:04)",
+      "failures": [
+        "tests/framework/test_candidate_comparison_live_contract.py::test_real_live_comparison_contract_and_bounded_new_correction_attempt[none]",
+        "tests/framework/test_candidate_comparison_live_contract.py::test_real_live_comparison_contract_and_bounded_new_correction_attempt[missing]",
+        "tests/framework/test_candidate_comparison_live_contract.py::test_real_live_comparison_contract_and_bounded_new_correction_attempt[foreign_ref]",
+        "tests/framework/test_candidate_comparison_live_contract.py::test_real_live_comparison_contract_and_bounded_new_correction_attempt[json_shape]",
+        "tests/framework/test_output_roles.py::test_idea_portfolio_reviewer_contract_binds_exact_candidate_aliases_and_pairs"
+      ],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-final-acceptance.log",
+          "sha256": "70d881592888bc09a9bc1e32747b1215a279dedf09e7e54143d44cddc7c8b3a8"
+        }
+      ]
+    },
+    {
+      "label": "workflow-seven-scenarios",
+      "passed": 7,
+      "failed": 0,
+      "incomplete": false,
+      "summary": "7 passed in 178.11s (0:02:58)",
+      "failures": [],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-closure.log",
+          "sha256": "43e7b7232daa760e3a0a74ed1d5ce96979bdc7df3928215d18b3526d170b839a"
+        }
+      ]
+    },
+    {
+      "label": "contracts-before-accounting-fixture-initialization",
+      "passed": 164,
+      "failed": 2,
+      "incomplete": false,
+      "summary": "2 failed, 164 passed in 16.04s",
+      "failures": [
+        "tests/framework/test_candidate_comparison.py::test_comparison_unavailability_keeps_unknown_billing_and_budget_controls[provider_http_error-0-True]",
+        "tests/framework/test_candidate_comparison.py::test_comparison_unavailability_keeps_unknown_billing_and_budget_controls[model_retry_exhausted-0-True]"
+      ],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-final-contracts.log",
+          "sha256": "4b66a9b0ea6c76748f38aec9cdd3a4ac51e765e5550c2bb729dd046f32ad1c65"
+        },
+        {
+          "name": "candidate-comparison-v2-final-contracts.xml",
+          "sha256": "65d17f41a3c49f3367cd54a44ff6aa371ce42dcce3337fc22e7dd5d8d658cca3"
+        }
+      ]
+    },
+    {
+      "label": "accounting-guard-fixture-fixed",
+      "passed": 16,
+      "failed": 0,
+      "incomplete": false,
+      "summary": "16 passed in 1.06s",
+      "failures": [],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-accounting-guards.log",
+          "sha256": "da9225436658cf5a820167068e38be315e86e4e1bd50f1e0fd126db3a9f372b8"
+        },
+        {
+          "name": "candidate-comparison-v2-accounting-guards.xml",
+          "sha256": "8780cf18062efcbcfea255186428bdc18dc8f644d355211a248b3c253eaba072"
+        }
+      ]
+    },
+    {
+      "label": "workflow-eight-scenarios",
+      "passed": 8,
+      "failed": 0,
+      "incomplete": false,
+      "summary": "8 passed in 193.20s (0:03:13)",
+      "failures": [],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-final-workflow.log",
+          "sha256": "04f98b756bbbdc08fbe38bb000482db67e34646907bbe91325f2c97267599905"
+        }
+      ]
+    },
+    {
+      "label": "startup-v2-through-reviewed-plan",
+      "passed": 1,
+      "failed": 0,
+      "incomplete": false,
+      "summary": "1 passed, 8 deselected in 22.66s",
+      "failures": [],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-startup-chain.log",
+          "sha256": "2801e306a4630c45880fdccd024db133ef4aa24d796b5f1324a461dff77a5049"
+        },
+        {
+          "name": "candidate-comparison-v2-startup-chain.xml",
+          "sha256": "63c67a6555c1e5aff1afaa36c3d6311e5f3293c9101d986acfacba44ee069439"
+        }
+      ]
+    },
+    {
+      "label": "frozen-contracts",
+      "passed": 166,
+      "failed": 0,
+      "incomplete": false,
+      "summary": "166 passed in 16.00s",
+      "failures": [],
+      "evidence": [
+        {
+          "name": "candidate-comparison-v2-frozen-contracts.log",
+          "sha256": "46b70548422443481bb3cbd97895fc125e0e36d53b52636c56b43a8084fcb518"
+        },
+        {
+          "name": "candidate-comparison-v2-frozen-contracts.xml",
+          "sha256": "e0ea54f63c092e6bf3c8405e77f159f000543671fb2e38fd7e020f611365ffff"
+        }
+      ],
+      "bound_commit": "9060c2860beb547817f2a3fdb2ba12ac5c623546"
+    }
+  ],
+  "baseline_failures": {
+    "reproduced_at": "c9d4dc571c2a18ae64523f15f84df96b13c3873b",
+    "reproduced_on_main": false,
+    "tests": [
+      "tests/framework/test_policy_recovery.py::test_missing_method_author_does_not_spend_scientific_admission_and_new_run_can_proceed",
+      "tests/framework/test_policy_recovery.py::test_saved_author_raw_before_version_commit_resumes_without_another_model_send",
+      "tests/framework/test_fresh_topic_workflow.py::test_single_fresh_topic_rebuilds_all_derived_stages_to_first_plan"
+    ],
+    "boundary": "The same three assertions failed in clean exported starting-HEAD code and the changed worktree. The original broad run was interrupted with 14 tests not completed; it is not a passing full regression."
+  },
+  "registry_validation": {
+    "starting_head": {
+      "full_registry_valid": false,
+      "error": "features[0].feature_id is invalid"
+    },
+    "current": {
+      "full_registry_valid": false,
+      "error": "features[0].feature_id is invalid"
+    },
+    "new_feature_references": {
+      "current_feature_count": 1,
+      "current_result_count": 0
+    },
+    "new_feature_fixed_test_nodes_valid": true
+  },
+  "observed_repairs": [
+    "Corrected the offline conclusion fixture to supply typed alternatives without weakening the conclusion schema.",
+    "Fixed the legacy one-candidate portfolio live schema: no empty allOf, and pairings explicitly required.",
+    "Added the missing RuntimeService import in the closed-service-unavailability error path; the complete service-unavailable Plan scenario now passes.",
+    "Initialized the execution schema in the focused accounting-guard fixture before querying recursive job ownership.",
+    "Preserved default non-v2 action sets; comparison is added only to explicitly frozen v2 mandates."
+  ],
+  "activity": {
+    "paid_model_calls": 0,
+    "new_real_runs": 0,
+    "old_runs_resumed": 0,
+    "old_run_records_modified": false,
+    "historical_logs_or_fees_rewritten": false
+  },
+  "limitations": [
+    "Fixed external responses and fixed HTTP bytes establish engineering behavior, not actual novelty, scientific correctness or real-provider completion rate.",
+    "Evidence coverage, related-work search recall and the precision of duplicate judgments remain to be measured on a separately authorized fresh real run.",
+    "The three starting-HEAD baseline failures and the pre-existing whole-registry invalid feature ID remain unresolved; only the new feature entry is independently validated.",
+    "Not all repository tests completed. Existing failure logs and receipts are retained; successful reruns do not erase prior failures.",
+    "No new real run identity, model configuration, input bundle, paid budget or live stop-rule freeze has been approved or launched."
+  ]
+}

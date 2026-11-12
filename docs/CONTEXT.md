@@ -6,6 +6,8 @@ r18 暴露旧 portfolio reviewer 缺少真实 output contract；多次探针还�
 
 复用不可变版本和原 R2/Review/研究树；只增加不可变比较回执，保留旧协议和失败记录。当前仅离线验收；新付费 run 另行冻结并授权。架构与配置以 [ARCHITECTURE](ARCHITECTURE.md) 和 [OPERATIONS](OPERATIONS.md) 为准。
 
+实现源码 `9060c2860b` 与固定响应验收绑定于 [X160 记录](../evaluation/manifests/candidate-comparison-v2-20261112.json)。正常推进、比较不可用／非法、修订后换候选、双重复后第三个及无合格候选终止均已覆盖；还验证 startup v2 的未来实验设计可沿原链通过 Plan Review。遗留失败与实际研究效果的边界见该记录。
+
 ## 2026-11-10：可信约束 Idea Portfolio（X158）
 
 用户确认先保留当前本地开发版本并将它作为 GitHub `main` 的权威快照；远端稳定性分叉不纳入本批。新的研究方向定为“可信是硬约束、Grounded Novelty 是可信候选内的选择目标”，第一版只在显式 `idea-portfolio/v1` 中启用三个 Idea 方向、每 lineage 一次修复和一次独立 portfolio review。

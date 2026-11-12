@@ -41925,7 +41925,7 @@
     {
       "feature_id": "P333-X160",
       "title": "Comparison before independent Idea Review with bounded sequential candidates",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -41983,7 +41983,9 @@
       },
       "implementation": {
         "boundary": "Explicit new v2 executions only; old receipts, failures, responses and fees remain immutable.",
-        "commits": [],
+        "commits": [
+          "9060c2860beb547817f2a3fdb2ba12ac5c623546"
+        ],
         "paths": [
           "src/edara/framework/execution/correction.py",
           "src/edara/framework/execution/output_catalog.py",
@@ -42051,10 +42053,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "9060c2860beb547817f2a3fdb2ba12ac5c623546",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/candidate-comparison-v2-20261112.json",
+        "schema_version": "edara.candidate-comparison-validation/v2",
+        "sha256": "36404a0cf8fbc0cf6cb82fd8e0120c2098835796304b35bf2c85b59f48ebe137",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "9060c2860beb547817f2a3fdb2ba12ac5c623546"
+        ],
         "preserve_evidence": true
       }
     }

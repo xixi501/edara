@@ -7,9 +7,30 @@ import uuid
 from ..p1a.db import Database, now
 from ..scout.query import plan_queries
 from .db import ensure_schema
-from .models import QueryDirection, TopicBrief
+from .models import QueryDirection, STARTUP_CONTRACT, STARTUP_CONTRACTS, LEGACY_STARTUP_CONTRACT, StartupBriefV2, TopicBrief
 from ..policy.entrypoints import model_json, raise_if_control
 
+
+SYSTEM_V2 = """You are the E-DARA startup planner. Turn the user's topic into a problem-and-validation contract,
+not a preselected solution.
+Return one JSON object only:
+{"topic":"...","problem_scope":"...","problem_questions":["..."],
+ "validation_requirements":["..."],"optional_extensions":["..."],
+ "query_directions":[{"name":"...","queries":["..."]}],
+ "inclusion":["..."],"exclusion":["..."],"min_papers":3,"max_papers":12}
+Rules:
+- problem_scope states the research problem, objects/data, outcome measures, boundaries and explicit non-goals.
+  Do not name a preferred mechanism, candidate component, kernel, architecture, or a specific ablation list.
+- problem_questions are 1-3 open, uncertainty-reducing questions. Use which/how/under what conditions/to what extent.
+  Do not write "does our proposed X..." and do not enumerate candidate mechanisms. The first question is primary.
+- validation_requirements are 1-6 generic duties any eventual solution must satisfy, such as matched comparison,
+  valid measurement, falsification, and matched ablation for any claimed component. Do not prescribe a dataset,
+  baseline, metric value, implementation or numeric budget; those are Method/Plan duties.
+- optional_extensions are explicitly non-binding.
+- Keep the problem questions answerable by more than one plausible design.
+- Use bounded, distinct search directions with short search queries appropriate to the topic.
+- Never invent a citation or a paper.
+"""
 
 SYSTEM = """You are the E-DARA topic planner. Decompose the user's research topic into a bounded search brief.
 Return one JSON object only:
@@ -34,22 +55,36 @@ Rules:
 
 
 class TopicPlanner:
-    def __init__(self, client=None, *, min_papers: int = 3, max_papers: int = 12, scope_guidance_version=None):
+    def __init__(self, client=None, *, min_papers: int = 3, max_papers: int = 12,
+                 scope_guidance_version=None, startup_contract_version=LEGACY_STARTUP_CONTRACT):
         from ..policy.guidance import SCOPE_VERSIONS
         if scope_guidance_version not in (None, *SCOPE_VERSIONS):
             raise ValueError('Unsupported scope guidance')
+        if startup_contract_version not in STARTUP_CONTRACTS:
+            raise ValueError('Unsupported startup contract')
+        if startup_contract_version == STARTUP_CONTRACT and scope_guidance_version is not None:
+            raise ValueError('startup-contract/v2 owns its scope prompt; scope_guidance_version must be None')
+        self.startup_contract_version = startup_contract_version
         self.scope_guidance_version = scope_guidance_version
         self.client = client
         self.min_papers = int(min_papers)
         self.max_papers = int(max_papers)
 
-    def _fallback(self, topic: str) -> TopicBrief:
+    def _fallback(self, topic: str):
         queries = plan_queries(topic, max_queries=4) or [topic]
+        directions = (QueryDirection(name="general", queries=tuple(queries)),)
+        if self.startup_contract_version == STARTUP_CONTRACT:
+            return StartupBriefV2(topic=topic, problem_scope=topic,
+                                  problem_questions=(topic,),
+                                  validation_requirements=(
+                                      "Any comparative claim must use matched baselines and disclose its measurement conditions.",),
+                                  query_directions=directions,
+                                  min_papers=self.min_papers, max_papers=self.max_papers)
         return TopicBrief(topic=topic, scope="", research_questions=(),
-                          query_directions=(QueryDirection(name="general", queries=tuple(queries)),),
+                          query_directions=directions,
                           min_papers=self.min_papers, max_papers=self.max_papers)
 
-    def plan(self, topic: str, *, job_id: str | None = None, context=None) -> TopicBrief:
+    def plan(self, topic: str, *, job_id: str | None = None, context=None):
         if self.client is None:
             return self._fallback(topic)
         system, user = self.request(topic, context=context)
@@ -59,13 +94,16 @@ class TopicPlanner:
 
     def request(self, topic: str, *, context=None):
         from ..policy.guidance import scope_prompt
-        system = SYSTEM + scope_prompt(self.scope_guidance_version)
+        if self.startup_contract_version == STARTUP_CONTRACT:
+            system = SYSTEM_V2
+        else:
+            system = SYSTEM + scope_prompt(self.scope_guidance_version)
         return system, json.dumps({"topic": topic, "min_papers": self.min_papers,
                                    "max_papers": self.max_papers, "context": context or {}},
                                   ensure_ascii=False, sort_keys=True)
 
-    def parse(self, raw) -> TopicBrief:
-        brief = TopicBrief.model_validate(raw)
+    def parse(self, raw):
+        brief = (StartupBriefV2 if self.startup_contract_version == STARTUP_CONTRACT else TopicBrief).model_validate(raw)
         return brief.model_copy(update={
             "min_papers": max(self.min_papers, brief.min_papers),
             "max_papers": max(self.min_papers, min(self.max_papers, brief.max_papers)),
@@ -73,12 +111,12 @@ class TopicPlanner:
         })
 
     @staticmethod
-    def save(db: Database, brief: TopicBrief, *, model: str = "topic-planner", identity: str | None = None) -> str:
+    def save(db: Database, brief, *, model: str = "topic-planner", identity: str | None = None) -> str:
         ensure_schema(db)
         brief_id = identity or "tbrief-" + uuid.uuid4().hex[:16]
         previous = db.fetchone("SELECT content_json,model FROM topic_briefs WHERE topic_brief_id=?", (brief_id,))
         if previous:
-            if TopicBrief.model_validate_json(previous["content_json"]) != brief or previous["model"] != model:
+            if type(brief).model_validate_json(previous["content_json"]) != brief or previous["model"] != model:
                 from ..domain.contracts import FrameworkError
                 raise FrameworkError("topic_brief_conflict", "Saved planning identity cannot be replaced")
             return brief_id
@@ -88,8 +126,12 @@ class TopicPlanner:
         return brief_id
 
     @staticmethod
-    def latest(db: Database) -> TopicBrief | None:
+    def latest(db: Database):
         if not db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='topic_briefs'"):
             return None
         row = db.fetchone("SELECT content_json FROM topic_briefs ORDER BY rowid DESC LIMIT 1")
-        return TopicBrief.model_validate_json(row["content_json"]) if row else None
+        if not row:
+            return None
+        raw = json.loads(row["content_json"])
+        model = StartupBriefV2 if "problem_scope" in raw else TopicBrief
+        return model.model_validate(raw)

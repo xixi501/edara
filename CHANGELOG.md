@@ -1,5 +1,11 @@
 # 变更记录
 
+## 2026-11-12：startup-contract/v2
+
+- 新 run 默认 `startup-contract/v2`：`problem_scope` + `problem_questions` + `validation_requirements` + `optional_extensions` 分离；Idea 只要求 primary problem question，Method/Proposal 才要求全部问题与 `validation:` criteria。
+- v2 planner 不再把机制/候选组件/具体消融写进 scope；audit 检查开放问题和通用验证义务；audit `revise` 或确定性可修正错误最多触发一次 planner 自动修订，第二次失败才 `startup_revision_required`。
+- v1 `TopicBrief`、旧 manifest、旧 run 和 r1–r17 数据库保持冻结；`scope-calibration/v2` 历史字节不变。
+
 ## 2026-11-12：Idea 阶段审判校准与单候选 Portfolio 修复
 
 - 新增 `stage-rubrics/v8`：Idea `att-01` 只判断机制、前提和假设是否清楚相容，不要求 parameter/FLOP-matched 对照或最终实验参数；Idea `dat-01` 将不影响 claim 的来源遗漏视为 limitation/advisory。v8 接入与 v7 相同的 Reviewer/Arbiter 系统指导、ReviewPacket 上游投影和 author packet 指导。

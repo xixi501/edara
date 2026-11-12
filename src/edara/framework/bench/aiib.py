@@ -161,10 +161,17 @@ def case_budget(config):
 
 
 def case_config(case, config, *, mode):
+    from ..topic.models import STARTUP_CONTRACT, STARTUP_CONTRACTS, LEGACY_STARTUP_CONTRACT
+    startup_contract = config.get('startup_contract_version', STARTUP_CONTRACT if mode == 'live' else LEGACY_STARTUP_CONTRACT)
+    if startup_contract not in STARTUP_CONTRACTS:
+        raise FrameworkError('aiib_config_invalid', 'Unknown startup contract')
+    if startup_contract == STARTUP_CONTRACT and config.get('scope_guidance_version') is not None:
+        raise FrameworkError('aiib_config_invalid', 'startup-contract/v2 owns its scope prompt')
     expected = {'mode': mode, 'budget_microusd': case_budget(config), 'policy_protocol': 'research/offers-v2',
+        'startup_contract_version': startup_contract,
+        'scope_guidance_version': None if startup_contract == STARTUP_CONTRACT else config.get('scope_guidance_version','scope-calibration/v3'),
         'policy_guidance_version':config.get('policy_guidance_version','goal-context/v5'),
         'rubric_policy':config.get('rubric_policy','stage-rubrics/v6'),
-        'scope_guidance_version':config.get('scope_guidance_version','scope-calibration/v3'),
         'authorization_scope': 'research_plan',
         'research_tree': {'protocol': 'priority-dfs/v1', 'completion_target': (config.get('research_tree') or {}).get('completion_target', 'plan_reviewed')},
         'evidence_search_policy': 'idea-first-evidence/v3', 'author_review_routing': 'author-review/v1'}
@@ -209,6 +216,7 @@ def bootstrap_case(batch_path, entry, root, config, *, mode='live', bootstrap_op
     start = bootstrap(base / 'topics', case['topic'], files=files, mode=mode,
         budget_microusd=config['budget_microusd'], idempotency_key='aiib-startup:'+case['case_id'],
         scope_guidance_version=config.get('scope_guidance_version'),
+        startup_contract_version=config.get('startup_contract_version'),
         idea_portfolio=config.get('idea_portfolio'),
         require_supplementary_search=True, evidence_search_policy='idea-first-evidence/v3',
         seed_document_titles={d['sha256']:r['title'] for d,r in zip(entry['documents'],case['references'])},

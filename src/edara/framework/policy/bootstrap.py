@@ -25,7 +25,8 @@ from ..p1a.client import LiveModelClient
 from ..p1a.db import Database
 from ..p2.db import ensure_schema as ensure_p2
 from ..research.service import ResearchService
-from ..topic.models import CONSTRAINT_POLICY, DESIGN_TARGETS, TopicBrief, TopicConstraint
+from ..topic.models import (CONSTRAINT_POLICY, DESIGN_TARGETS, LEGACY_STARTUP_CONTRACT, STARTUP_CONTRACT, STARTUP_CONTRACTS,
+                            STARTUP_STAGES, StartupBriefV2, TopicBrief, TopicConstraint)
 from ..topic.planner import TopicPlanner
 from ..topic.service import slug
 from .entrypoints import finish_job, start_job
@@ -46,6 +47,26 @@ Approval must not include required changes. Your audit does not establish scient
 Planner inclusion/exclusion are advisory source-screening suggestions. They are not user research-design constraints.
 Check each constraint's declared origin and applicable objects; do not promote a suggestion into user authority.
 """
+STARTUP_AUDIT_SYSTEM_V2 = """You are an independent startup auditor for a problem-and-validation contract.
+Check whether the proposed contract faithfully represents the user's topic and constraints, remains neutral about
+unobserved outcomes, and does not preselect a solution. Return one JSON object:
+{"verdict":"approve|revise|reject","coverage":"...","issues":[{"code":"...","message":"..."}],
+ "required_changes":["..."],"reason":"..."}
+Check:
+- problem_scope states the problem, objects/data, outcome measures, boundaries and explicit non-goals; a scope that
+  names a preferred mechanism, candidate component, kernel, architecture or a specific ablation list is a defect.
+- problem_questions are open, uncertainty-reducing and mechanism-agnostic; "does our proposed X..." or a list of
+  candidate components is a defect. The first question is primary.
+- validation_requirements are generic duties (matched comparison, valid measurement, falsification, matched ablation
+  for any claimed component), not a preselected dataset, baseline, metric value or implementation.
+- optional_extensions are explicitly non-binding.
+- stage coverage is program-owned: Idea requires only the primary problem question; Method and Proposal require all
+  problem questions plus the validation requirements. Do not demand validation coverage at Idea.
+- Do not invent evidence, a preferred answer, database identities, budgets or authorization.
+Use revise for a correctable semantic mismatch and reject for a substantive departure from the user's intent.
+Approval must not include required changes. Your audit does not establish scientific results.
+"""
+
 PROTOCOL = "research/offers-v2"
 _UNSET = object()
 
@@ -95,6 +116,55 @@ def _brief_payload(brief: TopicBrief, user_constraints=(), out_of_scope=(), scop
             records.extend(TopicConstraint(text=text, kind=kind, origin=origin, strength=strength,
                 applies_to=applies, source_ref=source + ":" + field).model_dump(mode="json") for text in dict.fromkeys(texts))
     return {**result, "constraint_policy_version": CONSTRAINT_POLICY, "constraint_records": records}
+
+
+def _brief_payload_v2(brief: StartupBriefV2, user_constraints=(), out_of_scope=(), *,
+                     user_source_ref="bootstrap-input", planner_source_ref="topic-planner-output") -> dict:
+    """Normalize a v2 problem/validation brief; stage mapping is program-owned."""
+    questions = [q.strip() for q in brief.problem_questions]
+    validations = [v.strip() for v in brief.validation_requirements]
+    if (not brief.problem_scope.strip() or not questions or any(not q for q in questions)
+            or len(set(questions)) != len(questions)
+            or not validations or any(not v for v in validations) or len(set(validations)) != len(validations)):
+        raise FrameworkError("startup_rq_incomplete", "Planner must propose a problem scope, distinct questions and validation duties")
+    ids = [f"rq-{index + 1}" for index in range(len(questions))]
+    validation_ids = [f"val-{index + 1}" for index in range(len(validations))]
+    required = {stage: list(ids) for stage in STARTUP_STAGES}
+    required["idea"] = ids[:1]
+    validation_stages = {stage: list(validation_ids) if stage in {"method", "proposal"} else []
+                         for stage in STARTUP_STAGES}
+    result = {
+        "startup_contract_version": STARTUP_CONTRACT,
+        "topic": brief.topic,
+        "problem_scope": brief.problem_scope.strip(),
+        "questions": [{"rq_id": identity, "question": question} for identity, question in zip(ids, questions)],
+        "scope_rq_ids": ids,
+        "required_rq_ids_by_stage": {stage: sorted(set(values)) for stage, values in required.items()},
+        "validation_requirements": [
+            {"validation_id": identity, "text": text} for identity, text in zip(validation_ids, validations)],
+        "required_validation_ids_by_stage": {stage: values for stage, values in validation_stages.items()},
+        "optional_extensions": list(dict.fromkeys(brief.optional_extensions)),
+        "user_constraints": list(dict.fromkeys(user_constraints)),
+        "out_of_scope": list(dict.fromkeys(out_of_scope)),
+    }
+    records = []
+    for origin, strength, applies, source, fields in (
+            ("user", "required", DESIGN_TARGETS, user_source_ref,
+             (("requirement", "user_constraints", user_constraints), ("exclusion", "out_of_scope", out_of_scope))),
+            ("planner", "advisory", ("source_selection",), planner_source_ref,
+             (("requirement", "inclusion", brief.inclusion), ("exclusion", "exclusion", brief.exclusion)))):
+        for kind, field, texts in fields:
+            records.extend(TopicConstraint(text=text, kind=kind, origin=origin, strength=strength,
+                applies_to=applies, source_ref=source + ":" + field).model_dump(mode="json") for text in dict.fromkeys(texts))
+    result["constraint_policy_version"] = CONSTRAINT_POLICY
+    result["constraint_records"] = records
+    result["user_constraints"] = list(dict.fromkeys(item["text"] for item in records
+        if item["origin"] == "user" and item["strength"] == "required" and item["kind"] == "requirement"
+        and set(item["applies_to"]) & set(DESIGN_TARGETS)))
+    result["exclusion"] = list(dict.fromkeys(item["text"] for item in records
+        if item["origin"] == "user" and item["strength"] == "required" and item["kind"] == "exclusion"
+        and set(item["applies_to"]) & set(DESIGN_TARGETS)))
+    return result
 
 
 def _publish_request(path, value):
@@ -272,7 +342,8 @@ def _call(db, execution, client, system, user, kind, mode, fault):
 def startup_role_result(conn, execution, job_id, role):
     child=row(conn,'SELECT * FROM jobs WHERE job_id=?',(job_id,))
     calls=rows(conn,'SELECT * FROM calls WHERE job_id=?',(job_id,))
-    expected_kind={'planner':'topic_plan','audit':'startup_audit'}[role]
+    planner_kind = 'topic_plan_v2' if execution['config'].get('startup_contract_version') == STARTUP_CONTRACT else 'topic_plan'
+    expected_kind={'planner':planner_kind,'audit':'startup_audit'}[role]
     if (not child or len(calls)!=1 or child['execution_id']!=execution['execution_id']
             or child['result'] is None or child['kind']!=expected_kind or calls[0]['kind']!=expected_kind):
         raise FrameworkError('startup_receipt_missing','Startup role lost its actual round-owned job and call')
@@ -323,7 +394,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
               execution_id: str | None = None, resume: bool = False, fault=None,
               require_supplementary_search: bool | None = None,
               evidence_search_policy=_UNSET, literature_preferences=None, round_id=None, planning_context=None,
-              scope_guidance_version=None, seed_document_titles=None, idea_portfolio=None) -> dict:
+              scope_guidance_version=None, seed_document_titles=None, idea_portfolio=None,
+              startup_contract_version=None) -> dict:
     """Start/replay one explicit workspace command; never adopt historical runs."""
     from .guidance import SCOPE_VERSIONS, scope_prompt
     if scope_guidance_version not in (None, *SCOPE_VERSIONS):
@@ -340,6 +412,15 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
     marker = _publication_root(intended_workspace,round_id) / "bootstrap-request.json"
     from .search_obligations import CANDIDATE_PROTOCOL as SEARCH_POLICY, validate_policy, validate_preferences
     previous_request = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
+    if startup_contract_version is None:
+        startup_contract_version = (previous_request.get('startup_contract_version')
+                                    if previous_request is not None else None)
+    if startup_contract_version is None:
+        startup_contract_version = STARTUP_CONTRACT if mode == "live" else LEGACY_STARTUP_CONTRACT
+    if startup_contract_version not in STARTUP_CONTRACTS:
+        raise FrameworkError('startup_input_invalid', 'Unsupported startup contract')
+    if startup_contract_version == STARTUP_CONTRACT and scope_guidance_version is not None:
+        raise FrameworkError('startup_input_invalid', 'startup-contract/v2 owns its scope prompt')
     if seed_document_titles is None and previous_request is not None:
         seed_document_titles = previous_request.get('seed_document_titles')
     if seed_document_titles is not None and (not isinstance(seed_document_titles, dict) or any(
@@ -380,6 +461,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
         request['idea_portfolio'] = idea_portfolio
     if scope_guidance_version is not None:
         request['scope_guidance_version'] = scope_guidance_version
+    if startup_contract_version == STARTUP_CONTRACT:
+        request['startup_contract_version'] = STARTUP_CONTRACT
     if seed_document_titles is not None:
         request['seed_document_titles'] = dict(seed_document_titles)
     if evidence_search_policy:
@@ -419,16 +502,19 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
         planner = _client(db, planner_client, planner_factory, planner_profile, mode, budget_microusd, "planner")
         auditor = _client(db, audit_client, audit_factory, audit_profile, mode, budget_microusd, "auditor")
         planner_api = TopicPlanner(planner, min_papers=min_papers, max_papers=max_papers,
-                                   scope_guidance_version=scope_guidance_version)
+                                   scope_guidance_version=None if startup_contract_version == STARTUP_CONTRACT else scope_guidance_version,
+                                   startup_contract_version=startup_contract_version)
         planner_system, planner_user = planner_api.request(topic, context={"user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
                                                                          "requested_scope_rq_ids": list(scope_rq_ids) if scope_rq_ids is not None else None,
                                                                          "seed_documents": [{"title": item["title"], "sha256": item["sha256"]} for item in documents],
                                                                           **({"literature_preferences": literature_preferences} if literature_preferences else {}),
                                                                           **({'source_context': planning_context} if planning_context is not None else {})})
         prompts = ({"planner_system": planner_system, "planner_user": planner_user,
-                    "audit_system": STARTUP_AUDIT_SYSTEM + scope_prompt(scope_guidance_version)}
+                    "audit_system": (STARTUP_AUDIT_SYSTEM_V2 if startup_contract_version == STARTUP_CONTRACT
+                                     else STARTUP_AUDIT_SYSTEM + scope_prompt(scope_guidance_version))}
                    if previous is None else previous["config"]["prompts"])
         config = {"mode": mode, "protocol": PROTOCOL, "policy_protocol": PROTOCOL, "startup_request": request, "prompts": prompts,
+                  "startup_contract_version": startup_contract_version,
                   "profiles": {name: getattr(client, "profile").model_dump(mode="json")
                                for name, client in (("planner", planner), ("audit", auditor)) if getattr(client, "profile", None) is not None}}
         if evidence_search_policy:
@@ -469,40 +555,94 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                 atomic_write_bytes(publication / "bootstrap.json", (json.dumps(cached, ensure_ascii=False, indent=2) + "\n").encode())
                 runtime.finish(execution["execution_id"], result=cached)
                 return cached
-            raw, planner_job = _call(db, execution, planner, prompts["planner_system"], prompts["planner_user"], "topic_plan", mode, fault)
-            try:
-                brief = planner_api.parse(raw).model_copy(update={"topic": topic})
-                constraint_policy = execution["config"].get("constraint_policy_version")
-                if constraint_policy not in {None, CONSTRAINT_POLICY}:
-                    raise FrameworkError("invalid_constraint_policy", "Frozen startup uses an unsupported constraint policy")
-                legacy_constraints = constraint_policy is None
-                payload = _brief_payload(brief, user_constraints, out_of_scope, scope_rq_ids,
-                    legacy_constraints=legacy_constraints, user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
-                    planner_source_ref="job:" + planner_job)
-            except (ValueError, FrameworkError) as error:
-                from ..execution.output_catalog import semantic_failure
-                blocked = semantic_failure(db, planner, error, "topic-brief/v1")
-                if blocked is not error:
-                    finish_job(db, planner_job, status="blocked", error=blocked)
-                raise blocked from error
-            TopicPlanner.save(db, brief, identity="tbrief-" + digest(planner_job)[:32])
-            audit_user = canonical({"user_topic": topic, "user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
-                                    "plan": payload, "brief": brief.model_dump(mode="json"),
-                                    **({'source_context': planning_context} if planning_context is not None else {})})
-            audit_raw, audit_job = _call(db, execution, auditor, prompts["audit_system"], audit_user, "startup_audit", mode, fault)
-            try:
-                audit = StartupAudit.model_validate(audit_raw)
-            except ValueError as error:
-                from ..execution.output_catalog import semantic_failure
-                blocked = semantic_failure(db, auditor, error, "startup-audit/v1")
-                if blocked is not error:
-                    finish_job(db, audit_job, status="blocked", error=blocked)
-                raise blocked from error
+            planner_kind = "topic_plan_v2" if startup_contract_version == STARTUP_CONTRACT else "topic_plan"
+            attempts = []
+            brief = payload = audit = None
+            planner_job = audit_job = None
+            revision_user = None
+
+            def _revision_user(previous, audit_value, error):
+                base = json.loads(prompts["planner_user"])
+                base["revision"] = {
+                    "previous_output": (previous.model_dump(mode="json")
+                                        if hasattr(previous, "model_dump") else previous),
+                    "startup_audit": (audit_value.model_dump(mode="json")
+                                      if hasattr(audit_value, "model_dump") else audit_value),
+                    "validation_error": (None if error is None else
+                                         {"code": getattr(error, "code", type(error).__name__),
+                                          "message": str(error)}),
+                    "instruction": ("Return one complete corrected JSON object for the same startup contract. "
+                                    "Change only what the audit or validation error requires."),
+                }
+                return json.dumps(base, ensure_ascii=False, sort_keys=True)
+
+            for attempt_index in range(2):
+                planner_user = prompts["planner_user"] if attempt_index == 0 else revision_user
+                raw, planner_job = _call(db, execution, planner, prompts["planner_system"], planner_user,
+                                         planner_kind, mode, fault)
+                try:
+                    brief = planner_api.parse(raw).model_copy(update={"topic": topic})
+                    constraint_policy = execution["config"].get("constraint_policy_version")
+                    if constraint_policy not in {None, CONSTRAINT_POLICY}:
+                        raise FrameworkError("invalid_constraint_policy", "Frozen startup uses an unsupported constraint policy")
+                    legacy_constraints = constraint_policy is None
+                    if startup_contract_version == STARTUP_CONTRACT:
+                        if legacy_constraints:
+                            raise FrameworkError("startup_input_invalid", "startup-contract/v2 requires the constraint policy")
+                        payload = _brief_payload_v2(brief, user_constraints, out_of_scope,
+                            user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
+                            planner_source_ref="job:" + planner_job)
+                    else:
+                        payload = _brief_payload(brief, user_constraints, out_of_scope, scope_rq_ids,
+                            legacy_constraints=legacy_constraints, user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
+                            planner_source_ref="job:" + planner_job)
+                except (ValueError, FrameworkError) as error:
+                    attempts.append({"attempt": attempt_index + 1, "planner_job_id": planner_job,
+                                     "planner_kind": planner_kind, "audit_job_id": None, "verdict": None,
+                                     "issues": [], "required_changes": [],
+                                     "error": {"code": getattr(error, "code", type(error).__name__),
+                                               "message": str(error)}})
+                    if attempt_index == 0 and startup_contract_version == STARTUP_CONTRACT:
+                        revision_user = _revision_user(raw, None, error)
+                        continue
+                    from ..execution.output_catalog import semantic_failure
+                    blocked = semantic_failure(db, planner, error, "topic-brief/v2" if startup_contract_version == STARTUP_CONTRACT else "topic-brief/v1")
+                    if blocked is not error:
+                        finish_job(db, planner_job, status="blocked", error=blocked)
+                    raise blocked from error
+                TopicPlanner.save(db, brief, identity="tbrief-" + digest(planner_job)[:32])
+                audit_user = canonical({"user_topic": topic, "user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
+                                        "plan": payload, "brief": brief.model_dump(mode="json"),
+                                        **({'source_context': planning_context} if planning_context is not None else {})})
+                audit_raw, audit_job = _call(db, execution, auditor, prompts["audit_system"], audit_user, "startup_audit", mode, fault)
+                try:
+                    audit = StartupAudit.model_validate(audit_raw)
+                except ValueError as error:
+                    from ..execution.output_catalog import semantic_failure
+                    blocked = semantic_failure(db, auditor, error, "startup-audit/v1")
+                    if blocked is not error:
+                        finish_job(db, audit_job, status="blocked", error=blocked)
+                    raise blocked from error
+                attempts.append({"attempt": attempt_index + 1, "planner_job_id": planner_job,
+                                 "planner_kind": planner_kind, "audit_job_id": audit_job,
+                                 "verdict": audit.verdict, "issues": list(audit.issues),
+                                 "required_changes": list(audit.required_changes)})
+                if audit.verdict == "approve":
+                    break
+                if audit.verdict == "revise" and attempt_index == 0 and startup_contract_version == STARTUP_CONTRACT:
+                    revision_user = _revision_user(brief, audit, None)
+                    continue
+                break
+            if audit is None:
+                raise FrameworkError("startup_audit_missing", "Startup did not produce an audit verdict")
             manifest = {"schema_version": "topic-proposal-bootstrap/v2", "protocol": PROTOCOL, "policy_protocol": PROTOCOL, "topic": topic,
                         "workspace": str(workspace), "execution_id": execution["execution_id"], "idempotency_key": key,
+                        "startup_contract_version": startup_contract_version, "startup_attempts": attempts,
                         "planner_job_id": planner_job, "audit_job_id": audit_job, "startup_audit": audit.model_dump(mode="json"),
                         "seed_documents": documents, "source": "topic-bootstrap", "created_at": now()}
-            if round_id:manifest['round_id']=round_id
+            if startup_contract_version == STARTUP_CONTRACT:
+                manifest["problem_scope"] = payload["problem_scope"]
+                manifest["validation_requirements"] = payload["validation_requirements"]
             policy_job = None
             if not round_id and audit.verdict == "approve" and execution["config"].get("review_policy_version"):
                 policy_job = start_job(db, kind="research_policy_change", phase="research",
@@ -554,7 +694,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
 def bootstrap_from_manifest(root: str | Path, manifest_path: str | Path, *, planner_client=None, audit_client=None,
                             min_papers: int = 3, max_papers: int = 12, **options) -> dict:
     payload = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    for key in ("evidence_search_policy", "literature_preferences", "require_supplementary_search"):
+    for key in ("evidence_search_policy", "literature_preferences", "require_supplementary_search",
+                "startup_contract_version"):
         if key in payload:
             options.setdefault(key, payload[key])
     return bootstrap(root, payload["topic"], files=[Path(item) for item in payload.get("files", [])],

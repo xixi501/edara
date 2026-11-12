@@ -140,6 +140,14 @@
       "entry": "edara policy review",
       "tests": "tests/framework/test_stage_rubrics_v8.py; tests/framework/test_policy_liveness.py",
       "evidence": "CHANGELOG.md; docs/ARCHITECTURE.md; 32b7a90e1d"
+    },
+    {
+      "id": "startup-contract-v2",
+      "feature_id": "P333-X158",
+      "status": "candidate_contract_ready",
+      "entry": "edara policy bootstrap",
+      "tests": "tests/framework/test_startup_contract_v2.py",
+      "evidence": "CHANGELOG.md; docs/ARCHITECTURE.md"
     }
   ],
   "limits": [

@@ -62,8 +62,14 @@ def case_config(case, config, *, mode):
     if config.get('benchmark_output_guidance_version') not in (None, CONCISE_OUTPUT_VERSION):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen benchmark output guidance')
     from ..policy.guidance import SCOPE_VERSIONS
+    from ..topic.models import STARTUP_CONTRACT, STARTUP_CONTRACTS, LEGACY_STARTUP_CONTRACT
     if config.get('scope_guidance_version') not in (None, *SCOPE_VERSIONS):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen scope guidance')
+    startup_contract = config.get('startup_contract_version', STARTUP_CONTRACT if mode == 'live' else LEGACY_STARTUP_CONTRACT)
+    if startup_contract not in STARTUP_CONTRACTS:
+        raise FrameworkError('benchmark_config_invalid', 'Unknown startup contract')
+    if startup_contract == STARTUP_CONTRACT and config.get('scope_guidance_version') is not None:
+        raise FrameworkError('benchmark_config_invalid', 'startup-contract/v2 owns its scope prompt')
     budget = config.get('budget_microusd', CAP)
     if type(budget) is not int or not 0 < budget <= CAP:
         raise FrameworkError('benchmark_config_invalid', 'A case budget must be positive and cannot exceed the pilot cap')
@@ -71,7 +77,9 @@ def case_config(case, config, *, mode):
         'policy_guidance_version':guidance, 'authorization_scope':'research_plan',
         'research_tree':{'protocol':'priority-dfs/v1', 'completion_target':'plan_reviewed'},
         'evidence_search_policy':SEARCH_POLICY, 'author_review_routing':'author-review/v1',
-        'literature_boundary':case['source_boundary'], 'rubric_policy':rubric}
+        'literature_boundary':case['source_boundary'], 'rubric_policy':rubric,
+        'startup_contract_version':startup_contract,
+        'scope_guidance_version':None if startup_contract == STARTUP_CONTRACT else config.get('scope_guidance_version')}
     for key, value in expected.items():
         if key in config and config[key] != value:
             raise FrameworkError('benchmark_config_invalid', 'Pilot configuration mismatch: '+key)
@@ -183,6 +191,7 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
         out_of_scope=['Executing experiments or claiming unperformed results.'],
         planning_context=json.dumps({'source_type':'provided_reference_abstracts', 'references':case['references']}, ensure_ascii=False),
         scope_guidance_version=config.get('scope_guidance_version'),
+        startup_contract_version=config.get('startup_contract_version'),
         idea_portfolio=config.get('idea_portfolio'),
         require_supplementary_search=True, evidence_search_policy=SEARCH_POLICY, **options)
     if start.get('status') != 'bootstrapped':

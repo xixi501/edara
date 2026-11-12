@@ -44,7 +44,7 @@ Review 绑定按版本内生字段稳定：已完成 Review 不因后续补充�
 
 ## 新指导的显式绑定（X149）
 
-待另行冻结的新 run 可选择 `policy_guidance_version="goal-context/v6"`、`rubric_policy="stage-rubrics/v8"`、`scope_guidance_version="scope-calibration/v3"` 及原模型/角色；`stage-rubrics/v7` 与 `scope-calibration/v2` 的历史字节和旧 run 保持不变。原 rubrics 采用接口先预览再保存新绑定；不能修改旧请求的 system/user 或旧 run 的配置。新版增加通用校准与精确上游对照，不新增科研任务、实验要求或评审通过捷径。离线测试不构成真实效果验收。
+待另行冻结的新 run 默认使用 `startup_contract_version="startup-contract/v2"`，可选择 `policy_guidance_version="goal-context/v6"`、`rubric_policy="stage-rubrics/v8"` 及原模型/角色；v2 不使用 `scope_guidance_version`，v1 的历史 `scope-calibration/v2`/`v3` 仍可按旧配置冻结；`stage-rubrics/v7` 与 `scope-calibration/v2` 的历史字节和旧 run 保持不变。原 rubrics 采用接口先预览再保存新绑定；不能修改旧请求的 system/user 或旧 run 的配置。新版增加通用校准与精确上游对照，不新增科研任务、实验要求或评审通过捷径。离线测试不构成真实效果验收。
 
 ## 完整交付、题目预算与待答问题（X148、X150）
 

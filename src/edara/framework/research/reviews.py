@@ -79,6 +79,8 @@ Cover every required_criteria key exactly once and no others. pass means the ite
 stage and has no required changes. partial means a substantive part is missing; insufficient
 means supplied information cannot support judgment; misaligned means a demonstrated mismatch.
 For rq:<id>, pass means direct coverage of that question. Respect constraints and exclusion.
+For validation:<id>, pass means the artifact commits to the generic validation duty at this stage; at Method it must
+define the comparison/control, and at Proposal it must integrate it. Do not require observed results.
 Grounding concerns supplied support for the research motivation and claims, not proof that a
 prospective hypothesis is true. A grounding pass must cite at least one supplied evidence ID.
 Do not invent evidence IDs or claim an experiment occurred.
@@ -264,6 +266,7 @@ def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
     from .rubrics import criteria_for
     expected = set(criteria_for(packet, BASE_CRITERIA | {STAGE_CRITERIA[stage]}))
     expected |= {"rq:" + rq for rq in packet.get("topic", {}).get("required_rq_ids", [])}
+    expected |= {"validation:" + validation for validation in packet.get("topic", {}).get("required_validation_ids", [])}
     if not expected <= set(criteria):
         _fail("review_policy_invalid", "The packet omits required stage criteria")
     from .rubrics import validate_packet

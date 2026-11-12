@@ -179,7 +179,8 @@ def test_live_raw_capture_is_recovered_without_rebuying_planner(tmp_path, monkey
             raise RuntimeError("crash after persisted raw")
         return result
     monkeypatch.setattr(OperationService, "capture_raw", capture)
-    options = {"mode": "live", "budget_microusd": 100000, "planner_profile": _profile(), "audit_profile": _profile()}
+    options = {"mode": "live", "budget_microusd": 100000, "planner_profile": _profile(), "audit_profile": _profile(),
+               "startup_contract_version": "startup-contract/v1"}
     with pytest.raises(RuntimeError) as error:
         bootstrap(tmp_path, "Saved raw recovery", **options)
     value = bootstrap(tmp_path, "Saved raw recovery", resume=True, execution_id=error.value.execution_id, **options)
@@ -197,7 +198,8 @@ def test_unknown_bootstrap_call_is_never_reissued_on_explicit_resume(tmp_path, m
         sent.append(prepared)
         raise FrameworkError("outcome_unknown", "Fixture cannot prove delivery outcome")
     monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
-    options = {"mode": "live", "budget_microusd": 100000, "planner_profile": _profile(), "audit_profile": _profile()}
+    options = {"mode": "live", "budget_microusd": 100000, "planner_profile": _profile(), "audit_profile": _profile(),
+               "startup_contract_version": "startup-contract/v1"}
     with pytest.raises(FrameworkError) as error:
         bootstrap(tmp_path, "Unknown must remain", **options)
     with pytest.raises(FrameworkError) as repeated:

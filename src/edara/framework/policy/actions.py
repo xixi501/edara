@@ -927,6 +927,13 @@ class ResearchActions:
                     "A repair must resolve evidence, falsifiability or actionability defects without "
                     "renaming the same mechanism to imitate a new research direction."
                 )
+        validations = (packet.get("topic") or {}).get("validation_requirements") or []
+        if validations:
+            packet["validation_requirements"] = validations
+            packet["authoring_guidance"] += (
+                " Generic validation duties any eventual claim must satisfy: " +
+                "; ".join(item.get("text", "") for item in validations) +
+                ". Idea content need not define the final controls; Method and Proposal must commit to them.")
         from .search_obligations import current_policy, CORE_PROTOCOL
         if current_policy(self.db.conn)==CORE_PROTOCOL:
             from .topic_core import author_context

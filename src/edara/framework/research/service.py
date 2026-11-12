@@ -57,6 +57,38 @@ def _intrinsic_review_projection(packet):
 def contract_payload(contract, *, legacy_constraints=False):
     """Normalize an explicit R1 contract without reading or writing a database."""
     raw = contract.model_dump(mode="json") if hasattr(contract, "model_dump") else dict(contract)
+    if raw.get("startup_contract_version") == "startup-contract/v2":
+        STARTUP_CONTRACT = "startup-contract/v2"
+        questions = raw.get("questions") or []
+        ids = [item.get("rq_id") for item in questions]
+        validations = raw.get("validation_requirements") or []
+        validation_ids = [item.get("validation_id") for item in validations]
+        required = raw.get("required_rq_ids_by_stage") or {}
+        required_validation = raw.get("required_validation_ids_by_stage") or {}
+        if (not raw.get("problem_scope") or not ids or len(ids) != len(set(ids))
+                or len(ids) != len(questions) or any(not isinstance(item.get("question"), str) or not item["question"].strip()
+                                                     for item in questions)
+                or not validation_ids or len(validation_ids) != len(set(validation_ids))
+                or len(validation_ids) != len(validations)
+                or any(not isinstance(item.get("text"), str) or not item["text"].strip() for item in validations)
+                or set(required) != set(STAGES) or set(required_validation) != set(STAGES)
+                or any(not set(required[stage]) <= set(ids) for stage in STAGES)
+                or any(not set(required_validation[stage]) <= set(validation_ids) for stage in STAGES)):
+            raise FrameworkError("invalid_scope", "startup-contract/v2 needs problem scope, questions and validation duties")
+        if legacy_constraints:
+            raise FrameworkError("invalid_scope", "startup-contract/v2 requires the constraint policy")
+        payload = {**raw, "startup_contract_version": STARTUP_CONTRACT,
+                   "questions": [{"rq_id": item["rq_id"], "question": item["question"].strip()} for item in questions],
+                   "scope_rq_ids": sorted(set(raw.get("scope_rq_ids") or ids)),
+                   "required_rq_ids_by_stage": {stage: sorted(set(required[stage])) for stage in STAGES},
+                   "validation_requirements": [{"validation_id": item["validation_id"], "text": item["text"].strip()}
+                                               for item in validations],
+                   "required_validation_ids_by_stage": {stage: sorted(set(required_validation[stage])) for stage in STAGES},
+                   "user_constraints": list(raw.get("user_constraints") or []),
+                   "exclusion": list(dict.fromkeys(raw.get("out_of_scope", raw.get("exclusion", []))))}
+        if not payload["topic"]:
+            raise FrameworkError("invalid_scope", "Contract needs a user research goal")
+        return payload
     brief = raw.get("brief", {})
     ids = list(raw.get("rq_ids") or [])
     questions = brief.get("research_questions") or raw.get("research_questions") or []
@@ -595,8 +627,10 @@ class ResearchService:
         topic = contract["payload"]
         required = (version["payload"]["rq_ids"] if version["kind"] in {"experiment_plan", "result_assessment"}
                     else topic["required_rq_ids_by_stage"].get(version["kind"], topic["required_rq_ids_by_stage"]["proposal"]))
+        required_validation = topic.get("required_validation_ids_by_stage", {}).get(version["kind"], [])
         criteria = ["grounding", "alignment", "constraints", "consistency", EXTRA_CRITERIA[version["kind"]]]
         criteria.extend("rq:" + identity for identity in required)
+        criteria.extend("validation:" + identity for identity in required_validation)
         order = list(TRANSITIONS.values())
         current = order.index(TRANSITIONS[version["kind"]])
         due = [r for r in version["requirements"] if order.index(r["required_by"]) <= current]
@@ -618,7 +652,11 @@ class ResearchService:
         result = {"target": {key: version[key] for key in ("version_id", "artifact_id", "kind", "content_hash", "dependencies")} | {
                     "payload": _filter_artifact(version["payload"], allowed)},
                 "topic": {"version_id": contract["version_id"], "content_hash": contract["content_hash"],
-                          "topic": topic["topic"], "scope_rq_ids": topic["scope_rq_ids"], "required_rq_ids": required,
+                          "topic": topic["topic"], "problem_scope": topic.get("problem_scope"),
+                          "scope_rq_ids": topic["scope_rq_ids"], "required_rq_ids": required,
+                          "required_validation_ids": required_validation,
+                          "validation_requirements": topic.get("validation_requirements", []),
+                          "optional_extensions": topic.get("optional_extensions", []),
                           "questions": [q for q in topic["questions"] if q["rq_id"] in allowed],
                           **project_constraints(topic, version["kind"])},
                 "evidence": version["evidence"],

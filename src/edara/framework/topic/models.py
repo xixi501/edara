@@ -8,6 +8,10 @@ from pydantic import Field, model_validator
 from ..domain.contracts import Contract
 
 
+STARTUP_CONTRACT = "startup-contract/v2"
+LEGACY_STARTUP_CONTRACT = "startup-contract/v1"
+STARTUP_CONTRACTS = (LEGACY_STARTUP_CONTRACT, STARTUP_CONTRACT)
+STARTUP_STAGES = ("idea", "method", "proposal")
 CONSTRAINT_POLICY = "topic-constraints/v2"
 DESIGN_TARGETS = ("idea", "method", "proposal", "experiment_plan", "result_assessment", "study_synthesis")
 
@@ -79,6 +83,33 @@ class TopicBrief(Contract):
                 or any(not values or len(values) != len(set(values)) or not set(values) <= set(scope)
                        for values in required.values())):
             raise ValueError("Scope and every stage require explicit nonempty references to the proposed questions")
+        return self
+
+
+class StartupBriefV2(Contract):
+    """Problem scope plus explicitly separated validation duties.
+
+    The first problem question is the primary one; stages are mapped by the
+    program, so the planner cannot smuggle a candidate mechanism into a stage
+    requirement.
+    """
+    topic: str = Field(min_length=3, max_length=500)
+    problem_scope: str = Field(min_length=1, max_length=1500)
+    problem_questions: tuple[str, ...] = Field(min_length=1, max_length=3)
+    validation_requirements: tuple[str, ...] = Field(min_length=1, max_length=6)
+    optional_extensions: tuple[str, ...] = Field(default=(), max_length=8)
+    query_directions: tuple[QueryDirection, ...] = Field(min_length=1, max_length=8)
+    inclusion: tuple[str, ...] = Field(default=(), max_length=8)
+    exclusion: tuple[str, ...] = Field(default=(), max_length=8)
+    min_papers: int = Field(default=3, ge=1, le=50)
+    max_papers: int = Field(default=12, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def distinct_text(self):
+        for field in ("problem_questions", "validation_requirements", "optional_extensions"):
+            values = [item.strip() for item in getattr(self, field)]
+            if any(not item for item in values) or len(values) != len(set(values)):
+                raise ValueError(f"{field} must be nonempty and distinct")
         return self
 
 

@@ -70,6 +70,7 @@ def _parser():
     bootstrap.add_argument("--out-of-scope", action="append", default=[])
     bootstrap.add_argument("--scope-rq-ids", action="append", default=[])
     bootstrap.add_argument("--scope-guidance-version", default=None)
+    bootstrap.add_argument("--startup-contract-version", default=None)
     bootstrap.add_argument("--planner-model-config", type=Path)
     bootstrap.add_argument("--audit-model-config", type=Path)
     bootstrap.add_argument("--mode", choices=("fake", "live"), default="live")
@@ -428,6 +429,7 @@ def main(argv=None) -> int:
                                execution_id=args.execution_id, resume=args.resume,
                                require_supplementary_search=args.require_supplementary_search,
                                scope_guidance_version=args.scope_guidance_version,
+                               startup_contract_version=args.startup_contract_version,
                                idea_portfolio=(json.loads(args.idea_portfolio_config.read_text(encoding="utf-8"))
                                                if args.idea_portfolio_config else None))
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))

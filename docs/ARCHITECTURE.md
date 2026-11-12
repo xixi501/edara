@@ -40,6 +40,17 @@ Policy 在初始化前将运行身份绑定到原 R2 command；首步前失败�
 
 ## 指导校准与精确上游比较（X149）
 
+### startup-contract/v2：问题范围与验证义务分离
+
+新 run 默认使用 `startup-contract/v2`。启动合同不再把机制、候选组件和具体消融写进 `scope`，而是拆成：
+
+- `problem_scope`：研究对象、数据/人群、结果指标、边界与明确 non-goals；
+- `problem_questions`：1–3 个开放的、机制无关的问题，第一个为 primary；
+- `validation_requirements`：1–6 条通用验证义务（matched comparison、有效测量、证伪、claimed component 的 matched ablation），不写具体数据集/baseline/数值；
+- `optional_extensions`：非绑定扩展。
+
+阶段映射由程序决定：Idea 只要求 primary problem question；Method/Proposal 要求全部 problem questions，并把 `validation:<id>` 作为独立 Review criterion。Idea 作者能看到 validation requirements 作为 authoring guidance，但 Idea Review 不要求 validation criterion。v1 的 `scope`/`research_questions` 和旧 run 保持冻结。
+
 `goal-context/v6` 在 v5 上增加问题分层、最简单反例、反证迁移和上游一致性指导；`stage-rubrics/v7` 从 v6 深拷贝派生，保持 Idea／Method／Proposal／Plan 的 5／8／4／8 项职责与独立接受标准；`v8` 在 v7 上只校准 Idea 阶段职责：不要求 Method 级 parameter/FLOP-matched 对照，来源遗漏只在影响 claim 时作为当前缺陷。旧提示、旧评审和旧版本绑定不变，scope v2 的历史字节保持不变；`scope-calibration/v3` 新增 1200 字符目标。新版只通过显式采用生效。
 
 Proposal／Plan 的作者和 Reviewer 复用精确依赖祖先投影，追加绑定 Idea／Method 等定义；每条祖先检查版本、kind、hash 和 Topic 身份，再按现有 ScopeProjector 过滤。`design_comparison` 仅为这些已投影字段建立引用与字面差异索引，不读取邻支、旧票决或范围外材料，不自动判定科学冲突。作者自述修复不能替代独立 Review。

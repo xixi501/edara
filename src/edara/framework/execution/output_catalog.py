@@ -36,6 +36,7 @@ _MODELS = {
     "p3_editor": ("p3.models", "ProposalDraft"),
     "p3_final_review": ("p3.models", "FinalReview"),
     "topic_plan": ("topic.models", "TopicBrief"),
+    "topic_plan_v2": ("topic.models", "StartupBriefV2"),
     "startup_audit": ("policy.bootstrap", "StartupAudit"),
     "coverage": ("topic.models", "CoverageAssessment"),
     "policy_decision": ("policy.intent", "ActionIntent"),

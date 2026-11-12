@@ -42326,7 +42326,7 @@
     {
       "feature_id": "P333-X163",
       "title": "Exact frozen Plan routing reference projection",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -42372,7 +42372,9 @@
       },
       "implementation": {
         "boundary": "Exact packet-bound reference representation only, through existing append-only local recovery. No new scientific opinion, extra correction slot, transport retry, grant or historical rewrite.",
-        "commits": [],
+        "commits": [
+          "997dd3f9703dbe21c9e29008da57e6a9f8c769a4"
+        ],
         "paths": [
           "src/edara/framework/research/references.py",
           "src/edara/framework/execution/output_projection.py",
@@ -42406,10 +42408,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "997dd3f9703dbe21c9e29008da57e6a9f8c769a4",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/plan-routing-reference-20261113.json",
+        "schema_version": "edara.plan-routing-reference-validation/v1",
+        "sha256": "4c7e84cb7188d6d341e91418b040ca0809b3b00111410d93a6348c4c52a7474f",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "997dd3f9703dbe21c9e29008da57e6a9f8c769a4"
+        ],
         "preserve_evidence": true
       }
     }

@@ -23,6 +23,8 @@ def delivered(research, monkeypatch, request):
     config = deepcopy(fixtures.PLAN_CONFIG)
     config['research_tree']['completion_target'] = delivery.TARGET
     config['author_review_routing'] = 'author-review/v1'
+    if getattr(request, 'param', None) == 'review_required':
+        config['final_plan_review_required'] = True
     if getattr(request, 'param', None) == 'calibrated':
         config['policy_guidance_version'] = 'goal-context/v6'
     if getattr(request, 'param', None) == 'large_profiles':
@@ -156,7 +158,7 @@ def test_structurally_saved_but_incomplete_plan_cannot_count_as_delivery(deliver
             'scope':'Design only', 'idempotency_key':'incomplete-delivery'})
 
 
-@pytest.mark.parametrize('delivered', [None, 'calibrated'], indirect=True)
+@pytest.mark.parametrize('delivered', [None, 'calibrated', 'review_required'], indirect=True)
 def test_native_loop_finishes_missing_authors_without_new_review_or_policy_calls(delivered):
     from edara.framework.policy.loop import PolicyLoop
     from edara.framework.policy.dispatch import Dispatcher
@@ -177,8 +179,15 @@ def test_native_loop_finishes_missing_authors_without_new_review_or_policy_calls
         execution_id=execution['execution_id'], config=fixtures.PLAN_CONFIG)
     result = loop.run()
     assert result['status'] == delivery.TARGET, result
-    assert db.fetchone('SELECT COUNT(*) n FROM research_review_bundles')['n'] == before
-    assert tree.view(db.conn)['final_version_id']
+    required = bool(execution['config'].get('final_plan_review_required'))
+    assert db.fetchone('SELECT COUNT(*) n FROM research_review_bundles')['n'] == before + int(required)
+    final_id = tree.view(db.conn)['final_version_id']
+    assert final_id
+    if required:
+        qualification = service.eligibility(final_id)
+        assert qualification['review_completed']
+        assert qualification['qualification'] != 'eligible'
+        assert delivery.completeness(db.conn, final_id)['complete']
 
 
 def test_exact_answer_resumes_once_without_changing_budget(delivered):
@@ -616,3 +625,15 @@ def test_batch_terminal_projection_reuses_reads_without_changing_proof(delivered
     assert not cached['plan_reviewed_verified']
     assert cached_reads < len(queries)
     assert RuntimeService(db.conn).budget() == before
+
+
+@pytest.mark.parametrize('delivered', ['review_required'], indirect=True)
+def test_final_review_requirement_cannot_be_disabled_on_recovery(delivered):
+    db, service, contract, science, _, execution = delivered
+    config = {**fixtures.PLAN_CONFIG, 'final_plan_review_required':False}
+    recovery = RuntimeService(db.conn).submit({'kind':'policy'}, idempotency_key='downgraded-recovery',
+        config=config, budget_microusd=1_000_000)
+    with pytest.raises(FrameworkError) as denied:
+        tree.configure(db.conn, config, recovery['execution_id'])
+    assert denied.value.code == 'research_tree_authorization_conflict'
+    assert tree.configuration(db.conn)['final_plan_review_required']

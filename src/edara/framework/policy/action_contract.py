@@ -897,8 +897,13 @@ def binding_errors(action, kind, operation, target, parents, view):
     if closing_binding(view, action, kind, operation, target, parents):
         deferred = {'authorized_proposal_ineligible','parent_ineligible','topic_search_required','topic_core_not_ready',
                     'supplementary_search_required','author_review_required','recover_original_review'}
+        if action == 'review_version' and all(isinstance(r, dict) and r.get('code') == 'parent_ineligible'
+                for r in (version or {}).get('eligibility', {}).get('blocking_reasons', [])):
+            deferred.add('stale_dependencies')
         errors = [e for e in errors if e not in deferred]
     if action == 'conclude' and operation == 'plan_delivered':
+        if (view.get('research_tree') or {}).get('final_plan_review_required') and not (version or {}).get('eligibility', {}).get('review_completed'):
+            errors.append('final_plan_review_required')
         if (view.get('research_tree') or {}).get('completion_target') != 'plan_delivered' or not version or version.get('kind') != 'experiment_plan':
             errors.append('plan_delivery_incomplete')
         elif not (view.get('research_tree') or {}).get('delivery') and version.get('eligibility',{}).get('qualification') != 'eligible':

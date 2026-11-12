@@ -15,7 +15,7 @@ from ..execution.store import canonical, digest, has_table, now, row, rows, tran
 from ..research.service import ResearchService
 from ..research.store import require_research_job
 from . import research_rounds
-from .science_models import MandatePolicy, ResearchConclusion, UserResearchRequest, DESIGN_ACTIONS, EXPERIMENT_ACTIONS, EXPERIMENT_KINDS
+from .science_models import MandatePolicy, ResearchConclusion, UserResearchRequest, design_actions, DESIGN_ACTIONS, EXPERIMENT_ACTIONS, EXPERIMENT_KINDS
 
 
 TABLES = {
@@ -184,8 +184,7 @@ class PolicyScienceService:
             policy = MandatePolicy(
                 candidate_target=2 if is_comparison else 3 if idea_portfolio else 2,
                 candidate_max=3,
-                allowed_actions=tuple(action for action in DESIGN_ACTIONS if action != 'review_portfolio') + ('compare_candidates',)
-                    if is_comparison else DESIGN_ACTIONS,
+                allowed_actions=design_actions(idea_portfolio),
                 require_supplementary_search=bool(require_supplementary_search),
                 evidence_search_policy=evidence_search_policy,
                 idea_portfolio=idea_portfolio,
@@ -237,26 +236,24 @@ class PolicyScienceService:
         if current.get('authorization_scope') != scope:
             if 'execute_experiment' in current['allowed_actions']:
                 raise FrameworkError('research_tree_authorization_invalid', 'Explicitly narrow existing experimental authority before DFS')
-            from .science_models import DESIGN_ACTIONS
             policy = {k: current[k] for k in MandatePolicy.model_fields if k in current}
             policy.update(authorization_scope=scope, research_tree=config['research_tree'], target_stage='experiment_plan',
-                allowed_actions=list(DESIGN_ACTIONS) + (['prepare_resources', 'implement_experiment', 'verify_implementation'] if scope == tree.SCOPE else []),
+                allowed_actions=list(design_actions(config.get('idea_portfolio') or current.get('idea_portfolio'))) + (['prepare_resources', 'implement_experiment', 'verify_implementation'] if scope == tree.SCOPE else []),
                 allowed_artifact_kinds=['idea', 'method', 'proposal', 'experiment_plan'], active=True)
             # Configuring the route must not silently erase the Idea portfolio
             # protocol the startup mandate froze. Only an absent portfolio is
-            # removed; an explicit one keeps its three slots and review action.
+            # removed; an explicit one keeps its protocol slots and action.
             requested_portfolio = config.get('idea_portfolio') or current.get('idea_portfolio')
             keep_portfolio = bool(
                 requested_portfolio
                 and scope in {'research_plan', 'full_research', 'idea_only', 'research_preparation'}
                 and 'idea' in policy.get('allowed_artifact_kinds', ()))
             if keep_portfolio:
-                policy['idea_portfolio'] = requested_portfolio
+                from ..research.idea_portfolio import parse_config
+                policy['idea_portfolio'] = parse_config(requested_portfolio).model_dump(mode='json')
                 is_comparison = (requested_portfolio or {}).get('protocol') == 'candidate-comparison/v2'
                 policy['candidate_target'] = 2 if is_comparison else 3
                 policy['candidate_max'] = 3
-                action = 'compare_candidates' if is_comparison else 'review_portfolio'
-                policy['allowed_actions'] = [item for item in policy['allowed_actions'] if item not in {'review_portfolio', 'compare_candidates'}] + [action]
             else:
                 policy.pop('idea_portfolio', None)
                 policy['allowed_actions'] = [item for item in policy['allowed_actions'] if item not in {'review_portfolio', 'compare_candidates'}]
@@ -266,6 +263,17 @@ class PolicyScienceService:
                 current = self._save_mandate({**policy, 'topic_contract_version': current['topic_contract_version'],
                     'authorization': {'source': 'frozen_execution', 'scope': scope, 'execution_id': execution_id,
                                       'budget_granted': False, 'execution_authorized': False}}, current['mandate_version'])
+        # Same-scope adoption must validate too; it cannot conceal a stale
+        # protocol mandate or silently grant new authority to historical work.
+        if config.get('idea_portfolio'):
+            from ..research.idea_portfolio import parse_config
+            expected = parse_config(config['idea_portfolio']).model_dump(mode='json')
+            if current.get('idea_portfolio') != expected:
+                raise FrameworkError('mandate_requirement_conflict', 'Frozen portfolio differs from the active mandate')
+        try:
+            MandatePolicy.model_validate({k: current[k] for k in MandatePolicy.model_fields if k in current})
+        except ValueError as error:
+            raise FrameworkError('mandate_requirement_conflict', 'Active mandate violates its portfolio protocol') from error
         tree.sync(self.conn)
         return current
 

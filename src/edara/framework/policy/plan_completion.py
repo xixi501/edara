@@ -20,6 +20,12 @@ def enabled(conn):
     return bool(tree.enabled(conn) and tree.configuration(conn).get('completion_target') == TARGET)
 
 
+def final_review_required(conn):
+    """Read only the owning execution's explicit frozen delivery constraint."""
+    from . import research_tree as tree
+    return bool((tree.configuration(conn) or {}).get('final_plan_review_required'))
+
+
 def closing(conn):
     from . import research_tree as tree
     return tree.current_cursor(conn).get('delivery') if enabled(conn) else None
@@ -311,6 +317,8 @@ def completeness(conn, version_id):
     if any(not plan.get(k) for k in required) or not chain['proposal']['payload'].get('method'):
         return {'complete':False, 'reason':'missing_plan_section'}
     qualifications = {k:service.eligibility(v['version_id']) for k,v in chain.items()}
+    if final_review_required(conn) and not qualifications['experiment_plan'].get('review_completed'):
+        return {'complete':False, 'reason':'final_plan_review_required'}
     return {'complete':True, 'version_id':version_id, 'chain':{k:v['version_id'] for k,v in chain.items()},
             'scientific_qualification':qualifications['experiment_plan']['qualification'],
             'review_completed':bool(qualifications['experiment_plan'].get('review_completed')),
@@ -326,7 +334,12 @@ def closing_binding(view, action, kind, operation, target, parents):
         return False
     versions = compatible_chain(v for v in view.get('research', {}).get('artifacts', [])
                                 if v['version_id'] in state.get('active_version_ids', []))
+    plan = versions.get('experiment_plan') or {}
+    if action == 'review_version' and state.get('final_plan_review_required'):
+        return target == plan.get('version_id') and not plan.get('eligibility', {}).get('review_completed')
     if action == 'conclude':
+        if state.get('final_plan_review_required') and not plan.get('eligibility', {}).get('review_completed'):
+            return False
         return operation == TARGET and target == (versions.get('experiment_plan') or {}).get('version_id')
     missing = next((k for k in KINDS if k not in versions), None)
     if action != 'author_artifact' or target or operation not in {'', 'create'} or kind != missing or kind == 'idea':
@@ -343,12 +356,15 @@ def choose(loop, step, observation):
     from .validator import require_valid
     offers = [o for o in offers_from_view(observation) if o.enabled and o.action != 'inspect']
     offer = next((o for o in offers if o.action == 'conclude' and o.operation == TARGET), None)
+    offer = offer or next((o for o in offers if o.action == 'review_version'), None)
     offer = offer or next((o for o in offers if o.action == 'author_artifact'), None)
     if not offer:
         raise FrameworkError('plan_completion_blocked', 'Closing cannot fabricate a missing author result; inspect the saved blockers')
     if offer.action == 'conclude':
         task = {'scope':'Complete prospective Plan with all original reviews and unresolved limitations; no execution authorization.',
                 'limitations':['Delivery does not assert independent scientific qualification.']}
+    elif offer.action == 'review_version':
+        task = {'purpose':'Independently review the exact final Plan and retain all scientific limitations.'}
     else:
         task = {'problem_refs':[k for k,v in offer.catalog.items() if v['kind']=='problem'],
                 'evidence_refs':[k for k,v in offer.catalog.items() if v['kind']=='evidence'],

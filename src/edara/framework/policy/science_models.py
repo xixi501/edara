@@ -22,6 +22,15 @@ NORMAL_DELIVERY = {"design_ready", "proposal_reviewed", "plan_reviewed", "plan_d
 SCIENTIFIC_STOP = {"direction_abandoned", "inconclusive"}
 
 
+def design_actions(idea_portfolio=None):
+    """Construct design authority from the explicit portfolio protocol."""
+    if hasattr(idea_portfolio, 'model_dump'):
+        idea_portfolio = idea_portfolio.model_dump(mode='json')
+    if (idea_portfolio or {}).get('protocol') == 'candidate-comparison/v2':
+        return tuple(a for a in DESIGN_ACTIONS if a != 'review_portfolio') + ('compare_candidates',)
+    return DESIGN_ACTIONS
+
+
 def conclusion_field_errors(status, scope, alternatives):
     """Delivery is not a claim that every alternative has been exhausted."""
     errors = []

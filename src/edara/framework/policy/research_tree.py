@@ -24,6 +24,8 @@ ROUTE_KINDS = {'idea', 'method', 'experiment_plan'}
 
 
 def validate_config(config):
+    if 'final_plan_review_required' in config and type(config['final_plan_review_required']) is not bool:
+        raise FrameworkError('research_tree_authorization_invalid', 'Final Plan Review constraint must be an explicit boolean')
     settings = config.get('research_tree')
     scope = config.get('authorization_scope')
     if settings is None and scope != PLAN_SCOPE:
@@ -101,7 +103,9 @@ def completion_target(state):
 def _same_authority(saved, config):
     return (saved.get('protocol') == config['research_tree']['protocol'] and
             saved.get('completion_target') == config['research_tree']['completion_target'] and
-            saved.get('authorization_scope') == config['authorization_scope'])
+            saved.get('authorization_scope') == config['authorization_scope'] and
+            (not saved.get('execution_id') or
+             saved.get('final_plan_review_required', False) == config.get('final_plan_review_required', False)))
 
 
 def enabled(conn):
@@ -139,7 +143,8 @@ def configure(conn, config, execution_id=None):
         execution = RuntimeService(conn).get_execution(execution_id)
         if (not execution or not validate_config(execution['config'])
                 or config['research_tree'] != execution['config']['research_tree']
-                or config['authorization_scope'] != execution['config']['authorization_scope']):
+                or config['authorization_scope'] != execution['config']['authorization_scope']
+                or config.get('final_plan_review_required', False) != execution['config'].get('final_plan_review_required', False)):
             raise FrameworkError('research_tree_authorization_invalid', 'The current execution must freeze the same route goal and scope')
     saved = configuration(conn)
     if saved and not _same_authority(saved, config):
@@ -160,9 +165,12 @@ def configure(conn, config, execution_id=None):
             original = json.loads(scoped['config_json'])
             if original.get('execution_id') is None and execution_id:
                 original['execution_id'] = execution_id
+                if config.get('final_plan_review_required'):
+                    original['final_plan_review_required'] = True
                 conn.execute('UPDATE policy_research_round_tree SET config_json=? WHERE round_id=?', (canonical(original), scoped['round_id']))
         else:
-            conn.execute('INSERT OR IGNORE INTO policy_research_tree_config VALUES(1,?)', (canonical({**config['research_tree'], 'authorization_scope': config['authorization_scope'], 'execution_id': execution_id}),))
+            conn.execute('INSERT OR IGNORE INTO policy_research_tree_config VALUES(1,?)', (canonical({**config['research_tree'], 'authorization_scope': config['authorization_scope'], 'execution_id': execution_id,
+                **({'final_plan_review_required':True} if config.get('final_plan_review_required') else {})}),))
             conn.execute('INSERT OR IGNORE INTO policy_research_tree_cursor VALUES(1,?)',
                 (canonical({'revision': 0, 'active_branch_id': None, 'status': 'selecting', 'states': {}, 'priority': {}, 'final_version_id': None}),))
         for table in ('policy_research_branches', 'policy_research_tree_versions', 'policy_research_tree_events'):
@@ -279,6 +287,9 @@ def view(conn):
             'authorization_scope': settings['authorization_scope'], 'active_path_revision': cursor['revision'], 'active_path': path,
             'active_version_ids': active, 'branches': branches,
             'events': [json.loads(e['result_json']) for e in _events(conn)]}
+    from .plan_completion import final_review_required
+    if final_review_required(conn):
+        result['final_plan_review_required'] = True
     if settings['completion_target'] == 'plan_delivered' and cursor.get('delivery'):
         from .plan_completion import completeness
         for identity in active:

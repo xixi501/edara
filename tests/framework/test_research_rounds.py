@@ -446,3 +446,42 @@ def test_cli_rubric_migration_retains_explicit_round_binding(research, monkeypat
     assert RuntimeService(db.conn).budget() == before
     assert _review_policy_command(args) == receipt
     assert rounds.get(db.conn, old['round_id']) == old
+
+
+@pytest.mark.parametrize('protocol', ['idea-portfolio/v1', 'candidate-comparison/v2'])
+def test_round_preserves_portfolio_actions(research, protocol):
+    db, service, contract = research
+    from edara.framework.policy.science_models import design_actions, MandatePolicy
+    portfolio = {'protocol': protocol}
+    science = PolicyScienceService(db.conn)
+    current = science.mandate()
+    policy = {k: current[k] for k in MandatePolicy.model_fields if k in current}
+    from edara.framework.research.idea_portfolio import parse_config
+    policy.update(idea_portfolio=parse_config(portfolio).model_dump(mode='json'),
+                  candidate_target=2 if protocol.endswith('/v2') else 3, candidate_max=3,
+                  allowed_actions=list(design_actions(portfolio)))
+    with db.transaction():
+        science._save_mandate({**policy, 'topic_contract_version': contract['version_id']}, current['mandate_version'])
+    receipt = start_round(db, rounds.preview(db.conn, make_round_request(db, service, contract)))
+    adopted = science.mandate()
+    assert adopted['idea_portfolio']['protocol'] == protocol
+    assert adopted['allowed_actions'] == list(design_actions(portfolio))
+    assert receipt['mandate_version'] == adopted['mandate_version']
+
+
+def test_same_scope_missing_comparison_authority_fails_before_dispatch(research):
+    db, service, contract = research
+    request = make_round_request(db, service, contract)
+    receipt = start_round(db, rounds.preview(db.conn, request))
+    science = PolicyScienceService(db.conn)
+    current = science.mandate()
+    # Preserve a historical malformed mandate, rather than silently repairing it.
+    from edara.framework.research.idea_portfolio import parse_config
+    with db.transaction():
+        science._save_mandate({**current, 'idea_portfolio':parse_config({'protocol':'candidate-comparison/v2'}).model_dump(mode='json'),
+            'candidate_target':2}, current['mandate_version'])
+    config = policy_config(receipt)
+    with execution_scope(db, kind='policy', config=config, budget_microusd=CAP) as execution:
+        with pytest.raises(FrameworkError) as denied:
+            science.configure_research_tree(config, execution['execution_id'])
+        assert denied.value.code == 'mandate_requirement_conflict'

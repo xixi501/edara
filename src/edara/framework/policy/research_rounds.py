@@ -785,7 +785,7 @@ def start(conn, proposed, *, idempotency_key, execution_context):
     from ..execution.context import current_context
     from ..execution.service import RuntimeService
     from .science import PolicyScienceService
-    from .science_models import DESIGN_ACTIONS, MandatePolicy
+    from .science_models import design_actions, MandatePolicy
     if not isinstance(idempotency_key, str) or not idempotency_key:
         raise FrameworkError('research_round_request_invalid', 'An idempotency key is required')
     command_hash = digest(proposed)
@@ -818,7 +818,7 @@ def start(conn, proposed, *, idempotency_key, execution_context):
         policy = {k: previous[k] for k in MandatePolicy.model_fields if k in previous}
         policy.update(round_id=actual[FIELD], evidence_search_policy=actual['request']['evidence_search_policy'], require_supplementary_search=True,
             authorization_scope='research_plan', research_tree={'protocol':'priority-dfs/v1','completion_target':actual['request']['completion_target']},
-            allowed_actions=list(DESIGN_ACTIONS), allowed_artifact_kinds=['idea','method','proposal','experiment_plan'],
+            allowed_actions=list(design_actions(policy.get('idea_portfolio'))), allowed_artifact_kinds=['idea','method','proposal','experiment_plan'],
             target_stage='experiment_plan', active=True)
         policy.pop('plan_proposal_version_id', None)
         policy.pop('preparation_plan_version_id', None)

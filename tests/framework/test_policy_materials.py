@@ -268,3 +268,42 @@ def test_foreign_original_path_preserves_admitted_source_and_receipt(tmp_path):
         assert manifest.read_bytes() == before_manifest and db.conn.total_changes == changes
     finally:
         db.close()
+
+
+def test_dedicated_admission_profile_reaches_actual_atomizer(tmp_path, monkeypatch):
+    from edara.framework.p1a.client import heuristic_fake_atomizer, heuristic_fake_linker
+    from edara.framework.policy.runtime import freeze_runtime_config
+    from tests.framework.test_p1a_live_ledger import _profile
+    from tests.framework.test_execution_operations import _raw
+    db, dispatcher, documents = _workspace(tmp_path)
+    base = _profile().model_dump(mode='json')
+    bounded = {**base, 'max_output_tokens':32768, 'timeout_seconds':300,
+               'parameters':{**base['parameters'], 'max_tokens':32768}}
+    bounded.pop('capacity_policy', None)
+    frozen = freeze_runtime_config({'supplement_admission_model_config':bounded})
+    dispatcher.mode = 'live'
+    dispatcher.admission_model_config = frozen['supplement_admission_model_config']
+    sent = []
+    async def send(prepared, profile):
+        sent.append(prepared)
+        assert profile.model == base['model']
+        assert profile.timeout_seconds == 300
+        assert prepared.body['max_tokens'] == 32768
+        assert profile.parameters == bounded['parameters']
+        prompt = prepared.body['messages'][-1]['content']
+        response = heuristic_fake_atomizer(prompt) if 'section_text' in json.loads(prompt) else heuristic_fake_linker(prompt)
+        return _raw(prepared, content=json.dumps(response), model=profile.model)
+    monkeypatch.setenv(base['credential_env'], 'offline-fixture')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    request = {'action':'admit_evidence', 'parameters':{'source':'uploads','document_sha256':documents[0]['sha256']},
+               'budget_microusd':1_000_000}
+    try:
+        with execution_scope(db, kind='policy', budget_microusd=1_000_000, config={'mode':'live'}):
+            job = start_job(db, kind='policy_admit_evidence', phase='policy_actions', payload={'decision':request})
+            with job_scope(db, job):
+                result = admit_upload(dispatcher, request, db, job)
+        assert result['status'] == 'admitted'
+        assert sent
+        assert db.fetchone("SELECT COUNT(*) n FROM calls WHERE kind='atomize'")['n'] > 0
+    finally:
+        db.close()

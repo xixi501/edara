@@ -930,6 +930,16 @@ class ResearchService:
             parent = self.eligibility(dep["version_id"])
             if parent["qualification"] != "eligible":
                 result.update(qualification="stale", blocking_reasons=[{"code": "parent_ineligible", "target": dep["version_id"]}], required_actions=["review_parent"])
+                # Restricted final delivery can receive an independent diagnostic
+                # Review without making an unqualified ancestor scientifically valid.
+                from ..policy.plan_completion import final_review_required, closing
+                if version['kind'] == 'experiment_plan' and closing(self.conn) and final_review_required(self.conn) and matches:
+                    assessment = evaluate_bundle(self.conn, matches[0]['bundle_id'])
+                    result.update(review_bundle_id=matches[0]['bundle_id'],
+                        review_completed=assessment.get('review_completed', False),
+                        completed_reviewers=assessment.get('completed_reviewers', 0),
+                        completed_reviewer_count=assessment.get('completed_reviewers', 0),
+                        review_ids=assessment.get('review_ids', []))
                 return result
             inherited = {item["requirement_id"]: item for item in version["requirements"]}
             if any(inherited.get(item["requirement_id"]) != item for item in parent["carried_limits"]):

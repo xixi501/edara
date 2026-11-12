@@ -152,7 +152,8 @@ def test_native_attempt_bootstrap_replay_and_missing_export(case,tmp_path):
 
 def test_frozen_pilot_cannot_expand_scope_or_per_case_budget(case):
     for config in ({'budget_microusd':CAP+1}, {'budget_microusd':0}, {'budget_microusd':True},
-                   {'authorization_scope':'research_preparation'},
+                   {'authorization_scope':'research_preparation'}, {'final_plan_review_required':False},
+                   {'research_tree':[]}, {'research_tree':{'completion_target':[]}},
                    {'policy_guidance_version':'unreviewed'}, {'rubric_policy':'stage-rubrics/v1'}):
         with pytest.raises(FrameworkError):case_config(case,config,mode='live')
 
@@ -192,6 +193,9 @@ def test_input_clarification_is_explicit_and_does_not_change_source_boundary(cas
     {'policy_guidance_version':'goal-context/v2', 'rubric_policy':'stage-rubrics/v5',
      'benchmark_input_guidance_version':'public-supplement/v1', 'scope_guidance_version':'scope-calibration/v2',
      'benchmark_output_guidance_version':'concise-hypothesis/v1'},
+    *[pytest.param({'idea_portfolio':{'protocol':'candidate-comparison/v2'},
+        'research_tree':{'protocol':'priority-dfs/v1','completion_target':goal}}, id='native-comparison-'+goal)
+      for goal in ('plan_reviewed','plan_delivered')],
     pytest.param({'policy_guidance_version':'goal-context/v5', 'rubric_policy':'stage-rubrics/v6',
      'benchmark_input_guidance_version':'public-supplement/v2', 'scope_guidance_version':'scope-calibration/v2',
      'benchmark_output_guidance_version':'concise-hypothesis/v1'}, id='integrity-v6')])
@@ -200,7 +204,7 @@ def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path
     from edara.framework.policy.offers import OfferSelection
     from edara.framework.policy.runtime import Runtime
     from edara.framework.research.fake import fake_reviewers, FakeStageClient
-    from tests.framework.test_research_plan_workflow import PlanWorkflowPolicy
+    from tests.framework.test_candidate_comparison_workflow import ComparisonPolicy as PlanWorkflowPolicy
     from tests.framework.test_policy_offer_integration import ContrastAuthor, EvidenceResponse
     from tests.framework.test_policy_research_loop import TracingDispatcher, decision_for, selection_for
     from tests.framework.test_policy_experiments import PlanAuthor
@@ -235,7 +239,7 @@ def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path
             else:
                 selected=super().select(offers,observation,**kwargs)
                 offer=next(o for o in offers if o['offer_id']==selected.offer_id)
-                if offer['action']=='conclude':
+                if offer['action']=='conclude' and offer['operation'] != 'plan_delivered':
                     aliases={v['id']:k for k,v in offer['catalog'].items() if v['kind']=='search'}
                     selected=selected.model_copy(update={'research_task':{**selected.research_task,'search_dispositions':[
                         {'search_refs':[aliases[s['job_id']]],'outcome':'deferred','source_refs':[],
@@ -249,14 +253,34 @@ def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path
         db=Database(workspace/'research.db')
         policy=Selector(trace=trace,case_id=case['case_id'])
         author=ContrastAuthor(db)
+        from edara.framework.research.idea_portfolio import FakeIdeaPortfolioClient
         dispatcher=TracingDispatcher(workspace,mode='fake',scout_search=EmptySearch(),
+            portfolio_reviewer=FakeIdeaPortfolioClient(db) if config.get('idea_portfolio') else None,
+            portfolio_reviewer_descriptor={'reviewer_id':'fixture-comparator','model_family':'independent','config_hash':'fixture'} if config.get('idea_portfolio') else None,
             p2_clients={'idea':author,'method':author,'cross':author,'critic':FakeStageClient(db)},p3_editor=author,evidence_assessor=EvidenceResponse(db),
             reviewers=fake_reviewers(db),experiment_clients={'experiment_plan':PlanAuthor(db)})
         instances.append(policy)
         return Runtime(policy,policy,dispatcher,memory=db,config=config)
     options={'planner_factory':lambda db,b:BootstrapResponse(db),'audit_factory':lambda db,b:BootstrapResponse(db)}
     result=run_case(case,tmp_path/'runs',pilot_config,mode='fake',bootstrap_options=options,runtime_factory=factory)
-    assert result['status']=='plan_reviewed',result
+    goal = pilot_config.get('research_tree', {}).get('completion_target', 'plan_reviewed')
+    assert result['status']==goal,result
+    if pilot_config.get('idea_portfolio'):
+        observations = instances[0].observations
+        ready = [v for v in observations if (v.get('idea_portfolio') or {}).get('comparison_ready')]
+        assert ready, 'Actual native round must reach two-candidate comparison'
+        assert all('compare_candidates' in v['mandate']['allowed_actions'] for v in ready)
+        from edara.framework.policy.delivery import load
+        proof = load(result['workspace'])
+        assert proof['candidate_comparison']['records']
+        from edara.framework.research.service import ResearchService
+        verification = Database(result['workspace']+'/research.db')
+        try:
+            from edara.framework.policy import research_tree
+            state = research_tree.view(verification.conn)
+            assert ResearchService(verification.conn).eligibility(state['final_version_id'])['review_completed']
+        finally:
+            verification.close()
     if pilot_config.get('rubric_policy') == 'stage-rubrics/v6':
         from pathlib import Path
         import sqlite3
@@ -275,6 +299,9 @@ def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path
                     author_stages.add(stage)
             assert author_stages == {'idea', 'method', 'proposal', 'experiment_plan'}
     exported=export_case(case,tmp_path/'runs',tmp_path/'export')
+    if goal == 'plan_delivered':
+        assert exported['status'] == 'missing'  # Official benchmark export still requires strict eligible terminal.
+        return
     assert exported['status']=='qualified' and len(exported['hypotheses'])==1
     plan=next(v for v in exported['lineage'] if v['kind']=='experiment_plan')
     assert exported['hypotheses']==[' '.join(plan['payload']['hypothesis'].split())]
@@ -299,3 +326,10 @@ def test_complete_frozen_case_retains_search_and_reduced_budget(case,tmp_path):
 def test_case_config_accepts_scope_calibration_v3(case):
     config = case_config(case, {"scope_guidance_version": "scope-calibration/v3"}, mode="fake")
     assert config["scope_guidance_version"] == "scope-calibration/v3"
+
+
+def test_existing_frozen_attempt_retains_its_original_final_review_contract(case):
+    current = case_config(case, {}, mode='fake')
+    assert current['final_plan_review_required'] is True
+    historical = {k:v for k,v in current.items() if k != 'final_plan_review_required'}
+    assert case_config(case, historical, mode='fake') == historical

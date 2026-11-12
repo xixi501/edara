@@ -42069,6 +42069,117 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X161",
+      "title": "Native benchmark round protocol integrity and explicit Plan delivery target",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Native round adoption overwrote comparison authority and same-scope configuration concealed the mismatch; benchmark target was hardcoded.",
+      "expected_behavior": "One protocol action constructor serves startup, round adoption and research-tree scope changes. Inconsistent frozen portfolio mandates fail before paid Policy dispatch. Native benchmark freezes either plan_reviewed (default) or plan_delivered and reports the exact target; complete delivery retains independent final Review and all scientific limitations. New benchmark delivery freezes a final independent Review requirement without qualifying unqualified ancestors or changing historical draft delivery.",
+      "non_goals": [
+        "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Candidate author",
+        "Evidence-bound comparator",
+        "Independent Idea Review",
+        "Policy selection and native research tree"
+      ],
+      "dependencies": {
+        "feature_ids": [],
+        "components": [
+          "Existing Idea versions, evidence projection, independent Review, Policy Dispatcher, research tree, R2 recovery and ledger"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/trusted-idea-frontier-20261110",
+        "commit": "16be2b946244738fcb53781b6f8f8152f048ccbb",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "7f0a2ff5eb193d00c8e6a5a58002b1e2b53994becfcab3c8e19815fbfe86176c",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/science_models.py",
+            "sha256": "f56f4b98b5203780850e1123164611176db1a112eb11c668c357f64f7ab9ec58"
+          },
+          {
+            "path": "src/edara/framework/policy/science.py",
+            "sha256": "bb7c2dacf4fd42bab44534d02ee1e39d8276fa04f0a731349b9ee1e34dca1793"
+          },
+          {
+            "path": "src/edara/framework/policy/research_rounds.py",
+            "sha256": "7c6eab2508357762ca702f28ad37b41eb5809a2827ccb31dd41cdaba123f8bdb"
+          },
+          {
+            "path": "src/edara/framework/bench/ideabench_run.py",
+            "sha256": "6f305b0aa865d8881fd536d5ea4e0c661fa2287eb0285db2ddcfe77216a53063"
+          }
+        ],
+        "observation": "Clean native r19 source; round startup drops compare_candidates despite a v2 portfolio. Prior acceptance began after bootstrap and did not cover run_case adoption."
+      },
+      "implementation": {
+        "boundary": "New executions only; historical rounds, responses, failures and costs remain unchanged. Existing R2 model recovery and dedicated admission profiles are reused.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/science_models.py",
+          "src/edara/framework/policy/science.py",
+          "src/edara/framework/policy/research_rounds.py",
+          "src/edara/framework/bench/ideabench_run.py",
+          "src/edara/framework/policy/plan_completion.py",
+          "src/edara/framework/policy/research_tree.py",
+          "src/edara/framework/policy/action_contract.py",
+          "src/edara/framework/research/service.py",
+          "tests/framework/test_ideabench.py",
+          "tests/framework/test_research_rounds.py",
+          "tests/framework/test_plan_completion.py",
+          "tests/framework/test_policy_materials.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_ideabench.py::test_native_topic_to_plan_and_exact_export_with_fixed_provider",
+          "tests/framework/test_research_rounds.py::test_round_preserves_portfolio_actions",
+          "tests/framework/test_research_rounds.py::test_same_scope_missing_comparison_authority_fails_before_dispatch",
+          "tests/framework/test_plan_completion.py::test_qualified_plan_can_finish_delivery_goal_without_entering_closeout",
+          "tests/framework/test_plan_completion.py::test_native_loop_finishes_missing_authors_without_new_review_or_policy_calls",
+          "tests/framework/test_plan_completion.py::test_final_review_requirement_cannot_be_disabled_on_recovery",
+          "tests/framework/test_policy_materials.py::test_dedicated_admission_profile_reaches_actual_atomizer"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs remain read-only; fixed external responses exercise actual native benchmark bootstrap and round adoption."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_comparison_boundaries",
+            "evidence_field": "checks.offline_comparison_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_plan_closed_loop",
+            "evidence_field": "checks.independent_plan_closed_loop",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

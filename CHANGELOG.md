@@ -709,3 +709,8 @@
 - Carry exact delivery answers and ownership through receipted source-repair successors without reviving terminal parents or granting budget.
 
 - Complete delivery now rebuilds structurally obsolete downstream drafts after upstream revision; native zero-send recovery preserves and retires the old prepared request before reselecting the missing stage.
+
+### Native benchmark round integrity
+
+- Preserve v2 comparison authority when opening native research rounds and validate same-scope mandates before Policy dispatch.
+- Accept explicit benchmark `plan_delivered` targets and require independent final Plan Review for new benchmark deliveries, retaining negative judgments and historical draft-delivery semantics.

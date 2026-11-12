@@ -73,13 +73,21 @@ def case_config(case, config, *, mode):
     budget = config.get('budget_microusd', CAP)
     if type(budget) is not int or not 0 < budget <= CAP:
         raise FrameworkError('benchmark_config_invalid', 'A case budget must be positive and cannot exceed the pilot cap')
+    settings = config.get('research_tree', {})
+    if not isinstance(settings, dict):
+        raise FrameworkError('benchmark_config_invalid', 'Research tree must be an explicit object')
+    target = settings.get('completion_target', 'plan_reviewed')
+    if not isinstance(target, str) or target not in {'plan_reviewed', 'plan_delivered'}:
+        raise FrameworkError('benchmark_config_invalid', 'Unknown Plan completion target')
     expected = {'mode':mode, 'budget_microusd':budget, 'policy_protocol':'research/offers-v2',
         'policy_guidance_version':guidance, 'authorization_scope':'research_plan',
-        'research_tree':{'protocol':'priority-dfs/v1', 'completion_target':'plan_reviewed'},
+        'research_tree':{'protocol':'priority-dfs/v1', 'completion_target':target},
         'evidence_search_policy':SEARCH_POLICY, 'author_review_routing':'author-review/v1',
         'literature_boundary':case['source_boundary'], 'rubric_policy':rubric,
         'startup_contract_version':startup_contract,
         'scope_guidance_version':None if startup_contract == STARTUP_CONTRACT else config.get('scope_guidance_version')}
+    if config.get('runtime_config_schema') != 'execution-config/v1' or 'final_plan_review_required' in config:
+        expected['final_plan_review_required'] = True
     for key, value in expected.items():
         if key in config and config[key] != value:
             raise FrameworkError('benchmark_config_invalid', 'Pilot configuration mismatch: '+key)

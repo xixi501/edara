@@ -26,6 +26,66 @@ def final_review_required(conn):
     return bool((tree.configuration(conn) or {}).get('final_plan_review_required'))
 
 
+RESERVE_POLICY = 'budget-reserve/v1'
+
+
+def validate_closeout_config(config):
+    policy = config.get('plan_closeout_policy')
+    if policy is not None and (policy != RESERVE_POLICY or config.get('authorization_scope') != 'research_plan'
+            or (config.get('research_tree') or {}).get('completion_target') != TARGET
+            or config.get('final_plan_review_required') is not True):
+        raise FrameworkError('plan_closeout_authorization_invalid',
+                             'Budget reserve closeout requires explicit complete delivery and final independent Review')
+
+
+def reserve_basis(conn, execution_id):
+    """Read the original frozen authority and actual cumulative R2 balance."""
+    from ..execution.service import RuntimeService
+    from .budget_stage import closing_reserve
+    runtime = RuntimeService(conn)
+    execution = runtime.get_execution(execution_id)
+    config = execution['config'] if execution else {}
+    validate_closeout_config(config)
+    if config.get('plan_closeout_policy') != RESERVE_POLICY:
+        raise FrameworkError('plan_closeout_authorization_invalid', 'Original execution has no budget reserve closeout authority')
+    run_budget = runtime.budget('run:' + execution_id)
+    budget = runtime.budget('topic')
+    available = min(budget['available_microusd'], run_budget['available_microusd'])
+    reserve = closing_reserve({'limit_microusd':min(budget['limit_microusd'], run_budget['limit_microusd'])})
+    from ..execution.retained_liabilities import active_config, validated_operation_ids, unresolved
+    covered = validated_operation_ids(conn, active_config(conn))
+    if budget.get('blocked') or run_budget.get('blocked') or runtime.inflight(execution_id) or unresolved(conn, covered=covered):
+        raise FrameworkError('research_tree_waiting', 'Drain or reconcile original operations before reserve closeout')
+    if reserve <= 0 or not 0 < available <= reserve:
+        raise FrameworkError('plan_closeout_reserve_not_reached', 'The existing positive closing reserve has not been reached')
+    return {'protocol':RESERVE_POLICY, 'execution_id':execution_id, 'config_sha256':execution['config_sha256'],
+            'budget_revision':{'topic':budget['budget_revision'], 'run':run_budget['budget_revision']},
+            'available_microusd':available,
+            'reserve_microusd':reserve, 'budget_granted':False}
+
+
+def maybe_begin_reserve(loop):
+    if loop.config.get('plan_closeout_policy') != RESERVE_POLICY or closing(loop.db.conn):
+        return False
+    if not current_chain(loop.db.conn).get('idea'):
+        return False
+    try:
+        basis = reserve_basis(loop.db.conn, loop.execution_id)
+    except FrameworkError as error:
+        if error.code in {'plan_closeout_reserve_not_reached', 'research_tree_waiting'}:
+            return False
+        raise
+    begin(loop.db.conn, trigger='budget_reserve', reason='Preserve the existing budget for a complete design and final independent Review',
+          basis=basis, execution_id=loop.execution_id)
+    return True
+
+
+def diagnostic_final_review(conn, version_id):
+    """An exact final diagnostic Review does not qualify unresolved source duties."""
+    return bool(final_review_required(conn) and closing(conn)
+                and (current_chain(conn).get('experiment_plan') or {}).get('version_id') == version_id)
+
+
 def closing(conn):
     from . import research_tree as tree
     return tree.current_cursor(conn).get('delivery') if enabled(conn) else None
@@ -216,7 +276,10 @@ def begin(conn, *, trigger, reason, basis, execution_id):
     if not chain.get('idea'):
         raise FrameworkError('plan_completion_route_missing', 'Policy must first select a source-bound scientific route')
     science = PolicyScienceService(conn)
-    if trigger == 'scientific_stagnation':
+    if trigger == 'budget_reserve':
+        if basis != reserve_basis(conn, execution_id):
+            raise FrameworkError('plan_completion_basis_invalid', 'Frozen reserve authority or original R2 balance changed')
+    elif trigger == 'scientific_stagnation':
         windows = science.progress()['strategy_windows']
         family = science.family_for(chain['idea']['version_id'])
         if not any(w['window_id'] == basis.get('window_id') and w['closed'] and w['family_id'] == family for w in windows) or not basis.get('no_feasible_route'):

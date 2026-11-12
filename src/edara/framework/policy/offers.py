@@ -777,7 +777,9 @@ def compile_selection(offer, selection):
         for name in names:
             item = offer.catalog.get(name)
             if item is None or item['kind'] not in allowed:
-                raise FrameworkError('invalid_policy_selection', 'Unknown or mistyped reference: '+str(name))
+                fail('invalid_policy_selection', 'Unknown or mistyped reference: '+str(name),
+                     field_path='research_task.reference', expected=sorted(alias for alias, entry in offer.catalog.items() if entry['kind'] in allowed),
+                     actual=name, correctable=True, allowed_changes=('task_fields_within_original_offer',))
             if item['id'] not in result:
                 result.append(item['id'])
         return tuple(result)

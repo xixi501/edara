@@ -60,6 +60,12 @@ Review 绑定按版本内生字段稳定：已完成 Review 不因后续补充�
 
 ## 完整交付、题目预算与待答问题（X148、X150）
 
+新执行可显式冻结 `plan_closeout_policy: "budget-reserve/v1"`（P333-X162），仅允许 `research_plan`、`plan_delivered` 与 `final_plan_review_required: true` 的组合。已有 R2 run 余额到达 `budget_stage.closing_reserve` 后，在无未完成动作及未覆盖在途/unknown 的边界，复用 `plan_completion.begin` 追加 `budget_reserve` 事件，记录原配置哈希、budget revision、可用余额与保留额。不新增预算、不清除占款、不覆盖旧 run；历史配置没有该策略时不会自动收尾。这替换了“保留额只限制补搜、修订仍可持续消耗”的新运行策略。
+
+该收尾仅完成当前 source-bound 路线，不能创造另一个研究方向。最终独立 Review 仍由原 ReviewPacket/ScopeProjector 和 R2 构造；诊断性 Review 可记录未完成的搜索与未合格上游，但不把这些义务改成完成。未搜索的最终 Plan 保持 `undetermined`，未合格祖先继续阻止 `eligible`；原否定、搜索缺口和费用一起交付。结构失效、未覆盖 unknown、没有实际证据或没有最终 Review 仍不能交付。
+
+`compare_candidates`／`review_portfolio` 的可选 `problem_refs` 与候选引用一样，必须由确切 Offer catalog 生成 schema。消费者发现未知或类型错误的引用时给出 typed、可修复的字段诊断；纠错锁定原 Offer，沿原 operation 的累计限额记录新 correction，不重采样科学意见。
+
 收尾的动作目录和最终校验共用精确未完成 Review 匹配：回执绑定 job 或 bundle＋version，不以相同版本、等待时间或任意技术失败作为豁免。原生阶段 handoff 的命令回执链可保留原交付答复；任意 mandate 修订、题目契约变化或缺少回执均不能继承该授权。
 
 用户明确选择 `deliver_current` 后，原生收尾可以记录当前路线已停止、无在途或未覆盖 unknown 的未完成 Review。原响应、纠错、费用和未通过结论均保留；同一执行中的旧 Review 分支通过原有作废机制停止派发，已终止前驱的任务不改写。收尾记录列出这些任务，后续作者不会被它们的技术等待重复阻塞，也不会把它们标为完成或通过。普通科学否决、无用户授权的暂停和其他未决工作不能使用此例外。

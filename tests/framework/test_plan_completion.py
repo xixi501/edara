@@ -23,6 +23,8 @@ def delivered(research, monkeypatch, request):
     config = deepcopy(fixtures.PLAN_CONFIG)
     config['research_tree']['completion_target'] = delivery.TARGET
     config['author_review_routing'] = 'author-review/v1'
+    if getattr(request, 'param', None) == 'reserve_review':
+        config.update(final_plan_review_required=True, plan_closeout_policy=delivery.RESERVE_POLICY)
     if getattr(request, 'param', None) == 'review_required':
         config['final_plan_review_required'] = True
     if getattr(request, 'param', None) == 'calibrated':
@@ -637,3 +639,117 @@ def test_final_review_requirement_cannot_be_disabled_on_recovery(delivered):
         tree.configure(db.conn, config, recovery['execution_id'])
     assert denied.value.code == 'research_tree_authorization_conflict'
     assert tree.configuration(db.conn)['final_plan_review_required']
+
+
+@pytest.mark.parametrize('delivered', [None, 'reserve_review'], indirect=True)
+def test_budget_reserve_closeout_requires_explicit_frozen_authority(delivered, monkeypatch):
+    db, service, contract, science, _, execution = delivered
+    choose_route(db, service, contract)
+    before = RuntimeService(db.conn).budget()
+    with pytest.raises(FrameworkError) as denied:
+        delivery.reserve_basis(db.conn, execution['execution_id'])
+    assert denied.value.code == ('plan_closeout_reserve_not_reached'
+        if execution['config'].get('plan_closeout_policy') else 'plan_closeout_authorization_invalid')
+    monkeypatch.setattr('edara.framework.policy.budget_stage.closing_reserve', lambda budget: budget['limit_microusd'])
+    if execution['config'].get('plan_closeout_policy'):
+        basis = delivery.reserve_basis(db.conn, execution['execution_id'])
+        assert basis['budget_granted'] is False
+        with pytest.raises(FrameworkError, match='balance changed'):
+            delivery.begin(db.conn, trigger='budget_reserve', reason='Reject altered budget proof',
+                basis={**basis, 'available_microusd':0}, execution_id=execution['execution_id'])
+    else:
+        with pytest.raises(FrameworkError):
+            delivery.reserve_basis(db.conn, execution['execution_id'])
+    assert RuntimeService(db.conn).budget() == before
+
+
+@pytest.mark.parametrize('delivered', ['reserve_review'], indirect=True)
+@pytest.mark.parametrize('source_gap', [False, True])
+def test_budget_reserve_finishes_reviewed_limited_chain(delivered, monkeypatch, source_gap):
+    from edara.framework.policy.loop import PolicyLoop
+    from edara.framework.policy.dispatch import Dispatcher
+    from tests.framework.test_policy_offer_integration import ContrastAuthor
+    from edara.framework.research.fake import fake_reviewers
+    from edara.framework.policy import search_obligations
+    db, service, contract, science, _, execution = delivered
+    parent = choose_route(db, service, contract)
+    rejected = approve(db, service, parent, overrides={'rq:rq-1':'partial'})
+    before = RuntimeService(db.conn).budget()
+    # Scale the existing reserve down to this offline fixture's 1M cap.
+    monkeypatch.setattr('edara.framework.policy.budget_stage.closing_reserve', lambda budget: budget['limit_microusd'])
+    original = search_obligations.projection
+    if source_gap:
+        def projection(conn, *args, **kwargs):
+            value = original(conn, *args, **kwargs)
+            version = service.get_version(kwargs.get('version_id')) if kwargs.get('version_id') else None
+            if version and version['kind'] == 'experiment_plan':
+                return {**value, 'blocking_reasons':['atom_search_required']}
+            return value
+        monkeypatch.setattr(search_obligations, 'projection', projection)
+    author = ContrastAuthor(db)
+    dispatcher = Dispatcher(db.path.parent, mode='fake', p2_clients={'idea':author,'method':author},
+        p3_editor=author, reviewers=fake_reviewers(db), experiment_clients={'experiment_plan':PlanAuthor(db)})
+    class NoNewPolicy:
+        def select(self, *args, **kwargs):
+            raise AssertionError('Explicit reserve closeout uses the existing deterministic native tasks')
+    result = PolicyLoop(db.path.parent, NoNewPolicy(), dispatcher, mode='fake', budget_microusd=1_000_000,
+        execution_id=execution['execution_id'], config=fixtures.PLAN_CONFIG).run()
+    assert result['status'] == delivery.TARGET, result
+    final_id = tree.view(db.conn)['final_version_id']
+    assessment = service.eligibility(final_id)
+    assert assessment['review_completed'] and assessment['review_bundle_id']
+    assert assessment['qualification'] != 'eligible'
+    assert delivery.completeness(db.conn, final_id)['complete']
+    if source_gap:
+        assert {'code':'atom_search_required'} in assessment['blocking_reasons']
+    assert service.eligibility(parent['version_id'])['review_bundle_id'] == rejected['review_bundle_id']
+    assert delivery.closing(db.conn)['trigger'] == 'budget_reserve'
+    assert RuntimeService(db.conn).budget() == before
+
+
+@pytest.mark.parametrize('changes', [
+    {'plan_closeout_policy':'unknown'},
+    {'plan_closeout_policy':'budget-reserve/v1'},
+    {'plan_closeout_policy':'budget-reserve/v1', 'final_plan_review_required':False},
+])
+def test_reserve_closeout_configuration_cannot_skip_independent_review(changes):
+    from edara.framework.policy.runtime import freeze_runtime_config
+    with pytest.raises(FrameworkError):
+        freeze_runtime_config(changes)
+
+
+@pytest.mark.parametrize('delivered', ['reserve_review'], indirect=True)
+@pytest.mark.parametrize('unknown', [False, True])
+def test_budget_reserve_never_releases_unknown_or_inflight_hold(delivered, monkeypatch, unknown):
+    from tests.framework.test_execution_operations import _prepare
+    db, service, contract, science, _, execution = delivered
+    choose_route(db, service, contract)
+    monkeypatch.setattr('edara.framework.policy.budget_stage.closing_reserve', lambda budget: budget['limit_microusd'])
+    operations, prepared = _prepare(db, 'reserve-inflight', 'reserve-inflight-job')
+    operations.claim('reserve-inflight')
+    if unknown:
+        operations.record_failure('reserve-inflight', 1, FrameworkError('outcome_unknown', 'No certified closure proof'))
+    before = RuntimeService(db.conn).budget()
+    with pytest.raises(FrameworkError) as blocked:
+        delivery.reserve_basis(db.conn, execution['execution_id'])
+    assert blocked.value.code == 'research_tree_waiting'
+    assert RuntimeService(db.conn).budget() == before
+    assert before['outstanding_hold_microusd'] > 0
+    assert not delivery.closing(db.conn)
+
+
+@pytest.mark.parametrize('delivered', ['reserve_review'], indirect=True)
+@pytest.mark.parametrize('lower_scope', ['topic', 'run'])
+def test_budget_reserve_uses_lower_topic_and_run_balance(delivered, monkeypatch, lower_scope):
+    db, service, contract, science, _, execution = delivered
+    original = RuntimeService.budget
+    monkeypatch.setattr('edara.framework.policy.budget_stage.closing_reserve', lambda budget: budget['limit_microusd'])
+    def limited(runtime, scope_id='topic'):
+        value = original(runtime, scope_id)
+        if scope_id == ('topic' if lower_scope == 'topic' else 'run:'+execution['execution_id']):
+            return {**value, 'available_microusd':value['available_microusd']-100}
+        return value
+    monkeypatch.setattr(RuntimeService, 'budget', limited)
+    basis = delivery.reserve_basis(db.conn, execution['execution_id'])
+    assert basis['available_microusd'] == original(RuntimeService(db.conn))['available_microusd']-100
+    assert set(basis['budget_revision']) == {'topic','run'}

@@ -968,6 +968,9 @@ reservation. These checks cannot authorize unknown retries or new spending.
                 drain_pending(self.db,self.execution_id)
             science.sync_families()
             unresolved_step = self.db.fetchone("SELECT 1 FROM policy_steps WHERE policy_run_id=? AND status NOT IN ('done','done_recovered','audit_revise','audit_reject','stale','dry_run','isolated') LIMIT 1", (self.run_id,))
+            if not unresolved_step:
+                from .plan_completion import maybe_begin_reserve
+                maybe_begin_reserve(self)
             tree_state = None if unresolved_step else science.advance_research_tree()
             from .research_tree import TERMINAL_TARGETS
             if tree_state and tree_state['status'] in TERMINAL_TARGETS | {'inconclusive'}:

@@ -253,3 +253,18 @@ def test_comparison_unavailability_keeps_unknown_billing_and_budget_controls(res
         with pytest.raises(FrameworkError) as captured:
             actions._compare_candidates({}, 'offline-comparison-job')
         assert captured.value is error
+
+
+@pytest.mark.parametrize('action', ['compare_candidates', 'review_portfolio'])
+def test_comparison_optional_problem_refs_use_exact_catalog(action):
+    from edara.framework.policy.action_contract import task_schema, validate_task, INPUT_CONTRACT
+    catalog = {'p1':{'kind':'problem','id':'problem-allowed','label':'Current scoped issue'},
+               'v1':{'kind':'version','artifact_kind':'idea','id':'idea-1'}}
+    schema = task_schema(action, '', None, None, catalog, input_contract=INPUT_CONTRACT)
+    assert schema['properties']['problem_refs']['items']['enum'] == ['p1']
+    with pytest.raises(FrameworkError) as invalid:
+        validate_task({'purpose':'Compare the current candidates', 'candidate_refs':['v1'], 'problem_refs':['p2']},
+            action=action, operation='', kind=None, target=None, catalog=catalog,
+            input_contract=INPUT_CONTRACT, frozen_schema=schema)
+    assert invalid.value.diagnostics['correctable'] is True
+    assert any('problem_refs' in f['field_path'] for f in invalid.value.diagnostics['failures'])

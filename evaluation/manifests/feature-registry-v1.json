@@ -42192,6 +42192,124 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X162",
+      "title": "Scoped comparison references and budget-reserved reviewed closeout",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Real native execution exposed untyped optional comparison problem references that passed wire validation then failed without actionable diagnostics. Repeated scientific Method revisions consumed the closing reserve without producing a Plan.",
+      "expected_behavior": "All declared comparison references are constrained by the exact Offer catalog and unknown aliases yield typed bounded-correction diagnostics. Explicit new budget-reserve/v1 plan closeout freezes permission to transition the current source-bound route into native limited delivery when the existing R2 closing reserve is reached. The exact complete final Plan receives independent Review even with disclosed source or ancestor gaps; those gaps continue to block scientific eligibility. Old attempts, opinions, failures and charges remain immutable.",
+      "non_goals": [
+        "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Candidate author",
+        "Evidence-bound comparator",
+        "Independent Idea Review",
+        "Policy selection and native research tree"
+      ],
+      "dependencies": {
+        "feature_ids": [],
+        "components": [
+          "Existing Idea versions, evidence projection, independent Review, Policy Dispatcher, research tree, R2 recovery and ledger"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/trusted-idea-frontier-20261110",
+        "commit": "0bd931e346a6471c27092cbd4f7792549e05bcb9",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "f95f7e4df75114ad705d4e194a1e05fb12a6d30ea1cbeaca6a82a4a42efafd8a",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/action_contract.py",
+            "sha256": "9da7bf919228db9827a5f18257417afd87ecfaaeee610b78abcfe0dd2a3328e0"
+          },
+          {
+            "path": "src/edara/framework/policy/offers.py",
+            "sha256": "13d2f16ef697016f6f1dbc97bc15dad90534be000d8b7fa5cff700368ec86973"
+          },
+          {
+            "path": "src/edara/framework/policy/plan_completion.py",
+            "sha256": "2c837b13c2f7e546647f2eb34599ebf1591bdf46101073aa8bc9ae54fba7d523"
+          },
+          {
+            "path": "src/edara/framework/policy/loop.py",
+            "sha256": "1a5ce78788a58493af1f059665057edec19644fccd315118187e71350cfe28b4"
+          },
+          {
+            "path": "src/edara/framework/research/service.py",
+            "sha256": "8cc3cf5b7b67fca040340bc2c4094b832951a16947ebda9e1bcf87eccbc9b927"
+          },
+          {
+            "path": "src/edara/framework/policy/runtime.py",
+            "sha256": "63fec4856cbb46b6f2f773c4a166d9b2d03742fdc64700244a7a3068235b0118"
+          }
+        ],
+        "observation": "Paused quiescent native execution: 160 settled requests and no held/unknown liabilities; 23 Method versions, no Proposal or Plan, and two final selections rejected after untyped problem alias validation."
+      },
+      "implementation": {
+        "boundary": "New explicitly frozen closeout policy only. Existing immutable outputs use only their original correction authority and cumulative attempt limits. No scientific acceptance, budget grant, historical mutation or second runner.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/action_contract.py",
+          "src/edara/framework/policy/offers.py",
+          "src/edara/framework/policy/plan_completion.py",
+          "src/edara/framework/policy/loop.py",
+          "src/edara/framework/research/service.py",
+          "src/edara/framework/policy/runtime.py",
+          "tests/framework/test_candidate_comparison.py",
+          "tests/framework/test_policy_correction.py",
+          "tests/framework/test_plan_completion.py",
+          "tests/framework/test_ideabench.py",
+          "tests/framework/test_model_transport_recovery.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_candidate_comparison.py::test_comparison_optional_problem_refs_use_exact_catalog",
+          "tests/framework/test_plan_completion.py::test_budget_reserve_closeout_requires_explicit_frozen_authority",
+          "tests/framework/test_plan_completion.py::test_budget_reserve_finishes_reviewed_limited_chain",
+          "tests/framework/test_policy_correction.py::test_comparison_problem_alias_repair_keeps_original_offer_and_raw",
+          "tests/framework/test_model_transport_recovery.py::test_recovered_unknown_hold_remains_charged_at_reserve_closeout",
+          "tests/framework/test_plan_completion.py::test_budget_reserve_never_releases_unknown_or_inflight_hold",
+          "tests/framework/test_ideabench.py::test_native_topic_to_plan_and_exact_export_with_fixed_provider"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs remain read-only; fixed external responses exercise actual native benchmark bootstrap and round adoption."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_comparison_boundaries",
+            "evidence_field": "checks.offline_comparison_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_plan_closed_loop",
+            "evidence_field": "checks.independent_plan_closed_loop",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

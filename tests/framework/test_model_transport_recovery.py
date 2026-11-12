@@ -348,3 +348,21 @@ def test_answer_resume_uses_operation_proof_not_retained_hold_amount(db,monkeypa
         result=resume_answered(db.conn,runtime.get_execution(execution['execution_id']))
         assert bool(result)==recovered
         assert runtime.budget()==before and len(sent)==(2 if recovered else 1)
+
+
+def test_recovered_unknown_hold_remains_charged_at_reserve_closeout(db, monkeypatch):
+    from edara.framework.policy.plan_completion import reserve_basis
+    client, sent = client_run(db, monkeypatch, [unknown, _raw])
+    settings = {**config(), 'authorization_scope':'research_plan',
+        'research_tree':{'protocol':'priority-dfs/v1','completion_target':'plan_delivered'},
+        'final_plan_review_required':True, 'plan_closeout_policy':'budget-reserve/v1'}
+    monkeypatch.setattr('edara.framework.policy.budget_stage.closing_reserve', lambda budget: budget['limit_microusd'])
+    with execution_scope(db, kind='test', config=settings, budget_microusd=100_000) as execution:
+        assert invoke(db, client) == {'answer':'fixture'}
+        budget = RuntimeService(db.conn).budget()
+        assert budget['unknown_hold_microusd'] > 0
+        basis = reserve_basis(db.conn, execution['execution_id'])
+        assert basis['available_microusd'] == budget['available_microusd']
+        assert basis['budget_granted'] is False
+        assert RuntimeService(db.conn).budget() == budget
+        assert len(sent) == 2

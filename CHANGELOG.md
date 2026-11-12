@@ -714,3 +714,8 @@
 
 - Preserve v2 comparison authority when opening native research rounds and validate same-scope mandates before Policy dispatch.
 - Accept explicit benchmark `plan_delivered` targets and require independent final Plan Review for new benchmark deliveries, retaining negative judgments and historical draft-delivery semantics.
+
+### Scoped references and reserved final Review
+
+- Bind optional portfolio/comparison problem references to the exact Offer schema and provide bounded original-offer correction diagnostics.
+- Explicit new `budget-reserve/v1` executions preserve the existing closing reserve for a complete current design and independent final diagnostic Review, while retaining source gaps and scientific rejection.

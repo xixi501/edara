@@ -853,7 +853,9 @@ class ResearchService:
             if issues:
                 raise FrameworkError("dependency_stale", canonical(issues))
             from ..policy.search_obligations import require_version
-            require_version(self.conn, request.version_id)
+            from ..policy.plan_completion import diagnostic_final_review
+            if not diagnostic_final_review(self.conn, request.version_id):
+                require_version(self.conn, request.version_id)
             if not version["evidence"]:
                 raise FrameworkError("evidence_missing", "No admitted scientific motivation was supplied")
             expected_policy = self.review_policy(request.version_id, reviewers=policy.get("reviewers", []), arbiter=policy.get("arbiter"))
@@ -911,9 +913,16 @@ class ResearchService:
             matches and evaluate_bundle(self.conn, matches[0]["bundle_id"]).get("review_completed"))
         from ..policy.search_obligations import projection as search_projection
         search_work = search_projection(self.conn, version_id=version_id)
-        if search_work['blocking_reasons'] and not matched_completed:
+        from ..policy.plan_completion import diagnostic_final_review
+        diagnostic = version['kind'] == 'experiment_plan' and diagnostic_final_review(self.conn, version_id)
+        if search_work['blocking_reasons'] and (not matched_completed or diagnostic):
             result.update(qualification='undetermined', blocking_reasons=[{'code': code} for code in search_work['blocking_reasons']],
                           required_actions=['seek_evidence'], search_obligations=search_work)
+            if diagnostic and matches:
+                assessment = evaluate_bundle(self.conn, matches[0]['bundle_id'])
+                result.update(review_bundle_id=matches[0]['bundle_id'], review_completed=assessment.get('review_completed', False),
+                    completed_reviewers=assessment.get('completed_reviewers', 0),
+                    completed_reviewer_count=assessment.get('completed_reviewers', 0), review_ids=assessment.get('review_ids', []))
             return result
         from ..policy.requirements import missing as missing_policy_requirements
         pending = missing_policy_requirements(self.conn, version)

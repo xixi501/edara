@@ -51,6 +51,8 @@ def freeze_runtime_config(config: dict) -> dict:
     if config.get("idea_portfolio"):
         parse_config(config["idea_portfolio"])
     validate_config(config)
+    from .plan_completion import validate_closeout_config
+    validate_closeout_config(config)
     if config.get("runtime_config_schema") == "execution-config/v1":
         return json.loads(json.dumps(config))
     frozen = {}

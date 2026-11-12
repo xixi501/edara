@@ -193,13 +193,16 @@ def test_input_clarification_is_explicit_and_does_not_change_source_boundary(cas
     {'policy_guidance_version':'goal-context/v2', 'rubric_policy':'stage-rubrics/v5',
      'benchmark_input_guidance_version':'public-supplement/v1', 'scope_guidance_version':'scope-calibration/v2',
      'benchmark_output_guidance_version':'concise-hypothesis/v1'},
+    pytest.param({'idea_portfolio':{'protocol':'candidate-comparison/v2'},
+        'research_tree':{'protocol':'priority-dfs/v1','completion_target':'plan_delivered'},
+        'plan_closeout_policy':'budget-reserve/v1'}, id='native-reserve-closeout'),
     *[pytest.param({'idea_portfolio':{'protocol':'candidate-comparison/v2'},
         'research_tree':{'protocol':'priority-dfs/v1','completion_target':goal}}, id='native-comparison-'+goal)
       for goal in ('plan_reviewed','plan_delivered')],
     pytest.param({'policy_guidance_version':'goal-context/v5', 'rubric_policy':'stage-rubrics/v6',
      'benchmark_input_guidance_version':'public-supplement/v2', 'scope_guidance_version':'scope-calibration/v2',
      'benchmark_output_guidance_version':'concise-hypothesis/v1'}, id='integrity-v6')])
-def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path,pilot_config):
+def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path,pilot_config,monkeypatch):
     from edara.framework.p1a.db import Database
     from edara.framework.policy.offers import OfferSelection
     from edara.framework.policy.runtime import Runtime
@@ -252,6 +255,10 @@ def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path
     def factory(workspace,config):
         db=Database(workspace/'research.db')
         policy=Selector(trace=trace,case_id=case['case_id'])
+        if config.get('plan_closeout_policy'):
+            from edara.framework.research.service import ResearchService
+            monkeypatch.setattr('edara.framework.policy.budget_stage.closing_reserve',
+                lambda budget: budget['limit_microusd'] if ResearchService(db.conn).current_selection() else 0)
         author=ContrastAuthor(db)
         from edara.framework.research.idea_portfolio import FakeIdeaPortfolioClient
         dispatcher=TracingDispatcher(workspace,mode='fake',scout_search=EmptySearch(),
@@ -279,6 +286,8 @@ def test_native_topic_to_plan_and_exact_export_with_fixed_provider(case,tmp_path
             from edara.framework.policy import research_tree
             state = research_tree.view(verification.conn)
             assert ResearchService(verification.conn).eligibility(state['final_version_id'])['review_completed']
+            if pilot_config.get('plan_closeout_policy'):
+                assert state['delivery']['trigger'] == 'budget_reserve'
         finally:
             verification.close()
     if pilot_config.get('rubric_policy') == 'stage-rubrics/v6':

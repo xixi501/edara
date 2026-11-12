@@ -420,7 +420,7 @@ def task_type(action, operation="", kind=None, target=None, *, input_contract=No
 
 def reference_fields(action, operation="", *, input_contract=None, disposition_contract=None, artifact_kind=None):
     if action in {"review_portfolio", "compare_candidates"}:
-        return (PORTFOLIO_CANDIDATES,)
+        return (PROBLEMS, PORTFOLIO_CANDIDATES,)
     if action == 'seek_evidence' and operation == 'atom_evidence_batch':
         return (ReferenceField('members.*.target_ref', ('evidence',),
                                ('$defs','AtomEvidenceBatchMember','properties','target_ref')),)
@@ -897,6 +897,8 @@ def binding_errors(action, kind, operation, target, parents, view):
     if closing_binding(view, action, kind, operation, target, parents):
         deferred = {'authorized_proposal_ineligible','parent_ineligible','topic_search_required','topic_core_not_ready',
                     'supplementary_search_required','author_review_required','recover_original_review'}
+        if action == 'review_version':
+            deferred.update({'atom_search_required', 'technical_basis_unbound'})
         if action == 'review_version' and all(isinstance(r, dict) and r.get('code') == 'parent_ineligible'
                 for r in (version or {}).get('eligibility', {}).get('blocking_reasons', [])):
             deferred.add('stale_dependencies')

@@ -44,12 +44,12 @@ def freeze_runtime_config(config: dict) -> dict:
     from ..execution.retained_liabilities import validate_config as validate_retained_billing
     validate_retained_billing(config)
     from .research_rounds import validate_config as validate_round
-    from ..research.idea_portfolio import IdeaPortfolioConfig
+    from ..research.idea_portfolio import parse_config
     validate_round(config)
     validate_policy(config.get("evidence_search_policy"))
     validate_preferences(config.get("literature_preferences"))
     if config.get("idea_portfolio"):
-        IdeaPortfolioConfig.model_validate(config["idea_portfolio"])
+        parse_config(config["idea_portfolio"])
     validate_config(config)
     if config.get("runtime_config_schema") == "execution-config/v1":
         return json.loads(json.dumps(config))
@@ -144,6 +144,8 @@ def build_portfolio_reviewer(db, config: dict, *, mode: str, budget_microusd: in
         }
         return client, descriptor
     path = config.get("portfolio_review_model_config")
+    if not path and config.get("idea_portfolio", {}).get("protocol") == "candidate-comparison/v2":
+        return None, None  # The comparison job records unavailability; scientific Review remains independent.
     if not path:
         raise FrameworkError(
             "idea_portfolio_reviewer_required",

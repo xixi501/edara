@@ -1,5 +1,12 @@
 # 变更记录
 
+## 2026-11-12：显式 candidate-comparison/v2
+
+- 保留候选比较，取消新 v2 中强制三 operator、全候选 Review／修订与统一 portfolio winner 门；先两个候选，仅两个均有据重复时开放第三个，首个独立 eligible 候选沿原树继续到 Plan。
+- 新颖性未确认允许继续独立科学评审；有据重复排除创新推荐。比较器输出只排序和解释，不授资格；科学终态、工程失败、unknown 账单和 Plan 资格分别记录。
+- 补齐比较器及旧 portfolio reviewer 的真实 output contract；复用 R2 有界新 attempt 修格式，禁止改写已有科学判断及 unknown 重发。旧 run、响应和费用不变。
+- 开题明确当前禁止执行不等于未来研究只能文献综述；用户明确 literature-only 范围继续遵守。此次仅代码与离线验收，未启动付费探针。
+
 ## 2026-11-12：startup-contract/v2
 
 - 新 run 默认 `startup-contract/v2`：`problem_scope` + `problem_questions` + `validation_requirements` + `optional_extensions` 分离；Idea 只要求 primary problem question，Method/Proposal 才要求全部问题与 `validation:` criteria。

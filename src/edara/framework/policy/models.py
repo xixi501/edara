@@ -15,7 +15,7 @@ RESEARCH_ACTIONS = ACTIONS
 
 class PolicyDecision(Contract):
     action: Literal["organize_evidence", "dispatch", "inspect", "stop", "seek_evidence", "admit_evidence", "focus_candidate",
-                    "assess_evidence", "author_artifact", "review_version", "review_portfolio", "select_candidate",
+                    "assess_evidence", "author_artifact", "review_version", "review_portfolio", "compare_candidates", "select_candidate",
                     "conclude", "request_user_input", "prepare_resources", "implement_experiment",
                     "verify_implementation", "execute_experiment", "analyze_result", "review_result",
                     "synthesize_study", "handoff_writing"]

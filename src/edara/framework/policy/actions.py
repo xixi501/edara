@@ -173,6 +173,14 @@ class ResearchActions:
             if not parent or (self.research.head(parent["artifact_id"]) or {}).get("version_id") != identity:
                 raise FrameworkError("dependency_stale", "A delegated parent is no longer current")
         mandate = self.science.mandate() or {}
+        if mandate.get('idea_portfolio', {}).get('protocol') == 'candidate-comparison/v2' and not decision.get('action_contract_version'):
+            from .research_observation import snapshot
+            from .action_contract import binding_errors, decision_operation
+            view = snapshot(self.db.conn, budget_microusd=decision.get('budget_microusd', 0))
+            errors = binding_errors(decision['action'], decision.get('artifact_kind'), decision_operation(decision),
+                                    decision.get('target_version'), decision.get('parent_versions', []), view)
+            if errors:
+                raise FrameworkError(errors[0], 'The frozen candidate-comparison protocol must hold at dispatch')
         from .reopening import upstream_reopen
         reopening_upstream = upstream_reopen(view, decision.get('action'), decision.get('artifact_kind'),
             'reopen' if (decision.get('parameters') or {}).get('reopen_basis') else '', decision.get('target_version'))
@@ -336,12 +344,14 @@ class ResearchActions:
             # sent only if the recovered opinions actually have a dispute.
             if arbiter and not attempted:
                 self._credential_available(arbiter.client)
+        elif action == "compare_candidates":
+            return  # Availability failures are recorded by the owned comparison job.
         elif action == "review_portfolio":
             client = self.dispatcher.portfolio_reviewer
             if client is None:
                 raise FrameworkError(
                     "idea_portfolio_reviewer_required",
-                    "Configure the independent Idea portfolio reviewer",
+                    "Configure the independent Idea comparison reviewer",
                 )
             context = current_context(self.db.conn) or {}
             existing = self._existing_portfolio(decision, context.get("job_id"))
@@ -903,7 +913,7 @@ class ResearchActions:
             packet["materials"].extend(self.research._material("mechanism", identity) for identity in sorted(mechanisms))
             packet["materials"] = _filter_artifact(packet["materials"], set(packet["topic"]["scope_rq_ids"]))
             portfolio = self.science.observation(include_history=False).get("idea_portfolio")
-            if portfolio:
+            if portfolio and portfolio.get("protocol") == "idea-portfolio/v1":
                 previous = self.research.get_version(decision["target_version"]) if decision.get("target_version") else None
                 if previous:
                     allowed_operators = [previous["payload"].get("operator")]
@@ -926,6 +936,24 @@ class ResearchActions:
                     " This run uses idea-portfolio/v1. Preserve the delegated lineage and operator. "
                     "A repair must resolve evidence, falsifiability or actionability defects without "
                     "renaming the same mechanism to imitate a new research direction."
+                )
+            elif portfolio and portfolio.get("protocol") == "candidate-comparison/v2":
+                existing = []
+                for item in portfolio.get("candidates", []):
+                    version = self.research.get_version(item["version_id"])
+                    if version:
+                        payload = version["payload"]
+                        existing.append({key: payload.get(key) for key in (
+                            "title", "research_question", "mechanism", "prediction", "falsifier")})
+                packet["candidate_comparison"] = {
+                    "protocol": "candidate-comparison/v2",
+                    "candidate_count": len(existing),
+                    "existing_candidates": existing,
+                }
+                packet["authoring_guidance"] += (
+                    " Candidate comparison uses substantive research differences: research question, mechanism, "
+                    "prediction and decisive test. An operator label does not establish a distinct direction. "
+                    "Preserve a real conceptual difference from the existing candidate cards when creating another candidate."
                 )
         validations = (packet.get("topic") or {}).get("validation_requirements") or []
         if validations:
@@ -1145,6 +1173,44 @@ class ResearchActions:
         if existing["packet"].get("packet_sha256") != packet.get("packet_sha256"):
             return None
         return existing
+
+    def _comparison_packet_for_decision(self, decision):
+        from ..research import candidate_comparison
+
+        status = self.science.observation(include_history=False).get("idea_portfolio") or {}
+        candidate_ids = list((decision.get("parameters") or {}).get("candidate_version_ids", []))
+        if (status.get("protocol") != candidate_comparison.PROTOCOL
+                or set(candidate_ids) != set(status.get("candidate_version_ids", []))
+                or len(candidate_ids) != len(set(candidate_ids))):
+            raise FrameworkError("candidate_comparison_candidate_set_mismatch",
+                                 "Comparison must bind the exact current Idea heads")
+        candidates = [self.research.get_version(identity) for identity in status["candidate_version_ids"]]
+        if any(not item or item.get("kind") != "idea" for item in candidates):
+            raise FrameworkError("candidate_comparison_candidate_set_mismatch", "Comparison candidates must be current Ideas")
+        return candidate_comparison.build_packet(self.research, candidates)
+
+    def _comparison_packet_for_job(self, decision, job):
+        from ..execution.store import transaction
+        from copy import deepcopy
+        request = {'kind': 'candidate-comparison-packet/v2', 'decision_sha256': digest(decision)}
+        key = 'candidate-comparison-packet:' + job
+        prior = self.science._replay(key, request)
+        if prior is not None:
+            return deepcopy(prior['packet'])
+        packet = self._comparison_packet_for_decision(decision)
+        with transaction(self.db.conn):
+            require_job(self.db.conn, job, publish=True)
+            value = self.science._receipt(key, request, {'packet': packet})
+        return deepcopy(value['packet'])
+
+    def _existing_comparison(self, decision):
+        from ..research import candidate_comparison
+
+        packet = self._comparison_packet_for_decision(decision)
+        existing = candidate_comparison.latest_for_candidates(self.db.conn, list(packet["candidate_mapping"].values()))
+        if existing is None or existing["receipt"].get("reviewer") != self.dispatcher.portfolio_reviewer_descriptor:
+            return None
+        return existing if existing["packet"].get("packet_sha256") == packet.get("packet_sha256") else None
 
     def _preflight_cost(self, decision, job):
         """Check complete known inputs after audit conditions, without reserving a workflow."""
@@ -1467,6 +1533,63 @@ class ResearchActions:
             "reused": False,
         }
 
+    def _compare_candidates(self, decision, job):
+        try:
+            return self._perform_comparison(decision, job)
+        except Exception as error:
+            # A closed unavailable service can leave novelty unconfirmed.
+            # Uncertain transport/billing retains the original R2 wait.
+            from ..execution.service import RuntimeService
+            closed_unavailable = (getattr(error, 'code', None) in {'provider_http_error', 'model_retry_exhausted'}
+                                  and not RuntimeService(self.db.conn).budget()['unknown_hold_microusd'])
+            if not closed_unavailable:
+                raise_if_control(error)
+            if not isinstance(error, FrameworkError):
+                raise
+            # Budget/control and stale bindings retain their owning recovery path.
+            if error.code.startswith(('budget_', 'execution_', 'runtime_', 'candidate_comparison_stale',
+                                      'candidate_comparison_candidate_set', 'stale_')):
+                raise
+            from ..research.candidate_comparison import recorded_calls
+            calls = recorded_calls(self.db.conn, job)
+            return {'status': 'done', 'comparison_status': 'unconfirmed', 'novelty_status': 'unconfirmed',
+                    'comparison_error': {'code': error.code, 'message': str(error)},
+                    'scientific_qualification': 'not_assessed',
+                    'call_ids': [row['call_id'] for row in calls],
+                    'cost_microusd': sum(int(row['cost_microusd'] or 0) + int(row['held_microusd'] or 0) for row in calls)}
+
+    def _perform_comparison(self, decision, job):
+        from ..research import candidate_comparison
+
+        existing = self._existing_comparison(decision)
+        if existing is not None:
+            return {"status": "done", "comparison_status": "reused",
+                    "comparison_id": existing["comparison_id"], "receipt": existing["receipt"], "reused": True}
+        client = self.dispatcher.portfolio_reviewer
+        descriptor = self.dispatcher.portfolio_reviewer_descriptor
+        if client is None or descriptor is None:
+            raise FrameworkError("idea_portfolio_reviewer_required", "Configure the independent Idea comparison reviewer")
+        packet = self._comparison_packet_for_job(decision, job)
+        model_packet = {key: value for key, value in packet.items() if key != "candidate_mapping"}
+        from ..execution.correction import complete_validated
+        self._credential_available(client, decision=decision)
+        output = complete_validated(
+            client, candidate_comparison.SYSTEM,
+            json.dumps(model_packet, ensure_ascii=False, sort_keys=True),
+            job_id=job, kind="research_candidate_comparator",
+            validator=lambda raw: candidate_comparison.validate_output(packet, raw),
+        )
+        calls = candidate_comparison.recorded_calls(self.db.conn, job)
+        call_ids = tuple(item["call_id"] for item in calls)
+        cost = sum(int(item["cost_microusd"] or 0) + int(item["held_microusd"] or 0)
+                   for item in calls)
+        record = candidate_comparison.create_or_reuse(
+            self.db.conn, research=self.research, packet=packet, output=output, reviewer=descriptor,
+            job_id=job, call_ids=call_ids, cost_microusd=cost,
+        )
+        return {"status": "done", "comparison_status": "complete", "comparison_id": record["comparison_id"],
+                "result": record["result"], "receipt": record["receipt"], "reused": False}
+
     def _review_cost(self, bundle, reviewers, job):
         from ..p1a.client import LiveModelClient
         from ..research.reviews import _frozen_system
@@ -1523,7 +1646,7 @@ class ResearchActions:
             raise FrameworkError("candidate_ineligible", "Scientific qualification is required before selection")
         portfolio = None
         mandate = self.science.mandate() or {}
-        if mandate.get("idea_portfolio"):
+        if mandate.get("idea_portfolio", {}).get("protocol") == "idea-portfolio/v1":
             from ..research.idea_portfolio import require_current
 
             portfolio_id = (decision.get("parameters") or {}).get("portfolio_id")
@@ -1581,7 +1704,11 @@ class ResearchActions:
         from .conclusions import proposed_report
         report = {**proposed_report(decision), "idempotency_key": job + ":conclusion"}
         from .plan_completion import enabled, begin
-        if enabled(self.db.conn) and report['status'] == 'inconclusive':
+        from ..research.candidate_comparison import project_status
+        comparison = project_status(self.db.conn, self.research, self.science.mandate(),
+                                    self.research.snapshot()['artifacts'])
+        comparison_exhausted = bool(comparison and comparison['exhausted'] and not comparison['selected_candidate_valid'])
+        if enabled(self.db.conn) and report['status'] == 'inconclusive' and not comparison_exhausted:
             windows = [w for w in self.science.progress()['strategy_windows'] if w['closed']]
             if not windows:
                 raise FrameworkError('plan_completion_basis_invalid', 'Use revision, evidence, backtracking or user input before scientific closing')

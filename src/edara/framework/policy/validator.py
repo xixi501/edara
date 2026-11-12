@@ -10,7 +10,7 @@ HIGH_RISK = {"scout", "intake", "admit", "p2", "supplement"}
 
 
 def requires_audit(decision: PolicyDecision) -> bool:
-    if decision.action == "review_portfolio":
+    if decision.action in {"review_portfolio", "compare_candidates"}:
         return False
     if decision.action == "conclude" and decision.parameters.get("status") == "preparation_ready":
         return False
@@ -176,7 +176,7 @@ def validate_research(decision, observation, *, remaining_microusd):
             atom_bound = bool(checked) and all(checked)
             if not atom_bound:
                 errors.append('atom evidence must bind the supplied exact atom and frozen limits')
-        if not decision.problem_ids and not reopening and not atom_bound and decision.action != "review_portfolio":
+        if not decision.problem_ids and not reopening and not atom_bound and decision.action not in {"review_portfolio", "compare_candidates"}:
             errors.append("research investment must identify its questions or problems")
         if not decision.strategy.get("kind") or not decision.strategy.get("mechanism"):
             errors.append("strategy needs a kind and a substantive mechanism")

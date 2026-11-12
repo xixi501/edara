@@ -356,6 +356,7 @@ SPECS = {
     "author_artifact": ActionSpec(AuthorTask, (PROBLEMS, EVIDENCE, MOTIVATION), ("version",), "artifact", True),
     "review_version": ActionSpec(ReviewTask, (PROBLEMS,), ("version",), "review", required_target=True),
     "review_portfolio": ActionSpec(PortfolioReviewTask, (PORTFOLIO_CANDIDATES,), output_kind="review"),
+    "compare_candidates": ActionSpec(PortfolioReviewTask, (PORTFOLIO_CANDIDATES,), output_kind="review"),
     "select_candidate": ActionSpec(SelectionTask, COMPARISON, ("version",), required_target=True),
     "focus_candidate": ActionSpec(ReadTask, (PROBLEMS,), ("version",), required_target=True),
     "conclude": ActionSpec(ConclusionTask, CONCLUSION_REFS, ("version",), "conclusion"),
@@ -395,7 +396,7 @@ def task_type(action, operation="", kind=None, target=None, *, input_contract=No
         return AtomEvidenceBatchTask
     if action == 'focus_candidate' and operation in {'activate_path', 'backtrack'}:
         return ResearchBacktrackTask if operation == 'backtrack' else ResearchRouteTask
-    if action == "review_portfolio":
+    if action in {"review_portfolio", "compare_candidates"}:
         return PortfolioReviewTask
     if action == "conclude" and operation in {"plan_reviewed", "plan_delivered", "preparation_ready"} and disposition_contract is None:
         return PlanConclusionTask
@@ -418,7 +419,7 @@ def task_type(action, operation="", kind=None, target=None, *, input_contract=No
 
 
 def reference_fields(action, operation="", *, input_contract=None, disposition_contract=None, artifact_kind=None):
-    if action == "review_portfolio":
+    if action in {"review_portfolio", "compare_candidates"}:
         return (PORTFOLIO_CANDIDATES,)
     if action == 'seek_evidence' and operation == 'atom_evidence_batch':
         return (ReferenceField('members.*.target_ref', ('evidence',),
@@ -615,13 +616,15 @@ def plan_rq_ids(proposal):
 
 def _independent_science_available(view):
     """Conservative pure check used only to suppress a premature user request."""
-    portfolio = view.get('idea_portfolio') or {}
-    if portfolio.get('review_ready') or portfolio.get('selection_ready'):
+    raw_portfolio = view.get('idea_portfolio') or {}
+    comparison = raw_portfolio if raw_portfolio.get('protocol') == 'candidate-comparison/v2' else {}
+    portfolio = raw_portfolio if raw_portfolio.get('protocol') == 'idea-portfolio/v1' else {}
+    if (portfolio.get('review_ready') or portfolio.get('selection_ready') or comparison and not comparison.get('exhausted')):
         return True
     if any(item.get('review_binding') for item in view.get('pending_author_reviews', [])):
         return True
     mandate = view.get('mandate') or {}
-    if mandate.get('idea_portfolio'):
+    if mandate.get('idea_portfolio') and not comparison:
         return False
     versions = view.get('research', {}).get('artifacts', [])
     selected = (view.get('research', {}).get('current_selection') or {}).get('version_id')
@@ -637,9 +640,13 @@ def binding_errors(action, kind, operation, target, parents, view):
     """Pure preconditions shared by Offer generation and final validation."""
     from .offers import reference_catalog
     research = view.get('research', {})
-    portfolio = view.get('idea_portfolio') or {}
+    raw_portfolio = view.get('idea_portfolio') or {}
+    comparison = raw_portfolio if raw_portfolio.get('protocol') == 'candidate-comparison/v2' else {}
+    portfolio = raw_portfolio if raw_portfolio.get('protocol') == 'idea-portfolio/v1' else {}
     versions = {v['version_id']: v for v in research.get('artifacts', [])}
     selected = (research.get('current_selection') or {}).get('version_id')
+    if comparison and not comparison.get('selected_candidate_valid'):
+        selected = None
     if target and target not in versions:
         return ['target_not_current']
     from .search_obligations import core_phase_errors
@@ -733,7 +740,7 @@ def binding_errors(action, kind, operation, target, parents, view):
         if (version and view.get('qualified_reopen_protocol') == RESEARCH_PROTOCOL
                 and version.get('eligibility', {}).get('qualification') == 'eligible' and operation != 'reopen'):
             errors.append('qualified_plan_requires_new_basis' if version['kind'] == 'experiment_plan' else 'qualified_research_requires_new_basis')
-        if kind == 'idea' and not target and advancing(view) and not portfolio:
+        if kind == 'idea' and not target and advancing(view) and not portfolio and not comparison:
             errors.append('qualified_route_progress_available')
         if kind not in DESIGN and not (plan_scope and kind == 'experiment_plan'):
             errors.append('artifact_kind_outside_design_protocol')
@@ -754,6 +761,10 @@ def binding_errors(action, kind, operation, target, parents, view):
                     any(not item.get('review_completed') for item in portfolio.get('candidates', []))
                     or bool(portfolio.get('repairs_remaining'))):
                 errors.append('idea_portfolio_active_direction_pending')
+            if comparison and len(comparison.get('candidates', [])) >= comparison.get('config', {}).get('max_candidates', 3):
+                errors.append('candidate_comparison_capacity')
+            if comparison and len(comparison.get('candidates', [])) >= comparison.get('config', {}).get('initial_candidates', 2) and not comparison.get('may_create_third_candidate'):
+                errors.append('candidate_comparison_expansion_not_supported')
         if kind == 'idea' and target and portfolio:
             current = next((item for item in portfolio.get('candidates', [])
                             if item.get('version_id') == target), None)
@@ -774,6 +785,19 @@ def binding_errors(action, kind, operation, target, parents, view):
                 errors.append('idea_portfolio_repair_limit')
             if recovery and current and int(current.get('source_revisions') or 0) >= 1:
                 errors.append('idea_portfolio_source_revision_limit')
+        if kind == 'idea' and target and comparison:
+            current = next((item for item in comparison.get('candidates', []) if item.get('version_id') == target), None)
+            selected_reopen = bool(operation == 'reopen' and target == selected
+                                   and any(c.get('target_version') == target for c in view.get('plan_reopen_candidates', [])))
+            if current and current.get('qualification') == 'eligible' and not selected_reopen:
+                errors.append('candidate_already_eligible')
+            recovery = source_revision(view, target)
+            if current and current.get('repairs_used', 0) >= comparison.get('config', {}).get('repair_limit_per_lineage', 2) and not recovery:
+                errors.append('candidate_repair_limit')
+            if recovery and current and current.get('source_revisions', 0) >= 1:
+                errors.append('candidate_source_revision_limit')
+            if not recovery and not selected_reopen and (target != comparison.get('first_unresolved_version_id') or not comparison.get('comparison_performed')):
+                errors.append('candidate_comparison_order_required')
         if version and any(p.get('version_id') == target for p in view.get('technical_pending', [])):
             errors.append('recover_original_review')
         parent_kind = {'method': 'idea', 'proposal': 'method', 'experiment_plan': 'proposal'}.get(kind)
@@ -788,6 +812,14 @@ def binding_errors(action, kind, operation, target, parents, view):
                     errors.append('idea_portfolio_selection_required')
                 elif len(ps) != 1 or ps[0]['version_id'] != portfolio.get('winner_version_id') or ps[0]['version_id'] != selected:
                     errors.append('idea_portfolio_winner_required')
+            if kind == 'method' and comparison and (not selected or len(ps) != 1 or ps[0]['version_id'] != selected
+                    or selected != comparison.get('selectable_version_id')):
+                errors.append('candidate_comparison_selection_required')
+    if comparison and not selected and action == 'focus_candidate':
+        if target != comparison.get('first_unresolved_version_id') or not comparison.get('comparison_performed') or operation == 'backtrack':
+            errors.append('candidate_comparison_order_required')
+    if comparison and not selected and action == 'conclude' and not comparison.get('exhausted'):
+        errors.append('candidate_comparison_work_remaining')
     if action == 'select_candidate' and operation != 'withdraw':
         if not version or version['kind'] != 'idea' or version.get('eligibility', {}).get('qualification') != 'eligible':
             errors.append('candidate_ineligible')
@@ -796,6 +828,11 @@ def binding_errors(action, kind, operation, target, parents, view):
                 errors.append('idea_portfolio_review_required')
             elif target != portfolio.get('winner_version_id'):
                 errors.append('idea_portfolio_frontier_mismatch')
+        if comparison:
+            if target in comparison.get('duplicate_version_ids', []):
+                errors.append('candidate_confirmed_duplicate')
+            elif target != comparison.get('selectable_version_id'):
+                errors.append('candidate_comparison_order_required')
     if action == 'review_portfolio':
         if not portfolio:
             errors.append('idea_portfolio_not_enabled')
@@ -814,6 +851,22 @@ def binding_errors(action, kind, operation, target, parents, view):
             item.get('version_id') for item in portfolio.get('candidates', [])})
         if not parents or set(parents) != candidate_ids:
             errors.append('idea_portfolio_candidate_set_mismatch')
+    if action == 'compare_candidates':
+        candidate_ids = set(comparison.get('candidate_version_ids', []))
+        if not comparison:
+            errors.append('candidate_comparison_not_enabled')
+        elif not comparison.get('comparison_ready'):
+            errors.append('candidate_comparison_not_ready')
+        if len(parents) not in {2, 3} or set(parents) != candidate_ids:
+            errors.append('candidate_comparison_candidate_set_mismatch')
+    if action == 'review_version' and (version or {}).get('kind') == 'idea' and comparison:
+        target_row = next((item for item in comparison.get('candidates', []) if item.get('version_id') == target), None)
+        if not comparison.get('comparison_performed'):
+            errors.append('candidate_comparison_required')
+        elif target_row and target in comparison.get('duplicate_version_ids', []):
+            errors.append('candidate_confirmed_duplicate')
+        elif target != comparison.get('first_unresolved_version_id'):
+            errors.append('candidate_comparison_order_required')
     if action == 'review_version' and version and version.get('eligibility', {}).get('qualification') == 'stale':
         errors.append('stale_dependencies')
     if action == 'conclude' and operation == 'design_ready':

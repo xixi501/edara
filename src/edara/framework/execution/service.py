@@ -412,6 +412,8 @@ class RuntimeService:
                     if authority:
                         bindings.setdefault('draft_parent_bindings', {})[identity] = research.get_version(identity)['content_hash']
                         continue
+                    if decision.get("action") == "compare_candidates":
+                        continue  # Comparison binds current Idea content, never prior scientific qualification.
                     if qualification["qualification"] != "eligible" and not portfolio_review:
                         raise RuntimeControlError("runtime_inputs_changed", "An exact parent is no longer qualified: " + identity)
                     reviews.setdefault(identity, {key: qualification[key] for key in

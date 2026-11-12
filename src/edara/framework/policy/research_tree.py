@@ -183,6 +183,12 @@ def _portfolio_unselected(conn):
     from ..research import idea_portfolio
     if not idea_portfolio.active(conn):
         return False
+    from .science import PolicyScienceService
+    if (PolicyScienceService(conn).mandate() or {}).get('idea_portfolio', {}).get('protocol') == 'candidate-comparison/v2':
+        from ..research.candidate_comparison import project_status
+        service = ResearchService(conn)
+        status = project_status(conn, service, PolicyScienceService(conn).mandate(), service.snapshot()['artifacts'])
+        return not status['selected_candidate_valid']
     return idea_portfolio.selected_receipt(conn, ResearchService(conn)) is None
 
 
@@ -190,7 +196,9 @@ def _root_switch_available(conn, branch):
     """Only a root Idea that still needs its own review may take the focus."""
     from ..research import idea_portfolio
     from .science import PolicyScienceService
-    config = idea_portfolio.config_from_mandate(PolicyScienceService(conn).mandate())
+    mandate = PolicyScienceService(conn).mandate()
+    from ..research.candidate_comparison import config_from_mandate
+    config = config_from_mandate(mandate) or idea_portfolio.config_from_mandate(mandate)
     if not config or branch['kind'] != 'idea' or branch['parent_id'] is not None:
         return False
     service = ResearchService(conn)
@@ -820,7 +828,7 @@ def action_errors(state, decision):
         return ['parent_ineligible'] if any(q != 'eligible' for q in branch.get('parent_qualifications', {}).values()) else []
     if action in {'inspect', 'request_user_input', 'seek_evidence', 'admit_evidence', 'assess_evidence', 'organize_evidence'}:
         return []
-    if action == 'review_portfolio':
+    if action in {'review_portfolio', 'compare_candidates'}:
         current = {
             version_id
             for branch in state.get('branches', [])

@@ -42,7 +42,7 @@ class Stub:
         return value
 
 
-def _boot(tmp_path, *, plans, audits, **kwargs):
+def _boot(tmp_path, *, plans, audits, user_request=None, **kwargs):
     planner = Stub(plans)
     auditor = Stub(audits)
     def bind(client):
@@ -50,7 +50,7 @@ def _boot(tmp_path, *, plans, audits, **kwargs):
             client.db = db
             return client
         return factory
-    result = bootstrap(tmp_path, PLAN["topic"], mode="fake",
+    result = bootstrap(tmp_path, user_request or PLAN["topic"], mode="fake",
                        planner_factory=bind(planner),
                        audit_factory=bind(auditor),
                        startup_contract_version=STARTUP_CONTRACT, **kwargs)
@@ -58,11 +58,12 @@ def _boot(tmp_path, *, plans, audits, **kwargs):
 
 
 def test_v2_bootstrap_separates_problem_scope_questions_and_validation(tmp_path):
-    result, planner, auditor = _boot(tmp_path, plans=[PLAN], audits=[AUDIT])
+    limited = {**PLAN, "problem_scope": "Design a future empirical study; do not execute it in this current round."}
+    result, planner, auditor = _boot(tmp_path, plans=[limited], audits=[AUDIT])
     assert result["status"] == "bootstrapped"
     payload = result["contract"]["payload"]
     assert payload["startup_contract_version"] == STARTUP_CONTRACT
-    assert payload["problem_scope"].startswith("Public 3D CT/MRI")
+    assert payload["problem_scope"].startswith("Design a future empirical study")
     assert payload["required_rq_ids_by_stage"]["idea"] == ["rq-1"]
     assert payload["required_rq_ids_by_stage"]["method"] == ["rq-1", "rq-2"]
     assert payload["required_validation_ids_by_stage"]["idea"] == []
@@ -132,9 +133,47 @@ def test_v2_planner_prompt_and_fallback_use_problem_and_validation_fields():
     assert not hasattr(fallback, "scope_question_indices")
 
 
+def test_v2_prompts_separate_current_execution_from_future_research_design():
+    from edara.framework.policy.bootstrap import STARTUP_AUDIT_SYSTEM_V2
+    from edara.framework.topic.planner import SYSTEM_V2
+
+    assert "does not prohibit designing a future empirical experiment" in SYSTEM_V2
+    assert "not a literature-only scope constraint" in STARTUP_AUDIT_SYSTEM_V2
+    for prompt in (SYSTEM_V2, STARTUP_AUDIT_SYSTEM_V2):
+        assert "literature-only" in prompt
+        assert "explicitly" in prompt
+
+
 def test_case_config_accepts_startup_contract_v2(case):
     from edara.framework.bench.ideabench_run import case_config
 
     config = case_config(case, {"startup_contract_version": STARTUP_CONTRACT}, mode="fake")
     assert config["startup_contract_version"] == STARTUP_CONTRACT
     assert config["scope_guidance_version"] is None
+
+
+def test_explicit_literature_only_method_boundary_survives_fixed_planner_and_auditor(tmp_path):
+    scope = "Research method is limited to literature synthesis; do not propose empirical experiments."
+    plan = {**PLAN, "problem_scope": scope, "problem_questions": ["Which evidence-supported contradictions remain unresolved in the literature?"],
+            "validation_requirements": ["Trace each synthesis claim to the supplied sources and disclose their limits."]}
+    result, planner, auditor = _boot(tmp_path, user_request=scope, plans=[plan], audits=[AUDIT])
+    assert result['status'] == 'bootstrapped'
+    assert result['contract']['payload']['problem_scope'] == scope
+    assert result['contract']['payload']['validation_requirements'][0]['text'] == plan['validation_requirements'][0]
+    assert len(planner.calls) == len(auditor.calls) == 1
+
+
+def test_v2_comparison_is_explicitly_frozen_by_bootstrap_and_runtime(tmp_path):
+    from edara.framework.policy.runtime import freeze_runtime_config
+    from edara.framework.policy.science import PolicyScienceService
+    config = {'protocol': 'candidate-comparison/v2'}
+    result, _, _ = _boot(tmp_path, plans=[PLAN], audits=[AUDIT], idea_portfolio=config)
+    with sqlite3.connect(Path(result['workspace']) / 'research.db') as conn:
+        conn.row_factory = sqlite3.Row
+        mandate = PolicyScienceService(conn).mandate()
+        assert mandate['idea_portfolio']['protocol'] == config['protocol']
+        assert mandate['candidate_target'] == 2 and mandate['candidate_max'] == 3
+        assert 'compare_candidates' in mandate['allowed_actions']
+    frozen = freeze_runtime_config({'mode': 'fake', 'idea_portfolio': config})
+    assert frozen['idea_portfolio'] == config
+    assert 'idea_portfolio' not in freeze_runtime_config({'mode': 'fake'})

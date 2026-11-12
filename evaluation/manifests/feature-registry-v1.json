@@ -41921,6 +41921,142 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X160",
+      "title": "Comparison before independent Idea Review with bounded sequential candidates",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Mandatory three-operator exploration, review and unified portfolio receipt blocked the native research chain; r18 additionally exposed a missing real live output contract.",
+      "expected_behavior": "Explicit candidate-comparison/v2 generates two immutable Ideas, compares evidence before independent Review, permits a third only after both initial Ideas are evidence-supported duplicates, then tries bounded scientific repair and the next candidate. The first independently eligible candidate advances through the existing selected research tree to an independently reviewed Plan. Unknown novelty is reported separately from qualification and engineering failure.",
+      "non_goals": [
+        "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Candidate author",
+        "Evidence-bound comparator",
+        "Independent Idea Review",
+        "Policy selection and native research tree"
+      ],
+      "dependencies": {
+        "feature_ids": [],
+        "components": [
+          "Existing Idea versions, evidence projection, independent Review, Policy Dispatcher, research tree, R2 recovery and ledger"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/trusted-idea-frontier-20261110",
+        "commit": "c9d4dc571c2a18ae64523f15f84df96b13c3873b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "d5600cb05cca5eee5fcd8b1790cadca8342a6011a55fa5e98ed24651be1ff164",
+        "inputs": [
+          {
+            "path": "src/edara/framework/research/idea_portfolio.py",
+            "sha256": "86c38deea444ea2ea3daf19e16d2382431caffafe3bd7929211c83b9a25f1bc0"
+          },
+          {
+            "path": "src/edara/framework/policy/actions.py",
+            "sha256": "02a306d8ec4218803798ecfe7c4c39bd1914fc1718875638cbe91e79eb170e82"
+          },
+          {
+            "path": "src/edara/framework/policy/action_contract.py",
+            "sha256": "b607f687e77b55a90868d7bf6ee9f5d3659af22eb9cfd96b5f57de3f4f0ac914"
+          },
+          {
+            "path": "src/edara/framework/policy/offers.py",
+            "sha256": "426dde10165960ebdb77246e48036cca6c0d4670c5ee04900a54354bf0d89c8b"
+          },
+          {
+            "path": "src/edara/framework/execution/output_catalog.py",
+            "sha256": "27534e9aec3f97e0d69f66afd8b38dcf385e5767864af309642cb9d8bca3f8df"
+          }
+        ],
+        "observation": "Clean c9d4dc571c at task start; r18 remains sealed read-only. Historical v1 mandatory all-candidate review and its missing live contract motivated the explicit new protocol."
+      },
+      "implementation": {
+        "boundary": "Explicit new v2 executions only; old receipts, failures, responses and fees remain immutable.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/execution/correction.py",
+          "src/edara/framework/execution/output_catalog.py",
+          "src/edara/framework/execution/output_contract.py",
+          "src/edara/framework/execution/service.py",
+          "src/edara/framework/policy/action_contract.py",
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/policy/author_review.py",
+          "src/edara/framework/policy/bootstrap.py",
+          "src/edara/framework/policy/delivery.py",
+          "src/edara/framework/policy/loop.py",
+          "src/edara/framework/policy/models.py",
+          "src/edara/framework/policy/offers.py",
+          "src/edara/framework/policy/problem_scope.py",
+          "src/edara/framework/policy/program_schedule.py",
+          "src/edara/framework/policy/research_tree.py",
+          "src/edara/framework/policy/runtime.py",
+          "src/edara/framework/policy/science.py",
+          "src/edara/framework/policy/science_models.py",
+          "src/edara/framework/policy/validator.py",
+          "src/edara/framework/research/candidate_comparison.py",
+          "src/edara/framework/research/idea_portfolio.py",
+          "src/edara/framework/topic/planner.py",
+          "tests/framework/test_candidate_comparison.py",
+          "tests/framework/test_candidate_comparison_live_contract.py",
+          "tests/framework/test_candidate_comparison_workflow.py",
+          "tests/framework/test_output_roles.py",
+          "tests/framework/test_startup_contract_v2.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_candidate_comparison.py::test_only_supported_all_duplicate_pair_enables_third_candidate",
+          "tests/framework/test_candidate_comparison.py::test_comparison_receipt_preserves_priority_and_stales_on_idea_revision",
+          "tests/framework/test_candidate_comparison.py::test_selected_idea_revision_requires_fresh_comparison_review_and_selection",
+          "tests/framework/test_candidate_comparison.py::test_format_correction_cannot_change_scientific_judgments_or_priority",
+          "tests/framework/test_candidate_comparison_live_contract.py::test_real_live_comparison_contract_and_bounded_new_correction_attempt",
+          "tests/framework/test_candidate_comparison_live_contract.py::test_transport_unknown_keeps_original_operation_without_correction_or_resend",
+          "tests/framework/test_candidate_comparison_live_contract.py::test_live_comparator_requires_a_different_author_model_family",
+          "tests/framework/test_candidate_comparison_workflow.py::test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewed_plan",
+          "tests/framework/test_startup_contract_v2.py::test_explicit_literature_only_method_boundary_survives_fixed_planner_and_auditor",
+          "tests/framework/test_startup_contract_v2.py::test_v2_bootstrap_separates_problem_scope_questions_and_validation",
+          "tests/framework/test_output_roles.py::test_idea_portfolio_reviewer_contract_binds_exact_candidate_aliases_and_pairs",
+          "tests/framework/test_idea_portfolio.py::test_portfolio_with_priority_dfs_research_tree_end_to_end",
+          "tests/framework/test_candidate_comparison.py::test_comparison_unavailability_keeps_unknown_billing_and_budget_controls"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical r1-r18 remain sealed; acceptance uses fixed offline fixtures."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_comparison_boundaries",
+            "evidence_field": "checks.offline_comparison_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_plan_closed_loop",
+            "evidence_field": "checks.independent_plan_closed_loop",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

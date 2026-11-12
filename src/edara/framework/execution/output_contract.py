@@ -163,7 +163,7 @@ class CorrectionPolicy(Contract):
     """New, explicit authority for an uncommitted task; never inherited by children."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     version: Literal["output-correction/v1", "output-correction/v2", "output-correction/v3", "output-correction/v4"] = "output-correction/v1"
-    mode: Literal["policy_task", "author_draft", "source_draft", "preparation_task", "item_completion", "review_completion"]
+    mode: Literal["policy_task", "author_draft", "source_draft", "preparation_task", "candidate_comparison", "item_completion", "review_completion"]
     max_attempts: Literal[1, 2] = 2
 
     @model_validator(mode="after")
@@ -199,6 +199,7 @@ class OutputContract(Contract):
                         "author_draft" if self.role in AUTHOR_DRAFT_ROLES else
                         "source_draft" if self.role in SOURCE_DRAFT_ROLES else
                         "preparation_task" if self.role == "preparation_step" else
+                        "candidate_comparison" if self.role == "research_candidate_comparator" else
                         "item_completion" if self.role == "topic_paper_selection" else
                         "review_completion" if self.role == "topic_core_review" else None)
             if self.version != "structured-output/v2" or self.correction_policy.mode != expected:

@@ -15,7 +15,7 @@ from ..execution.store import canonical, digest, has_table, now, row, rows, tran
 from ..research.service import ResearchService
 from ..research.store import require_research_job
 from . import research_rounds
-from .science_models import MandatePolicy, ResearchConclusion, UserResearchRequest, EXPERIMENT_ACTIONS, EXPERIMENT_KINDS
+from .science_models import MandatePolicy, ResearchConclusion, UserResearchRequest, DESIGN_ACTIONS, EXPERIMENT_ACTIONS, EXPERIMENT_KINDS
 
 
 TABLES = {
@@ -160,6 +160,8 @@ class PolicyScienceService:
     def ensure_mandate(self, contract_version, *, require_supplementary_search=None, evidence_search_policy=None,
                        idea_portfolio=None):
         self._require()
+        if hasattr(idea_portfolio, 'model_dump'):
+            idea_portfolio = idea_portfolio.model_dump(mode='json')
         with transaction(self.conn):
             existing = self.mandate()
             if (self.research.current_contract() or {}).get("version_id") != contract_version:
@@ -178,9 +180,12 @@ class PolicyScienceService:
                         "contract_change": {"previous_contract_version": existing["topic_contract_version"],
                                             "authorized_current_contract_version": contract_version}}, existing["mandate_version"])
                 return existing
+            is_comparison = isinstance(idea_portfolio, dict) and idea_portfolio.get('protocol') == 'candidate-comparison/v2'
             policy = MandatePolicy(
-                candidate_target=3 if idea_portfolio else 2,
+                candidate_target=2 if is_comparison else 3 if idea_portfolio else 2,
                 candidate_max=3,
+                allowed_actions=tuple(action for action in DESIGN_ACTIONS if action != 'review_portfolio') + ('compare_candidates',)
+                    if is_comparison else DESIGN_ACTIONS,
                 require_supplementary_search=bool(require_supplementary_search),
                 evidence_search_policy=evidence_search_policy,
                 idea_portfolio=idea_portfolio,
@@ -247,13 +252,14 @@ class PolicyScienceService:
                 and 'idea' in policy.get('allowed_artifact_kinds', ()))
             if keep_portfolio:
                 policy['idea_portfolio'] = requested_portfolio
-                policy['candidate_target'] = 3
+                is_comparison = (requested_portfolio or {}).get('protocol') == 'candidate-comparison/v2'
+                policy['candidate_target'] = 2 if is_comparison else 3
                 policy['candidate_max'] = 3
-                if 'review_portfolio' not in policy['allowed_actions']:
-                    policy['allowed_actions'] = [*policy['allowed_actions'], 'review_portfolio']
+                action = 'compare_candidates' if is_comparison else 'review_portfolio'
+                policy['allowed_actions'] = [item for item in policy['allowed_actions'] if item not in {'review_portfolio', 'compare_candidates'}] + [action]
             else:
                 policy.pop('idea_portfolio', None)
-                policy['allowed_actions'] = [item for item in policy['allowed_actions'] if item != 'review_portfolio']
+                policy['allowed_actions'] = [item for item in policy['allowed_actions'] if item not in {'review_portfolio', 'compare_candidates'}]
             policy.pop('plan_proposal_version_id', None)
             policy.pop('preparation_plan_version_id', None)
             with transaction(self.conn):
@@ -741,7 +747,7 @@ class PolicyScienceService:
                 mapped = self.family_for(head['version_id']) if head and research_rounds.belongs(self.conn, head) else None
                 family = mapped or family
             parent_families = {self.family_for(v) for v in decision.get("parent_versions") or []} - {None}
-            if action == "review_portfolio":
+            if action in {"review_portfolio", "compare_candidates"}:
                 # A portfolio intentionally spans the independently reviewed
                 # Idea families. It is an evaluation over those routes, not a
                 # new scientific family or a merge of their ancestry.
@@ -1738,7 +1744,10 @@ historical step counts as authority to continue or a reason to block.
                         for report in self._values("policy_science_conclusions")], "focus": self.focus(),
                     "legacy_unbound": self.mandate() is None}
             if current_mandate and current_mandate.get("idea_portfolio"):
-                from ..research.idea_portfolio import project_status
+                if current_mandate["idea_portfolio"].get("protocol") == "candidate-comparison/v2":
+                    from ..research.candidate_comparison import project_status
+                else:
+                    from ..research.idea_portfolio import project_status
 
                 value["idea_portfolio"] = project_status(
                     self.conn, self.research, current_mandate, current

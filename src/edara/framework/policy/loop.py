@@ -568,6 +568,16 @@ reservation. These checks cannot authorize unknown retries or new spending.
                     "reused": True,
                 }
             return None
+        if decision.action == "compare_candidates":
+            from ..research.candidate_comparison import latest_for_candidates
+
+            candidates = list(decision.parameters.get("candidate_version_ids", []))
+            saved = latest_for_candidates(self.db.conn, candidates)
+            if saved and saved["receipt"].get("job_id") == child["job_id"]:
+                return {"status": "done", "comparison_status": "complete",
+                        "comparison_id": saved["comparison_id"], "result": saved["result"],
+                        "receipt": saved["receipt"], "reused": True}
+            return None
         if decision.action=='author_artifact' and decision.artifact_kind=='experiment_plan':
             from ..experiments import store as experiment_store
             saved=[r for r in experiment_store.values(self.db.conn,'design_resolutions') if r['job_id']==child['job_id'] and r.get('result')]

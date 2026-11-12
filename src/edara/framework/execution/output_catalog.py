@@ -465,6 +465,46 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
         if not isinstance(schema, dict) or not schema.get("properties"):
             raise FrameworkError("output_contract_missing", "Audit packet has no declared output schema")
         metadata = {"protocol": packet["protocol"]}
+    elif kind == "research_candidate_comparator":
+        from ..research.candidate_comparison import output_schema
+        schema = output_schema(packet)
+        metadata["protocol"] = "candidate-comparison-result/v2"
+    elif kind == "research_idea_portfolio_reviewer":
+        # This role is a real live consumer in PolicyActionDispatcher. Keep its
+        # wire contract closed and bind every identity to the exact frozen
+        # packet before LiveModelClient prepares (and prices) a request.
+        from ..research.idea_portfolio import PortfolioReviewOutput
+
+        candidates = packet.get("candidates")
+        if (not isinstance(candidates, list) or not candidates
+                or any(not isinstance(item, dict) or not isinstance(item.get("candidate_ref"), str)
+                       or not item["candidate_ref"] for item in candidates)):
+            raise FrameworkError(
+                "output_contract_input_invalid",
+                "Idea portfolio review requires candidate aliases from its frozen packet",
+            )
+        aliases = [item["candidate_ref"] for item in candidates]
+        if len(aliases) != len(set(aliases)) or any(len(alias) != 1 or not alias.isupper() for alias in aliases):
+            raise FrameworkError("output_contract_input_invalid", "Idea portfolio candidate aliases must be unique capitals")
+        schema = PortfolioReviewOutput.model_json_schema()
+        schema['required'] = list(dict.fromkeys([*schema.get('required', []), 'pairings']))
+        assessment = schema["$defs"]["CandidateAssessment"]
+        assessment["properties"]["candidate_ref"] = {"enum": aliases}
+        pairing = schema["$defs"]["CandidateRelation"]
+        pairing["properties"]["left_ref"] = {"enum": aliases}
+        pairing["properties"]["right_ref"] = {"enum": aliases}
+        schema["properties"]["candidates"].update(minItems=len(aliases), maxItems=len(aliases), allOf=[
+            {"contains": {"additionalProperties": True, "properties": {"candidate_ref": {"const": alias}},
+                          "required": ["candidate_ref"]}} for alias in aliases])
+        expected_pairs = len(aliases) * (len(aliases) - 1) // 2
+        schema["properties"]["pairings"].update(minItems=expected_pairs, maxItems=expected_pairs, allOf=[
+            {"contains": {"additionalProperties": True,
+                          "properties": {"left_ref": {"const": left}, "right_ref": {"const": right}},
+                          "required": ["left_ref", "right_ref"]}}
+            for index, left in enumerate(sorted(aliases)) for right in sorted(aliases)[index + 1:]])
+        if not expected_pairs:
+            schema['properties']['pairings'].pop('allOf')
+        metadata["protocol"] = packet.get("protocol", "idea-portfolio-review/v1")
     elif kind in {"research_reviewer", "research_arbiter"}:
         schema = _review(packet, kind == "research_arbiter")
     elif kind in {"topic_alignment", "experiment_alignment", "claim_alignment"}:
@@ -494,6 +534,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
     metadata.update({key: packet[key] for key in ("packet_id", "stage", "role", "paper_id", "section_id", "section_title")
                      if key in packet})
     correction = ({"mode": "policy_task"} if kind == "policy_selection" else
+                  {"mode": "candidate_comparison"} if kind == "research_candidate_comparator" else
                   {"mode": "author_draft"} if kind in AUTHOR_DRAFT_ROLES else
                   {"mode": "source_draft"} if kind in SOURCE_DRAFT_ROLES and (kind != "link" or packet.get("protocol") == SOURCE_RELATION_PROTOCOL) else
                   {"mode": "preparation_task"} if kind == 'preparation_step' and packet.get('protocol') == 'experiment-preparation/v1' else None)
@@ -505,7 +546,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
         if aliases:
             references = {"reference_aliases": aliases, "reference_fields": REVIEW_REFERENCE_FIELDS}
     plan_packet = kind == 'policy_author_experiment_plan' and packet.get('author_contract_version') in {'experiment-plan-design/v3','experiment-plan-design/v4'}
-    return OutputContract(role=kind, schema=schema, semantic_validator=kind + ("/v2" if kind == "research_reviewer" or kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else "/v1"), metadata_echoes=metadata,
+    return OutputContract(role=kind, schema=schema, semantic_validator=kind + ("/v2" if kind in {"research_reviewer", "research_candidate_comparator"} or kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else "/v1"), metadata_echoes=metadata,
                           wire_version="selection-catalog/v1" if kind == "policy_selection" and
                           packet.get("packet_version") in {"policy-selection-packet/v2", "policy-selection-packet/v3", "policy-selection-packet/v4", "policy-selection-packet/v5"} else 'packet-schema/v1' if plan_packet else "schema-only/v1", **references,
                           **({"list_note_aliases": CONCLUSION_NOTE_ALIASES} if kind == "policy_selection" else {}),

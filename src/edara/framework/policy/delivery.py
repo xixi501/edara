@@ -137,6 +137,32 @@ def _snapshot(conn, run, scope, *, pending=None, requested_policy_run_id=None):
                           'consult exact-version reviews and current eligibility. This export authorizes no action.'}
     if pending:
         result['requested_policy_run_id'] = requested_policy_run_id or pending['policy_run_id']
+    from .science import PolicyScienceService
+    from ..research import candidate_comparison as comparison
+    mandate = read('mandate', lambda: PolicyScienceService(conn).mandate())
+    if comparison.config_from_mandate(mandate):
+        status = read('candidate_comparison', lambda: comparison.project_status(conn, service, mandate,
+            [v for v in artifacts if v.get('is_head')]))
+        records = []
+        if has_table(conn, 'research_candidate_comparisons'):
+            artifact_ids = {v['version_id'] for v in artifacts}
+            for stored in rows(conn, 'SELECT comparison_id,receipt_json FROM research_candidate_comparisons ORDER BY rowid'):
+                receipt = json.loads(stored['receipt_json'])
+                if set(receipt['candidate_version_ids']) <= artifact_ids:
+                    records.append(read('comparison:'+stored['comparison_id'], lambda: {
+                        **comparison.get(conn, stored['comparison_id']),
+                        'verification': comparison.recompute(conn, stored['comparison_id'])}))
+        selected = read('selected_candidate', service.current_selection)
+        selected_id = (selected or {}).get('version_id')
+        novelty = 'unconfirmed'
+        if status and status['comparison'] and selected_id in status['candidate_version_ids']:
+            alias = chr(ord('A') + status['candidate_version_ids'].index(selected_id))
+            novelty = next(p['novelty_status'] for p in status['comparison']['priority'] if p['candidate_ref'] == alias)
+        result['candidate_comparison'] = {
+            'status': status, 'records': records, 'selected_idea_version_id': selected_id,
+            'selected_idea_novelty_status': novelty,
+            'boundary': 'Novelty is assessed only within cited supplied work. Unconfirmed novelty does not imply novelty or scientific failure; independent Plan qualification is reported separately.',
+        }
     result['snapshot_sha256'] = digest(result)
     return result
 
@@ -164,6 +190,8 @@ def render_html(value):
             str(len(value['artifacts'])) + '。未通过审核的内容仍是草稿。</p>'
             '<p>运行结束不等于科学通过；设计通过不等于实验已验证。以下内容来自已保存记录。</p>')
     body += '<p>完整 Plan：'+str(len(value.get('complete_plan_version_ids', [])))+'；完整交付与科学评审资格分别统计。</p>'
+    if 'candidate_comparison' in value:
+        body += '<h2>候选比较与新颖性边界</h2>' + show(value['candidate_comparison'])
     for title, data in (('当前研究目标与范围', value['topic_contract']),
                         ('运行状态', value['policy_run']), ('执行与恢复状态', value['execution']),
                         ('Topic 累计费用（microUSD）', value['topic_budget']),

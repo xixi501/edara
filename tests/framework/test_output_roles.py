@@ -55,6 +55,11 @@ def test_each_static_role_has_a_closed_real_schema(kind):
         packet = {"target_atom": {"evidence_id": "target"}, "candidates": [{"evidence_id": "candidate"}]}
     if kind == "atom_evidence_screen":
         packet = {"candidates": [{"hit_id": "candidate"}]}
+    if kind == "edge_critic_batch":
+        packet = {"protocol": "cross-relation-review-batch/v1", "items": {"edge-one": {
+            "packet_id": "fixture", "target_kind": "cross_relation", "topic": "Test",
+            "scope_statement": "Only supplied questions", "primary_questions": [], "supporting_questions": [],
+            "artifact": {"relation": {"edge_id": "edge-one"}, "evidence_target": {}}, "allowed_rq_ids": []}}}
     contract = contract_for_call(kind, json.dumps(packet))
     value = _sample(contract.output_schema)
     assert decode_output(value, contract)["payload"] == value
@@ -100,6 +105,68 @@ def test_arbiter_only_receives_disputed_items_and_existing_material_refs():
     raw["items"]["rq:one"]["evidence_refs"] = ["packet:/target/payload/missing"]
     with pytest.raises(OutputIssue):
         decode_output(raw, contract)
+
+
+def test_idea_portfolio_reviewer_contract_binds_exact_candidate_aliases_and_pairs():
+    packet = {"protocol": "idea-portfolio-review/v1", "candidates": [
+        {"candidate_ref": "A", "payload": {"mechanism": "M1"}, "evidence": [{"evidence_id": "ev-a"}]},
+        {"candidate_ref": "B", "payload": {"mechanism": "M2"}, "evidence": [{"evidence_id": "ev-b"}]},
+    ]}
+    contract = contract_for_call("research_idea_portfolio_reviewer", json.dumps(packet))
+    value = _sample(contract.output_schema)
+    for item, alias in zip(value['candidates'], ('A', 'B')):
+        item['candidate_ref'] = alias
+    value['pairings'][0].update(left_ref='A', right_ref='B')
+    assert decode_output(value, contract)["payload"] == value
+    assert contract.semantic_validator == "research_idea_portfolio_reviewer/v1"
+    assert contract.metadata_echoes["protocol"] == "idea-portfolio-review/v1"
+
+    invalid = deepcopy(value)
+    invalid["candidates"][0]["candidate_ref"] = "C"
+    with pytest.raises(OutputIssue):
+        decode_output(invalid, contract)
+    invalid = deepcopy(value)
+    invalid["pairings"] = []
+    with pytest.raises(OutputIssue):
+        decode_output(invalid, contract)
+    invalid = deepcopy(value)
+    invalid['candidates'][1]['candidate_ref'] = 'A'
+    with pytest.raises(OutputIssue):
+        decode_output(invalid, contract)
+
+
+def test_idea_portfolio_reviewer_contract_requires_frozen_candidate_input():
+    for packet in ({}, {"candidates": []}, {"candidates": [{"candidate_ref": "A"}, {"candidate_ref": "A"}]}):
+        with pytest.raises(FrameworkError, match="candidate"):
+            contract_for_call("research_idea_portfolio_reviewer", json.dumps(packet))
+
+
+def test_candidate_comparator_contract_binds_priority_and_related_work_references():
+    packet = {"protocol": "candidate-comparison/v2", "candidates": [
+        {"candidate_ref": "A", "payload": {"mechanism": "Shared mechanism"},
+         "evidence": [{"evidence_id": "ev-a", "paper_id": "paper-one"}]},
+        {"candidate_ref": "B", "payload": {"mechanism": "Shared mechanism"},
+         "evidence": [{"evidence_id": "ev-b", "paper_id": "paper-one"}]},
+    ]}
+    contract = contract_for_call("research_candidate_comparator", json.dumps(packet))
+    value = {
+        "protocol": "candidate-comparison-result/v2", "confidence": "supported",
+        "priority": [
+            {"candidate_ref": "A", "rationale": "The mechanism is directly grounded.", "evidence_refs": ["ev-a"], "novelty_status": "duplicate", "contribution_refs": ["candidate:A/payload/mechanism"]},
+            {"candidate_ref": "B", "rationale": "The same source describes this mechanism.", "evidence_refs": ["ev-b"], "novelty_status": "duplicate", "contribution_refs": ["candidate:B/payload/mechanism"]},
+        ],
+        "pairings": [{
+            "left_ref": "A", "right_ref": "B", "relation": "duplicate",
+            "left_work_refs": ["ev-a"], "right_work_refs": ["ev-b"],
+            "reason": "Both candidates rely on the same cited contribution.",
+        }],
+    }
+    assert decode_output(value, contract)["payload"] == value
+    assert contract.semantic_validator == "research_candidate_comparator/v2"
+    invalid = deepcopy(value)
+    invalid["pairings"][0]["right_work_refs"] = ["ev-a"]
+    with pytest.raises(OutputIssue):
+        decode_output(invalid, contract)
 
 
 def test_selection_task_schema_is_bound_to_selected_enabled_offer_and_local_definitions():

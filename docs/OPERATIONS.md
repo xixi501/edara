@@ -1,5 +1,15 @@
 # 操作、恢复与安全边界
 
+## candidate-comparison/v2 的新运行边界
+
+显式提供 `idea_portfolio: {"protocol":"candidate-comparison/v2","initial_candidates":2,"max_candidates":3,"repair_limit_per_lineage":2}`；CLI 沿用 `--idea-portfolio-config`，Policy 冻结同一对象。未配置的单路运行与显式 v1 不自动切换。比较角色沿用独立 `portfolio_review_model_config`，真实调用角色为 `research_candidate_comparator`，必须与 Idea 作者模型家族不同；同族配置在发送前拒绝。缺少比较服务时记录工程原因与新颖性未确认，继续原独立科学评审，不制造比较通过回执。
+
+两个候选比较后顺序 Review，首个 eligible 即选择并继续原设计链。第三个仅由初始两个候选各自有引用的重复判断开放。科学修订替换原 lineage 当前版本并重算比较；候选均重复或修订后均不合格时明确停止。`seek_evidence`、材料准入、证据评估和技术恢复保留原入口与权限。比较输出格式问题仅走原 R2 有界新 attempt，科学意见不得借纠错改判；网络结果 unknown 保留原身份，不盲重发。
+
+只读 progress JSON/HTML 增加 v2 的 `candidate_comparison`：原始比较 packet/result/receipt、回执复算、比较失败、所选 Idea 新颖性状态，Plan 合格列表和费用另列。此处不使用 v1 的 Trusted Yield 或确定性 winner 口径。
+
+r1–r18 保持封存只读，r18 的缺失 output contract 仅在新代码中补齐，不恢复该 run。当前工作仅离线验收；下一次真实探针须另冻来源源码、v2 配置、输入、模型角色、预算和停止规则，单独取得付费启动授权。
+
 ## Idea Portfolio 的显式配置与只读报告（X158）
 
 新研究轮次只有在 bootstrap 时显式提供 `idea_portfolio`（CLI 为 `--idea-portfolio-config`）才启用 `idea-portfolio/v1`。配置固定 `direction_target=3`、`repair_limit_per_lineage=2`、`winner_reselection_limit=1`、默认 `novelty_floor=3` 和 `actionability_floor=3`；启用后 candidate target/max 均为 3，未配置的旧轮次不自动采用。live run 的 Policy 执行配置必须同时提供独立的 `portfolio_review_model_config`；缺失或与 Idea author 同模型族时在派发前失败，不回退到其他模型。

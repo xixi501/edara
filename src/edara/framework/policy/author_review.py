@@ -149,6 +149,10 @@ def choose(loop, step, observation):
     allowed = observation.get("mandate", {}).get("allowed_artifact_kinds", ())
     targets = [target for target in pending(loop.db.conn, ResearchService(loop.db.conn))
                if not allowed or target["kind"] in allowed]
+    if observation.get('idea_portfolio', {}).get('protocol') == 'candidate-comparison/v2':
+        # v2 compares the immutable Ideas before independent scientific Review;
+        # the original scheduler still owns all downstream stages.
+        targets = [target for target in targets if target['kind'] != 'idea']
     if not targets:
         return None
     target = targets[0]

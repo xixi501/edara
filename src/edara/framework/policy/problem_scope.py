@@ -47,4 +47,4 @@ def problem_scope(action, target, view, *, creates_candidate=False):
 
 def requires_eligible_parents(action):
     """Portfolio review spans independently ineligible directions."""
-    return action != "review_portfolio"
+    return action not in {"review_portfolio", "compare_candidates"}

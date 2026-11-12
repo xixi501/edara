@@ -21,6 +21,11 @@ Return one JSON object only:
 Rules:
 - problem_scope states the research problem, objects/data, outcome measures, boundaries and explicit non-goals.
   Do not name a preferred mechanism, candidate component, kernel, architecture, or a specific ablation list.
+- Distinguish research design from execution authorization: a request not to run experiments in this current round
+  does not prohibit designing a future empirical experiment. Do not turn that execution boundary into literature-only
+  research unless the user explicitly limits the research method to literature review or synthesis.
+- Treat literature as the basis for grounding and comparison by default, not as the only permitted research method.
+  Preserve an explicit user literature-only constraint exactly when one is given.
 - problem_questions are 1-3 open, uncertainty-reducing questions. Use which/how/under what conditions/to what extent.
   Do not write "does our proposed X..." and do not enumerate candidate mechanisms. The first question is primary.
 - validation_requirements are 1-6 generic duties any eventual solution must satisfy, such as matched comparison,

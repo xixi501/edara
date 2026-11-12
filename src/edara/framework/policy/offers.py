@@ -184,7 +184,9 @@ def binding_errors(action, kind, operation, target, parents, view):
 def offers_from_view(view):
     mandate, research = view.get('mandate') or {}, view.get('research') or {}
     contract = research.get('topic_contract') or {}
-    portfolio = view.get('idea_portfolio') or {}
+    raw_portfolio = view.get('idea_portfolio') or {}
+    comparison = raw_portfolio if raw_portfolio.get('protocol') == 'candidate-comparison/v2' else {}
+    portfolio = raw_portfolio if raw_portfolio.get('protocol') == 'idea-portfolio/v1' else {}
     input_contract = view.get('offer_contract_version')
     if input_contract not in INPUT_CONTRACTS:
         raise FrameworkError('offer_contract_invalid', 'Unsupported Offer input contract')
@@ -201,6 +203,8 @@ def offers_from_view(view):
     plan_proposal = next((v for v in versions if v['version_id'] == plan_proposal_id), None)
     families = {identity: f['family_id'] for f in view.get('families', []) for identity in f.get('version_ids', [])}
     selected = (research.get('current_selection') or {}).get('version_id')
+    if comparison and not comparison.get('selected_candidate_valid'):
+        selected = None
     tree = view.get('research_tree') or {}
     def add(action, *, kind=None, op='', target=None, parents=(), params=None, summary='', blocked=(), catalog_override=None):
         if action not in allowed or kind and kind not in mandate.get('allowed_artifact_kinds', []):
@@ -260,7 +264,7 @@ def offers_from_view(view):
                                     'parent_versions': list(parents), 'parameters': params or {}})
         if task_blocked(view, action, failure_task['operation'], failure_task['targets']):
             reasons.append('task_isolated_after_recovery')
-        paid = action in {'organize_evidence', 'author_artifact', 'assess_evidence', 'admit_evidence', 'review_version', 'review_portfolio', 'prepare_resources', 'implement_experiment', 'verify_implementation'} or op in {'atom_evidence', 'atom_evidence_batch'}
+        paid = action in {'organize_evidence', 'author_artifact', 'assess_evidence', 'admit_evidence', 'review_version', 'review_portfolio', 'compare_candidates', 'prepare_resources', 'implement_experiment', 'verify_implementation'} or op in {'atom_evidence', 'atom_evidence_batch'}
         if paid and remaining <= 0:
             reasons.append('budget_unavailable')
         from .action_contract import task_schema
@@ -311,7 +315,7 @@ def offers_from_view(view):
             params = {**(params or {}), 'allowed_target_rq_ids': permitted_rqs}
             aliases = [alias for alias, entry in catalog.items() if entry['kind'] == 'rq' and entry['id'] in permitted_rqs]
             schema['properties']['target_rq_refs']['items'] = {'type': 'string', 'enum': aliases} if aliases else False
-        if action == 'review_portfolio':
+        if action in {'review_portfolio', 'compare_candidates'}:
             candidate_ids = list((params or {}).get('candidate_version_ids', []))
             aliases = [alias for alias, entry in action_catalog.items()
                        if entry['kind'] == 'version' and entry['id'] in candidate_ids]
@@ -529,6 +533,11 @@ def offers_from_view(view):
                 add('admit_evidence', op='read_sections', params={'source': 'sections', 'paper_id': paper['paper_id'], 'section_ids': [section['section_id']]}, summary='Extract unread section: '+section.get('title', ''), blocked=('recover_original_source_operation',) if paper.get('recovery_pending') else ())
     add('assess_evidence', op='assess', summary='Assess content against selected problems', blocked=() if any(r['kind']=='evidence' for r in catalog.values()) else ('body_evidence_required',))
     add('author_artifact', kind='idea', op='create', summary='Create a distinct evidence-grounded candidate')
+    if comparison.get('comparison_ready'):
+        candidate_ids = tuple(comparison.get('candidate_version_ids', []))
+        add('compare_candidates', parents=candidate_ids,
+            params={'candidate_version_ids': list(candidate_ids)},
+            summary='Compare substantive Idea differences and set an evidence-bound review order')
     if portfolio.get('review_ready') and not portfolio.get('portfolio_id'):
         candidate_ids = tuple(portfolio.get('review_candidate_ids')
                               or [item['version_id'] for item in portfolio.get('candidates', [])])
@@ -683,6 +692,27 @@ def offers_from_view(view):
         offers = [offer for offer in offers
                   if offer.action != 'focus_candidate'
                   and not (offer.action == 'inspect' and (offer.parameters or {}).get('collection'))]
+    if comparison and not selected:
+        from .program_schedule import next_program_obligation
+        obligation = next_program_obligation(view)
+        if obligation:
+            def comparison_block(offer):
+                # Evidence admission and technical recovery retain their existing authority.
+                auxiliary = offer.action in {'inspect', 'seek_evidence', 'admit_evidence', 'assess_evidence', 'organize_evidence', 'request_user_input'}
+                desired = offer.action == obligation['action'] and offer.target_version == obligation.get('target')
+                if desired and offer.action == 'author_artifact':
+                    desired = offer.artifact_kind == 'idea' and offer.operation in {'create', 'revise'}
+                if desired and offer.action == 'conclude':
+                    desired = offer.operation == 'inconclusive'
+                if desired and offer.action == 'focus_candidate':
+                    desired = offer.operation == 'activate_path'
+                if auxiliary and offer.action == 'request_user_input' and not comparison.get('exhausted'):
+                    return offer
+                if desired or auxiliary:
+                    return offer
+                return offer.model_copy(update={'enabled': False, 'blocking_reasons': tuple(dict.fromkeys([
+                    *offer.blocking_reasons, 'program_obligation_' + obligation['action']]))})
+            offers = [comparison_block(offer) for offer in offers]
     return offers
 
 
@@ -865,14 +895,14 @@ def compile_selection(offer, selection):
             params['reopen_source_sha256']=offer.catalog[trigger['trigger_ref']]['source_sha256']
             if trigger['trigger_kind']=='new_evidence':
                 basis=tuple(dict.fromkeys([*basis,params['reopen_basis']['trigger_ref']]))
-    if offer.action == 'review_portfolio':
+    if offer.action in {'review_portfolio', 'compare_candidates'}:
         candidate_ids = list(refs(task.get('candidate_refs', []), {'version'}))
         if len(candidate_ids) != len(set(candidate_ids)) or set(candidate_ids) != set(offer.parent_versions):
             raise FrameworkError(
                 'invalid_policy_selection',
-                'Portfolio review must cover exactly the frozen Idea candidate set',
+                'Candidate comparison must cover exactly the frozen Idea candidate set',
             )
-        params['candidate_version_ids'] = candidate_ids
+        params['candidate_version_ids'] = list(offer.parent_versions)
     if offer.action == 'select_candidate' and offer.operation != 'withdraw':
         comparison = list(task['comparison'])
         concise = offer.input_contract_version == INPUT_CONTRACT

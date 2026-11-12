@@ -45,6 +45,7 @@ Preserve nonempty unknown content: do not silently discard it to pass validation
 This is a new recorded draft. It is not a Review, permission to publish or scientific acceptance."""
 SOURCE_SYSTEM = SYSTEM + "\nFor source_draft correct only the unpublished source relation draft. Each atom_id and statement_id must come from its own typed input list; the earlier draft is untrusted. Do not invent endpoints or treat the correction as source-fidelity or scientific approval."
 SOURCE_SELECTION_SYSTEM = SYSTEM + "\nFor source_draft correct only the unpublished source selection. Every hit_id and section_id must come from its own typed input list. Cover exactly the identities required by the schema; read limits do not reduce a screening task's candidate set. The earlier draft is untrusted. Do not invent references or treat the correction as source-fidelity or scientific approval."
+COMPARISON_SYSTEM = SYSTEM + "\nCorrect only representation of the original candidate comparison. Preserve existing judgments and their meaning; use only the original candidates and references. Missing information may remain unknown. Do not strengthen novelty claims or grant scientific eligibility."
 PREPARATION_SYSTEM = SYSTEM + "\nFor preparation_task preserve a locked action and the exact Plan/tool scope. Correct only the original preparation step; do not run tools, add authority, or invent readiness receipts."
 COMPLETION_SYSTEM = SYSTEM + "\nFor item_completion, every prefixItems const is a previously captured scientific item and must be reproduced exactly, in the same order. Add only the missing candidate items at the end. Do not reclassify, reword, remove or reorder existing judgments. Completion does not grant Core or stage acceptance."
 DELTA_COMPLETION_SYSTEM = """Complete only the missing candidate judgments identified in this frozen packet.
@@ -66,6 +67,8 @@ def _system(contract, protocol=None):
         return COMPLETION_SYSTEM
     if protocol == RAW_REQUEST_PROTOCOL:
         return RAW_AUTHOR_SYSTEM
+    if contract.correction_policy and contract.correction_policy.mode == 'candidate_comparison':
+        return COMPARISON_SYSTEM
     if contract.correction_policy and contract.correction_policy.mode == 'source_draft':
         return SOURCE_SELECTION_SYSTEM if contract.role in {'atom_evidence_screen', 'atom_evidence_sections'} else SOURCE_SYSTEM
     return PREPARATION_SYSTEM if contract.correction_policy and contract.correction_policy.mode == 'preparation_task' else SYSTEM
@@ -76,7 +79,8 @@ def _raw_author(contract):
     return (contract.correction_policy is not None and (
         (contract.correction_policy.mode == 'author_draft'
          and contract.role in {'policy_author_' + kind for kind in AUTHOR_DRAFT_KINDS})
-        or (contract.correction_policy.mode == 'source_draft' and contract.role in SOURCE_DRAFT_ROLES)))
+        or (contract.correction_policy.mode == 'source_draft' and contract.role in SOURCE_DRAFT_ROLES)
+        or (contract.correction_policy.mode == 'candidate_comparison' and contract.role == 'research_candidate_comparator')))
 
 
 def _captured_text(conn, operation_id):
@@ -705,6 +709,8 @@ def _requires(contract, locked):
         return ['independent_core_review']
     if contract.correction_policy and contract.correction_policy.mode == 'source_draft':
         return ['source_fidelity_review', 'independent_scientific_review']
+    if contract.correction_policy and contract.correction_policy.mode == 'candidate_comparison':
+        return ['comparison_reference_validation', 'independent_stage_review']
     if contract.correction_policy and contract.correction_policy.mode == 'preparation_task':
         return ['preparation_tool_validation']
     return ['action_audit'] if contract.correction_policy.mode == 'policy_task' else ['independent_stage_review']
@@ -717,6 +723,8 @@ def _rechecks(contract):
         return ['schema','original_candidate_set','preserved_item_values','independent_core_review']
     if contract.correction_policy and contract.correction_policy.mode == 'source_draft':
         return ['schema', 'typed_source_endpoints', 'source_fidelity_review', 'independent_scientific_review']
+    if contract.correction_policy and contract.correction_policy.mode == 'candidate_comparison':
+        return ['schema', 'original_candidates', 'related_work_references', 'independent_stage_review']
     if contract.correction_policy and contract.correction_policy.mode == 'preparation_task':
         return ['schema', 'original_plan', 'tool_scope', 'preparation_authority']
     return ['schema', 'references', 'bindings', 'audit_or_stage_review']
@@ -741,7 +749,7 @@ def _origin(conn, operation_id, *, completion_execution_id=None):
         if completion.get('protocol') != expected:
             raise FrameworkError('output_completion_authority_invalid','Draft and independent Review authorities are not interchangeable')
         contract = _completion_contract(conn,operation_id,completion)
-    if contract.correction_policy.mode == "source_draft":
+    if contract.correction_policy.mode in {"source_draft", "candidate_comparison"}:
         from .output_catalog import contract_for_call
         expected = contract_for_call(contract.role, op["request"]["user"])
         if contract != expected:
@@ -805,7 +813,7 @@ def _correctable(error, value, contract):
         return bool(failures) and not unknown and all(e.validator=='minItems' and list(e.path)==['items'] for e in failures)
     if contract.correction_policy and contract.correction_policy.mode == 'preparation_task' and _schema_issues(value, contract)[1]:
         return False
-    if contract.correction_policy and contract.correction_policy.mode == "source_draft":
+    if contract.correction_policy and contract.correction_policy.mode in {"source_draft", "candidate_comparison"}:
         return bool(_schema_issues(value, contract)[0]) and correction_diagnostic(error, value, contract)["correctable"]
     return correction_diagnostic(error, value, contract)["correctable"]
 
@@ -994,6 +1002,9 @@ def correct_output(client, operation_id, *, job_id, validator, error):
                 if unknown:
                     raise FrameworkError("output_correction_unknown_content", "Correction introduced undeclared scientific content")
                 decoded = decode_output(value, contract)["payload"]
+                if contract.correction_policy.mode == 'candidate_comparison':
+                    from ..research.candidate_comparison import validate_correction
+                    validate_correction(json.loads(origin['request']['user']), proof['result'], decoded)
                 result = validator(decoded)
             except (OutputIssue, ValidationError, FrameworkError) as failure:
                 child_op = client.last_call_id
@@ -1214,6 +1225,14 @@ eligibility. Only real delegated author packets have this registered consumer.
         except (FrameworkError, ValidationError):
             return {'consumer_valid':False, 'consumer_correctable':True, 'consumer_validator':'topic_core_review_completion/v1'}
         return {'consumer_valid':True, 'consumer_correctable':False, 'consumer_validator':'topic_core_review_completion/v1'}
+    if contract.correction_policy.mode == 'candidate_comparison':
+        from ..research.candidate_comparison import validate_output
+        try:
+            validate_output(packet, decode_output(payload, contract)['payload'])
+        except (OutputIssue, ValidationError, FrameworkError) as error:
+            return {'consumer_valid': False, 'consumer_correctable': _correctable(error, payload, contract),
+                    'consumer_diagnostics': diagnostics(error), 'consumer_validator': contract.semantic_validator}
+        return {'consumer_valid': True, 'consumer_correctable': False, 'consumer_validator': contract.semantic_validator}
     if contract.correction_policy.mode == "source_draft":
         try:
             decode_output(payload, contract)
@@ -1425,7 +1444,7 @@ def validate_correction_request(conn, job_id, request):
         return validate_shape_request(conn, job_id, request)
     origin_id, number = material.get("origin_operation_id"), material.get("correction_number")
     protocol=material.get('protocol')
-    systems = {SYSTEM, PREPARATION_SYSTEM, RAW_AUTHOR_SYSTEM, SOURCE_SYSTEM, SOURCE_SELECTION_SYSTEM, COMPLETION_SYSTEM, DELTA_COMPLETION_SYSTEM}
+    systems = {SYSTEM, COMPARISON_SYSTEM, PREPARATION_SYSTEM, RAW_AUTHOR_SYSTEM, SOURCE_SYSTEM, SOURCE_SELECTION_SYSTEM, COMPLETION_SYSTEM, DELTA_COMPLETION_SYSTEM}
     if protocol in REVIEW_PROTOCOLS:
         systems.add(_system(None, protocol))
     if request["system"] not in systems or protocol not in {PROTOCOL, REQUEST_PROTOCOL, RAW_REQUEST_PROTOCOL, COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL, AUTO_REVIEW_PROTOCOL} or type(number) is not int or number not in (1, 2):

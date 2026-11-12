@@ -28,7 +28,9 @@
 
 Idea-level 对照使用 `ideabench-export-ideas` 冻结每题一个 terminal Idea（可为未合格草稿），并由 `ideabench-import-external --arm` 接收 EvoScientist 或 AI-Scientist-v2 候选。`ideabench-idea-report-v2` 分别报告 E-DARA/EvoScientist、E-DARA/AI-Scientist-v2 和两套外部系统配对；E-DARA 混合源码只在 exact source cohort 内汇总。`ideabench-export-maturity` 可从现有数据库只读导出 Proposal 和 Plan 成熟度敏感性，不重跑 E-DARA，也不替代终态 Idea 主比较。KDD 指标仍是官方 hypothesis 接口，GLM 外部评审只作 provisional 结果。
 
-实验性的 `idea-portfolio/v1` 通过显式 bootstrap/run 配置启用：三个不同 operator 的 Idea lineage 各最多修复一次，随后用一次性独立 portfolio review 计算可信 frontier 和 `Trusted Yield@3`。默认单路行为不变；portfolio reviewer 失败或 unknown 不自动重发。`edara-bench idea-portfolio-report` 只读复算 receipt。当前只有 fixed-provider 离线验收，不构成真实研究效果、SOTA 或 RSI 证明。
+显式 `candidate-comparison/v2` 保留候选比较并解除强制三路：先两个候选比较，再顺序独立 Review，双重复才增加第三个，首个 eligible 沿原树到 Plan。新颖性未确认可继续评审但不宣称已确认新颖；有据重复不作为创新推荐。协议、回执和交付分别记录新颖性与 Plan 资格；当前仅离线验收，真实新 run 另行授权。详见 [架构](docs/ARCHITECTURE.md) 与 [操作](docs/OPERATIONS.md)。
+
+实验性的 `idea-portfolio/v1` 通过显式 bootstrap/run 配置启用：三个不同 operator 的 Idea lineage 按冻结配置各最多修复一或两次，随后用一次性独立 portfolio review 计算可信 frontier 和 `Trusted Yield@3`。默认单路行为不变；portfolio reviewer 失败或 unknown 不自动重发。`edara-bench idea-portfolio-report` 只读复算 receipt。当前只有 fixed-provider 离线验收，不构成真实研究效果、SOTA 或 RSI 证明。
 
 本批原授权为五题开发试跑，每题累计最多 $7、生成合计 $35；不执行实验或付费外评。准备、离线检查和真实完成分别记账与报告，运行结果不自动代表科学有效性或榜单成绩。协议与命令见 [evaluation/README.md](evaluation/README.md) 和 [OPERATIONS](docs/OPERATIONS.md)。
 

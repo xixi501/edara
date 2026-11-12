@@ -1,8 +1,20 @@
 # 架构与制品契约
 
+## 候选比较后顺序评审（candidate-comparison/v2）
+
+新协议显式冻结在 `idea_portfolio.protocol=candidate-comparison/v2`，替换新运行中的三路强制探索和统一 portfolio 资格前置门；旧 `idea-portfolio/v1` 及历史运行保持原协议。复用不可变 Idea 版本、证据准入、独立 Review、修订、选择和研究树，不另建草稿库。先创建两个不同实质贡献的候选；仅当两个候选分别被具体相关工作及机制／预测／关键检验引用支持为重复时，允许第三个候选，最多三个。operator 标签不构成多样性证据。
+
+`compare_candidates` 在正式 Idea Review 前调用与作者模型家族独立的比较器。系统投影当前问题范围和候选材料，匿名引用精确绑定两个或三个版本。比较器只建议评审顺序、解释候选关系及文献边界内的新颖性状态，不授科学资格、不选择 Plan winner。候选间相似与候选已被相关工作覆盖分别记录；仅有据重复者排除创新推荐。材料不足、服务不可用或有界格式恢复失败时保留 `unconfirmed` 及原工程事实，按稳定顺序进入独立 Review；未知新颖性不等于已确认新颖。
+
+按比较顺序对首个待定候选复用原独立 Idea Review，每 lineage 最多两次科学修订。修订产生新版本，原比较回执失效，重新比较当前版本；补证仍须经过原检索、准入和证据评估。修订耗尽后尝试下个候选；首个 eligible 候选进入 `select_candidate → Method → Proposal → ExperimentPlan`，后续阶段继续原独立 Review 和研究树。全部有据重复或全部评审不合格时以 `inconclusive` 保存证据与理由，不生成合格 Plan。下游的合法上溯使用原 reopen 依据及修订额度，版本变化后重新比较、评审与选择。
+
+比较回执不可变，绑定 topic contract、精确版本／内容 hash、完整 packet、结果、独立模型描述、calls 和费用；只读 `recompute` 核验历史输入和 hash。真实 output catalog 在发送前声明闭合 schema；字段纠错复用 R2 新 attempt，保留已有排序和科学意见，`unknown` 不重发。交付分别报告 Plan 资格与选中 Idea 的 `unconfirmed/duplicate/contrast_supported`，其中 contrast 只适用于所给文献，不能宣称全局新颖。
+
+`startup-contract/v2` 同时区分执行授权与研究方法：禁止当前执行实验仍可设计未来实验；只有用户明确限定 literature-only 时，文献综合才是方法范围约束。
+
 ## 可信约束 Idea Portfolio（X158）
 
-`idea-portfolio/v1` 是显式 opt-in 的 Idea 级搜索协议。mandate 必须同时绑定三个候选位、每 lineage 最多一次常规科学修复、最多一次选中 winner 后的自动重选链、唯一 `review_portfolio` 权限和 `bottleneck-then-novelty/v1` 选择规则；未配置该协议的 run 不暴露该动作。三个初始候选必须是不同 artifact lineage、不同 operator；同 artifact 修订只替换原 lineage，第一版不允许第四个方向补位。作者 output schema 直接限制当前可用 operator，Policy 不能靠重命名绕过方向约束。
+`idea-portfolio/v1` 是显式 opt-in 的 Idea 级搜索协议。mandate 必须同时绑定三个候选位、每 lineage 按冻结配置最多一或两次常规科学修复、最多一次选中 winner 后的自动重选链、唯一 `review_portfolio` 权限和 `bottleneck-then-novelty/v1` 选择规则；未配置该协议的 run 不暴露该动作。三个初始候选必须是不同 artifact lineage、不同 operator；同 artifact 修订只替换原 lineage，第一版不允许第四个方向补位。作者 output schema 直接限制当前可用 operator，Policy 不能靠重命名绕过方向约束。
 
 portfolio 模式下，已有一条 eligible 路线不得关闭新的独立 Idea 创建。单路运行的 `qualified_route_progress_available` 防止系统在已有合格前沿时重复造候选；portfolio 的方向覆盖义务与它冲突，因此该检查只对非 portfolio run 生效。候选容量、方向 operator、repair limit 和 `review_portfolio` receipt 仍是独立 Gate。
 

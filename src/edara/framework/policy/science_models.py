@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from ..domain.contracts import Contract
 from ..research.idea_portfolio import IdeaPortfolioConfig
+from ..research.candidate_comparison import CandidateComparisonConfig
 
 
 DESIGN_ACTIONS = ("organize_evidence", "inspect", "seek_evidence", "admit_evidence", "assess_evidence", "author_artifact", "focus_candidate",
@@ -14,7 +15,7 @@ DESIGN_ACTIONS = ("organize_evidence", "inspect", "seek_evidence", "admit_eviden
 EXPERIMENT_ACTIONS = ("prepare_resources", "implement_experiment", "verify_implementation",
                       "execute_experiment", "analyze_result", "review_result", "synthesize_study", "handoff_writing")
 EXPERIMENT_KINDS = ("experiment_plan", "result_assessment", "study_synthesis")
-ACTIONS = DESIGN_ACTIONS + EXPERIMENT_ACTIONS
+ACTIONS = DESIGN_ACTIONS + EXPERIMENT_ACTIONS + ('compare_candidates',)
 CONCLUSIONS = ("design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready", "direction_abandoned", "inconclusive", "needs_user_decision",
                "needs_resources", "technical_blocked", "user_stopped")
 NORMAL_DELIVERY = {"design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready"}
@@ -43,7 +44,7 @@ class MandatePolicy(Contract):
     scientific_caps: dict[str, int] = Field(default_factory=dict)
     require_supplementary_search: bool = False
     evidence_search_policy: Literal["topic-first-atom/v1", "topic-core-first-atom/v2", "idea-first-evidence/v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    idea_portfolio: IdeaPortfolioConfig | None = Field(default=None, exclude_if=lambda value: value is None)
+    idea_portfolio: IdeaPortfolioConfig | CandidateComparisonConfig | None = Field(default=None, exclude_if=lambda value: value is None)
     active: bool = True
     plan_proposal_version_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     preparation_plan_version_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -56,9 +57,12 @@ class MandatePolicy(Contract):
             raise ValueError("Topic-first-atom requires the frozen supplementary-search obligation")
         if self.candidate_target > self.candidate_max or not set(self.allowed_actions) <= set(ACTIONS):
             raise ValueError("Invalid candidate allocation or action authority")
-        if self.idea_portfolio and (self.candidate_target != 3 or self.candidate_max != 3
-                                    or "review_portfolio" not in self.allowed_actions):
+        if isinstance(self.idea_portfolio, IdeaPortfolioConfig) and (
+                self.candidate_target != 3 or self.candidate_max != 3 or "review_portfolio" not in self.allowed_actions):
             raise ValueError("Idea portfolio requires three candidate slots and review_portfolio authority")
+        if isinstance(self.idea_portfolio, CandidateComparisonConfig) and (
+                self.candidate_target != 2 or self.candidate_max != 3 or "compare_candidates" not in self.allowed_actions):
+            raise ValueError("Candidate comparison requires two initial slots, three maximum slots, and comparison authority")
         if any(type(value) is not int or value < 0 for value in self.scientific_caps.values()):
             raise ValueError("Scientific caps must be explicit nonnegative integer authorizations")
         return self

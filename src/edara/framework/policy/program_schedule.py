@@ -12,6 +12,27 @@ def _candidates(portfolio):
 def next_program_obligation(view):
     """Return the one program-owned next step, or None outside the Portfolio stage."""
     portfolio = view.get("idea_portfolio") or {}
+    if portfolio.get("protocol") == "candidate-comparison/v2":
+        if portfolio.get('selected_candidate_valid'):
+            return None
+        candidates = _candidates(portfolio)
+        if len(candidates) < 2 or portfolio.get("may_create_third_candidate"):
+            return {"action": "author_artifact", "target": None, "reason": "program: create the next substantive candidate"}
+        if portfolio.get("comparison_ready"):
+            return {"action": "compare_candidates", "target": None, "reason": "program: compare before independent Idea Review"}
+        if portfolio.get("exhausted"):
+            return {"action": "conclude", "target": None, "reason": portfolio["exhaustion_reason"]}
+        target = portfolio.get("first_unresolved_version_id")
+        if not target or not portfolio.get("comparison_performed"):
+            return None
+        if target == portfolio.get("selectable_version_id"):
+            return {"action": "select_candidate", "target": target, "reason": "program: advance the first independently eligible candidate"}
+        tree = view.get("research_tree") or {}
+        if tree and target not in tree.get("active_version_ids", []):
+            return {"action": "focus_candidate", "target": target, "reason": "program: follow the evidence-bound comparison order"}
+        current = next(item for item in candidates if item["version_id"] == target)
+        return {"action": "author_artifact" if current.get("review_completed") else "review_version",
+                "target": target, "reason": "program: independently review or boundedly revise this candidate"}
     if (
         not portfolio
         or portfolio.get("selected_portfolio_valid")

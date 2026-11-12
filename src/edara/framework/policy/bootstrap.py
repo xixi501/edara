@@ -55,6 +55,11 @@ unobserved outcomes, and does not preselect a solution. Return one JSON object:
 Check:
 - problem_scope states the problem, objects/data, outcome measures, boundaries and explicit non-goals; a scope that
   names a preferred mechanism, candidate component, kernel, architecture or a specific ablation list is a defect.
+- Distinguish current execution authorization from future research design. "Do not run an experiment in this round"
+  is not a literature-only scope constraint and must not prevent designing a future experiment. Require literature-only
+  methods only when the user explicitly imposed that research-method restriction; literature used for grounding does
+  not itself imply literature-only research.
+- Preserve explicit user constraints on future methods and scope; do not broaden them or silently reinterpret them.
 - problem_questions are open, uncertainty-reducing and mechanism-agnostic; "does our proposed X..." or a list of
   candidate components is a defect. The first question is primary.
 - validation_requirements are generic duties (matched comparison, valid measurement, falsification, matched ablation
@@ -435,9 +440,9 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
     if idea_portfolio is None and previous_request is not None:
         idea_portfolio = previous_request.get("idea_portfolio")
     if idea_portfolio is not None:
-        from ..research.idea_portfolio import IdeaPortfolioConfig
+        from ..research.idea_portfolio import parse_config
 
-        idea_portfolio = IdeaPortfolioConfig.model_validate(idea_portfolio).model_dump(mode="json")
+        idea_portfolio = parse_config(idea_portfolio).model_dump(mode="json")
     if evidence_search_policy is _UNSET:
         evidence_search_policy = (previous_request.get('evidence_search_policy') if previous_request is not None
                                   else round_record['evidence_search_policy'] if round_record else SEARCH_POLICY)

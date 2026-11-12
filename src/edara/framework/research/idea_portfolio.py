@@ -160,7 +160,18 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 def config_from_mandate(mandate: dict | None) -> IdeaPortfolioConfig | None:
     value = (mandate or {}).get("idea_portfolio")
+    if isinstance(value, dict) and value.get('protocol') == 'candidate-comparison/v2':
+        return None
     return IdeaPortfolioConfig.model_validate(value) if value else None
+
+
+def parse_config(value):
+    if hasattr(value, 'model_dump'):
+        value = value.model_dump(mode='json')
+    if isinstance(value, dict) and value.get('protocol') == 'candidate-comparison/v2':
+        from .candidate_comparison import CandidateComparisonConfig
+        return CandidateComparisonConfig.model_validate(value)
+    return IdeaPortfolioConfig.model_validate(value)
 
 
 def active(conn) -> bool:
@@ -1176,13 +1187,18 @@ class FakeIdeaPortfolioClient:
         self.phase = "policy_actions"
         self.provider_mode = "fake"
         self.response_factory = response_factory or heuristic_review
+        self._custom_response_factory = response_factory is not None
         self.last_call_id = None
         self.requests = []
 
     def complete_json(self, system, user, *, job_id, kind):
         packet = json.loads(user)
         self.requests.append(packet)
-        result = self.response_factory(packet)
+        if kind == "research_candidate_comparator" and not self._custom_response_factory:
+            from .candidate_comparison import fixture_unknown_output
+            result = fixture_unknown_output(packet)
+        else:
+            result = self.response_factory(packet)
         raw = canonical(result)
         call_id = "call-fake-" + hashlib.sha256(
             (job_id + ":idea-portfolio").encode()

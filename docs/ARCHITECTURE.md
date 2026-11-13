@@ -1334,3 +1334,5 @@ Optional `dispatch_deadline_epoch` freezes a positive finite UTC epoch. Native R
 Startup requirement provenance uses one original-input directory for Planner and validation, including supplied background reference identities. Backgrounds may ground research focus but cannot be promoted to user requirements. r23 exposed this producer/consumer mismatch before startup Audit; original outputs and costs are retained.
 
 Provenance may retain additional scope:LABEL clauses, alongside mandatory scope/question/validation coverage. Unknown question/validation identifiers remain rejected; additional scope annotations do not create scientific duties. Missing and unexpected keys are reported explicitly. r24 output motivated this boundary; its original failure is preserved.
+
+Novelty-search offers consume the shared Topic query contract as well as the lineage allowance. An exhausted Topic query budget disables both ordinary and novelty search before paid Policy selection; source hits and other legal actions remain available. r25 exposed the prior menu/consumer mismatch; original failed selections and expenses remain.

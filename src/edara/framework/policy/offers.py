@@ -338,7 +338,7 @@ def offers_from_view(view):
             bounds = limits({'search_limits': view.get('search_limits', {}),
                              'research_scope': view.get('research_scope')})
             params = {**(params or {}), 'search_limits': bounds}
-            if op == 'search' and view.get('research_scope') and 'topic_queries' in view.get('core_evidence_budget', {}):
+            if op in {'search', 'novelty_search'} and view.get('research_scope') and 'topic_queries' in view.get('core_evidence_budget', {}):
                 from .research_scope import topic_query_contract
                 bounds = topic_query_contract(view['research_scope'], view['core_evidence_budget']['topic_queries'])
                 params['query_contract'] = bounds

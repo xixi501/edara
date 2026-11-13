@@ -174,3 +174,18 @@ def test_offer_enumeration_is_read_only_and_keeps_explicit_stopping_routes(resea
     assert offers_from_view(observation) == first and db.conn.total_changes == changes
     assert {'conclude', 'request_user_input'} <= {o.action for o in first}
     assert any(o.action == 'inspect' for o in first)
+
+
+@pytest.mark.parametrize('remaining', [0, 1])
+def test_novelty_search_obeys_the_shared_topic_query_budget(research, remaining):
+    from edara.framework.policy.research_scope import portfolio_default
+    observation=view(research)
+    scope=portfolio_default()
+    observation['research_scope']=scope
+    observation['core_evidence_budget']={'topic_queries':scope['max_initial_queries']-remaining}
+    observation['mandate']['idea_portfolio']={'protocol':'candidate-comparison/v2','oversight_protocol':'research-design/v1'}
+    observation['idea_portfolio']={'candidates':[{'lineage_id':'candidate','version_id':'candidate-v1'}],
+        'novelty_search_remaining':{'candidate':1}}
+    novelty=next(o for o in offers_from_view(observation) if o.operation=='novelty_search')
+    assert ('topic_search_query_limit' in novelty.blocking_reasons) == (remaining == 0)
+    assert novelty.parameters['query_contract']['max_queries'] == remaining

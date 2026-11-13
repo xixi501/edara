@@ -68,3 +68,14 @@ def test_additional_scope_provenance_is_preserved_without_phantom_duties():
     basis['rq:rq-99']=basis['scope:delivery']
     with pytest.raises(FrameworkError):
         validate(basis,keys,keys,{'user_topic':'One hypothesis.'})
+
+
+def test_source_context_matches_the_actual_planner_wire_field():
+    from edara.framework.topic.requirement_basis import input_directory
+    context='Supplied original background.'
+    inputs=input_directory('One hypothesis.', [], context)
+    assert inputs['source_context']==context
+    basis=entries();basis['scope']['source_ref']='source_context'
+    assert validate(basis,basis,basis,inputs)==basis
+    basis['scope'].update(origin='user_requirement',quote=context)
+    with pytest.raises(FrameworkError):validate(basis,basis,basis,inputs)

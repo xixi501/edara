@@ -1417,3 +1417,5 @@ Startup requirement provenance uses one original-input directory for Planner and
 Provenance may retain additional scope:LABEL clauses, alongside mandatory scope/question/validation coverage. Unknown question/validation identifiers remain rejected; additional scope annotations do not create scientific duties. Missing and unexpected keys are reported explicitly. r24 output motivated this boundary; its original failure is preserved.
 
 Novelty-search offers consume the shared Topic query contract as well as the lineage allowance. An exhausted Topic query budget disables both ordinary and novelty search before paid Policy selection; source hits and other legal actions remain available. r25 exposed the prior menu/consumer mismatch; original failed selections and expenses remain.
+
+The provenance directory names original background context source_context, matching the actual Planner wire field; only listed identities and declared duty keys are accepted. User-constraint namespaces are reserved. Invalid references report the allowed catalog for bounded revision. r26 preserved the prior mismatch and its cost.

@@ -534,8 +534,9 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
         planner_api = TopicPlanner(planner, min_papers=min_papers, max_papers=max_papers,
                                    scope_guidance_version=None if startup_contract_version == STARTUP_CONTRACT else scope_guidance_version,
                                    startup_contract_version=startup_contract_version)
+        from ..topic.requirement_basis import input_directory
         planner_system, planner_user = planner_api.request(topic, context={"user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
-                                                                         **({'requirement_basis_protocol': 'requirement-basis/v1'} if (idea_portfolio or {}).get('supervision_protocol') == 'bounded-design/v1' else {}),
+                                                                         **({'requirement_basis_protocol': 'requirement-basis/v1', 'requirement_basis_sources': input_directory(topic, user_constraints, planning_context)} if (idea_portfolio or {}).get('supervision_protocol') == 'bounded-design/v1' else {}),
                                                                          "requested_scope_rq_ids": list(scope_rq_ids) if scope_rq_ids is not None else None,
                                                                          "seed_documents": [{"title": item["title"], "sha256": item["sha256"]} for item in documents],
                                                                           **({"literature_preferences": literature_preferences} if literature_preferences else {}),
@@ -636,7 +637,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                             require_explicit_stage_scope=(idea_portfolio or {}).get('oversight_protocol') == 'research-design/v1')
                     if (idea_portfolio or {}).get('supervision_protocol') == 'bounded-design/v1' and startup_contract_version == STARTUP_CONTRACT:
                         from ..topic.requirement_basis import validate as validate_basis
-                        inputs = {'user_topic': topic, **{f'user_constraints:{i}': text for i, text in enumerate(user_constraints)}}
+                        from ..topic.requirement_basis import input_directory
+                        inputs = input_directory(topic, user_constraints, planning_context)
                         keys = {'scope', *('rq:' + q['rq_id'] for q in payload['questions']),
                                 *('validation:' + v['validation_id'] for v in payload['validation_requirements'])}
                         required = {'scope', *('rq:' + q for ids in payload['required_rq_ids_by_stage'].values() for q in ids),

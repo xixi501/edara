@@ -44,3 +44,16 @@ def test_explicit_user_multi_objective_requirement_is_preserved():
     text = 'Study both populations.'
     basis['scope'].update(origin='user_requirement', quote=text)
     assert validate(basis, basis, basis, {'user_topic': text})['scope']['origin'] == 'user_requirement'
+
+
+def test_background_identity_is_valid_focus_but_not_user_requirement():
+    from edara.framework.topic.requirement_basis import input_directory
+    import json
+    inputs = input_directory('One hypothesis.', [], json.dumps({'references': [
+        {'reference_id': 'background-1', 'abstract': 'Original scientific background.'}]}))
+    basis = entries()
+    basis['scope'].update(source_ref='background-1', quote='Original scientific background.')
+    assert validate(basis, basis, basis, inputs) == basis
+    basis['scope']['origin'] = 'user_requirement'
+    with pytest.raises(FrameworkError):
+        validate(basis, basis, basis, inputs)

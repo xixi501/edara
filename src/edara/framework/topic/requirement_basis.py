@@ -37,7 +37,7 @@ def validate(entries, keys, required, inputs):
         if ref not in inputs and ref not in values:
             raise FrameworkError('startup_basis_invalid', 'Requirement source is not in the frozen input or duty directory: '+key)
         if value['origin'] == 'user_requirement' and (
-                ref not in inputs or not value['quote'].strip() or value['quote'] not in inputs[ref]):
+                (ref != 'user_topic' and not ref.startswith('user_constraints:')) or ref not in inputs or not value['quote'].strip() or value['quote'] not in inputs[ref]):
             raise FrameworkError('startup_basis_invalid', 'User requirement needs an exact original-input quotation: '+key)
         if value['origin'] == 'scientific_necessity' and ref not in values:
             raise FrameworkError('startup_basis_invalid', 'Scientific necessity must identify its prerequisite claim: '+key)
@@ -50,3 +50,22 @@ def validate(entries, keys, required, inputs):
             visited.add(ref)
             ref = values[ref]['source_ref']
     return values
+
+
+def input_directory(topic, constraints, planning_context=None):
+    """Use the same original-input directory for generation and consumption."""
+    import json
+    result = {'user_topic': topic, **{f'user_constraints:{i}': text for i, text in enumerate(constraints)}}
+    if planning_context:
+        result['planning_context'] = planning_context
+        try:
+            context = json.loads(planning_context)
+        except (ValueError, TypeError):
+            context = {}
+        for reference in context.get('references', []) if isinstance(context, dict) else []:
+            if isinstance(reference, dict) and isinstance(reference.get('reference_id'), str):
+                identity = reference['reference_id']
+                if identity in result:
+                    raise FrameworkError('startup_basis_invalid', 'Background source collides with original-input directory')
+                result[identity] = json.dumps(reference, ensure_ascii=False, sort_keys=True)
+    return result

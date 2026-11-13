@@ -35,6 +35,9 @@ def load_profile(path: str | Path) -> ModelProfile:
 
 def freeze_runtime_config(config: dict) -> dict:
     """Resolve explicitly supplied configuration files once, without reading credentials."""
+    if config.get('scope_audit_protocol') not in (None, 'minimal-scope-audit/v1'):
+        from ..domain.contracts import FrameworkError
+        raise FrameworkError('execution_config_invalid', 'Unknown frozen scope audit protocol')
     from ..execution.dispatch_deadline import validate as validate_deadline
     validate_deadline(config)
     from ..execution.control_cost import validate as validate_control_cost

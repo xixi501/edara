@@ -92,6 +92,12 @@ class StartupAudit(Contract):
         return self
 
 
+from ..topic.scope_audit import ScopeCheck
+
+class StartupScopeAudit(StartupAudit):
+    scope_checks: tuple[ScopeCheck, ...] = Field(min_length=1)
+
+
 def _brief_payload(brief: TopicBrief, user_constraints=(), out_of_scope=(), scope_rq_ids=None, *,
                    legacy_constraints=False, user_source_ref="bootstrap-input", planner_source_ref="topic-planner-output",
                      require_explicit_stage_scope=False) -> dict:
@@ -413,7 +419,7 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
               require_supplementary_search: bool | None = None,
               evidence_search_policy=_UNSET, literature_preferences=None, round_id=None, planning_context=None,
               scope_guidance_version=None, seed_document_titles=None, idea_portfolio=None,
-              startup_contract_version=None, control_cost_policy=None, dispatch_deadline_epoch=None) -> dict:
+              startup_contract_version=None, control_cost_policy=None, dispatch_deadline_epoch=None, scope_audit_protocol=None) -> dict:
     """Start/replay one explicit workspace command; never adopt historical runs."""
     from .guidance import SCOPE_VERSIONS, scope_prompt
     if scope_guidance_version not in (None, *SCOPE_VERSIONS):
@@ -430,6 +436,10 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
     marker = _publication_root(intended_workspace,round_id) / "bootstrap-request.json"
     from .search_obligations import CANDIDATE_PROTOCOL as SEARCH_POLICY, validate_policy, validate_preferences
     previous_request = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
+    if scope_audit_protocol is None and previous_request is not None:
+        scope_audit_protocol = previous_request.get('scope_audit_protocol')
+    if scope_audit_protocol not in (None, 'minimal-scope-audit/v1'):
+        raise FrameworkError('execution_config_invalid', 'Unknown scope audit protocol')
     if dispatch_deadline_epoch is None and previous_request is not None:
         dispatch_deadline_epoch = previous_request.get('dispatch_deadline_epoch')
     from ..execution.dispatch_deadline import validate as validate_deadline
@@ -483,6 +493,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                "require_supplementary_search": require_supplementary_search}
     if planning_context is not None:
         request['planning_context'] = planning_context
+    if scope_audit_protocol is not None:
+        request['scope_audit_protocol'] = scope_audit_protocol
     if dispatch_deadline_epoch is not None:
         request['dispatch_deadline_epoch'] = dispatch_deadline_epoch
     if control_cost_policy is not None:
@@ -548,9 +560,14 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
         if previous is None and (idea_portfolio or {}).get('supervision_protocol') == 'bounded-design/v1':
             from ..topic.requirement_basis import GUIDANCE
             prompts['audit_system'] += GUIDANCE + '\nReject unsupported scope expansion even when every basis field is populated. Explain each disputed duty against the original request.'
+        if previous is None and scope_audit_protocol:
+            from ..topic.scope_audit import GUIDANCE as scope_audit_guidance
+            prompts['planner_system'] += scope_audit_guidance
+            prompts['audit_system'] += scope_audit_guidance
         config = {"mode": mode, "protocol": PROTOCOL, "policy_protocol": PROTOCOL, "startup_request": request, "prompts": prompts,
                   **({'control_cost_policy': control_cost_policy} if control_cost_policy is not None else {}),
                   **({'dispatch_deadline_epoch': dispatch_deadline_epoch} if dispatch_deadline_epoch is not None else {}),
+                  **({'scope_audit_protocol': scope_audit_protocol} if scope_audit_protocol else {}),
                   "startup_contract_version": startup_contract_version,
                   "profiles": {name: getattr(client, "profile").model_dump(mode="json")
                                for name, client in (("planner", planner), ("audit", auditor)) if getattr(client, "profile", None) is not None}}
@@ -663,11 +680,15 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                 TopicPlanner.save(db, brief, identity="tbrief-" + digest(planner_job)[:32])
                 audit_user = canonical({"user_topic": topic, "user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
                                         "plan": payload, "brief": brief.model_dump(mode="json"),
+                                        **({"scope_audit_protocol": scope_audit_protocol} if scope_audit_protocol else {}),
                                         **({'source_context': planning_context} if planning_context is not None else {})})
                 audit_raw, audit_job = _call(db, execution, auditor, prompts["audit_system"], audit_user, "startup_audit", mode, fault)
                 try:
-                    audit = StartupAudit.model_validate(audit_raw)
-                except ValueError as error:
+                    audit = (StartupScopeAudit if scope_audit_protocol else StartupAudit).model_validate(audit_raw)
+                    if scope_audit_protocol:
+                        from ..topic.scope_audit import validate as validate_scope_audit
+                        validate_scope_audit(audit, payload)
+                except (ValueError, FrameworkError) as error:
                     from ..execution.output_catalog import semantic_failure
                     blocked = semantic_failure(db, auditor, error, "startup-audit/v1")
                     if blocked is not error:

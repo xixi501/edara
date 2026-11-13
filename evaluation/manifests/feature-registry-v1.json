@@ -42710,7 +42710,9 @@
           "tests/framework/test_validation_checkpoints.py",
           "src/edara/framework/execution/dispatch_deadline.py",
           "tests/framework/test_dispatch_deadline.py",
-          "tests/framework/test_policy_offers.py"
+          "tests/framework/test_policy_offers.py",
+          "src/edara/framework/topic/scope_audit.py",
+          "tests/framework/test_scope_audit.py"
         ]
       },
       "acceptance": {
@@ -42756,7 +42758,10 @@
           "tests/framework/test_review_reference_recovery.py::test_original_review_consumer_revalidates_completed_negative_finding",
           "tests/framework/test_review_reference_recovery.py::test_two_judgment_free_capacity_rejections_allow_one_reduced_citation_child",
           "tests/framework/test_dispatch_deadline.py::test_deadline_blocks_new_hold_but_preserves_captured_raw",
-          "tests/framework/test_policy_offers.py::test_novelty_search_obeys_the_shared_topic_query_budget"
+          "tests/framework/test_policy_offers.py::test_novelty_search_obeys_the_shared_topic_query_budget",
+          "tests/framework/test_scope_audit.py::test_native_startup_revises_an_optional_required_duty",
+          "tests/framework/test_scope_audit.py::test_invalid_audit_cannot_approve_by_field_completeness",
+          "tests/framework/test_scope_audit.py::test_scope_audit_wire_is_opt_in"
         ],
         "historical_backtest": {
           "applicable": false,

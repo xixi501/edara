@@ -55,7 +55,8 @@ def addition():
     return {'additions': [{'criterion': 'scope', 'references': [OWN]}]}
 
 
-def test_routing_reference_gap_uses_original_slots_and_preserves_scientific_items(env):
+@pytest.mark.parametrize('route_problem', ['missing_reference', 'missing_route', 'invalid_responsibility'])
+def test_routing_reference_gap_uses_original_slots_and_preserves_scientific_items(env, route_problem):
     db, client, responses, sent, _ = env
     db.execute("UPDATE jobs SET payload=? WHERE job_id='origin'", (canonical({'reviewer_id': 'reviewer'}),))
     db.conn.commit()
@@ -80,10 +81,18 @@ def test_routing_reference_gap_uses_original_slots_and_preserves_scientific_item
             'required': list(route), 'additionalProperties': False}}},
         'required': ['protocol', 'blockers'], 'additionalProperties': False}
     contract = OutputContract(role='research_reviewer', schema=schema, semantic_validator='fixture/v1')
+    if route_problem == 'missing_route':
+        output['repair_routing']['blockers'] = []
+    elif route_problem == 'invalid_responsibility':
+        output['repair_routing']['blockers'][0]['responsible_version'] = 'unrelated'
     responses.append(deepcopy(output))
     client.complete_json('review', canonical(request), job_id='origin', kind='research_reviewer', output_contract=contract)
     origin = client.last_call_id
-    responses.append({'additions': [{'criterion': 'routing:0', 'references': [own]}]})
+    if route_problem == 'missing_reference':
+        responses.append({'additions': [{'criterion': 'routing:0', 'references': [own]}]})
+    else:
+        corrected = {**route, 'responsible_version': 'method', 'conflict_refs': [UPSTREAM, own]}
+        responses.append({'additions': [{'criterion': 'route:scope', 'route': corrected}]})
     from edara.framework.execution.output import processed_receipt
     saved = OperationService(db.conn).get(origin)
     assert specification(saved['request'], processed_receipt(db.conn, origin)['result'])

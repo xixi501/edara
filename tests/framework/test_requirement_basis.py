@@ -1,0 +1,46 @@
+from copy import deepcopy
+import pytest
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.topic.requirement_basis import validate
+from edara.framework.topic.models import project_constraints, CONSTRAINT_POLICY
+
+
+def entries():
+    return {'scope': {'origin': 'research_focus', 'source_ref': 'user_topic', 'quote': '',
+                      'reason': 'Choose one coherent test informed by all supplied background insights.'},
+            'rq:rq-1': {'origin': 'scientific_necessity', 'source_ref': 'scope', 'quote': '',
+                        'reason': 'This question defines the selected testable claim.'},
+            'validation:val-1': {'origin': 'scientific_necessity', 'source_ref': 'rq:rq-1', 'quote': '',
+                                'reason': 'The comparison distinguishes the proposed explanation.'}}
+
+
+def test_focus_and_scientific_necessity_are_not_promoted_to_user_requirements():
+    basis = entries()
+    assert validate(basis, basis, basis, {'user_topic': 'Propose one hypothesis from the provided backgrounds.'}) == basis
+    projected = project_constraints({'constraint_policy_version': CONSTRAINT_POLICY, 'constraint_records': [],
+        'requirement_basis_protocol': 'requirement-basis/v1', 'requirement_basis': basis}, 'method')
+    assert projected['user_constraints'] == []
+    assert projected['requirement_basis'] == basis
+
+
+@pytest.mark.parametrize('failure', ['cycle', 'invented_quote', 'missing_basis', 'optional_required'])
+def test_invalid_provenance_fails_without_a_scientific_approval(failure):
+    basis = entries()
+    keys = set(basis)
+    if failure == 'cycle':
+        basis['scope']['source_ref'] = 'validation:val-1'
+    elif failure == 'invented_quote':
+        basis['scope'].update(origin='user_requirement', quote='Must test every background task')
+    elif failure == 'missing_basis':
+        del basis['scope']
+    else:
+        basis['scope']['origin'] = 'optional_extension'
+    with pytest.raises(FrameworkError):
+        validate(basis, keys, keys, {'user_topic': 'Propose one hypothesis.'})
+
+
+def test_explicit_user_multi_objective_requirement_is_preserved():
+    basis = entries()
+    text = 'Study both populations.'
+    basis['scope'].update(origin='user_requirement', quote=text)
+    assert validate(basis, basis, basis, {'user_topic': text})['scope']['origin'] == 'user_requirement'

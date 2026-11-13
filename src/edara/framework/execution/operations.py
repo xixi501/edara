@@ -429,6 +429,9 @@ class OperationService:
             # Never reserve or send on an owner lease checked before that work.
             self.runtime.assert_dispatch(context["execution_id"], context["owner_token"], context["control_revision"])
             self.runtime.check_budget(context["execution_id"], context["action_scope_id"], quote)
+            from .control_cost import check as check_control_cost
+            check_control_cost(self.conn, self.runtime.get_execution(context['execution_id'])['config'],
+                               operation_id, number, quote)
             self.conn.execute("INSERT INTO execution_attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (operation_id, number, context["execution_id"], context["action_scope_id"],
                                job_id or operation["job_id"], canonical(context["owner_token"]), quote, 0, quote,

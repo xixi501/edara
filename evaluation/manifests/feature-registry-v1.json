@@ -42658,7 +42658,8 @@
         "commits": [
           "e57b8473f1e2962c2857e47dec49fe7d7487175e",
           "9216566386c6c74377216cbd643ce693e1b9b539",
-          "b126b4ee4e66981e3b3bf5f4e8e1b103e356b283"
+          "b126b4ee4e66981e3b3bf5f4e8e1b103e356b283",
+          "d415db51ae4b04b65b1cefab38fa3a7963f8b4a2"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -42689,7 +42690,23 @@
           "src/edara/framework/policy/supervision.py",
           "tests/framework/test_bounded_design_supervision.py",
           "src/edara/framework/execution/review_reference_recovery.py",
-          "tests/framework/test_review_reference_recovery.py"
+          "tests/framework/test_review_reference_recovery.py",
+          "src/edara/framework/execution/control_cost.py",
+          "src/edara/framework/execution/operations.py",
+          "src/edara/framework/policy/runtime.py",
+          "tests/framework/test_control_cost_ceiling.py",
+          "src/edara/framework/bench/aiib.py",
+          "src/edara/framework/bench/ideabench_run.py",
+          "src/edara/framework/policy/cli.py",
+          "src/edara/framework/policy/failure_recovery.py",
+          "src/edara/framework/policy/loop.py",
+          "src/edara/framework/policy/selection_packet.py",
+          "src/edara/framework/policy/validation_checkpoints.py",
+          "src/edara/framework/topic/requirement_basis.py",
+          "tests/framework/test_light_output_recovery.py",
+          "tests/framework/test_policy_selection_packet.py",
+          "tests/framework/test_requirement_basis.py",
+          "tests/framework/test_validation_checkpoints.py"
         ]
       },
       "acceptance": {
@@ -42706,7 +42723,34 @@
           "tests/framework/test_design_oversight.py::test_oversight_bootstrap_cannot_fall_back_to_inflated_legacy_mapping",
           "tests/framework/test_design_oversight.py::test_unknown_novelty_does_not_force_another_author_round",
           "tests/framework/test_candidate_comparison_workflow.py::test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewed_plan[strict]",
-          "tests/framework/test_bounded_design_supervision.py"
+          "tests/framework/test_bounded_design_supervision.py::test_required_review_failure_does_not_allow_material_acquisition_loop",
+          "tests/framework/test_bounded_design_supervision.py::test_missing_required_action_is_engineering_but_pending_scientific_input_is_not",
+          "tests/framework/test_bounded_design_supervision.py::test_normal_scientific_and_source_routes_do_not_become_engineering_stops",
+          "tests/framework/test_bounded_design_supervision.py::test_other_branch_and_legacy_configuration_are_not_silently_stopped",
+          "tests/framework/test_bounded_design_supervision.py::test_different_candidates_and_assessment_inputs_have_distinct_failure_subjects",
+          "tests/framework/test_bounded_design_supervision.py::test_projected_legacy_failure_scope_keeps_its_verified_original_counter_binding",
+          "tests/framework/test_bounded_design_supervision.py::test_current_child_job_is_not_a_second_novelty_search_slot",
+          "tests/framework/test_bounded_design_supervision.py::test_routing_completion_is_citation_only_for_every_design_stage",
+          "tests/framework/test_bounded_design_supervision.py::test_execution_stagnation_does_not_depend_on_light_mode_audit_signals",
+          "tests/framework/test_bounded_design_supervision.py::test_revision_and_strategy_labels_do_not_clear_the_same_unresolved_obligation",
+          "tests/framework/test_bounded_design_supervision.py::test_repeated_inspections_stop_but_new_pages_and_resource_waits_continue",
+          "tests/framework/test_bounded_design_supervision.py::test_inspection_reuses_only_an_exact_original_scientific_snapshot",
+          "tests/framework/test_control_cost_ceiling.py::test_native_claim_counts_holds_and_unknown_once_before_reserving",
+          "tests/framework/test_control_cost_ceiling.py::test_invalid_cost_limits_fail_before_freezing",
+          "tests/framework/test_control_cost_ceiling.py::test_settled_attempt_releases_hold_without_resetting_cost",
+          "tests/framework/test_requirement_basis.py::test_focus_and_scientific_necessity_are_not_promoted_to_user_requirements",
+          "tests/framework/test_requirement_basis.py::test_invalid_provenance_fails_without_a_scientific_approval",
+          "tests/framework/test_requirement_basis.py::test_explicit_user_multi_objective_requirement_is_preserved",
+          "tests/framework/test_validation_checkpoints.py::test_checkpoint_is_durable_pause_and_only_native_resume_acknowledges_it",
+          "tests/framework/test_validation_checkpoints.py::test_diagnostic_review_can_trigger_checkpoint_but_incomplete_review_cannot",
+          "tests/framework/test_validation_checkpoints.py::test_first_idea_checkpoint_does_not_recur_for_each_scientific_revision",
+          "tests/framework/test_review_reference_recovery.py::test_routing_reference_gap_uses_original_slots_and_preserves_scientific_items",
+          "tests/framework/test_review_reference_recovery.py::test_append_only_preserves_negative_judgment_and_replays_without_spending",
+          "tests/framework/test_review_reference_recovery.py::test_last_slot_cannot_change_responsibility_or_rebuy_a_review",
+          "tests/framework/test_review_reference_recovery.py::test_unknown_correction_keeps_its_original_slot",
+          "tests/framework/test_review_reference_recovery.py::test_no_new_opinion_for_complete_or_invalid_reference_scope",
+          "tests/framework/test_review_reference_recovery.py::test_original_review_consumer_revalidates_completed_negative_finding",
+          "tests/framework/test_review_reference_recovery.py::test_two_judgment_free_capacity_rejections_allow_one_reduced_citation_child"
         ],
         "historical_backtest": {
           "applicable": false,

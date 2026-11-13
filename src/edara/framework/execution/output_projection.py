@@ -278,6 +278,25 @@ def projection_candidate(raw, contract, request, *, field_aliases=True, routing_
         from ..research.reviews import _valid_ref
         if not isinstance(packet, dict):
             return None
+        if packet.get('review_routing_protocol') == 'design-repair-routing/v2':
+            from ..policy.reopening import editable_fields
+            versions = [packet['target'], *packet.get('upstream', [])]
+            for i, route in enumerate((candidate.get('repair_routing') or {}).get('blockers', [])):
+                if not isinstance(route, dict) or not isinstance(route.get('affected_fields'), list):
+                    continue
+                for owner, version in enumerate(versions):
+                    if route.get('responsible_version') != version.get('version_id'):
+                        continue
+                    prefix = 'packet:/target/payload/' if owner == 0 else f'packet:/upstream/{owner - 1}/payload/'
+                    for j, field in enumerate(route['affected_fields']):
+                        if not isinstance(field, str) or not field.startswith(prefix):
+                            continue
+                        name = field[len(prefix):]
+                        if name in editable_fields(version['kind']) and name in version.get('payload', {}):
+                            route['affected_fields'][j] = name
+                            changes.append({'rule': 'verified_route_field_name',
+                                'path': ['repair_routing', 'blockers', i, 'affected_fields', j],
+                                'before': field, 'after': name})
         # The historical wire omitted this declared reference position. Only
         # the original exact packet directory can supply its representation.
         from ..research.references import reference_aliases, PLAN_ROUTING_REFERENCE_FIELDS

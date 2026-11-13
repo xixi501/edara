@@ -108,6 +108,9 @@ class TopicPlanner:
             system = SYSTEM_V2
         else:
             system = SYSTEM + scope_prompt(self.scope_guidance_version)
+        if (context or {}).get('requirement_basis_protocol') == 'requirement-basis/v1':
+            from .requirement_basis import GUIDANCE
+            system += GUIDANCE
         return system, json.dumps({"topic": topic, "min_papers": self.min_papers,
                                    "max_papers": self.max_papers, "context": context or {}},
                                   ensure_ascii=False, sort_keys=True)

@@ -90,11 +90,16 @@ class PolicyLoop:
         self.db.conn.commit()
 
     def _run_status(self, status, error=None):
+        if status == 'waiting_engineering':
+            from .supervision import pause_for_diagnosis
+            pause_for_diagnosis(self, error or status, getattr(error, 'diagnostics', None))
         self.db.execute("UPDATE policy_runs SET status=?,error=?,ended_at=? WHERE policy_run_id=?",
                         (status, str(error) if error else None, now(), self.run_id))
         self.db.conn.commit()
         result = {"status": status, "run_id": self.run_id, "execution_id": self.execution_id,
                   **({"error": str(error), "error_code": getattr(error, "code", type(error).__name__)} if error else {})}
+        if error is not None and getattr(error, 'diagnostics', None):
+            result['diagnostics'] = error.diagnostics
         if self.research_protocol:
             from .science import PolicyScienceService
             from .run_requirements import completion
@@ -979,16 +984,23 @@ reservation. These checks cannot authorize unknown retries or new spending.
             tree_state = None if unresolved_step else science.advance_research_tree()
             from .research_tree import TERMINAL_TARGETS
             if tree_state and tree_state['status'] in TERMINAL_TARGETS | {'inconclusive'}:
+                from .validation_checkpoints import enforce as enforce_checkpoint
+                enforce_checkpoint(self, self._research_snapshot())
                 return self._run_status(tree_state['status'])
             existing = self.db.fetchone("SELECT decision_job_id FROM policy_steps WHERE policy_run_id=? AND step=?",
                                         (self.run_id, number))
             if not existing or not existing["decision_job_id"]:
                 from .offers import independent_output_work
                 fresh = self._research_snapshot()
-                from .supervision import mandatory_failure
-                failure = mandatory_failure(fresh)
+                from .validation_checkpoints import enforce as enforce_checkpoint
+                enforce_checkpoint(self, fresh)
+                from .supervision import execution_failure
+                failure = execution_failure(self.db.conn, fresh)
                 if failure:
-                    result = self._run_status('waiting_engineering', failure['code'])
+                    from .supervision import pause_for_diagnosis
+                    pause_for_diagnosis(self, failure['code'], failure)
+                    result = self._run_status('waiting_engineering' if failure['code'] == 'mandatory_action_unavailable'
+                                              else 'waiting', failure['code'])
                     result['diagnostics'] = failure
                     return result
                 pending = [item for item in fresh.get("output_pending", []) if item.get("status") == "blocked"]

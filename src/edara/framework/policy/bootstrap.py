@@ -413,7 +413,7 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
               require_supplementary_search: bool | None = None,
               evidence_search_policy=_UNSET, literature_preferences=None, round_id=None, planning_context=None,
               scope_guidance_version=None, seed_document_titles=None, idea_portfolio=None,
-              startup_contract_version=None) -> dict:
+              startup_contract_version=None, control_cost_policy=None) -> dict:
     """Start/replay one explicit workspace command; never adopt historical runs."""
     from .guidance import SCOPE_VERSIONS, scope_prompt
     if scope_guidance_version not in (None, *SCOPE_VERSIONS):
@@ -430,6 +430,10 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
     marker = _publication_root(intended_workspace,round_id) / "bootstrap-request.json"
     from .search_obligations import CANDIDATE_PROTOCOL as SEARCH_POLICY, validate_policy, validate_preferences
     previous_request = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
+    if control_cost_policy is None and previous_request is not None:
+        control_cost_policy = previous_request.get('control_cost_policy')
+    from ..execution.control_cost import validate as validate_control_cost
+    validate_control_cost({'control_cost_policy': control_cost_policy})
     if startup_contract_version is None:
         startup_contract_version = (previous_request.get('startup_contract_version')
                                     if previous_request is not None else None)
@@ -475,6 +479,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                "require_supplementary_search": require_supplementary_search}
     if planning_context is not None:
         request['planning_context'] = planning_context
+    if control_cost_policy is not None:
+        request['control_cost_policy'] = control_cost_policy
     if idea_portfolio is not None:
         request['idea_portfolio'] = idea_portfolio
     if scope_guidance_version is not None:
@@ -523,6 +529,7 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                                    scope_guidance_version=None if startup_contract_version == STARTUP_CONTRACT else scope_guidance_version,
                                    startup_contract_version=startup_contract_version)
         planner_system, planner_user = planner_api.request(topic, context={"user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
+                                                                         **({'requirement_basis_protocol': 'requirement-basis/v1'} if (idea_portfolio or {}).get('supervision_protocol') == 'bounded-design/v1' else {}),
                                                                          "requested_scope_rq_ids": list(scope_rq_ids) if scope_rq_ids is not None else None,
                                                                          "seed_documents": [{"title": item["title"], "sha256": item["sha256"]} for item in documents],
                                                                           **({"literature_preferences": literature_preferences} if literature_preferences else {}),
@@ -531,7 +538,11 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                     "audit_system": (STARTUP_AUDIT_SYSTEM_V2 if startup_contract_version == STARTUP_CONTRACT
                                      else STARTUP_AUDIT_SYSTEM + scope_prompt(scope_guidance_version))}
                    if previous is None else previous["config"]["prompts"])
+        if previous is None and (idea_portfolio or {}).get('supervision_protocol') == 'bounded-design/v1':
+            from ..topic.requirement_basis import GUIDANCE
+            prompts['audit_system'] += GUIDANCE + '\nReject unsupported scope expansion even when every basis field is populated. Explain each disputed duty against the original request.'
         config = {"mode": mode, "protocol": PROTOCOL, "policy_protocol": PROTOCOL, "startup_request": request, "prompts": prompts,
+                  **({'control_cost_policy': control_cost_policy} if control_cost_policy is not None else {}),
                   "startup_contract_version": startup_contract_version,
                   "profiles": {name: getattr(client, "profile").model_dump(mode="json")
                                for name, client in (("planner", planner), ("audit", auditor)) if getattr(client, "profile", None) is not None}}
@@ -616,6 +627,16 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                             legacy_constraints=legacy_constraints, user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
                             planner_source_ref="job:" + planner_job,
                             require_explicit_stage_scope=(idea_portfolio or {}).get('oversight_protocol') == 'research-design/v1')
+                    if (idea_portfolio or {}).get('supervision_protocol') == 'bounded-design/v1' and startup_contract_version == STARTUP_CONTRACT:
+                        from ..topic.requirement_basis import validate as validate_basis
+                        inputs = {'user_topic': topic, **{f'user_constraints:{i}': text for i, text in enumerate(user_constraints)}}
+                        keys = {'scope', *('rq:' + q['rq_id'] for q in payload['questions']),
+                                *('validation:' + v['validation_id'] for v in payload['validation_requirements'])}
+                        required = {'scope', *('rq:' + q for ids in payload['required_rq_ids_by_stage'].values() for q in ids),
+                                    *('validation:' + v for ids in payload['required_validation_ids_by_stage'].values() for v in ids)}
+                        payload['requirement_basis'] = validate_basis(brief.requirement_basis, keys, required, inputs)
+                        payload['requirement_basis_inputs'] = inputs
+                        payload['requirement_basis_protocol'] = 'requirement-basis/v1'
                 except (ValueError, FrameworkError) as error:
                     attempts.append({"attempt": attempt_index + 1, "planner_job_id": planner_job,
                                      "planner_kind": planner_kind, "audit_job_id": None, "verdict": None,

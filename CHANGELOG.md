@@ -732,3 +732,5 @@
 - r22 follow-up (in progress): add opt-in mandatory-action engineering stops, count novelty searches by owning action job, and scope isolated failures to candidate/evidence targets. Preserve scientific and source-alternative paths; no live validation claim.
 
 - Opt-in routing v2 narrows editable-field names and connects citation-only route gaps to original Reviewer reference-completion slots, preserving negative findings and original responses.
+
+- Add optional atomic control-cost reservations from original attempt liabilities and execution-level stagnation checks independent of light-mode audit signals. No real run started.

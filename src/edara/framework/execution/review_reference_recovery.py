@@ -56,6 +56,22 @@ def specification(request, value):
                        'finding': deepcopy(item)})
     from ..research.repair_routing import routing_reference_specs
     result.extend(routing_reference_specs(value, packet))
+    if packet.get('review_routing_protocol') == 'design-repair-routing/v2':
+        from ..research.repair_routing import _validate_blocker
+        criteria = set(packet['required_criteria'])
+        nonpass = {k for k, item in value['items'].items() if item['verdict'] != 'pass'}
+        routes = (value.get('repair_routing') or {}).get('blockers', [])
+        covered = {route['criterion'] for route in routes if isinstance(route, dict)
+            and _validate_blocker(route, packet, criteria, nonpass, value['items'].get(route.get('criterion')))}
+        covered.update(routes[spec['route_index']]['criterion'] for spec in result if 'route_index' in spec)
+        for criterion in sorted(nonpass - covered):
+            schema = json.loads(json.dumps(contract.output_schema['properties']['repair_routing']['properties']['blockers']['items']))
+            schema['properties']['criterion'] = {'const': criterion}
+            responsible = (value['items'][criterion].get('rubric') or {}).get('responsible_version')
+            if responsible:
+                schema['properties']['responsible_version'] = {'const': responsible}
+            result.append({'criterion': 'route:' + criterion, 'route_criterion': criterion,
+                'route_schema': schema, 'finding': deepcopy(value['items'][criterion])})
     return result
 
 
@@ -152,8 +168,12 @@ def _material(basis, number, *, capacity=None):
     origin, contract, previous, specs = basis
     choices = []
     for spec in specs:
-        fields = {'criterion': {'const': spec['criterion']}, 'references': {'type': 'array',
-            'minItems': 1, 'uniqueItems': True, 'items': {'enum': spec['allowed_references']}}}
+        fields = {'criterion': {'const': spec['criterion']}}
+        if 'route_schema' in spec:
+            fields['route'] = spec['route_schema']
+        else:
+            fields['references'] = {'type': 'array', 'minItems': 1, 'uniqueItems': True,
+                                    'items': {'enum': spec['allowed_references']}}
         choices.append({'type': 'object', 'properties': fields, 'required': list(fields), 'additionalProperties': False})
     schema = {'type': 'object', 'properties': {'additions': {'type': 'array', 'minItems': len(specs),
         'maxItems': len(specs), 'items': {'oneOf': choices}}}, 'required': ['additions'], 'additionalProperties': False}
@@ -169,6 +189,17 @@ def _contract(material):
     return OutputContract(role='output_correction', schema=material['output_schema'], semantic_validator=PROTOCOL)
 
 
+def _system(material):
+    if any('route_schema' in spec for spec in material['missing_references']):
+        return ('Complete only the requested routing metadata or missing citations for frozen scientific findings. '
+            'For requested route entries return only bounded routing metadata for the frozen finding. '
+            'Choose the responsible editable fields, existing supporting references and feasible repair action from '
+            'the supplied packet and schema. Existing scientific findings, required changes and rubric responsibility '
+            'are immutable. For reference entries return only additions to existing citations. '
+            'A route is not scientific approval. Never default all gaps to local editing.')
+    return SYSTEM
+
+
 def _apply(basis, material, additions):
     additions = decode_output(additions, _contract(material))['payload']['additions']
     expected = {s['criterion']: s for s in basis[3]}
@@ -179,6 +210,10 @@ def _apply(basis, material, additions):
         spec = expected[addition['criterion']]
         if 'route_index' in spec:
             result['repair_routing']['blockers'][spec['route_index']]['conflict_refs'].extend(addition['references'])
+        elif 'route_criterion' in spec:
+            routing = result.setdefault('repair_routing', {'protocol': 'design-repair-routing/v2', 'blockers': []})
+            routing['blockers'] = [r for r in routing['blockers'] if r.get('criterion') != spec['route_criterion']]
+            routing['blockers'].append(addition['route'])
         else:
             result['items'][addition['criterion']]['artifact_refs'].extend(addition['references'])
     # The delta schema cannot express any edit to judgments or earlier citations.
@@ -205,7 +240,7 @@ def validate_request(conn, job_id, request):
     origin = basis[0]
     capacity = _capacity(conn, origin, number)
     expected = _material(basis, number, capacity=capacity)
-    if request['system'] != SYSTEM or not strict_equal(material, expected) or request['output_contract'] != _contract(expected).model_dump(mode='json', by_alias=True):
+    if request['system'] != _system(expected) or not strict_equal(material, expected) or request['output_contract'] != _contract(expected).model_dump(mode='json', by_alias=True):
         raise FrameworkError('output_correction_unbound', 'Reference completion changed its exact captured finding or packet')
     from ..domain.live import PreparedModelCall
     from ..providers.live import verify_prepared_call
@@ -299,7 +334,7 @@ def correct(client, operation_id, *, job_id):
             child, saved_op = _child(conn, origin, number, material, job_id)
             try:
                 with job_scope(client.db, child, reference_existing=True):
-                    additions = child_client.complete_json(SYSTEM, canonical(material), job_id=child,
+                    additions = child_client.complete_json(_system(material), canonical(material), job_id=child,
                         kind='output_correction', operation_id=saved_op, output_contract=_contract(material))
                 child_id = child_client.last_call_id
                 result = _apply(basis, material, additions)
@@ -348,7 +383,7 @@ def preview(conn, operation_id):
         if not saved and pending is None and remaining:
             capacity = _capacity(conn, basis[0], used + 1)
             material = _material(basis, used + 1, capacity=capacity)
-            quote = _request_quote(conn, basis[0], basis[2], material, _contract(material), SYSTEM, PROTOCOL,
+            quote = _request_quote(conn, basis[0], basis[2], material, _contract(material), _system(material), PROTOCOL,
                 capacity=capacity['capacity'] if capacity else None)
         return {**quote, 'mode': 'schema_repair', 'recovery_kind': PROTOCOL,
             'status': 'corrected_pending_consumer' if saved else 'waiting_original_correction' if uncertain else

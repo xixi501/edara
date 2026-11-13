@@ -1,0 +1,52 @@
+"""Provenance for proposed research duties; semantic necessity remains reviewed."""
+from typing import Literal
+from pydantic import Field
+from ..domain.contracts import Contract, FrameworkError
+
+PROTOCOL = 'requirement-basis/v1'
+GUIDANCE = '''
+Return requirement_basis keyed by scope, rq:rq-1 ... and validation:val-1 ...,
+covering the entire problem scope, every proposed question and every validation duty.
+Each entry has origin=user_requirement|research_focus|scientific_necessity|optional_extension,
+source_ref, quote, reason. User requirements must quote exact original user_topic or
+user_constraints:N text (zero-based); background abstracts are not user requirements.
+A scientific necessity must reference another basis key and explain why the minimum
+coherent claim cannot be evaluated without it. Do not first expand the claim to justify
+extra populations, tasks or transfer studies. A primary question can itself smuggle in
+multiple goals: inspect each named setting, not just the number of questions. Keep chosen
+research focus distinct from user requirements. Optional extensions must not become required
+questions or validation duties. Scientific interpretation, not field presence, decides fidelity.
+For every obligation, independently ask whether removing it still permits a faithful,
+self-contained test of the user's requested claim. Preserve explicitly requested multiple goals.
+'''
+
+
+class Basis(Contract):
+    origin: Literal['user_requirement', 'research_focus', 'scientific_necessity', 'optional_extension']
+    source_ref: str = Field(min_length=1)
+    quote: str = ''
+    reason: str = Field(min_length=3)
+
+
+def validate(entries, keys, required, inputs):
+    if set(entries) != set(keys):
+        raise FrameworkError('startup_basis_invalid', 'Every scope, question and validation duty needs its own basis')
+    values = {key: Basis.model_validate(value).model_dump(mode='json') for key, value in entries.items()}
+    for key, value in values.items():
+        ref = value['source_ref']
+        if ref not in inputs and ref not in values:
+            raise FrameworkError('startup_basis_invalid', 'Requirement source is not in the frozen input or duty directory: '+key)
+        if value['origin'] == 'user_requirement' and (
+                ref not in inputs or not value['quote'].strip() or value['quote'] not in inputs[ref]):
+            raise FrameworkError('startup_basis_invalid', 'User requirement needs an exact original-input quotation: '+key)
+        if value['origin'] == 'scientific_necessity' and ref not in values:
+            raise FrameworkError('startup_basis_invalid', 'Scientific necessity must identify its prerequisite claim: '+key)
+        if key in required and value['origin'] == 'optional_extension':
+            raise FrameworkError('startup_basis_invalid', 'Optional work cannot be a required research duty: '+key)
+        visited = {key}
+        while ref in values:
+            if ref in visited:
+                raise FrameworkError('startup_basis_invalid', 'Circular requirement necessity: '+key)
+            visited.add(ref)
+            ref = values[ref]['source_ref']
+    return values

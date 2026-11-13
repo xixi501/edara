@@ -30,6 +30,26 @@ def material():
             "required_criteria": ["grounding", "review_output:duty"]}
 
 
+def test_routing_v2_full_field_pointer_is_a_verified_local_representation_change():
+    packet = material()
+    packet['target']['version_id'] = 'idea-1'
+    packet['review_routing_protocol'] = 'design-repair-routing/v2'
+    packet = with_review_catalog(packet)
+    request, contract = request_for(packet)
+    output = opinion()
+    output['items']['grounding'].update(verdict='partial', required_changes=['Define the comparison.'])
+    output['repair_routing'] = {'protocol': 'design-repair-routing/v2', 'blockers': [{
+        'criterion': 'grounding', 'action': 'plan_local', 'responsible_version': 'idea-1',
+        'affected_fields': ['packet:/target/payload/experiment'],
+        'conflict_refs': ['packet:/target/payload/experiment'], 'reason': 'The comparison needs definition.',
+        'epistemic_status': 'design_requirement', 'verification_stage': 'design'}]}
+    result = recover_projection(output, contract, request)
+    assert result is not None
+    assert result['payload']['items'] == output['items']
+    assert result['payload']['repair_routing']['blockers'][0]['affected_fields'] == ['experiment']
+    assert any(change['rule'] == 'verified_route_field_name' for change in result['changes'])
+
+
 def opinion():
     return {"items": {
         "grounding": {"verdict": "pass", "reason": "Supports the motivation, not its conclusion.",

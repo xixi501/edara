@@ -89,6 +89,13 @@ def contract_payload(contract, *, legacy_constraints=False):
                    "exclusion": list(dict.fromkeys(raw.get("out_of_scope", raw.get("exclusion", []))))}
         if not payload["topic"]:
             raise FrameworkError("invalid_scope", "Contract needs a user research goal")
+        if raw.get('requirement_basis_protocol') == 'requirement-basis/v1':
+            from ..topic.requirement_basis import validate as validate_basis
+            keys = {'scope', *('rq:' + key for key in ids), *('validation:' + key for key in validation_ids)}
+            required_keys = {'scope', *('rq:' + key for values in required.values() for key in values),
+                             *('validation:' + key for values in required_validation.values() for key in values)}
+            payload['requirement_basis'] = validate_basis(raw.get('requirement_basis') or {}, keys,
+                required_keys, raw.get('requirement_basis_inputs') or {})
         return payload
     brief = raw.get("brief", {})
     ids = list(raw.get("rq_ids") or [])
@@ -315,6 +322,9 @@ class ResearchService:
         identity = self.contract_identity(payload)
         with atomic_contract(self.conn):
             current = self.current_contract()
+            if (current and current['payload'].get('requirement_basis_protocol') == 'requirement-basis/v1'
+                    and payload.get('requirement_basis_protocol') != 'requirement-basis/v1'):
+                raise FrameworkError('startup_basis_invalid', 'A contract amendment must retain explicit requirement provenance')
             if expected_version is not None and (current or {}).get("version_id") != expected_version:
                 raise FrameworkError("stale_snapshot", "Research contract changed")
             if current and current["version_id"] == identity:

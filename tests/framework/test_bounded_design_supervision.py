@@ -26,6 +26,16 @@ def test_required_review_failure_does_not_allow_material_acquisition_loop():
     assert independent_output_work(current) is False
 
 
+def test_missing_required_action_is_engineering_but_pending_scientific_input_is_not():
+    current = view()
+    current['task_failures'] = []
+    current['idea_portfolio'] = {'protocol': 'candidate-comparison/v2', 'candidates': [{}, {}], 'comparison_ready': True}
+    current['allowed'] = [{'action': 'inspect', 'enabled': True}]
+    assert mandatory_failure(current)['code'] == 'mandatory_action_missing'
+    current['allowed'].append({'action': 'compare_candidates', 'enabled': False})
+    assert mandatory_failure(current) is None
+
+
 @pytest.mark.parametrize('category,next_action', [
     ('scientific_revision', 'revise_research'), ('source_unavailable', 'alternate_source'),
     ('state_changed', 'observe_and_choose')])
@@ -52,6 +62,24 @@ def test_different_candidates_and_assessment_inputs_have_distinct_failure_subjec
     assert not blocked(current, b['action'], b['operation'], b['targets'])
     assert subject({'action': 'assess_evidence', 'parameters': {}, 'evidence_refs': ['e1'],
                     'problem_ids': ['p1']})['targets'] == ['e1', 'p1']
+
+
+def test_projected_legacy_failure_scope_keeps_its_verified_original_counter_binding():
+    from edara.framework.policy.failure_recovery import matching, basis
+    conn = sqlite3.connect(':memory:')
+    conn.row_factory = sqlite3.Row
+    conn.execute('CREATE TABLE policy_steps(step_id TEXT,observation_json TEXT,decision_json TEXT)')
+    decision = {'action': 'seek_evidence', 'parameters': {'novelty_version_id': 'idea-a'}}
+    observation = {'research': {'topic_contract': {'version_id': 'contract-a'}, 'artifacts': [
+        {'version_id': 'idea-a', 'payload': {'mechanism': 'Original claim'}}]}}
+    old = {'action': 'seek_evidence', 'operation': None, 'targets': []}
+    failure = {'task': old, 'basis': basis(observation, old), 'step_id': 'old-step', 'model_rounds_used': 2}
+    conn.execute('INSERT INTO policy_steps VALUES(?,?,?)', ('old-step', json.dumps(observation), json.dumps(decision)))
+    assert matching(conn, failure, observation, subject(decision))
+    changed = {'research': {'topic_contract': {'version_id': 'contract-b'}, 'artifacts': observation['research']['artifacts']}}
+    assert not matching(conn, failure, changed, subject(decision))
+    assert failure['task'] == old and failure['model_rounds_used'] == 2
+    conn.close()
 
 
 def test_current_child_job_is_not_a_second_novelty_search_slot():
@@ -95,3 +123,74 @@ def test_routing_completion_is_citation_only_for_every_design_stage(kind, field)
     invalid = deepcopy(output)
     invalid['repair_routing']['blockers'][0]['responsible_version'] = 'unrelated'
     assert not routing_reference_specs(invalid, packet)
+
+
+def test_execution_stagnation_does_not_depend_on_light_mode_audit_signals():
+    from edara.framework.policy.supervision import stagnation
+    records = []
+    for action in ['admit_evidence', 'inspect', 'assess_evidence', 'review_version', 'seek_evidence']:
+        records.append({'action': action, 'decision': {}, 'result': {'status': 'done'}, 'observation': {}})
+    assert stagnation(records, {})['code'] == 'evidence_progress_unconfirmed'
+    # A new stage or a genuinely completed independent Review is observable advancement.
+    advanced = {'research': {'artifacts': [{'kind': 'method'}]}}
+    assert stagnation(records, advanced) is None
+    # Reading can fulfill an input prerequisite without creating a research artifact yet.
+    assert stagnation(records, {'allowed': [{'action': 'author_artifact', 'enabled': True}]}) is None
+
+
+def test_revision_and_strategy_labels_do_not_clear_the_same_unresolved_obligation():
+    from edara.framework.policy.supervision import stagnation
+    records = []
+    for number, action in enumerate(['admit_evidence', 'assess_evidence', 'seek_evidence']):
+        observation = {'research': {'artifacts': [{'kind': 'method', 'lineage_id': 'same-lineage',
+            'version_id': f'changed-version-{number}', 'strategy': f'reworded-{number}'}]},
+            'problems': [{'problem_id': 'same-obligation', 'status': 'unresolved'}]}
+        records.append({'action': action, 'decision': {}, 'result': {'status': 'done'}, 'observation': observation})
+    current = records[-1]['observation']
+    assert stagnation(records, current)['code'] == 'evidence_progress_unconfirmed'
+    current = {**current, 'problems': [{'problem_id': 'same-obligation', 'status': 'resolved'}]}
+    assert stagnation(records, current) is None
+
+
+def test_repeated_inspections_stop_but_new_pages_and_resource_waits_continue():
+    from edara.framework.policy.supervision import stagnation
+    records = [{'action': 'inspect', 'decision': {'target': 'collection:evidence',
+        'parameters': {'cursor': '0'}}, 'result': {'page': ['same content'],
+        'outcome': {'admission_id': f'admission-{i}'}}, 'observation': {}} for i in range(3)]
+    assert stagnation(records, {})['code'] == 'repeated_inspection'
+    from copy import deepcopy
+    interleaved = deepcopy(records[0])
+    interleaved['decision']['parameters']['cursor'] = 'different-page'
+    assert stagnation([records[0], interleaved, records[1], interleaved, records[2]], {})['code'] == 'repeated_inspection'
+    for i, record in enumerate(records):
+        record['decision'] = {'target': 'collection:evidence', 'parameters': {'cursor': str(i)}}
+    assert stagnation(records, {}) is None
+
+    for record in records:
+        record.update(action='seek_evidence', result={'status': 'source_unavailable'})
+    assert stagnation(records, {}) is None
+
+
+def test_inspection_reuses_only_an_exact_original_scientific_snapshot(tmp_path):
+    from types import SimpleNamespace
+    from edara.framework.p1a.db import Database
+    from edara.framework.policy.actions import ResearchActions
+    db = Database(tmp_path / 'research.db')
+    try:
+        db.execute('CREATE TABLE policy_steps(step_id TEXT,action TEXT,status TEXT,observation_sha256 TEXT,decision_json TEXT,result_json TEXT)')
+        decision = {'target_version': 'idea-a', 'parameters': {}}
+        cached = {'status': 'done', 'packet': {'binding': 'original'}, 'eligibility': {'qualification': 'undetermined'}}
+        for identity, status, sha in [('old', 'done', 'original-state'), ('now', 'running', 'original-state')]:
+            db.execute('INSERT INTO policy_steps VALUES(?,?,?,?,?,?)',
+                       (identity, 'inspect', status, sha, json.dumps(decision),
+                        json.dumps({**cached, 'outcome': {'admission_id': 'previous-action'}})))
+        db.conn.commit()
+        owner = SimpleNamespace(db=db, science=SimpleNamespace(mandate=lambda: view()['mandate']),
+            dispatcher=SimpleNamespace(execution_context={'policy_step_id': 'now'}),
+            research=SimpleNamespace(review_packet=lambda _: {'binding': 'new'}, eligibility=lambda _: {}))
+        assert ResearchActions._inspect(owner, decision, 'read-job') == cached
+        db.execute("UPDATE policy_steps SET observation_sha256='new-state' WHERE step_id='now'")
+        db.conn.commit()
+        assert ResearchActions._inspect(owner, decision, 'next-read')['packet']['binding'] == 'new'
+    finally:
+        db.close()

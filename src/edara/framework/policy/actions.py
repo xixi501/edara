@@ -461,6 +461,21 @@ class ResearchActions:
 
     def _inspect(self, decision, job):
         params = decision.get("parameters") or {}
+        from .supervision import enabled as supervised
+        if supervised({'mandate': self.science.mandate() or {}}) and (
+                decision.get('target_version') or params.get('collection') in {'evidence', 'sources', 'literature_hits', 'sections'}):
+            current = self.db.fetchone('SELECT observation_sha256 FROM policy_steps WHERE step_id=?',
+                (self.dispatcher.execution_context.get('policy_step_id'),))
+            if current:
+                saved = self.db.fetchall("SELECT step_id,decision_json,result_json FROM policy_steps WHERE action='inspect' "
+                    "AND status IN ('done','done_recovered') AND observation_sha256=? ORDER BY rowid DESC",
+                    (current['observation_sha256'],))
+                for item in saved:
+                    prior = json.loads(item['decision_json'])
+                    if all(prior.get(key) == decision.get(key) for key in ('target', 'target_version', 'parameters')):
+                        self.db.event('policy', 'inspection_reused', job, {'original_step_id': item['step_id'],
+                            'observation_sha256': current['observation_sha256']})
+                        return {key: value for key, value in json.loads(item['result_json']).items() if key != 'outcome'}
         identity = decision.get("target") or params.get("identity")
         query = self.db.fetchone("SELECT job_id,payload,result,status FROM jobs WHERE job_id=? AND kind='scout_query' AND phase='scout'", (identity,))
         if query and query["result"]:

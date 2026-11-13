@@ -201,6 +201,7 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
         scope_guidance_version=config.get('scope_guidance_version'),
         startup_contract_version=config.get('startup_contract_version'),
         idea_portfolio=config.get('idea_portfolio'),
+        control_cost_policy=config.get('control_cost_policy'),
         require_supplementary_search=True, evidence_search_policy=SEARCH_POLICY, **options)
     if start.get('status') != 'bootstrapped':
         return {'case_id':case['case_id'], 'phase':'bootstrap', **start}

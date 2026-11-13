@@ -33,6 +33,22 @@ def _plain(value):
     return json.loads(json.dumps(value, ensure_ascii=False))
 
 
+def test_bounded_projection_keeps_claim_index_and_exact_detail_access_without_mutating_source():
+    observation = _view()
+    observation['mandate']['idea_portfolio'] = {'supervision_protocol': 'bounded-design/v1'}
+    observation['evidence'][0].update(quote='An exact source quotation.' * 100,
+                                    payload={'method': 'Original full method.' * 100})
+    before = deepcopy(observation)
+    frozen = offers_from_view(observation)
+    packet = selection_packet(frozen, observation)
+    evidence = packet['observation']['evidence'][0]
+    assert packet['observation']['decision_projection_protocol'] == 'bounded-decision/v1'
+    assert evidence['claim'] == before['evidence'][0]['claim']
+    assert 'quote' not in evidence and 'payload' not in evidence
+    assert evidence['detail_ref']['target'] == evidence['evidence_id']
+    assert observation == before
+
+
 def _view(sections=2):
     return {"mandate": {"active": True, "version_id": "mandate-fixture", "allowed_actions": [
         "inspect", "admit_evidence", "seek_evidence", "conclude", "request_user_input"]},
@@ -206,7 +222,7 @@ def test_contains_offer_checks_all_public_bindings_for_old_and_shared_packets():
     expected = _plain(frozen[0].public())
     for packet in (_plain(_inline(frozen, observation)), _plain(selection_packet(frozen, observation))):
         assert contains_offer(packet, expected)
-        for field, value in (("enabled", False), ("budget_microusd", 123), ("target_ref", "unbound-ref")):
+        for field, value in (("enabled", not expected['enabled']), ("budget_microusd", 123), ("target_ref", "unbound-ref")):
             changed = deepcopy(expected)
             changed[field] = value
             assert not contains_offer(packet, changed)

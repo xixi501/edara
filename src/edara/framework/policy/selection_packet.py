@@ -222,6 +222,16 @@ def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_V
     if version == REVISION_PACKET_VERSION:
         from copy import deepcopy
         projected["revision_context"] = deepcopy(observation.get("revision_context", {"protocol": "revision-context/v1", "attempts": [], "complete_history": False}))
+    from .supervision import enabled as supervised
+    if supervised(observation):
+        # Decision navigation keeps claims and identities. Exact quotations and
+        # payloads remain in the frozen observation and native item inspections.
+        projected['decision_projection_protocol'] = 'bounded-decision/v1'
+        projected['evidence'] = [{key: value for key, value in item.items()
+            if key in {'evidence_id', 'claim', 'kind', 'paper_id', 'section_id', 'status'}} |
+            {'detail_ref': {'action': 'inspect', 'target': item['evidence_id']}}
+            for item in projected.get('evidence', [])]
+        projected['evidence_body_access'] = 'Evidence entries are claim indexes. Inspect exact evidence for quotes and payloads before judging support.'
     return {"packet_version": version, "offers": offers, "task_schemas": schemas,
             "references": references, "observation": projected,
             "menu": {"total_offers": len(frozen), "visible_offers": len(selected),

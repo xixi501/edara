@@ -97,13 +97,14 @@ def recorded_task(conn, failure):
 
 
 @memoized_read
-def _recorded_basis(conn, step_id, task, original_basis):
+def _recorded_basis(conn, step_id, task, original_basis, projected_task=None):
     """Project a historical digest only after verifying its frozen observation."""
     if step_id and has_table(conn, 'policy_steps'):
         saved = row(conn, 'SELECT observation_json FROM policy_steps WHERE step_id=?', (step_id,))
         original = json.loads(saved['observation_json'] or '{}') if saved else None
-        if original is not None and original_basis == basis(original, task, include_progress=True):
-            return basis(original, task)
+        if original is not None and original_basis in {
+                basis(original, task), basis(original, task, include_progress=True)}:
+            return basis(original, projected_task or task)
     return original_basis
 
 
@@ -112,7 +113,7 @@ def matching(conn, failure, view, task):
         return False
     expected = basis(view, failure['task'])
     return failure['basis'] == expected or _recorded_basis(
-        conn, failure.get('step_id'), failure['task'], failure['basis']) == expected
+        conn, failure.get('step_id'), failure['task'], failure['basis'], task) == expected
 
 
 def resolved(conn, failure):

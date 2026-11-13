@@ -222,7 +222,7 @@ def normalize_review_output(output, packet):
         from ..domain.contracts import FrameworkError
         specs = routing_reference_specs(output, packet) if packet.get('review_routing_protocol') == DESIGN_V2 else []
         raise FrameworkError('review_output_invalid', 'Every blocking design finding needs a valid evidence-bound route',
-            classification='review-reference-completion/v1' if specs else 'review_contract',
+            classification='review-reference-completion/v1' if packet.get('review_routing_protocol') == DESIGN_V2 else 'review_contract',
             diagnostics={'uncovered_criteria': sorted(nonpass - covered), 'routing_reference_gaps': specs})
     for criterion in sorted(nonpass - covered):
         item = output['items'][criterion]

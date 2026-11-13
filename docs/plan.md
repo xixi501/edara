@@ -1,6 +1,15 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
-## Current implementation: research design oversight (2026-11-13)
+## Current: r22 failure repairs and checkpointed validation
+
+r22 remains paused and immutable: $4.387915 settled, zero held/unknown, two Ideas and no Plan. It exposed review-routing consumption, mandatory-action liveness, quota/job identity, scope-fidelity and control-cost gaps; the first prototype did not establish the intended real behavior.
+
+The follow-up implements bounded-design/v1 supervision, routing-v2 recovery through original correction slots, requirement-basis/v1 provenance and audit context, atomic control-cost/v1 ceilings and research-validation/v1 checkpoints. Targeted final offline acceptance and new-run preflight are recorded in evaluation/manifests/r22-followup-20261113.json. Scientific efficacy and the elimination of semantic scope expansion remain unverified until live checkpoints are independently inspected. No new paid launch or r22 resume is authorized by this implementation.
+
+Offline acceptance: 260 selected checks passed, followed by 63 inspection/failure checks and 4 checkpoint/workflow checks after the final refinements (overlapping scopes, not summed). New-run preparation binds the original case/literature boundary/model roles, $7 total, $2.50 closing reserve and $1.50 control ceiling, with minute snapshots and native checkpoint resume commands. Actual launch remains separately authorized. Do not reinterpret a normal scientific stop, technical failure, complete limited delivery or independent scientific pass as one undifferentiated success.
+
+
+## Historical first prototype: research design oversight (2026-11-13)
 
 P333-X165 implements an explicit native oversight prototype: stage-scoped startup requirements, typed cross-stage repair routing, author needs_policy handoffs, stable problem progress and evidence-bound novelty before Method. Candidate count/revision limits and independent scientific Gate remain. No paid research run or experiment is started; r1–r21 remain immutable.
 
@@ -364,8 +373,3 @@ Policy 在链外选择下一步，可回退/循环：
 - 可勾选任务、证据路径写 [TASKS](TASKS.md)。
 - 每阶段开始/结束更新三份文档；每完成一个任务勾选并写证据。
 - 历史文档和 manifest 只追加索引，不改写；真实 run、响应、费用、失败保持原样。
-
-
-## r22 follow-up status (2026-11-13)
-
-The required-action stop and task/quota identity fixes were committed as b126b4ee4e and synchronized. Routing v2 reference completion is under offline acceptance. Work remains on execution-stagnation monitoring, scope provenance/audit, decision projection/control cost and persistent validation checkpoints. No new paid run or r22 resume; do not interpret partial implementation as launch readiness.

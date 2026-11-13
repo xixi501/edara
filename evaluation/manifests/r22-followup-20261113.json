@@ -1,8 +1,7 @@
 {
   "protocol": "r22-followup-acceptance/v1",
-  "status": "partial_implementation",
-  "source_base": "b126b4ee4e66981e3b3bf5f4e8e1b103e356b283",
-  "working_diff_sha256": "6a9d9548085d91c56052a368c280577ee90cc98d2c5eda5f9880981a0e0de56e",
+  "status": "offline_validated_awaiting_live_validation",
+  "source_base": "c35f601f831b65ff8a34b3181cb4538c79f392b8",
   "checks": [
     {
       "stage": "mandatory_failure_and_identity",
@@ -23,16 +22,113 @@
       "stage": "supervised_native_qualified_plan",
       "result": "1 passed, 10 deselected in 26.00s",
       "command": "python tools/test_runner.py run -- tests/framework/test_candidate_comparison_workflow.py -k supervised -q"
+    },
+    {
+      "stage": "control_liabilities_and_execution_stagnation",
+      "result": "55 passed in 1.51s",
+      "files": [
+        "test_bounded_design_supervision.py",
+        "test_control_cost_ceiling.py",
+        "test_execution_operations.py"
+      ]
+    },
+    {
+      "stage": "settled_cost_and_reference_recovery",
+      "result": "56 passed in 4.17s"
+    },
+    {
+      "stage": "verified_local_route_field_projection",
+      "result": "33 passed",
+      "boundary": "Exact fields from the frozen packet; scientific items preserved."
+    },
+    {
+      "stage": "combined_targeted_acceptance",
+      "result": "260 passed in 349.07s",
+      "command": "tests/framework/test_bounded_design_supervision.py tests/framework/test_control_cost_ceiling.py tests/framework/test_validation_checkpoints.py tests/framework/test_requirement_basis.py tests/framework/test_startup_contract_v2.py tests/framework/test_policy_bootstrap.py tests/framework/test_review_reference_recovery.py tests/framework/test_plan_repair_routing.py tests/framework/test_design_oversight.py tests/framework/test_plan_routing_reference_projection.py tests/framework/test_light_output_recovery.py tests/framework/test_policy_selection_packet.py tests/framework/test_topic_constraint_provenance.py tests/framework/test_execution_operations.py tests/framework/test_review_failure_scope.py tests/framework/test_policy_failure_projection.py tests/framework/test_plan_completion.py tests/framework/test_candidate_comparison_workflow.py -q",
+      "provider": "fake; no network"
+    },
+    {
+      "stage": "supplement_after_inspection_receipt_and_cache_fix",
+      "result": "63 passed in 8.69s",
+      "files": [
+        "test_bounded_design_supervision.py",
+        "test_policy_selection_packet.py",
+        "test_review_failure_scope.py",
+        "test_policy_failure_projection.py"
+      ]
+    },
+    {
+      "stage": "supplement_after_first_idea_checkpoint_binding_fix",
+      "result": "4 passed, 11 deselected in 25.75s",
+      "command": "python tools/test_runner.py run -- tests/framework/test_validation_checkpoints.py tests/framework/test_candidate_comparison_workflow.py -k 'not test_comparison_precedes or checkpoints' -q"
     }
   ],
-  "failures_preserved": "Initial expanded run: 3 failed, 52 passed in 252.83s, started before fixture/diagnostics fixes. Final targeted rerun: 56 passed; supervised native workflow: 1 passed. Earlier failure sessions retained.",
+  "failures_preserved": "Initial expanded run: 3 failed, 52 passed in 252.83s, started before fixture/diagnostics fixes. Final targeted rerun: 56 passed; supervised native workflow: 1 passed. Earlier failure sessions retained. Later combined acceptance found a false stagnation stop on legitimate evidence acquisition; main-action reachability was added to the progress binding and revalidated. A field-pointer fixture exposed projection placed in the wrong helper; it was moved into projection_candidate. Prior failed runner sessions and original r22 records are retained. The 260-test run preceded the last two refinements, covered by the supplemental checks; these counts are not summed as distinct tests.",
   "remaining": [
-    "execution stagnation and repeated inspection",
-    "scope-source auditing and downstream projections",
-    "control-cost atomic reservation and context projection",
-    "persistent checkpoints and combined native workflows",
-    "new frozen run preparation; launch requires separate authorization"
+    "Independently inspect live startup scope and original requirements at checkpoint 1; provenance fields do not establish semantic necessity.",
+    "Verify routing consumption, relevant evidence progress and novelty support in a separately authorized real run.",
+    "Inspect final Plan dependencies and independent Review; separately report delivery, scientific qualification and novelty.",
+    "New prepared run requires separate paid-launch authorization and original ledger/account-liability verification; no budget is renewed here."
   ],
   "live_calls": 0,
-  "historical_runs_modified": false
+  "historical_runs_modified": false,
+  "implementation_parent": "d415db51ae4b04b65b1cefab38fa3a7963f8b4a2",
+  "offline_checks_passed": true,
+  "offline_native_boundaries": true,
+  "live_scientific_effect_validated": false,
+  "read_only_replay": {
+    "historical_run": "r22",
+    "database_sha256": "35b33d844a02890232e5244fdf88e21f80ace155de2bf9ee56782a4466d692bc",
+    "settled_microusd": 4387915,
+    "held_microusd": 0,
+    "unknown_microusd": 0,
+    "boundary": "Counterfactual replay of retained records; no historical mutation or provider calls.",
+    "selection_packet_bytes_before": 285489,
+    "selection_packet_bytes_after": 256430,
+    "cost_savings_established": false
+  },
+  "source_and_test_sha256": {
+    "src/edara/framework/bench/aiib.py": "94952a5cabd2100b9367c741a475657fa48ecb102338ebbec1c0758de8c70c1c",
+    "src/edara/framework/bench/ideabench_run.py": "8603609d90810ca6d565f89df8396b8c8d2e032ecfdcfe1bab51424147e461e7",
+    "src/edara/framework/execution/control_cost.py": "911fbf1c6fd05e00c127b48a4b3f9b75677b8b216a0d2df2605232a9eba39750",
+    "src/edara/framework/execution/operations.py": "e277088010eab9302d31e212695ac8d34b7113a584daec759bf5beaf090c6566",
+    "src/edara/framework/execution/output_catalog.py": "060a66e594332e7de2d5a8b5dd45ff3647c9af638f2bb9f2bb64300bb04fc717",
+    "src/edara/framework/execution/output_projection.py": "32ee293afeb153b5ccab3d4024e58f7bd4b91cfb3ed81213d8136fc9b56045dd",
+    "src/edara/framework/execution/review_reference_recovery.py": "e389127cde3ee0d965287d6de8453c4606ea315a63daec52f9691e3d1a3c01cb",
+    "src/edara/framework/policy/action_contract.py": "15abb154cf4fd6e80733eda877f146a674762180f6129bb982ebf6b2708f7125",
+    "src/edara/framework/policy/actions.py": "10e1038d4bcbb294e568d64aaafe4ffdc960cca2dc33feda8348ef5263ef6ac5",
+    "src/edara/framework/policy/bootstrap.py": "1779de632747767dab09d2e91de9ab82607912bb63abfa14acb1b8adb673bc1d",
+    "src/edara/framework/policy/cli.py": "54f6332bb0e6b87d460571c2c9480b6acd1cd420a38bf2ebdd5b893b7b91dee5",
+    "src/edara/framework/policy/failure_recovery.py": "61b3b13eb4b171ca0cfd17bf650318813be786043bb472618e4e534c287843e5",
+    "src/edara/framework/policy/loop.py": "99bb75b4fdf290e0a209f8d573574ed50773b460aaa591886536e1a1a5f7c667",
+    "src/edara/framework/policy/offers.py": "42affceae1d1a66e09b91b1aabdccd5a87931e1fd1480e896d11cd21eb8452d1",
+    "src/edara/framework/policy/runtime.py": "8fc0bbada51b607aa8fc6617a9c6413d9d3ea1f88aea9ed8f3e1515ecaac6d74",
+    "src/edara/framework/policy/selection_packet.py": "759c11a9bfa4f62a2870ef1d97725c3fc35c181eb69b9ac8b141dc9fee74bd6f",
+    "src/edara/framework/policy/supervision.py": "1b6c8e5afe87c7a013bf0e36ab8273c3df067fcb221188e315be59f043de370a",
+    "src/edara/framework/policy/validation_checkpoints.py": "775279e9980b4442959b5189fa0d4a050d8e79977375ffa846231bb3f2f3d684",
+    "src/edara/framework/research/candidate_comparison.py": "7ec409425275508278b942ec8aa2552823e1c26794918d516f6ffcd1e575e2f2",
+    "src/edara/framework/research/design_oversight.py": "e902695a84223932eb9b0fe551846110d7a5ddb2ff0deaadfc37244822ec1e28",
+    "src/edara/framework/research/repair_routing.py": "48982e4e3119b39385a25b9323f97cc1122bd4d674d554385df2a0de7e27d86e",
+    "src/edara/framework/research/reviews.py": "3597e1eae2849f5453b6ad2e75341cfd89061480ba20fb364f747e716688cc6c",
+    "src/edara/framework/research/service.py": "a9bee676ea3add70dd027d8bead99ef6966a3d34a306cc13d41edc3fae25abe1",
+    "src/edara/framework/topic/models.py": "08f577f64f905b506a48264c9b0ef486bc1a91ec07786b512f3bace542ceea06",
+    "src/edara/framework/topic/planner.py": "251c30bde8c2b7608b550898217456fabe38e5f9feeda790b0807d24ee232800",
+    "src/edara/framework/topic/requirement_basis.py": "9938a7f9271e048ed03c9028d0d1821fd47ad68a3851abfbce85085493a82ddc",
+    "tests/framework/test_bounded_design_supervision.py": "e1678daba234b6884ea5248404891a16958ab9faa0a8b3d8c17f44b32fb3b003",
+    "tests/framework/test_candidate_comparison_workflow.py": "0639e0b53198036681c17a1649df41763257b5de64561c123358702e148d5c2f",
+    "tests/framework/test_control_cost_ceiling.py": "bc58b1d08d15c0ec42a4e894966f0d205cfd037d286a5f9e0f66c3b0fa2be9bb",
+    "tests/framework/test_light_output_recovery.py": "c09da94e157025a64c64df140bc7f002a9f2b5131ebd4ed3a729a0440191d4e0",
+    "tests/framework/test_policy_selection_packet.py": "66381d228beadd74dcef8139f2e4ea3aca90fcb04989bcb99c0f4194e0bafbd3",
+    "tests/framework/test_requirement_basis.py": "886b40c6fa2712b46c3f8d3e7b6c6898eb39c4931cecea86226fc4c5ed70a53c",
+    "tests/framework/test_review_reference_recovery.py": "d334db3d12136f9cf1356f0f15b3341e58fd01bcfc81930edb5874b9f716be8b",
+    "tests/framework/test_validation_checkpoints.py": "d85d51c0e062d9b9d0f0067659035fa96dba64ca7ebbba4629e934313b95d6ea"
+  },
+  "source_and_test_bundle_sha256": "7d533cfb81d0bf4f1c48ab80b93e805efc243b28ef04e7d626680fb6c9a1207a",
+  "registry_validation": {
+    "full_registry_passed": false,
+    "preexisting_blocker": "P333-PLAN-ROUTING-V1 feature_id violates the frozen validator pattern; present in source_base. Historical entry retained.",
+    "current_feature": "P333-X165",
+    "scope": "Current feature references and evidence will be checked independently; no full registry acceptance claim.",
+    "current_feature_references_passed": true
+  }
 }

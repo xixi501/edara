@@ -61,14 +61,15 @@ class ComparisonPolicy(PlanWorkflowPolicy):
         return OfferSelection(offer_id=match['offer_id'], reason='Follow the current bounded comparison obligation.', research_task=task)
 
 
-@pytest.mark.parametrize('scenario', ['normal', 'startup_v2', 'strict', 'supervised', 'unavailable', 'service_unavailable', 'invalid_comparison', 'next_candidate', 'all_rejected', 'third_then_plan', 'all_duplicate'])
+@pytest.mark.parametrize('scenario', ['normal', 'startup_v2', 'strict', 'supervised', 'checkpoints', 'unavailable', 'service_unavailable', 'invalid_comparison', 'next_candidate', 'all_rejected', 'third_then_plan', 'all_duplicate'])
 def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewed_plan(tmp_path, monkeypatch, scenario):
+    import json
     unavailable = scenario == 'unavailable'
     def no_network(*args, **kwargs):
         raise AssertionError('Offline acceptance cannot contact external services')
     monkeypatch.setattr('httpx.Client.request', no_network)
     monkeypatch.setattr('httpx.AsyncClient.request', no_network)
-    if scenario == 'startup_v2':
+    if scenario in {'startup_v2', 'supervised', 'checkpoints'}:
         from tests.framework import test_research_plan_workflow as workflow
         from tests.framework.test_policy_offer_integration import BootstrapResponse
         original_bootstrap = workflow.bootstrap
@@ -77,27 +78,43 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
                 if 'user_topic' in request:
                     return {'verdict': 'approve', 'reason': 'Future experiments may be designed; current execution is prohibited.'}
                 legacy = super().response(request)
-                return {key: legacy[key] for key in ('topic', 'query_directions', 'inclusion', 'exclusion', 'min_papers', 'max_papers')} | {
+                value = {key: legacy[key] for key in ('topic', 'query_directions', 'inclusion', 'exclusion', 'min_papers', 'max_papers')} | {
                     'problem_scope': legacy['scope'] + ' Design a future empirical study; do not execute it in this round.',
                     'problem_questions': legacy['research_questions'],
                     'validation_requirements': ['Any comparative claim requires matched budgets and observation units.'],
                     'optional_extensions': [],
                 }
+                if scenario in {'supervised', 'checkpoints'}:
+                    value['required_question_indices_by_stage'] = {'idea': [1], 'method': [1, 2], 'proposal': [1, 2]}
+                    value['question_requirement_reasons'] = {'2': 'A matched comparison is necessary to interpret the primary claim.'}
+                    value['requirement_basis'] = {'scope': {'origin': 'research_focus', 'source_ref': 'user_topic',
+                        'quote': '', 'reason': 'A minimal coherent focus for the requested comparison.'}}
+                    for i in range(len(value['problem_questions'])):
+                        value['requirement_basis'][f'rq:rq-{i+1}'] = {'origin': 'scientific_necessity',
+                            'source_ref': 'scope', 'quote': '', 'reason': 'This question makes the selected claim identifiable.'}
+                    value['requirement_basis']['validation:val-1'] = {'origin': 'scientific_necessity',
+                        'source_ref': 'rq:rq-1', 'quote': '', 'reason': 'Matched units distinguish the proposed explanation.'}
+                return value
         def bootstrap_v2(*args, **kwargs):
             kwargs.update(startup_contract_version='startup-contract/v2',
                           idea_portfolio={'protocol': 'candidate-comparison/v2'},
                           planner_factory=lambda db, budget: StartupV2Response(db),
                           audit_factory=lambda db, budget: StartupV2Response(db))
+            if scenario in {'supervised', 'checkpoints'}:
+                kwargs['idea_portfolio'].update(oversight_protocol='research-design/v1', supervision_protocol='bounded-design/v1')
             return original_bootstrap(*args, **kwargs)
         monkeypatch.setattr(workflow, 'bootstrap', bootstrap_v2)
     workspace = prepare_case(tmp_path / 'case', 'comparison-plan')
     db = Database(workspace / 'research.db')
     try:
         config = {**CONFIG, 'idea_portfolio': {'protocol': 'candidate-comparison/v2'}, 'budget_microusd': 100_000}
-        if scenario in {'strict', 'supervised'}:
+        if scenario in {'strict', 'supervised', 'checkpoints'}:
             config['idea_portfolio']['oversight_protocol'] = 'research-design/v1'
-            if scenario == 'supervised':
+            if scenario in {'supervised', 'checkpoints'}:
                 config['idea_portfolio']['supervision_protocol'] = 'bounded-design/v1'
+        if scenario == 'checkpoints':
+            config['validation_checkpoints'] = {'protocol': 'research-validation/v1',
+                'phases': ['startup_audited', 'first_idea_reviewed', 'final_plan_reviewed']}
         policy = ComparisonPolicy(trace=[], case_id='comparison')
         class RepairAuthor(ContrastAuthor):
             def response(self, packet):
@@ -128,7 +145,7 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
             if scenario == 'invalid_comparison':
                 result['priority'][0]['evidence_refs'] = ['unbound-source']
             cards = {c['candidate_ref']: c for c in packet['candidates']}
-            if scenario in {'strict', 'supervised'}:
+            if scenario in {'strict', 'supervised', 'checkpoints'}:
                 for item in result['priority']:
                     card = cards[item['candidate_ref']]
                     item.update(novelty_status='contrast_supported', evidence_refs=[card['evidence'][0]['evidence_id']],
@@ -153,10 +170,23 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
         loop = PolicyLoop(workspace, policy, dispatcher, mode='fake', budget_microusd=100_000,
             execute=True, audit_model=policy, config=config)
         result = loop.run()
+        if scenario == 'checkpoints':
+            from edara.framework.execution.service import RuntimeService
+            runtime = RuntimeService(db.conn)
+            for phase in config['validation_checkpoints']['phases']:
+                assert result['status'] == 'paused', result
+                recorded = db.fetchone("SELECT result_json FROM execution_commands WHERE kind='validation_checkpoint' ORDER BY rowid DESC LIMIT 1")
+                assert json.loads(recorded['result_json'])['phase'] == phase
+                state = runtime.get_execution(loop.execution_id)
+                runtime.control(loop.execution_id, 'resume', expected_control_revision=state['control_revision'],
+                    idempotency_key='reviewed-' + phase, reason='Offline checkpoint inspected')
+                loop = PolicyLoop(workspace, policy, dispatcher, mode='fake', budget_microusd=100_000,
+                    execute=True, audit_model=policy, config=config, run_id=loop.run_id)
+                result = loop.run()
         assert result['status'] == ('inconclusive' if scenario in {'all_rejected', 'all_duplicate'} else 'plan_reviewed'), result
         from edara.framework.policy.delivery import load
         delivery = load(workspace)
-        assert delivery['candidate_comparison']['selected_idea_novelty_status'] == ('contrast_supported' if scenario in {'strict', 'supervised'} else 'unconfirmed')
+        assert delivery['candidate_comparison']['selected_idea_novelty_status'] == ('contrast_supported' if scenario in {'strict', 'supervised', 'checkpoints'} else 'unconfirmed')
         assert len(delivery['candidate_comparison']['status']['candidates']) == (3 if scenario in {'third_then_plan', 'all_duplicate'} else 2)
         assert all(r['verification']['valid'] for r in delivery['candidate_comparison']['records'])
         assert bool(delivery['qualified_plan_version_ids']) == (scenario not in {'all_rejected', 'all_duplicate'})
@@ -192,7 +222,7 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
         if unavailable or scenario in {'service_unavailable', 'invalid_comparison'}:
             import json
             saved = db.fetchone("SELECT result FROM jobs WHERE kind='policy_compare_candidates'")
-            assert json.loads(saved['result'])['comparison_status'] == ('contrast_supported' if scenario in {'strict', 'supervised'} else 'unconfirmed')
+            assert json.loads(saved['result'])['comparison_status'] == ('contrast_supported' if scenario in {'strict', 'supervised', 'checkpoints'} else 'unconfirmed')
             assert json.loads(saved['result'])['scientific_qualification'] == 'not_assessed'
         else:
             assert db.fetchone('SELECT COUNT(*) n FROM research_candidate_comparisons')['n'] == (3 if scenario == 'next_candidate' else 2 if scenario == 'third_then_plan' else 1)

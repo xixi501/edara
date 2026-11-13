@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from ..domain.contracts import Contract
+from .requirement_basis import Basis
 
 
 STARTUP_CONTRACT = "startup-contract/v2"
@@ -46,7 +47,9 @@ def project_constraints(payload: dict, kind: str) -> dict:
     records = [TopicConstraint.model_validate(item).model_dump(mode="json") for item in payload.get("constraint_records", [])]
     selected = [item for item in records if item["origin"] == "legacy_unspecified" or
                 item["origin"] == "user" and item["strength"] == "required" and kind in item["applies_to"]]
-    return {"constraint_policy_version": CONSTRAINT_POLICY, "constraint_records": selected,
+    basis = {key: payload[key] for key in ('requirement_basis_protocol', 'requirement_basis', 'requirement_basis_inputs')
+             if key in payload}
+    return {**basis, "constraint_policy_version": CONSTRAINT_POLICY, "constraint_records": selected,
             "user_constraints": list(dict.fromkeys(item["text"] for item in selected if item["kind"] == "requirement")),
             "exclusion": list(dict.fromkeys(item["text"] for item in selected if item["kind"] == "exclusion"))}
 
@@ -106,6 +109,7 @@ class StartupBriefV2(Contract):
 
     required_question_indices_by_stage: dict[str, tuple[int, ...]] | None = Field(default=None, exclude_if=lambda v: v is None)
     question_requirement_reasons: dict[str, str] = Field(default_factory=dict, exclude_if=lambda v: not v)
+    requirement_basis: dict[str, Basis] = Field(default_factory=dict, exclude_if=lambda v: not v)
 
     @model_validator(mode="after")
     def distinct_text(self):

@@ -84,6 +84,7 @@ def _parser():
     bootstrap.add_argument("--min-papers", type=int, default=3)
     bootstrap.add_argument("--max-papers", type=int, default=12)
     bootstrap.add_argument("--idea-portfolio-config", type=Path)
+    bootstrap.add_argument('--control-cost-policy', type=Path)
     run = c.add_parser("run")
     run.add_argument("--workspace", type=Path, required=True)
     run.add_argument("--mode", choices=("fake", "live"), default="live")
@@ -120,6 +121,8 @@ def _parser():
     run.add_argument("--parser-config", type=Path)
     run.add_argument("--supplement-document", type=Path)
     run.add_argument("--resume")
+    run.add_argument('--control-cost-policy', type=Path)
+    run.add_argument('--validation-checkpoints', type=Path)
     run.add_argument("--round-id", help="Explicit active research round returned by research-round-start")
     run.add_argument("--continuation-from", help="Record a new engineering execution after an inactive failed Policy execution; does not reset topic funds")
     run.add_argument("--recover-audit-step", help="Continue this exact unexecuted audit failure from its original receipts, with --continuation-from")
@@ -430,6 +433,7 @@ def main(argv=None) -> int:
                                require_supplementary_search=args.require_supplementary_search,
                                scope_guidance_version=args.scope_guidance_version,
                                startup_contract_version=args.startup_contract_version,
+                               control_cost_policy=(json.loads(args.control_cost_policy.read_text()) if args.control_cost_policy else None),
                                idea_portfolio=(json.loads(args.idea_portfolio_config.read_text(encoding="utf-8"))
                                                if args.idea_portfolio_config else None))
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
@@ -473,6 +477,10 @@ def main(argv=None) -> int:
                 config["idea_portfolio"] = json.loads(
                     args.idea_portfolio_config.read_text(encoding="utf-8")
                 )
+            for name in ('control_cost_policy', 'validation_checkpoints'):
+                path = getattr(args, name)
+                if path:
+                    config[name] = json.loads(path.read_text())
             execution_id = None
             if args.round_id and not args.resume:
                 import sqlite3

@@ -1116,7 +1116,8 @@ class ResearchActions:
                     'needs_policy':{'enum':['evidence_needed','scope_change','scientific_choice','declined']},
                     'reason':{'type':'string','minLength':3}},
                     'required':['base_version_id','needs_policy','reason'], 'additionalProperties':False}
-                packet['output_schema'] = {'oneOf':[packet['output_schema'], branch]}
+                from ..execution.output_catalog import _union
+                packet['output_schema'] = _union([packet['output_schema'], branch])
                 packet['authoring_guidance'] += (' Return base_version_id/needs_policy/reason when missing '
                     'inputs prevent substantive repair. Do not invent public resource facts or rewrite caveats '
                     'as if they supplied the missing input.')

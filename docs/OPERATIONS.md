@@ -1419,3 +1419,5 @@ Provenance may retain additional scope:LABEL clauses, alongside mandatory scope/
 Novelty-search offers consume the shared Topic query contract as well as the lineage allowance. An exhausted Topic query budget disables both ordinary and novelty search before paid Policy selection; source hits and other legal actions remain available. r25 exposed the prior menu/consumer mismatch; original failed selections and expenses remain.
 
 The provenance directory names original background context source_context, matching the actual Planner wire field; only listed identities and declared duty keys are accepted. User-constraint namespaces are reserved. Invalid references report the allowed catalog for bounded revision. r26 preserved the prior mismatch and its cost.
+
+Design-author handoff branches use the existing schema union builder to hoist nested definitions and rewrite local references. Active-path author engineering failures, like mandatory Review failures, pause before auxiliary material work. r27 exposed both defects; its original Review, failed revision and subsequent evidence assessment remain retained.

@@ -90,7 +90,7 @@ def mandatory_failure(view):
         targets = set(task['targets'])
         required = (obligation and task['action'] == obligation['action']
                     and (not obligation.get('target') or obligation['target'] in targets))
-        required = required or (task['action'] == 'review_version' and bool(targets & active))
+        required = required or (task['action'] in {'review_version', 'author_artifact'} and bool(targets & active))
         if required:
             return {'code': 'mandatory_action_unavailable', 'failure_id': failure['failure_id'],
                     'task': task, 'scientific_acceptance': False}

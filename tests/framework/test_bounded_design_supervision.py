@@ -194,3 +194,23 @@ def test_inspection_reuses_only_an_exact_original_scientific_snapshot(tmp_path):
         assert ResearchActions._inspect(owner, decision, 'next-read')['packet']['binding'] == 'new'
     finally:
         db.close()
+
+
+def test_active_author_engineering_failure_cannot_be_masked_by_material_options():
+    current=view()
+    current['task_failures'][0]['task']['action']='author_artifact'
+    assert mandatory_failure(current)['code']=='mandatory_action_unavailable'
+    assert independent_output_work(current) is False
+    current['task_failures'][0]['task']['targets']=['inactive-other']
+    assert mandatory_failure(current) is None
+
+
+@pytest.mark.parametrize('kind', ['idea','method','proposal'])
+def test_handoff_union_preserves_nested_draft_definitions(kind):
+    from edara.framework.execution.output_catalog import _union, _AUTHORS, _model
+    from edara.framework.execution.output_contract import OutputContract
+    schema=_model(*_AUTHORS[kind])
+    handoff={'type':'object','properties':{'needs_policy':{'type':'string'}},
+        'required':['needs_policy'],'additionalProperties':False}
+    contract=OutputContract(role='policy_author_'+kind,schema=_union([schema,handoff]),semantic_validator='test-author-contract/v1')
+    assert len(contract.output_schema.get('$defs', {})) == len(schema.get('$defs', {}))

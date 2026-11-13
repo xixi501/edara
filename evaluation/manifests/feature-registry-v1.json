@@ -42428,7 +42428,7 @@
     {
       "feature_id": "P333-X164",
       "title": "Stable historical repair normalization and frozen reserve source repair",
-      "status": "in_progress",
+      "status": "accepted",
       "stages": [
         "cross-stage"
       ],
@@ -42486,7 +42486,9 @@
       },
       "implementation": {
         "boundary": "Existing repair protocols and source-only continuation receipts; explicit frozen budget-reserve/v1 closeout only. Failed predecessors, raw responses, opinions, holds and attempt counts remain unchanged.",
-        "commits": [],
+        "commits": [
+          "69114a4eda6f041449b7991b1f31fda36111a11d"
+        ],
         "paths": [
           "src/edara/framework/execution/output_projection.py",
           "src/edara/framework/execution/shape_recovery.py",
@@ -42523,10 +42525,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "69114a4eda6f041449b7991b1f31fda36111a11d",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/historical-repair-continuation-20261113.json",
+        "schema_version": "edara.historical-repair-continuation-validation/v1",
+        "sha256": "8ef2556f7b20d8e1ddeafcff691ce823977100370e052c99e97c16b7f93f31b4",
+        "verdict": true,
+        "verdict_field": "mechanisms_verified"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "69114a4eda6f041449b7991b1f31fda36111a11d"
+        ],
         "preserve_evidence": true
       }
     }

@@ -42659,7 +42659,8 @@
           "e57b8473f1e2962c2857e47dec49fe7d7487175e",
           "9216566386c6c74377216cbd643ce693e1b9b539",
           "b126b4ee4e66981e3b3bf5f4e8e1b103e356b283",
-          "d415db51ae4b04b65b1cefab38fa3a7963f8b4a2"
+          "d415db51ae4b04b65b1cefab38fa3a7963f8b4a2",
+          "55eae14e70580f47e13a3d7a50ca49488a0e56e7"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -42768,11 +42769,11 @@
         ]
       },
       "result": {
-        "bound_commit": "9216566386c6c74377216cbd643ce693e1b9b539",
+        "bound_commit": "55eae14e70580f47e13a3d7a50ca49488a0e56e7",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/design-oversight-closeout-20261113.json",
-        "schema_version": "edara.design-oversight-closeout/v1",
-        "sha256": "06eb77841dc6ee4827da6a835350fe67fad66af38bf70e3c151603b3daead5ce",
+        "location": "evaluation/manifests/r22-followup-20261113.json",
+        "schema_version": "r22-followup-acceptance/v1",
+        "sha256": "447234ea6817d59596667f2952e0d05df6eb84522e322e22cb9c88ee4d8921a4",
         "verdict": true,
         "verdict_field": "offline_checks_passed"
       },

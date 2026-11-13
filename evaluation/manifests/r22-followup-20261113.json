@@ -130,5 +130,7 @@
     "current_feature": "P333-X165",
     "scope": "Current feature references and evidence will be checked independently; no full registry acceptance claim.",
     "current_feature_references_passed": true
-  }
+  },
+  "schema_version": "r22-followup-acceptance/v1",
+  "bound_source_commit": "55eae14e70580f47e13a3d7a50ca49488a0e56e7"
 }

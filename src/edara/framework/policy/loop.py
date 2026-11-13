@@ -942,6 +942,11 @@ reservation. These checks cannot authorize unknown retries or new spending.
         from .plan_completion import enabled as delivery_enabled, closing, begin
         if delivery_enabled(self.db.conn) and (not closing(self.db.conn)
                 or closing(self.db.conn)['execution_id'] != self.execution_id):
+            marker = self.config.get('research_route_continuation') or {}
+            reserve_authority = (marker.get('scientific_revision') or {}).get('reserve_closeout_sha256')
+            if reserve_authority and closing(self.db.conn):
+                begin(self.db.conn, trigger='budget_reserve', reason='Continue the exact frozen reserve closeout after source repair',
+                      basis={'reserve_closeout_sha256':reserve_authority}, execution_id=self.execution_id)
             from .user_wait import delivery_requests
             answered = delivery_requests(self.db.conn, self.execution_id)
             if answered and all(q['answered'] for q in answered):

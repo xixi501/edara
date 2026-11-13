@@ -98,3 +98,14 @@ def test_foreign_alias_or_packet_binding_cannot_recover(damage):
     else:
         request['output_contract']['reference_aliases'] = {'foreign':reference}
     assert recover_projection(raw,contract,request) is None
+
+
+
+def test_historical_shape_normalization_keeps_its_original_reference_fields():
+    from edara.framework.execution.shape_recovery import normalized
+    packet,contract,request,raw,reference=fixture()
+    historical,changes=normalized(raw,contract,request)
+    assert historical==raw
+    recovered=recover_projection(raw,contract,request)
+    assert recovered['payload']['repair_routing']['blockers'][0]['conflict_refs']==[reference]
+    assert not any(c.get('rule')=='frozen_plan_routing_reference_alias' for c in changes)

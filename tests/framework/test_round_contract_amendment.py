@@ -8,6 +8,7 @@ from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope
 from edara.framework.execution.service import RuntimeService
 from edara.framework.execution.operations import OperationService
+from edara.framework.execution.store import digest
 from edara.framework.execution.retained_liabilities import effective_execution_id
 from edara.framework.policy import research_rounds as rounds, research_tree
 from edara.framework.policy.route_continuation import preview_scientific, repaired_failure_ids
@@ -22,7 +23,7 @@ from tests.framework.test_policy_run_requirements import NoHits, choose
 
 
 def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=False, changed_questions=False,
-            report_dispositions=False, completion_target=None, delivery_answer=False):
+            report_dispositions=False, completion_target=None, delivery_answer=False, reserve_delivery=False):
     db, service, contract = research
     request = make_round_request(db, service, contract)
     request['evidence_search_policy'] = CANDIDATE_PROTOCOL
@@ -37,6 +38,8 @@ def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=Fals
         config['policy_protocol'] = policy_protocol
     if completion_target:
         config['research_tree'] = {**config['research_tree'], 'completion_target':completion_target}
+    if reserve_delivery:
+        config.update(plan_closeout_policy='budget-reserve/v1', final_plan_review_required=True)
     def search_choice(observation):
         choice = choose(observation)
         if choice['action'] == 'seek_evidence' and query_count != 1:
@@ -71,6 +74,14 @@ def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=Fals
             research_tree.sync(db.conn)
             research_tree.activate(db.conn, idea['version_id'], reason='Revise this original active route',
                 idempotency_key='activate-original-idea')
+        if reserve_delivery:
+            from edara.framework.policy import plan_completion as delivery
+            from unittest.mock import patch
+            with patch('edara.framework.policy.budget_stage.closing_reserve',return_value=CAP):
+                delivery.begin(db.conn, trigger='budget_reserve', reason='Frozen reserve boundary',
+                    basis=delivery.reserve_basis(db.conn,parent['execution_id']),execution_id=parent['execution_id'])
+            runtime.finish(parent['execution_id'],'failed',error=FrameworkError('fixture_source_failure','Original frozen source failed'))
+            return db,service,contract,science,runtime.get_execution(parent['execution_id']),None,idea
         question = science.request_user_input({'status':'needs_user_decision','question':'Narrow the prospective design?',
             'reason':'Original questions cannot all be addressed by the available design.',
             'expected_mandate_version':science.mandate()['mandate_version'],'idempotency_key':'question',
@@ -269,3 +280,34 @@ def test_amendment_cannot_bypass_owner_or_unresolved_operation(research, fault):
         if fault == 'no_local_command':service.register_contract(amended_input(old),expected_version=old['version_id'])
         else:amend(db,service,old)
     assert service.current_contract() == old and protected(db) == before
+
+
+@pytest.mark.parametrize('change', ['source', 'guidance'])
+def test_failed_frozen_reserve_owner_allows_only_bound_source_repair(research, monkeypatch, change):
+    from edara.framework.policy import plan_completion as delivery
+    db,service,contract,science,parent,_,idea=fixture(research,activate_idea=True,
+        completion_target='plan_delivered',reserve_delivery=True)
+    runtime=RuntimeService(db.conn);parent=runtime.get_execution(parent['execution_id'])
+    before=runtime.budget();old=deepcopy(parent)
+    from edara.framework.version import source_version
+    changes={'source_revision':source_version()} if change=='source' else {'policy_guidance_version':'goal-context/v2'}
+    if change=='guidance':
+        with pytest.raises(FrameworkError):
+            preview_scientific(db.conn,parent['execution_id'],changes=changes,response_ids=[])
+        return
+    prior=deepcopy(delivery.closing(db.conn))
+    proposed=preview_scientific(db.conn,parent['execution_id'],changes=changes,response_ids=[])
+    assert proposed['revision']['reserve_closeout_sha256'] == digest(prior)
+    successor=runtime.submit(proposed['command'],source='cli',idempotency_key='reserve-source-successor',
+        config=proposed['config'],budget_microusd=proposed['budget_microusd'])
+    assert runtime.get_execution(parent['execution_id'])==old
+    assert runtime.budget()==before
+    assert successor['budget']['limit_microusd']==min(before['available_microusd'],parent['budget']['available_microusd'])
+    runtime.control(successor['execution_id'],'resume',expected_control_revision=successor['control_revision'],idempotency_key='resume-reserve-source')
+    with execution_scope(db,kind='policy',execution_id=successor['execution_id']):
+        science.configure_research_tree(successor['config'],successor['execution_id'])
+        rebound=delivery.begin(db.conn,trigger='budget_reserve',reason='Source-only repair of frozen closeout',
+            basis={'reserve_closeout_sha256':digest(prior)},execution_id=successor['execution_id'])
+        assert rebound['previous_delivery_sha256']==digest(prior)
+        assert rebound['execution_id']==successor['execution_id']
+    assert runtime.budget()==before

@@ -277,7 +277,15 @@ def begin(conn, *, trigger, reason, basis, execution_id):
         raise FrameworkError('plan_completion_route_missing', 'Policy must first select a source-bound scientific route')
     science = PolicyScienceService(conn)
     if trigger == 'budget_reserve':
-        if basis != reserve_basis(conn, execution_id):
+        if previous:
+            from .route_continuation import validate_retention
+            continuation = validate_retention(conn, runtime.get_execution(execution_id)['config'])
+            marker = runtime.get_execution(execution_id)['config'].get('research_route_continuation') or {}
+            expected = (marker.get('scientific_revision') or {}).get('reserve_closeout_sha256')
+            if (continuation.get('successor_execution_id') != execution_id or previous.get('trigger') != trigger
+                    or expected != digest(previous) or basis != {'reserve_closeout_sha256':expected}):
+                raise FrameworkError('plan_completion_basis_invalid', 'Reserve source repair must retain its exact original closeout authority')
+        elif basis != reserve_basis(conn, execution_id):
             raise FrameworkError('plan_completion_basis_invalid', 'Frozen reserve authority or original R2 balance changed')
     elif trigger == 'scientific_stagnation':
         windows = science.progress()['strategy_windows']
@@ -322,7 +330,7 @@ def begin(conn, *, trigger, reason, basis, execution_id):
     if previous:
         from .route_continuation import validate_retention
         receipt = validate_retention(conn, runtime.get_execution(execution_id)['config'])
-        if receipt['successor_execution_id'] != execution_id or trigger != 'user_request':
+        if receipt['successor_execution_id'] != execution_id or trigger not in {'user_request','budget_reserve'}:
             raise FrameworkError('plan_completion_basis_invalid', 'Delivery ownership needs its receipted successor')
     request = {'operation':'begin_delivery', 'trigger':trigger, 'reason':reason, 'basis':basis,
                'execution_id':execution_id, 'contract_version':science.research.current_contract()['version_id'],

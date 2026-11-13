@@ -39,7 +39,8 @@ def system_for(protocol):
 
 def normalized(previous, contract, request, *, protocol=PROTOCOL):
     from .output_projection import projection_candidate
-    projected = projection_candidate(previous, contract, request, field_aliases=protocol != CONTEXT_PROTOCOL)
+    projected = projection_candidate(previous, contract, request, field_aliases=protocol != CONTEXT_PROTOCOL,
+                                     routing_aliases=False)  # Existing request protocols predate routing alias projection.
     value = projected['payload'] if projected else previous
     payload, _, changes = _project(value, contract)
     return payload, [*(projected['changes'] if projected else []), *changes]

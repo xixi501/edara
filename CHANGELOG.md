@@ -723,3 +723,5 @@
 ### Exact Plan routing reference recovery
 
 - Declare Plan Review conflict-reference aliases and locally interpret legacy packet-bound aliases without resampling opinions, resetting correction attempts or releasing held charges.
+
+- Keep historical field-repair normalization stable after local projection extensions; permit only bound source-repair successors for failed explicitly frozen reserve closeouts, retaining the original terminal failure and cumulative budget.

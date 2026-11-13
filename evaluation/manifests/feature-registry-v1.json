@@ -42424,6 +42424,111 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X164",
+      "title": "Stable historical repair normalization and frozen reserve source repair",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "A new local reference projection changed reconstruction of old rejected field-repair requests. A failed owner that had explicit frozen reserve-closeout authority also lacked the existing source-only delivery continuation available to human delivery answers.",
+      "expected_behavior": "Historical structural repair protocols retain their original normalization, so original HTTP errors and held liabilities remain verifiable after new local projections. A failed reserve-closeout owner may use only the existing source-repair successor mechanism, bound to its exact frozen closeout event and remaining original funds. No new research authority, response, retry slot or grant is created; the failed predecessor remains terminal.",
+      "non_goals": [
+        "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Candidate author",
+        "Evidence-bound comparator",
+        "Independent Idea Review",
+        "Policy selection and native research tree"
+      ],
+      "dependencies": {
+        "feature_ids": [],
+        "components": [
+          "Existing Idea versions, evidence projection, independent Review, Policy Dispatcher, research tree, R2 recovery and ledger"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/trusted-idea-frontier-20261110",
+        "commit": "cd63e398bdee2d47d760079f7e94d882c8be7db6",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "827470e4db07f74cea03f982c1089014381e4f879ee41f870a18795824c80bb7",
+        "inputs": [
+          {
+            "path": "src/edara/framework/execution/output_projection.py",
+            "sha256": "1411244353213122717d8c25bf50568e8944eaaef75273fbc51c69a816b39d7c"
+          },
+          {
+            "path": "src/edara/framework/execution/shape_recovery.py",
+            "sha256": "ecebcec22ec7b5e2d7069c7b70cc17dde5f08a7b307f1ec150500007ca836b0b"
+          },
+          {
+            "path": "src/edara/framework/policy/route_continuation.py",
+            "sha256": "2101288edc48db09f8bbd695e57afc8b778fd8b14a55631e6c86e8bc94316c23"
+          },
+          {
+            "path": "src/edara/framework/policy/plan_completion.py",
+            "sha256": "a222559af36ed4f7427fbdb6d3431a1216f52c03d7fe15222f320f7a649e6808"
+          },
+          {
+            "path": "src/edara/framework/policy/loop.py",
+            "sha256": "20da198691816e67c784fa5b84882488c7efceaf562db3b4edf45c2cbcc46281"
+          }
+        ],
+        "observation": "Quiescent local-only finalization retained 147 calls and all charges but left a terminal SchemaError while verifying old rejected shape requests. Original captured independent opinions and local interpretation remain intact."
+      },
+      "implementation": {
+        "boundary": "Existing repair protocols and source-only continuation receipts; explicit frozen budget-reserve/v1 closeout only. Failed predecessors, raw responses, opinions, holds and attempt counts remain unchanged.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/execution/output_projection.py",
+          "src/edara/framework/execution/shape_recovery.py",
+          "src/edara/framework/policy/route_continuation.py",
+          "src/edara/framework/policy/plan_completion.py",
+          "src/edara/framework/policy/loop.py",
+          "tests/framework/test_plan_routing_reference_projection.py",
+          "tests/framework/test_round_contract_amendment.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_plan_routing_reference_projection.py::test_historical_shape_normalization_keeps_its_original_reference_fields",
+          "tests/framework/test_round_contract_amendment.py::test_failed_frozen_reserve_owner_allows_only_bound_source_repair"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs remain read-only; fixed external responses exercise actual native benchmark bootstrap and round adoption."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_comparison_boundaries",
+            "evidence_field": "checks.offline_comparison_boundaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "metric_id": "independent_plan_closed_loop",
+            "evidence_field": "checks.independent_plan_closed_loop",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

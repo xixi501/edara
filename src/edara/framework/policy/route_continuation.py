@@ -210,7 +210,14 @@ def preview_scientific(conn, execution_id, *, changes, response_ids):
     _require(isinstance(changes, dict) and bool(changes) and not set(changes)-allowed,
              'Only explicitly versioned source, guidance and adopted rubric fields may change')
     _require(any(parent['config'].get(k) != v for k,v in changes.items()), 'An unchanged configuration is not a new scientific phase')
-    _require(isinstance(response_ids, list) and bool(response_ids) and len(set(response_ids)) == len(response_ids),
+    from .plan_completion import closing, RESERVE_POLICY
+    reserve_closeout = closing(conn)
+    reserve_authorized = bool(parent['status'] == 'failed' and parent['config'].get('plan_closeout_policy') == RESERVE_POLICY
+        and parent['config'].get('final_plan_review_required') is True
+        and reserve_closeout and reserve_closeout.get('trigger') == 'budget_reserve'
+        and reserve_closeout.get('execution_id') == execution_id
+        and set(changes) == {'source_revision'})
+    _require(isinstance(response_ids, list) and (bool(response_ids) or reserve_authorized) and len(set(response_ids)) == len(response_ids),
              'Bind the recorded human answers supporting this continuation')
     answers = []
     for identity in sorted(response_ids):
@@ -229,7 +236,7 @@ def preview_scientific(conn, execution_id, *, changes, response_ids):
                        and q['response']['answer'].get('resolution') == 'deliver_current'}
     delivery_authorized = (parent['config'].get('research_tree', {}).get('completion_target') == 'plan_delivered'
                            and bool(current_answers & set(response_ids)))
-    _require(parent['status'] != 'failed' or delivery_authorized and set(changes) == {'source_revision'},
+    _require(parent['status'] != 'failed' or (delivery_authorized or reserve_authorized) and set(changes) == {'source_revision'},
              'A failed owner may only acquire an explicitly requested delivery successor after source repair')
     from .plan_completion import deferred_reviews
     deferred = deferred_reviews(conn, execution_id) if delivery_authorized else []
@@ -246,7 +253,8 @@ def preview_scientific(conn, execution_id, *, changes, response_ids):
     budget = runtime.budget()
     remaining = min(budget['available_microusd'] or 0, parent['budget']['available_microusd'] or 0)
     _require(not budget['blocked'] and not parent['budget']['blocked'] and remaining > 0, 'Retain only remaining original funds')
-    revision = {'protocol':'scientific-route-revision/v1','changes':changes,'response_ids':sorted(response_ids)}
+    revision = {'protocol':'scientific-route-revision/v1','changes':changes,'response_ids':sorted(response_ids),
+        **({'reserve_closeout_sha256':digest(reserve_closeout)} if reserve_authorized else {})}
     facts = {'protocol':PROTOCOL,'execution_id':execution_id,'round_id':rid,
         'control_revision':parent['control_revision'],'predecessor_config_sha256':parent['config_sha256'],
         'contract_version':contract['version_id'],'mandate_version':mandate['mandate_version'],

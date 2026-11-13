@@ -1,5 +1,12 @@
 # 架构与制品契约
 
+## Design oversight engineering closeout (2026-11-13)
+
+Historical structured-output/v1 author contracts cannot purchase fresh model-based shape repairs. Existing valid correction receipts remain readable; local processing and already captured responses are retained. This closes the pre-existing three citation-contract regression failures without changing old calls or charges.
+
+New-run capacity configuration uses the existing max_available/v1 conservative wire-byte policy for model profiles previously using max_available/v2. The old v2 input token count is explicitly unverified and may send oversized correction packets. Conservative preparation rejects oversized inputs before dispatch; the byte bound may reject inputs that would fit actual tokenization. Do not silently omit mandatory material or change an existing operation's frozen profile. Provider context-error recovery remains on the existing bounded R2 path with held costs preserved.
+
+
 ## Research design oversight (P333-X165)
 
 New runs may explicitly freeze `idea_portfolio.oversight_protocol=research-design/v1` alongside candidate-comparison/v2. This reuses R1 ReviewPacket, R2 accounting/recovery and Policy dispatch. It is a prototype mechanism, not evidence of improved scientific judgment or novelty.

@@ -151,3 +151,60 @@ def test_unknown_novelty_does_not_force_another_author_round():
             {'version_id':'v1','review_completed':True,'novelty_status':'unconfirmed'},
             {'version_id':'v2','review_completed':False,'novelty_status':'unconfirmed'}]}}
     assert next_program_obligation(view) is None
+
+
+def test_supported_receipt_cannot_follow_a_revised_contribution(research):
+    from tests.framework.test_research_versions import idea_request
+    db, service, contract = research
+    values = candidates(research)
+    enable(db, contract)
+    approve(db, service, values[0], key='before-revision')
+    cards = comparison.build_packet(service, comparison._candidate_versions(service, service.snapshot()['artifacts']))
+    raw = _supported(cards)
+    for item in raw['priority']:
+        item['contrast_basis'] = {'covered_by_prior_work':'Source covers the reference.',
+            'new_prediction_or_test':'Discriminate the conditional reversal.', 'research_value':'Identify its boundary.', 'boundary':'Supplied literature.'}
+    _save(db, service, cards, raw)
+    old = values[0]
+    revised = service.create_version(idea_request(contract, artifact=old['artifact_id'], head=old['version_id'], key='new-prediction',
+        payload={**old['payload'],'prediction':'A different mechanism predicts a different outcome.'}))
+    approve(db, service, service.get_version(revised['version_id']), key='after-revision')
+    with pytest.raises(FrameworkError, match='current evidence-bound contrast'):
+        require_contrast(service, revised['version_id'])
+
+
+def test_large_correction_payload_is_rejected_before_transport_with_counted_policy():
+    from langchain_core.messages import HumanMessage
+    from edara.framework.providers.live import prepare_call
+    from tests.framework.test_p1a_max_capacity import maximum_profile, snapshot
+    with pytest.raises(FrameworkError):
+        prepare_call(maximum_profile(), [HumanMessage(content='x' * 2_700_000)], [], capacity_budget=snapshot(7_000_000))
+
+
+def test_unconfirmed_candidates_exhaust_without_a_selectable_method(research, monkeypatch):
+    db, service, contract = research
+    candidates(research)
+    mandate = enable(db, contract)
+    cards = comparison.build_packet(service, comparison._candidate_versions(service, service.snapshot()['artifacts']))
+    _save(db, service, cards, comparison.fixture_unknown_output(cards))
+    original = comparison._candidate_snapshot
+    def exhausted(*args):
+        return [{**row,'repairs_used':row['repair_limit']} for row in original(*args)]
+    monkeypatch.setattr(comparison, '_candidate_snapshot', exhausted)
+    monkeypatch.setattr('edara.framework.research.design_oversight.novelty_search_count', lambda *args:2)
+    state = comparison.project_status(db.conn, service, mandate, service.snapshot()['artifacts'])
+    assert state['exhausted']
+    assert state['exhaustion_reason'] == 'novelty_unconfirmed_after_bounded_exploration'
+    assert not state['eligible_version_ids']
+    from edara.framework.policy.program_schedule import next_program_obligation
+    assert next_program_obligation({'idea_portfolio':state})['action'] == 'conclude'
+
+
+def test_method_missing_evidence_disables_local_rewrite():
+    from edara.framework.policy.action_contract import binding_errors
+    view = {'mandate':{'idea_portfolio':{'oversight_protocol':'research-design/v1'}}, 'research_tree':None,
+        'research':{'artifacts':[{'version_id':'method-1','kind':'method','payload':{},'dependencies':[],
+            'eligibility':{'qualification':'ineligible'},
+            'design_repair_routing':{'protocol':'design-repair-routing/v1','priority_action':'evidence_search'}}]}}
+    errors = binding_errors('author_artifact','method','','method-1',[],view)
+    assert 'plan_evidence_search_required' in errors

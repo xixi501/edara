@@ -500,6 +500,9 @@ def correct(client, operation_id, *, job_id, error):
     if saved:
         client.last_output_receipt = saved
         return saved['result']
+    from .output_catalog import _AUTHORS
+    if contract.version == 'structured-output/v1' and contract.role in {'policy_author_' + kind for kind in _AUTHORS}:
+        raise error  # Keep saved corrections readable; do not purchase new legacy-author rewrites.
     OperationService(conn)._binding(origin, job_id, publish=False)
     try:
         limit = slot_limit(conn, origin)

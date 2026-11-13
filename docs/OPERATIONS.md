@@ -1,5 +1,12 @@
 # 操作、恢复与安全边界
 
+## Design oversight engineering closeout (2026-11-13)
+
+Historical structured-output/v1 author contracts cannot purchase fresh model-based shape repairs. Existing valid correction receipts remain readable; local processing and already captured responses are retained. This closes the pre-existing three citation-contract regression failures without changing old calls or charges.
+
+New-run capacity configuration uses the existing max_available/v1 conservative wire-byte policy for model profiles previously using max_available/v2. The old v2 input token count is explicitly unverified and may send oversized correction packets. Conservative preparation rejects oversized inputs before dispatch; the byte bound may reject inputs that would fit actual tokenization. Do not silently omit mandatory material or change an existing operation's frozen profile. Provider context-error recovery remains on the existing bounded R2 path with held costs preserved.
+
+
 ## Opt-in design oversight
 
 For a future, separately authorized new run, freeze:
@@ -14,7 +21,7 @@ Observe comparison novelty separately from scientific qualification and delivery
 
 Design-only approval does not require acquired GPUs, installed code or unperformed experiments. It does require defined comparisons, measurement and outcome rules, or grounded prospective selection procedures. Unknown effect sizes may be handled with a defined pilot/exploratory design; test outcomes cannot be used to invent thresholds afterward.
 
-The implementation is offline-validated only. The historical-output regression suite has three pre-existing failures reproduced at fd2da690ce; keep their evidence and investigate before declaring a full regression pass. No new paid run, historical resume or experimental execution is authorized by these instructions.
+The implementation is offline-validated only. Three historical-output regressions were reproduced at fd2da690ce and subsequently fixed by denying fresh legacy-author rewrites; retain the original failure record. This is not a full-repository regression claim. No new paid run, historical resume or experimental execution is authorized by these instructions.
 
 
 ## candidate-comparison/v2 的新运行边界

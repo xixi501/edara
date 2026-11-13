@@ -35,6 +35,8 @@ def load_profile(path: str | Path) -> ModelProfile:
 
 def freeze_runtime_config(config: dict) -> dict:
     """Resolve explicitly supplied configuration files once, without reading credentials."""
+    from ..execution.dispatch_deadline import validate as validate_deadline
+    validate_deadline(config)
     from ..execution.control_cost import validate as validate_control_cost
     validate_control_cost(config)
     from .validation_checkpoints import validate as validate_checkpoints

@@ -413,7 +413,7 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
               require_supplementary_search: bool | None = None,
               evidence_search_policy=_UNSET, literature_preferences=None, round_id=None, planning_context=None,
               scope_guidance_version=None, seed_document_titles=None, idea_portfolio=None,
-              startup_contract_version=None, control_cost_policy=None) -> dict:
+              startup_contract_version=None, control_cost_policy=None, dispatch_deadline_epoch=None) -> dict:
     """Start/replay one explicit workspace command; never adopt historical runs."""
     from .guidance import SCOPE_VERSIONS, scope_prompt
     if scope_guidance_version not in (None, *SCOPE_VERSIONS):
@@ -430,6 +430,10 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
     marker = _publication_root(intended_workspace,round_id) / "bootstrap-request.json"
     from .search_obligations import CANDIDATE_PROTOCOL as SEARCH_POLICY, validate_policy, validate_preferences
     previous_request = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
+    if dispatch_deadline_epoch is None and previous_request is not None:
+        dispatch_deadline_epoch = previous_request.get('dispatch_deadline_epoch')
+    from ..execution.dispatch_deadline import validate as validate_deadline
+    validate_deadline({'dispatch_deadline_epoch': dispatch_deadline_epoch})
     if control_cost_policy is None and previous_request is not None:
         control_cost_policy = previous_request.get('control_cost_policy')
     from ..execution.control_cost import validate as validate_control_cost
@@ -479,6 +483,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                "require_supplementary_search": require_supplementary_search}
     if planning_context is not None:
         request['planning_context'] = planning_context
+    if dispatch_deadline_epoch is not None:
+        request['dispatch_deadline_epoch'] = dispatch_deadline_epoch
     if control_cost_policy is not None:
         request['control_cost_policy'] = control_cost_policy
     if idea_portfolio is not None:
@@ -543,6 +549,7 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
             prompts['audit_system'] += GUIDANCE + '\nReject unsupported scope expansion even when every basis field is populated. Explain each disputed duty against the original request.'
         config = {"mode": mode, "protocol": PROTOCOL, "policy_protocol": PROTOCOL, "startup_request": request, "prompts": prompts,
                   **({'control_cost_policy': control_cost_policy} if control_cost_policy is not None else {}),
+                  **({'dispatch_deadline_epoch': dispatch_deadline_epoch} if dispatch_deadline_epoch is not None else {}),
                   "startup_contract_version": startup_contract_version,
                   "profiles": {name: getattr(client, "profile").model_dump(mode="json")
                                for name, client in (("planner", planner), ("audit", auditor)) if getattr(client, "profile", None) is not None}}

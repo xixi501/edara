@@ -428,6 +428,8 @@ class OperationService:
             # Scientific verification can take time even without DB changes.
             # Never reserve or send on an owner lease checked before that work.
             self.runtime.assert_dispatch(context["execution_id"], context["owner_token"], context["control_revision"])
+            from .dispatch_deadline import check as check_deadline
+            check_deadline(self.runtime.get_execution(context['execution_id'])['config'], self.clock())
             self.runtime.check_budget(context["execution_id"], context["action_scope_id"], quote)
             from .control_cost import check as check_control_cost
             check_control_cost(self.conn, self.runtime.get_execution(context['execution_id'])['config'],

@@ -4,6 +4,14 @@ from pydantic import Field
 from ..domain.contracts import Contract, FrameworkError
 
 PROTOCOL = 'minimal-scope-audit/v1'
+PLANNER_GUIDANCE = '''
+Choose the smallest self-contained research claim faithful to the original request.
+Do not add independently measurable outcomes, shifts or populations merely because they
+fit a broad word in the scope or a Planner-generated inclusion criterion. Backgrounds
+may inspire a focus but do not require covering all their axes. Put separable additions
+in optional_extensions; retain explicit user multi-goal requirements. Explain why each
+required duty is indispensable to evaluating the minimal claim.
+'''
 GUIDANCE = '''
 Audit the minimum faithful research claim, not the maximal coherent proposal.
 Planner inclusion/exclusion criteria, optional extensions, and the expanded proposal itself

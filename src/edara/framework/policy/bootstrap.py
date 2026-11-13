@@ -561,8 +561,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
             from ..topic.requirement_basis import GUIDANCE
             prompts['audit_system'] += GUIDANCE + '\nReject unsupported scope expansion even when every basis field is populated. Explain each disputed duty against the original request.'
         if previous is None and scope_audit_protocol:
-            from ..topic.scope_audit import GUIDANCE as scope_audit_guidance
-            prompts['planner_system'] += scope_audit_guidance
+            from ..topic.scope_audit import GUIDANCE as scope_audit_guidance, PLANNER_GUIDANCE
+            prompts['planner_system'] += PLANNER_GUIDANCE
             prompts['audit_system'] += scope_audit_guidance
         config = {"mode": mode, "protocol": PROTOCOL, "policy_protocol": PROTOCOL, "startup_request": request, "prompts": prompts,
                   **({'control_cost_policy': control_cost_policy} if control_cost_policy is not None else {}),

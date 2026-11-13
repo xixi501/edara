@@ -67,3 +67,31 @@ def test_current_child_job_is_not_a_second_novelty_search_slot():
     assert novelty_search_count(conn, 'lineage-a') == 3
     assert novelty_search_count(conn, 'lineage-b') == 0
     conn.close()
+
+
+@pytest.mark.parametrize('kind,field', [('idea', 'mechanism'), ('method', 'steps'),
+    ('proposal', 'validation'), ('experiment_plan', 'analysis')])
+def test_routing_completion_is_citation_only_for_every_design_stage(kind, field):
+    from copy import deepcopy
+    from edara.framework.domain.contracts import FrameworkError
+    from edara.framework.research.repair_routing import normalize_review_output, routing_reference_specs
+    packet = {'review_routing_protocol': 'design-repair-routing/v2', 'required_criteria': ['constraints'],
+        'target': {'kind': kind, 'version_id': 'current', 'payload': {field: 'A prospective definition'}},
+        'upstream': [], 'topic': {'user_constraints': ['A fixed user requirement']}}
+    route = {'criterion': 'constraints', 'action': 'plan_local', 'responsible_version': 'current',
+        'affected_fields': [field], 'conflict_refs': ['packet:/topic/user_constraints/0'],
+        'reason': 'The current definition does not satisfy the fixed requirement.',
+        'epistemic_status': 'design_requirement', 'verification_stage': 'design'}
+    output = {'items': {'constraints': {'verdict': 'partial', 'reason': route['reason'],
+        'required_changes': ['Repair the definition.'], 'evidence_ids': []}},
+        'repair_routing': {'protocol': packet['review_routing_protocol'], 'blockers': [route]}}
+    with pytest.raises(FrameworkError) as caught:
+        normalize_review_output(deepcopy(output), packet)
+    assert caught.value.diagnostics['classification'] == 'review-reference-completion/v1'
+    assert routing_reference_specs(output, packet)[0]['allowed_references'] == [f'packet:/target/payload/{field}']
+    repaired = deepcopy(output)
+    repaired['repair_routing']['blockers'][0]['conflict_refs'].append(f'packet:/target/payload/{field}')
+    assert normalize_review_output(repaired, packet)['items'] == output['items']
+    invalid = deepcopy(output)
+    invalid['repair_routing']['blockers'][0]['responsible_version'] = 'unrelated'
+    assert not routing_reference_specs(invalid, packet)

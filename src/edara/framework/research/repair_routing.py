@@ -11,7 +11,9 @@ import json
 
 PROTOCOL = 'plan-repair-routing/v1'
 DESIGN_PROTOCOL = 'design-repair-routing/v1'
-PROTOCOLS = (PROTOCOL, DESIGN_PROTOCOL)
+DESIGN_V2 = 'design-repair-routing/v2'
+DESIGN_PROTOCOLS = (DESIGN_PROTOCOL, DESIGN_V2)
+PROTOCOLS = (PROTOCOL, *DESIGN_PROTOCOLS)
 CONFIRMATION_PROTOCOL = 'external-limit-confirmation/v1'
 ACTIONS = (
     'plan_local',
@@ -130,7 +132,7 @@ def _validate_blocker(value, packet, criteria, nonpass, item):
     from ..policy.reopening import editable_fields
 
     extra = {}
-    if packet.get('review_routing_protocol') == DESIGN_PROTOCOL and isinstance(value, dict):
+    if packet.get('review_routing_protocol') in DESIGN_PROTOCOLS and isinstance(value, dict):
         extra = {key: value.get(key) for key in ('epistemic_status', 'verification_stage')}
         if (extra['epistemic_status'] not in {'fact', 'inference', 'hypothesis', 'design_requirement'}
                 or extra['verification_stage'] != 'design'):
@@ -216,9 +218,12 @@ def normalize_review_output(output, packet):
             accepted.append(valid)
 
     covered = {value['criterion'] for value in accepted}
-    if packet.get('review_routing_protocol') == DESIGN_PROTOCOL and nonpass - covered:
+    if packet.get('review_routing_protocol') in DESIGN_PROTOCOLS and nonpass - covered:
         from ..domain.contracts import FrameworkError
-        raise FrameworkError('review_output_invalid', 'Every blocking design finding needs a valid evidence-bound route')
+        specs = routing_reference_specs(output, packet) if packet.get('review_routing_protocol') == DESIGN_V2 else []
+        raise FrameworkError('review_output_invalid', 'Every blocking design finding needs a valid evidence-bound route',
+            classification='review-reference-completion/v1' if specs else 'review_contract',
+            diagnostics={'uncovered_criteria': sorted(nonpass - covered), 'routing_reference_gaps': specs})
     for criterion in sorted(nonpass - covered):
         item = output['items'][criterion]
         reason = '; '.join(item.get('required_changes') or ()) or item.get('reason') or criterion
@@ -234,6 +239,33 @@ def normalize_review_output(output, packet):
         unique[key] = value
     output['repair_routing'] = {'protocol': packet['review_routing_protocol'], 'blockers': list(unique.values())}
     return output
+
+
+def routing_reference_specs(output, packet):
+    """Find citation-only repairs; never choose a route or manufacture support."""
+    if packet.get('review_routing_protocol') != DESIGN_V2:
+        return []
+    criteria = set(packet.get('required_criteria') or ())
+    nonpass = {k for k, item in output.get('items', {}).items() if item.get('verdict') != 'pass'}
+    result = []
+    for index, route in enumerate((output.get('repair_routing') or {}).get('blockers', [])):
+        if not isinstance(route, dict):
+            continue
+        owner = _responsible_index(packet, route.get('responsible_version'))
+        if owner is None or not isinstance(route.get('affected_fields'), list):
+            continue
+        prefix = 'packet:/target/payload/' if owner == 0 else f'packet:/upstream/{owner - 1}/payload/'
+        refs = route.get('conflict_refs')
+        if not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs):
+            continue
+        missing = [prefix + field for field in route['affected_fields'] if isinstance(field, str)
+                   and not any(ref == prefix + field or ref.startswith(prefix + field + '/') for ref in refs)]
+        proposed = {**route, 'conflict_refs': [*refs, *missing]}
+        item = output.get('items', {}).get(route.get('criterion'))
+        if missing and _validate_blocker(proposed, packet, criteria, nonpass, item):
+            result.append({'criterion': f'routing:{index}', 'route_index': index,
+                'allowed_references': missing, 'finding': deepcopy(item)})
+    return result
 
 
 def blockers(assessment):

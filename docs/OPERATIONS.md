@@ -1403,3 +1403,5 @@ An R1 Review recovered from captured output can complete while its old Policy wr
 ### r22 follow-up implementation status
 
 The opt-in `idea_portfolio.supervision_protocol="bounded-design/v1"` currently adds mandatory-action engineering stops. Do not treat this flag alone as launch readiness: review routing recovery, execution stagnation, scope provenance, control-cost limits and persistent validation checkpoints still require acceptance. Native pause/restore and R2 ownership remain authoritative. No paid run or r22 resume is authorized by this implementation.
+
+Review routing v2 now shares bounded reference-completion slots with existing Reviewer citation repair; this is technical recovery, not scientific approval. Targeted acceptance covers all four stages and preservation/replay of a negative finding. Launch remains blocked pending scope-source auditing, liveness/progress safeguards, control-cost enforcement, persistent checkpoints and combined workflow acceptance.

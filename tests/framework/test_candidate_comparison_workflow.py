@@ -61,7 +61,7 @@ class ComparisonPolicy(PlanWorkflowPolicy):
         return OfferSelection(offer_id=match['offer_id'], reason='Follow the current bounded comparison obligation.', research_task=task)
 
 
-@pytest.mark.parametrize('scenario', ['normal', 'startup_v2', 'strict', 'unavailable', 'service_unavailable', 'invalid_comparison', 'next_candidate', 'all_rejected', 'third_then_plan', 'all_duplicate'])
+@pytest.mark.parametrize('scenario', ['normal', 'startup_v2', 'strict', 'supervised', 'unavailable', 'service_unavailable', 'invalid_comparison', 'next_candidate', 'all_rejected', 'third_then_plan', 'all_duplicate'])
 def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewed_plan(tmp_path, monkeypatch, scenario):
     unavailable = scenario == 'unavailable'
     def no_network(*args, **kwargs):
@@ -94,8 +94,10 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
     db = Database(workspace / 'research.db')
     try:
         config = {**CONFIG, 'idea_portfolio': {'protocol': 'candidate-comparison/v2'}, 'budget_microusd': 100_000}
-        if scenario == 'strict':
+        if scenario in {'strict', 'supervised'}:
             config['idea_portfolio']['oversight_protocol'] = 'research-design/v1'
+            if scenario == 'supervised':
+                config['idea_portfolio']['supervision_protocol'] = 'bounded-design/v1'
         policy = ComparisonPolicy(trace=[], case_id='comparison')
         class RepairAuthor(ContrastAuthor):
             def response(self, packet):
@@ -126,7 +128,7 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
             if scenario == 'invalid_comparison':
                 result['priority'][0]['evidence_refs'] = ['unbound-source']
             cards = {c['candidate_ref']: c for c in packet['candidates']}
-            if scenario == 'strict':
+            if scenario in {'strict', 'supervised'}:
                 for item in result['priority']:
                     card = cards[item['candidate_ref']]
                     item.update(novelty_status='contrast_supported', evidence_refs=[card['evidence'][0]['evidence_id']],
@@ -154,7 +156,7 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
         assert result['status'] == ('inconclusive' if scenario in {'all_rejected', 'all_duplicate'} else 'plan_reviewed'), result
         from edara.framework.policy.delivery import load
         delivery = load(workspace)
-        assert delivery['candidate_comparison']['selected_idea_novelty_status'] == ('contrast_supported' if scenario == 'strict' else 'unconfirmed')
+        assert delivery['candidate_comparison']['selected_idea_novelty_status'] == ('contrast_supported' if scenario in {'strict', 'supervised'} else 'unconfirmed')
         assert len(delivery['candidate_comparison']['status']['candidates']) == (3 if scenario in {'third_then_plan', 'all_duplicate'} else 2)
         assert all(r['verification']['valid'] for r in delivery['candidate_comparison']['records'])
         assert bool(delivery['qualified_plan_version_ids']) == (scenario not in {'all_rejected', 'all_duplicate'})
@@ -190,7 +192,7 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
         if unavailable or scenario in {'service_unavailable', 'invalid_comparison'}:
             import json
             saved = db.fetchone("SELECT result FROM jobs WHERE kind='policy_compare_candidates'")
-            assert json.loads(saved['result'])['comparison_status'] == ('contrast_supported' if scenario == 'strict' else 'unconfirmed')
+            assert json.loads(saved['result'])['comparison_status'] == ('contrast_supported' if scenario in {'strict', 'supervised'} else 'unconfirmed')
             assert json.loads(saved['result'])['scientific_qualification'] == 'not_assessed'
         else:
             assert db.fetchone('SELECT COUNT(*) n FROM research_candidate_comparisons')['n'] == (3 if scenario == 'next_candidate' else 2 if scenario == 'third_then_plan' else 1)

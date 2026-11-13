@@ -364,3 +364,8 @@ Policy 在链外选择下一步，可回退/循环：
 - 可勾选任务、证据路径写 [TASKS](TASKS.md)。
 - 每阶段开始/结束更新三份文档；每完成一个任务勾选并写证据。
 - 历史文档和 manifest 只追加索引，不改写；真实 run、响应、费用、失败保持原样。
+
+
+## r22 follow-up status (2026-11-13)
+
+The required-action stop and task/quota identity fixes were committed as b126b4ee4e and synchronized. Routing v2 reference completion is under offline acceptance. Work remains on execution-stagnation monitoring, scope provenance/audit, decision projection/control cost and persistent validation checkpoints. No new paid run or r22 resume; do not interpret partial implementation as launch readiness.

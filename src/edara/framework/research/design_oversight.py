@@ -5,6 +5,13 @@ from ..domain.contracts import FrameworkError
 PROTOCOL = "research-design/v1"
 
 
+def routing_protocol(conn):
+    from ..policy.science import PolicyScienceService
+    mandate = PolicyScienceService(conn).mandate() or {}
+    supervised = (mandate.get('idea_portfolio') or {}).get('supervision_protocol') == 'bounded-design/v1'
+    return 'design-repair-routing/v2' if supervised else 'design-repair-routing/v1'
+
+
 def enabled(conn):
     from ..policy.science import PolicyScienceService
     if not has_table(conn, "policy_science_mandates"):

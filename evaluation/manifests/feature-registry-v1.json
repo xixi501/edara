@@ -42657,7 +42657,8 @@
         "boundary": "Opt-in native research design oversight; no paid calls or experiments. Follow-up covers task identities, quota exclusion, mandatory-action engineering stops, review routing, progress, scope provenance, control costs and validation checkpoints; no live authorization.",
         "commits": [
           "e57b8473f1e2962c2857e47dec49fe7d7487175e",
-          "9216566386c6c74377216cbd643ce693e1b9b539"
+          "9216566386c6c74377216cbd643ce693e1b9b539",
+          "b126b4ee4e66981e3b3bf5f4e8e1b103e356b283"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -42686,7 +42687,9 @@
           "tests/framework/test_design_oversight.py",
           "src/edara/framework/execution/shape_recovery.py",
           "src/edara/framework/policy/supervision.py",
-          "tests/framework/test_bounded_design_supervision.py"
+          "tests/framework/test_bounded_design_supervision.py",
+          "src/edara/framework/execution/review_reference_recovery.py",
+          "tests/framework/test_review_reference_recovery.py"
         ]
       },
       "acceptance": {
@@ -42702,7 +42705,8 @@
           "tests/framework/test_design_oversight.py::test_design_routes_are_typed_and_preparation_is_not_a_current_rejection",
           "tests/framework/test_design_oversight.py::test_oversight_bootstrap_cannot_fall_back_to_inflated_legacy_mapping",
           "tests/framework/test_design_oversight.py::test_unknown_novelty_does_not_force_another_author_round",
-          "tests/framework/test_candidate_comparison_workflow.py::test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewed_plan[strict]"
+          "tests/framework/test_candidate_comparison_workflow.py::test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewed_plan[strict]",
+          "tests/framework/test_bounded_design_supervision.py"
         ],
         "historical_backtest": {
           "applicable": false,

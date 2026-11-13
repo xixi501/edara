@@ -27,7 +27,7 @@ from .models import (CANONICALIZATION_VERSION, POLICY_VERSION, TRANSITIONS,
                      ExecutionContext, PromotionRequest, ReviewRequest, VersionRequest)
 from .store import canonical, digest, ensure_schema, has_table, transaction
 from .policy import LIGHT_POLICY, active_policy, is_light, stage_policy
-from .design_oversight import enabled as design_oversight_enabled
+from .design_oversight import enabled as design_oversight_enabled, routing_protocol
 
 STAGES = ("idea", "method", "proposal")
 EXTRA_CRITERIA = {"idea": "falsifiability", "method": "identifiability", "proposal": "fidelity",
@@ -672,9 +672,10 @@ class ResearchService:
                     'unclassified_requirements': unclassified, 'requirement_interpretations': interpretations} if plan_design else {}),
                 **({'review_routing_protocol': 'plan-repair-routing/v1'}
                    if version['kind'] == 'experiment_plan' else {}),
-                **({'review_routing_protocol': 'design-repair-routing/v1'}
+                **({'review_routing_protocol': routing_protocol(self.conn)}
                    if design_oversight_enabled(self.conn)
-                   and version['kind'] in {'idea', 'method', 'proposal'} else {}),
+                   and (version['kind'] in {'idea', 'method', 'proposal'}
+                        or routing_protocol(self.conn) == 'design-repair-routing/v2') else {}),
                 **({"review_output_requirements": review_duties,
                     "review_reference_sets": review_reference_sets(self.conn, version, review_duties)} if review_duties else {})}
         if version['kind']=='experiment_plan' and version['payload'].get('design_contract')=='plan-design/v2':

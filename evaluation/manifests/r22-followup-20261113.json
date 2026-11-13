@@ -1,0 +1,38 @@
+{
+  "protocol": "r22-followup-acceptance/v1",
+  "status": "partial_implementation",
+  "source_base": "b126b4ee4e66981e3b3bf5f4e8e1b103e356b283",
+  "working_diff_sha256": "6a9d9548085d91c56052a368c280577ee90cc98d2c5eda5f9880981a0e0de56e",
+  "checks": [
+    {
+      "stage": "mandatory_failure_and_identity",
+      "result": "41 passed in 5.26s"
+    },
+    {
+      "stage": "routing_v2_and_adjacent",
+      "result": "56 passed in 3.63s",
+      "files": [
+        "test_bounded_design_supervision.py",
+        "test_review_reference_recovery.py",
+        "test_plan_repair_routing.py",
+        "test_design_oversight.py",
+        "test_plan_routing_reference_projection.py"
+      ]
+    },
+    {
+      "stage": "supervised_native_qualified_plan",
+      "result": "1 passed, 10 deselected in 26.00s",
+      "command": "python tools/test_runner.py run -- tests/framework/test_candidate_comparison_workflow.py -k supervised -q"
+    }
+  ],
+  "failures_preserved": "Initial expanded run: 3 failed, 52 passed in 252.83s, started before fixture/diagnostics fixes. Final targeted rerun: 56 passed; supervised native workflow: 1 passed. Earlier failure sessions retained.",
+  "remaining": [
+    "execution stagnation and repeated inspection",
+    "scope-source auditing and downstream projections",
+    "control-cost atomic reservation and context projection",
+    "persistent checkpoints and combined native workflows",
+    "new frozen run preparation; launch requires separate authorization"
+  ],
+  "live_calls": 0,
+  "historical_runs_modified": false
+}

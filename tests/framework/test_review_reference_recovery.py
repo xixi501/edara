@@ -55,6 +55,46 @@ def addition():
     return {'additions': [{'criterion': 'scope', 'references': [OWN]}]}
 
 
+def test_routing_reference_gap_uses_original_slots_and_preserves_scientific_items(env):
+    db, client, responses, sent, _ = env
+    db.execute("UPDATE jobs SET payload=? WHERE job_id='origin'", (canonical({'reviewer_id': 'reviewer'}),))
+    db.conn.commit()
+    user, contract, output = task()
+    request = json.loads(user)
+    own = 'packet:/target/payload/steps'
+    request['packet']['target']['payload']['steps'] = ['A declared comparison']
+    request['packet']['review_routing_protocol'] = 'design-repair-routing/v2'
+    output['items']['scope']['artifact_refs'].append(own)
+    route = {'criterion': 'scope', 'action': 'plan_local', 'responsible_version': 'method',
+        'affected_fields': ['steps'], 'conflict_refs': [UPSTREAM],
+        'reason': 'The current measure does not match the target.',
+        'epistemic_status': 'design_requirement', 'verification_stage': 'design'}
+    output['repair_routing'] = {'protocol': 'design-repair-routing/v2', 'blockers': [route]}
+    schema = json.loads(json.dumps(contract.output_schema))
+    schema['properties']['items']['properties']['scope']['properties']['artifact_refs']['items']['enum'].append(own)
+    schema['properties']['repair_routing'] = {'type': 'object', 'properties': {
+        'protocol': {'const': 'design-repair-routing/v2'},
+        'blockers': {'type': 'array', 'items': {'type': 'object', 'properties': {
+            k: {'type': 'array', 'items': {'type': 'string'}} if isinstance(v, list)
+            else {'type': 'string'} for k, v in route.items()},
+            'required': list(route), 'additionalProperties': False}}},
+        'required': ['protocol', 'blockers'], 'additionalProperties': False}
+    contract = OutputContract(role='research_reviewer', schema=schema, semantic_validator='fixture/v1')
+    responses.append(deepcopy(output))
+    client.complete_json('review', canonical(request), job_id='origin', kind='research_reviewer', output_contract=contract)
+    origin = client.last_call_id
+    responses.append({'additions': [{'criterion': 'routing:0', 'references': [own]}]})
+    from edara.framework.execution.output import processed_receipt
+    saved = OperationService(db.conn).get(origin)
+    assert specification(saved['request'], processed_receipt(db.conn, origin)['result'])
+    result = correct(client, origin, job_id='origin')
+    assert result['items'] == output['items']
+    assert result['repair_routing']['blockers'][0]['conflict_refs'] == [UPSTREAM, own]
+    assert len(sent) == 2
+    assert correct(client, origin, job_id='origin') == result
+    assert len(sent) == 2
+
+
 @pytest.mark.parametrize('first_shape', [False, True])
 def test_append_only_preserves_negative_judgment_and_replays_without_spending(env, first_shape):
     db, client, responses, sent, _ = env

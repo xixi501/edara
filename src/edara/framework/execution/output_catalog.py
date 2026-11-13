@@ -236,7 +236,7 @@ def _review(packet, arbiter, *, field_references=True):
                 [material['target'], *material.get('upstream', [])]]}
             limit['required'].append('responsible_version')
         properties["carried_limits"] = {"type": "array", "items": limit}
-    if not arbiter and material.get('review_routing_protocol') in {'plan-repair-routing/v1', 'design-repair-routing/v1'}:
+    if not arbiter and material.get('review_routing_protocol') in {'plan-repair-routing/v1', 'design-repair-routing/v1', 'design-repair-routing/v2'}:
         versions = [v['version_id'] for v in [material['target'], *material.get('upstream', [])]]
         blocker = _object({
             "criterion": {"type": "string", "minLength": 1},
@@ -249,16 +249,20 @@ def _review(packet, arbiter, *, field_references=True):
             "conflict_refs": _strings(sorted(refs), minimum=1),
             "reason": {"type": "string", "minLength": 3},
         })
-        if material.get('review_routing_protocol') == 'design-repair-routing/v1':
+        if material.get('review_routing_protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2'}:
             blocker['properties']['epistemic_status'] = {'enum':['fact','inference','hypothesis','design_requirement']}
             blocker['properties']['verification_stage'] = {'const':'design'}
             blocker['required'].extend(['epistemic_status','verification_stage'])
+        if material.get('review_routing_protocol') == 'design-repair-routing/v2':
+            from ..policy.reopening import editable_fields
+            blocker['properties']['affected_fields'] = _strings(sorted(set().union(*(
+                editable_fields(v['kind']) for v in [material['target'], *material.get('upstream', [])]))), minimum=1)
         properties["repair_routing"] = _object({
             "protocol": {"const": material["review_routing_protocol"]},
             "blockers": {"type": "array", "items": blocker},
         })
     return _object(properties, ["items", *(['repair_routing']
-        if material.get('review_routing_protocol') == 'design-repair-routing/v1' and not arbiter else [])])
+        if material.get('review_routing_protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2'} and not arbiter else [])])
 
 
 def _alignment(kind, packet):

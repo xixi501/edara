@@ -54,6 +54,8 @@ def specification(request, value):
             raise OutputIssue('No frozen responsible-version citation can complete this finding')
         result.append({'criterion': criterion, 'allowed_references': allowed,
                        'finding': deepcopy(item)})
+    from ..research.repair_routing import routing_reference_specs
+    result.extend(routing_reference_specs(value, packet))
     return result
 
 
@@ -174,7 +176,11 @@ def _apply(basis, material, additions):
         raise OutputIssue('Each existing finding needs exactly one citation addition')
     result = deepcopy(basis[2]['result'])
     for addition in additions:
-        result['items'][addition['criterion']]['artifact_refs'].extend(addition['references'])
+        spec = expected[addition['criterion']]
+        if 'route_index' in spec:
+            result['repair_routing']['blockers'][spec['route_index']]['conflict_refs'].extend(addition['references'])
+        else:
+            result['items'][addition['criterion']]['artifact_refs'].extend(addition['references'])
     # The delta schema cannot express any edit to judgments or earlier citations.
     if specification(basis[0]['request'], result):
         raise OutputIssue('Responsible-version citations remain incomplete')

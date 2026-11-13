@@ -668,10 +668,10 @@ def binding_errors(action, kind, operation, target, parents, view):
     if route_action == 'user_scope' and action not in {'inspect', 'request_user_input'}:
         errors.append('plan_user_scope_decision_required')
     if (route_action == 'evidence_search' and action == 'author_artifact'
-            and (kind == 'experiment_plan' or routing.get('protocol') == 'design-repair-routing/v1')):
+            and (kind == 'experiment_plan' or routing.get('protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2'})):
         errors.append('plan_evidence_search_required')
     if (route_action == 'upstream_change' and action == 'author_artifact'
-            and (kind == 'experiment_plan' or routing.get('protocol') == 'design-repair-routing/v1')):
+            and (kind == 'experiment_plan' or routing.get('protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2'})):
         errors.append('plan_upstream_change_required')
     if view.get('research_tree'):
         from .research_tree import action_errors
@@ -754,7 +754,7 @@ def binding_errors(action, kind, operation, target, parents, view):
             errors.append('qualified_plan_requires_new_basis' if version['kind'] == 'experiment_plan' else 'qualified_research_requires_new_basis')
         if kind == 'idea' and not target and advancing(view) and not portfolio and not comparison:
             errors.append('qualified_route_progress_available')
-        if kind not in DESIGN and not (plan_scope and (kind == 'experiment_plan' or routing.get('protocol') == 'design-repair-routing/v1')):
+        if kind not in DESIGN and not (plan_scope and (kind == 'experiment_plan' or routing.get('protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2'})):
             errors.append('artifact_kind_outside_design_protocol')
         if (kind == 'experiment_plan' and (view.get('research_tree') or {}).get('completion_target') in {'plan_reviewed','plan_delivered'}
                 and view.get('run_requirements', {}).get('required') and not view['run_requirements'].get('search_completed')):

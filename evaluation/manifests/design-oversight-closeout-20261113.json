@@ -1,0 +1,23 @@
+{
+  "schema_version": "edara.design-oversight-closeout/v1",
+  "source_revision": "9216566386c6c74377216cbd643ce693e1b9b539",
+  "offline_checks_passed": true,
+  "tests": {
+    "passed": 75,
+    "seconds": 7.13,
+    "scope": "design oversight, historical author contracts, normalized shape recovery, missing materials, capacity recovery and maximum preflight"
+  },
+  "historical_v1_regressions_resolved": true,
+  "original_failure_record": "evaluation/manifests/design-oversight-20261113.json",
+  "capacity_policy_for_next_run": "max_available/v1",
+  "profile_schemas_validated": 11,
+  "new_paid_calls": 0,
+  "historical_records_modified": false,
+  "scientific_quality_verified": false,
+  "launch_authorized": false,
+  "limits": [
+    "Conservative wire-byte bound may reject inputs that would fit actual tokenization.",
+    "Actual provider behavior and scientific outcomes remain untested.",
+    "No full-repository test claim."
+  ]
+}

@@ -42656,7 +42656,8 @@
       "implementation": {
         "boundary": "Opt-in native research design oversight; no paid calls or experiments.",
         "commits": [
-          "e57b8473f1e2962c2857e47dec49fe7d7487175e"
+          "e57b8473f1e2962c2857e47dec49fe7d7487175e",
+          "9216566386c6c74377216cbd643ce693e1b9b539"
         ],
         "paths": [
           "CHANGELOG.md",
@@ -42682,7 +42683,8 @@
           "src/edara/framework/topic/models.py",
           "src/edara/framework/topic/planner.py",
           "tests/framework/test_candidate_comparison_workflow.py",
-          "tests/framework/test_design_oversight.py"
+          "tests/framework/test_design_oversight.py",
+          "src/edara/framework/execution/shape_recovery.py"
         ]
       },
       "acceptance": {
@@ -42716,13 +42718,13 @@
         ]
       },
       "result": {
-        "bound_commit": "e57b8473f1e2962c2857e47dec49fe7d7487175e",
+        "bound_commit": "9216566386c6c74377216cbd643ce693e1b9b539",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/design-oversight-20261113.json",
-        "schema_version": "edara.design-oversight-validation/v1",
-        "sha256": "5ed92f0187c24e13598f7d7555c171d55a84f718c26cb315b0afea6e30cc6345",
+        "location": "evaluation/manifests/design-oversight-closeout-20261113.json",
+        "schema_version": "edara.design-oversight-closeout/v1",
+        "sha256": "06eb77841dc6ee4827da6a835350fe67fad66af38bf70e3c151603b3daead5ce",
         "verdict": true,
-        "verdict_field": "offline_native_boundaries"
+        "verdict_field": "offline_checks_passed"
       },
       "rollback": {
         "strategy": "git_revert",

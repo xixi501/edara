@@ -1,0 +1,75 @@
+{
+  "schema_version": "edara.design-oversight-validation/v1",
+  "source_revision": "e57b8473f1e2962c2857e47dec49fe7d7487175e",
+  "source_bindings": [
+    {
+      "path": "src/edara/framework/policy/actions.py",
+      "sha256": "5925628685273dcd9eb2fa0f9f497fc6721149a7abe82eefc95c54add2d48875"
+    },
+    {
+      "path": "src/edara/framework/policy/bootstrap.py",
+      "sha256": "f49367593809484399d0f77b5cb06c22952ee508b4daba149e9ed6373966edcb"
+    },
+    {
+      "path": "src/edara/framework/policy/science.py",
+      "sha256": "07aa6fdf864b2914a5ad7f4325d28b638a45501a595d145182165120f94cbc0e"
+    },
+    {
+      "path": "src/edara/framework/research/candidate_comparison.py",
+      "sha256": "9ac899577218ef6b544ff96858bea0652f058e90491c71e9ddc7beb0dec5feb2"
+    },
+    {
+      "path": "src/edara/framework/research/design_oversight.py",
+      "sha256": "8fcef4be91343b6d5cb44351d8924cc6786b9ae7f8f5f948146d7656a562518d"
+    }
+  ],
+  "offline_native_boundaries": true,
+  "scientific_effect_demonstrated": false,
+  "paid_calls_started": 0,
+  "checks": {
+    "scoped_startup": true,
+    "typed_design_routing": true,
+    "author_missing_input_handoff": true,
+    "strict_contrast_gate": true,
+    "lineage_search_limit": true,
+    "stable_problem_progress": true,
+    "native_strict_reviewed_plan": true
+  },
+  "tests": [
+    {
+      "scope": "final targeted native/design/legacy regression selection",
+      "passed": 124,
+      "deselected": 12,
+      "duration_seconds": 79.34
+    },
+    {
+      "scope": "additional comparison contract tests after wire condition update",
+      "passed": 17,
+      "duration_seconds": 1.65
+    }
+  ],
+  "earlier_failures_retained": {
+    "corrected": [
+      "initial missing-input handoff consumer insertion"
+    ],
+    "baseline_reproduced": {
+      "revision": "fd2da690ce4dfea1428139978d85260fc91740ba",
+      "scope": "test_idea_author_contract.py",
+      "passed": 7,
+      "failed": 3,
+      "cases": [
+        "missing",
+        "empty",
+        "outside"
+      ],
+      "failure": "Historical v1 citation defect produces three attempts instead of one; same on untouched baseline."
+    }
+  },
+  "remaining": [
+    "Historical v1 output correction failures require investigation before a full regression claim.",
+    "Oversized correction packet behavior has not been revalidated with a real client.",
+    "No new paid validation, independent blind value/novelty assessment or external-agent portability evaluation."
+  ],
+  "historical_runs_modified": false,
+  "launch_authorized": false
+}

@@ -42580,7 +42580,7 @@
         "commit": "fd2da690ce4dfea1428139978d85260fc91740ba",
         "dirty": false,
         "dirty_patch_sha256": null,
-        "input_bundle_sha256": "dd8d1695e718981a422c161837e2d28cbd2f9f819aa6f3f4fa5c362c05ca5e50",
+        "input_bundle_sha256": "688ef289cd8002f1992a16e60727e0a3048ce0cc844e93fd8037ce21afcd7038",
         "inputs": [
           {
             "path": "src/edara/framework/execution/output_catalog.py",
@@ -42655,7 +42655,9 @@
       },
       "implementation": {
         "boundary": "Opt-in native research design oversight; no paid calls or experiments.",
-        "commits": [],
+        "commits": [
+          "e57b8473f1e2962c2857e47dec49fe7d7487175e"
+        ],
         "paths": [
           "CHANGELOG.md",
           "docs/ARCHITECTURE.md",
@@ -42685,7 +42687,17 @@
       },
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_design_oversight.py",
+          "tests/framework/test_design_oversight.py::test_scoped_questions_do_not_promote_every_background_task",
+          "tests/framework/test_design_oversight.py::test_secondary_requirements_need_auditable_necessity",
+          "tests/framework/test_design_oversight.py::test_unknown_novelty_blocks_even_independently_qualified_idea",
+          "tests/framework/test_design_oversight.py::test_supported_difference_requires_substance_and_qualification",
+          "tests/framework/test_design_oversight.py::test_missing_route_cannot_silently_buy_another_local_rewrite",
+          "tests/framework/test_design_oversight.py::test_method_can_return_bound_missing_input_without_a_draft",
+          "tests/framework/test_design_oversight.py::test_same_problem_progress_survives_strategy_rewording",
+          "tests/framework/test_design_oversight.py::test_novelty_search_budget_follows_lineage_not_version_or_attempt",
+          "tests/framework/test_design_oversight.py::test_design_routes_are_typed_and_preparation_is_not_a_current_rejection",
+          "tests/framework/test_design_oversight.py::test_oversight_bootstrap_cannot_fall_back_to_inflated_legacy_mapping",
+          "tests/framework/test_design_oversight.py::test_unknown_novelty_does_not_force_another_author_round",
           "tests/framework/test_candidate_comparison_workflow.py::test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewed_plan[strict]"
         ],
         "historical_backtest": {
@@ -42703,10 +42715,20 @@
           }
         ]
       },
-      "result": null,
+      "result": {
+        "bound_commit": "e57b8473f1e2962c2857e47dec49fe7d7487175e",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/design-oversight-20261113.json",
+        "schema_version": "edara.design-oversight-validation/v1",
+        "sha256": "5ed92f0187c24e13598f7d7555c171d55a84f718c26cb315b0afea6e30cc6345",
+        "verdict": true,
+        "verdict_field": "offline_native_boundaries"
+      },
       "rollback": {
         "strategy": "git_revert",
-        "commits": [],
+        "commits": [
+          "e57b8473f1e2962c2857e47dec49fe7d7487175e"
+        ],
         "preserve_evidence": true
       }
     }

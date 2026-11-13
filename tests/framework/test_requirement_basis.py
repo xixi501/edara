@@ -57,3 +57,14 @@ def test_background_identity_is_valid_focus_but_not_user_requirement():
     basis['scope']['origin'] = 'user_requirement'
     with pytest.raises(FrameworkError):
         validate(basis, basis, basis, inputs)
+
+
+def test_additional_scope_provenance_is_preserved_without_phantom_duties():
+    basis=entries()
+    keys=set(basis)
+    basis['scope:delivery']={'origin':'user_requirement','source_ref':'user_topic',
+        'quote':'One hypothesis.', 'reason':'Preserve an original delivery constraint.'}
+    assert validate(basis,keys,keys,{'user_topic':'One hypothesis.'}) == basis
+    basis['rq:rq-99']=basis['scope:delivery']
+    with pytest.raises(FrameworkError):
+        validate(basis,keys,keys,{'user_topic':'One hypothesis.'})

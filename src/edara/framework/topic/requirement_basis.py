@@ -7,6 +7,7 @@ PROTOCOL = 'requirement-basis/v1'
 GUIDANCE = '''
 Return requirement_basis keyed by scope, rq:rq-1 ... and validation:val-1 ...,
 covering the entire problem scope, every proposed question and every validation duty.
+Additional scope clauses may use scope:LABEL; they retain provenance and do not create extra questions or validation duties.
 Each entry has origin=user_requirement|research_focus|scientific_necessity|optional_extension,
 source_ref, quote, reason. User requirements must quote exact original user_topic or
 user_constraints:N text (zero-based); background abstracts are not user requirements.
@@ -29,8 +30,10 @@ class Basis(Contract):
 
 
 def validate(entries, keys, required, inputs):
-    if set(entries) != set(keys):
-        raise FrameworkError('startup_basis_invalid', 'Every scope, question and validation duty needs its own basis')
+    missing = set(keys) - set(entries)
+    unexpected = {key for key in set(entries) - set(keys) if not key.startswith('scope:') or not key[6:].strip()}
+    if missing or unexpected:
+        raise FrameworkError('startup_basis_invalid', f'Requirement basis missing={sorted(missing)} unexpected={sorted(unexpected)}')
     values = {key: Basis.model_validate(value).model_dump(mode='json') for key, value in entries.items()}
     for key, value in values.items():
         ref = value['source_ref']

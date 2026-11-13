@@ -1332,3 +1332,5 @@ New supervised startup-contract/v2 briefs carry `requirement-basis/v1`: scope, e
 Optional `dispatch_deadline_epoch` freezes a positive finite UTC epoch. Native R2 checks it before reserving every new attempt, including correction and transport recovery. Captured raw remains consumable after expiry. Benchmark bootstrap inherits the same deadline; omission preserves historical behavior. Campaign watchdogs use native pause and retain all holds.
 
 Startup requirement provenance uses one original-input directory for Planner and validation, including supplied background reference identities. Backgrounds may ground research focus but cannot be promoted to user requirements. r23 exposed this producer/consumer mismatch before startup Audit; original outputs and costs are retained.
+
+Provenance may retain additional scope:LABEL clauses, alongside mandatory scope/question/validation coverage. Unknown question/validation identifiers remain rejected; additional scope annotations do not create scientific duties. Missing and unexpected keys are reported explicitly. r24 output motivated this boundary; its original failure is preserved.

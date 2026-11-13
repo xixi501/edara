@@ -10,6 +10,8 @@ import json
 
 
 PROTOCOL = 'plan-repair-routing/v1'
+DESIGN_PROTOCOL = 'design-repair-routing/v1'
+PROTOCOLS = (PROTOCOL, DESIGN_PROTOCOL)
 CONFIRMATION_PROTOCOL = 'external-limit-confirmation/v1'
 ACTIONS = (
     'plan_local',
@@ -127,6 +129,13 @@ def _validate_blocker(value, packet, criteria, nonpass, item):
     from .reviews import _valid_ref
     from ..policy.reopening import editable_fields
 
+    extra = {}
+    if packet.get('review_routing_protocol') == DESIGN_PROTOCOL and isinstance(value, dict):
+        extra = {key: value.get(key) for key in ('epistemic_status', 'verification_stage')}
+        if (extra['epistemic_status'] not in {'fact', 'inference', 'hypothesis', 'design_requirement'}
+                or extra['verification_stage'] != 'design'):
+            return None
+        value = {key: item for key, item in value.items() if key not in extra}
     if not _valid_blob(value) or value['criterion'] not in criteria:
         return None
     criterion = value['criterion']
@@ -181,12 +190,12 @@ def _validate_blocker(value, packet, criteria, nonpass, item):
     }
     if not set(fields) <= cited:
         return None
-    return deepcopy(value)
+    return {**deepcopy(value), **extra}
 
 
 def normalize_review_output(output, packet):
     """Add or sanitize routing without rewriting any scientific judgment."""
-    if packet.get('review_routing_protocol') != PROTOCOL:
+    if packet.get('review_routing_protocol') not in PROTOCOLS:
         return output
     if not isinstance(output, dict) or not isinstance(output.get('items'), dict):
         return output
@@ -194,7 +203,7 @@ def normalize_review_output(output, packet):
     nonpass = {criterion for criterion, item in output['items'].items()
                if isinstance(item, dict) and item.get('verdict') != 'pass'}
     raw = output.get('repair_routing')
-    supplied = raw.get('blockers') if isinstance(raw, dict) and raw.get('protocol') == PROTOCOL else []
+    supplied = raw.get('blockers') if isinstance(raw, dict) and raw.get('protocol') == packet.get('review_routing_protocol') else []
     supplied = supplied if isinstance(supplied, list) else []
     accepted = []
     for value in supplied:
@@ -207,6 +216,9 @@ def normalize_review_output(output, packet):
             accepted.append(valid)
 
     covered = {value['criterion'] for value in accepted}
+    if packet.get('review_routing_protocol') == DESIGN_PROTOCOL and nonpass - covered:
+        from ..domain.contracts import FrameworkError
+        raise FrameworkError('review_output_invalid', 'Every blocking design finding needs a valid evidence-bound route')
     for criterion in sorted(nonpass - covered):
         item = output['items'][criterion]
         reason = '; '.join(item.get('required_changes') or ()) or item.get('reason') or criterion
@@ -220,13 +232,13 @@ def normalize_review_output(output, packet):
             tuple(value['affected_fields']), tuple(value['conflict_refs']), value['reason'],
         )
         unique[key] = value
-    output['repair_routing'] = {'protocol': PROTOCOL, 'blockers': list(unique.values())}
+    output['repair_routing'] = {'protocol': packet['review_routing_protocol'], 'blockers': list(unique.values())}
     return output
 
 
 def blockers(assessment):
     """Read normalized routes from current Review findings."""
-    if assessment.get('review_routing_protocol') != PROTOCOL:
+    if assessment.get('review_routing_protocol') not in PROTOCOLS:
         return []
     result = []
     blocking = set(assessment.get('blocking_reasons') or ())
@@ -274,7 +286,7 @@ def current_summary(conn, plan, execution_id=None):
     bundle = get_bundle(conn, qualification['review_bundle_id'])
     if not bundle or bundle['binding'].get('version_id') != identity:
         return None
-    if bundle['packet'].get('review_routing_protocol') != PROTOCOL:
+    if bundle['packet'].get('review_routing_protocol') not in PROTOCOLS:
         return None
     assessment = evaluate_bundle(conn, bundle['bundle_id'])
     return {

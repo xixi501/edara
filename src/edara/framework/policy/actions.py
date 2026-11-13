@@ -557,6 +557,8 @@ class ResearchActions:
         return client, queries, requested_results
 
     def _seek_evidence(self, decision, job):
+        from ..research.design_oversight import require_novelty_search
+        require_novelty_search(self.research, decision.get('parameters') or {}, job)
         if (decision.get('parameters') or {}).get('members'):
             from .atom_evidence import run_batch
             return run_batch(self, decision, job)
@@ -1083,6 +1085,26 @@ class ResearchActions:
                 'and limitations explicit. Do not relabel unsupported observations as established facts, '
                 'hide an actual dependency, or claim that an exhausted search was completed. A revised '
                 'draft still requires its full dependency checks and independent scientific Review.')
+        from ..research.design_oversight import enabled, PROTOCOL
+        if enabled(self.db.conn):
+            packet['design_oversight_protocol'] = PROTOCOL
+            if kind == 'method':
+                from ..research.design_oversight import require_contrast
+                for parent in packet.get('upstream', []):
+                    if parent.get('kind') == 'idea':
+                        require_contrast(self.research, parent['version_id'])
+            if kind in {'idea', 'method', 'proposal'} and decision.get('target_version'):
+                target_record = self.research.get_version(decision['target_version'])
+                packet['base_version_id'] = target_record['version_id']
+                branch = {'type':'object', 'properties':{
+                    'base_version_id':{'const':target_record['version_id']},
+                    'needs_policy':{'enum':['evidence_needed','scope_change','scientific_choice','declined']},
+                    'reason':{'type':'string','minLength':3}},
+                    'required':['base_version_id','needs_policy','reason'], 'additionalProperties':False}
+                packet['output_schema'] = {'oneOf':[packet['output_schema'], branch]}
+                packet['authoring_guidance'] += (' Return base_version_id/needs_policy/reason when missing '
+                    'inputs prevent substantive repair. Do not invent public resource facts or rewrite caveats '
+                    'as if they supplied the missing input.')
         return packet
 
     def _author_packet_for_job(self, decision, job):
@@ -1319,7 +1341,7 @@ class ResearchActions:
         client = clients[kind]
         payload = author_payload(self.db, client, packet, job_id=job, kind=kind)
         self._check(decision)
-        if kind == 'experiment_plan' and payload.get('needs_policy'):
+        if payload.get('needs_policy') and previous:
             return {'status':'needs_policy','version_id':previous['version_id'],'artifact_id':previous['artifact_id'],
                     'kind':kind,'author_result':'unchanged','scientific_content_changed':False,
                     **author_result(self.db.conn, job, previous['version_id']),

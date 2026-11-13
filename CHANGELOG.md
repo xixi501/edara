@@ -1,5 +1,7 @@
 # 变更记录
 
+- Add opt-in research-design/v1: stage-scoped requirements, cross-stage repair feedback, missing-input author handoffs, stable issue progress and evidence-bound Method advancement. Historical protocols retained; no paid validation claimed.
+
 ## 2026-11-12：显式 candidate-comparison/v2
 
 - 保留候选比较，取消新 v2 中强制三 operator、全候选 Review／修订与统一 portfolio winner 门；先两个候选，仅两个均有据重复时开放第三个，首个独立 eligible 候选沿原树继续到 Plan。

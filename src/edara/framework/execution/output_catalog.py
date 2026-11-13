@@ -236,7 +236,7 @@ def _review(packet, arbiter, *, field_references=True):
                 [material['target'], *material.get('upstream', [])]]}
             limit['required'].append('responsible_version')
         properties["carried_limits"] = {"type": "array", "items": limit}
-    if not arbiter and material.get('review_routing_protocol') == 'plan-repair-routing/v1':
+    if not arbiter and material.get('review_routing_protocol') in {'plan-repair-routing/v1', 'design-repair-routing/v1'}:
         versions = [v['version_id'] for v in [material['target'], *material.get('upstream', [])]]
         blocker = _object({
             "criterion": {"type": "string", "minLength": 1},
@@ -249,11 +249,16 @@ def _review(packet, arbiter, *, field_references=True):
             "conflict_refs": _strings(sorted(refs), minimum=1),
             "reason": {"type": "string", "minLength": 3},
         })
+        if material.get('review_routing_protocol') == 'design-repair-routing/v1':
+            blocker['properties']['epistemic_status'] = {'enum':['fact','inference','hypothesis','design_requirement']}
+            blocker['properties']['verification_stage'] = {'const':'design'}
+            blocker['required'].extend(['epistemic_status','verification_stage'])
         properties["repair_routing"] = _object({
-            "protocol": {"const": "plan-repair-routing/v1"},
+            "protocol": {"const": material["review_routing_protocol"]},
             "blockers": {"type": "array", "items": blocker},
         })
-    return _object(properties, ["items"])
+    return _object(properties, ["items", *(['repair_routing']
+        if material.get('review_routing_protocol') == 'design-repair-routing/v1' and not arbiter else [])])
 
 
 def _alignment(kind, packet):
@@ -456,6 +461,10 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
                     schema.get('$defs', {}).pop(name, None)
         else:
             schema = _model(*_AUTHORS[kind[len("policy_author_"):]])
+        if (packet.get('design_oversight_protocol') == 'research-design/v1'
+                and packet.get('base_version_id') and kind != 'policy_author_experiment_plan'):
+            schema = packet['output_schema']
+
     elif kind == "policy_selection":
         schema = _selection(packet)
         if packet.get("packet_version"):

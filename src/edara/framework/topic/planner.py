@@ -31,6 +31,11 @@ Rules:
 - validation_requirements are 1-6 generic duties any eventual solution must satisfy, such as matched comparison,
   valid measurement, falsification, and matched ablation for any claimed component. Do not prescribe a dataset,
   baseline, metric value, implementation or numeric budget; those are Method/Plan duties.
+- Propose the smallest coherent problem; one primary question is valid. Do not promote every background task
+  into a required research task. Preserve explicit user multi-objective requirements.
+- Also return required_question_indices_by_stage with idea/method/proposal lists of one-based positions,
+  each including primary question 1; and question_requirement_reasons mapping each required secondary index
+  (as a string) to why it is necessary for the user's request. Unneeded questions stay optional.
 - optional_extensions are explicitly non-binding.
 - Keep the problem questions answerable by more than one plausible design.
 - Use bounded, distinct search directions with short search queries appropriate to the topic.

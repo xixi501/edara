@@ -31,6 +31,9 @@ def next_program_obligation(view):
         if tree and target not in tree.get("active_version_ids", []):
             return {"action": "focus_candidate", "target": target, "reason": "program: follow the evidence-bound comparison order"}
         current = next(item for item in candidates if item["version_id"] == target)
+        if (portfolio.get('config', {}).get('oversight_protocol') == 'research-design/v1'
+                and current.get('novelty_status') == 'unconfirmed'):
+            return None  # Policy must inspect/search, not repeatedly rewrite an already qualified Idea.
         return {"action": "author_artifact" if current.get("review_completed") else "review_version",
                 "target": target, "reason": "program: independently review or boundedly revise this candidate"}
     if (

@@ -65,8 +65,10 @@ Check:
 - validation_requirements are generic duties (matched comparison, valid measurement, falsification, matched ablation
   for any claimed component), not a preselected dataset, baseline, metric value or implementation.
 - optional_extensions are explicitly non-binding.
-- stage coverage is program-owned: Idea requires only the primary problem question; Method and Proposal require all
-  problem questions plus the validation requirements. Do not demand validation coverage at Idea.
+- When explicit stage indices are supplied, check every required secondary question's necessity reason against
+  the original user request. Backgrounds from multiple tasks do not require studying all those tasks. Preserve
+  explicit user multi-objective requirements. Without explicit indices the historical stage mapping applies.
+  Validation duties apply at Method/Proposal, not Idea.
 - Do not invent evidence, a preferred answer, database identities, budgets or authorization.
 Use revise for a correctable semantic mismatch and reject for a substantive departure from the user's intent.
 Approval must not include required changes. Your audit does not establish scientific results.
@@ -91,7 +93,8 @@ class StartupAudit(Contract):
 
 
 def _brief_payload(brief: TopicBrief, user_constraints=(), out_of_scope=(), scope_rq_ids=None, *,
-                   legacy_constraints=False, user_source_ref="bootstrap-input", planner_source_ref="topic-planner-output") -> dict:
+                   legacy_constraints=False, user_source_ref="bootstrap-input", planner_source_ref="topic-planner-output",
+                     require_explicit_stage_scope=False) -> dict:
     questions = [q.strip() for q in brief.research_questions]
     if not questions or any(not q for q in questions) or len(set(questions)) != len(questions):
         raise FrameworkError("startup_rq_incomplete", "Planner must propose distinct nonempty research questions")
@@ -124,8 +127,11 @@ def _brief_payload(brief: TopicBrief, user_constraints=(), out_of_scope=(), scop
 
 
 def _brief_payload_v2(brief: StartupBriefV2, user_constraints=(), out_of_scope=(), *,
-                     user_source_ref="bootstrap-input", planner_source_ref="topic-planner-output") -> dict:
+                     user_source_ref="bootstrap-input", planner_source_ref="topic-planner-output",
+                     require_explicit_stage_scope=False) -> dict:
     """Normalize a v2 problem/validation brief; stage mapping is program-owned."""
+    if require_explicit_stage_scope and brief.required_question_indices_by_stage is None:
+        raise FrameworkError('startup_rq_incomplete', 'Design oversight needs explicit stage coverage and necessity reasons')
     questions = [q.strip() for q in brief.problem_questions]
     validations = [v.strip() for v in brief.validation_requirements]
     if (not brief.problem_scope.strip() or not questions or any(not q for q in questions)
@@ -136,6 +142,9 @@ def _brief_payload_v2(brief: StartupBriefV2, user_constraints=(), out_of_scope=(
     validation_ids = [f"val-{index + 1}" for index in range(len(validations))]
     required = {stage: list(ids) for stage in STARTUP_STAGES}
     required["idea"] = ids[:1]
+    if brief.required_question_indices_by_stage is not None:
+        required = {stage: [ids[i - 1] for i in positions]
+                    for stage, positions in brief.required_question_indices_by_stage.items()}
     validation_stages = {stage: list(validation_ids) if stage in {"method", "proposal"} else []
                          for stage in STARTUP_STAGES}
     result = {
@@ -161,6 +170,10 @@ def _brief_payload_v2(brief: StartupBriefV2, user_constraints=(), out_of_scope=(
         for kind, field, texts in fields:
             records.extend(TopicConstraint(text=text, kind=kind, origin=origin, strength=strength,
                 applies_to=applies, source_ref=source + ":" + field).model_dump(mode="json") for text in dict.fromkeys(texts))
+    if brief.required_question_indices_by_stage is not None:
+        result["question_requirement_reasons"] = dict(brief.question_requirement_reasons)
+        result['scope_rq_ids'] = sorted({identity for stage in required.values() for identity in stage})
+        result['optional_extensions'] += [q['question'] for q in result['questions'] if q['rq_id'] not in result['scope_rq_ids']]
     result["constraint_policy_version"] = CONSTRAINT_POLICY
     result["constraint_records"] = records
     result["user_constraints"] = list(dict.fromkeys(item["text"] for item in records
@@ -596,11 +609,13 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                             raise FrameworkError("startup_input_invalid", "startup-contract/v2 requires the constraint policy")
                         payload = _brief_payload_v2(brief, user_constraints, out_of_scope,
                             user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
-                            planner_source_ref="job:" + planner_job)
+                            planner_source_ref="job:" + planner_job,
+                            require_explicit_stage_scope=(idea_portfolio or {}).get('oversight_protocol') == 'research-design/v1')
                     else:
                         payload = _brief_payload(brief, user_constraints, out_of_scope, scope_rq_ids,
                             legacy_constraints=legacy_constraints, user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
-                            planner_source_ref="job:" + planner_job)
+                            planner_source_ref="job:" + planner_job,
+                            require_explicit_stage_scope=(idea_portfolio or {}).get('oversight_protocol') == 'research-design/v1')
                 except (ValueError, FrameworkError) as error:
                     attempts.append({"attempt": attempt_index + 1, "planner_job_id": planner_job,
                                      "planner_kind": planner_kind, "audit_job_id": None, "verdict": None,

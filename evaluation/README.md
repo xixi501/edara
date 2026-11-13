@@ -1,5 +1,12 @@
 # 评价与验收
 
+## Design oversight evaluation protocol
+
+Compare a stable system baseline, prompt-only enhancement and structured design oversight under matched task inputs, model roles, retrieval boundaries and total budgets. Retain accounting/authorization in every condition. Ablate stage distinctions, action routing and stable progress separately. Freeze task identities, costs and stopping rules before calls; development r1–r21 are not independent evaluation samples.
+
+Report unsupported factual claims, false blocks/false releases, unproductive revision cycles, scientific Plan qualification, evidence-bound contribution contrast, expense and elapsed time separately. Joint qualified-and-valuable yield uses all assigned tasks as denominator, including honest stops and engineering failures. Use both must-stop cases and justified-continue cases. Independent blind novelty/value judgments are required for research claims; model grades and fixture pass rates are auxiliary. Sample size, reviewers and paid evaluation authorization are not yet frozen; no effect or non-inferiority claim is made.
+
+
 ## candidate-comparison/v2：离线验收口径
 
 新协议的工程成功指标是经独立 Review 合格的 Plan，另列新颖性确认状态；比较器只排序和识别有据重复，不授资格。固定响应验收覆盖两候选、仅双重复后第三候选、顺序 Review／两次修订／换候选、不可用比较器、全部拒绝或重复的科研终态，以及正常原树到 Plan。真实 `LiveModelClient.prepare_json` 与固定 HTTP 验证闭合输出契约、非法引用、有界新纠错 attempt 和 unknown 不重发。

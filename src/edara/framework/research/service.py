@@ -27,6 +27,7 @@ from .models import (CANONICALIZATION_VERSION, POLICY_VERSION, TRANSITIONS,
                      ExecutionContext, PromotionRequest, ReviewRequest, VersionRequest)
 from .store import canonical, digest, ensure_schema, has_table, transaction
 from .policy import LIGHT_POLICY, active_policy, is_light, stage_policy
+from .design_oversight import enabled as design_oversight_enabled
 
 STAGES = ("idea", "method", "proposal")
 EXTRA_CRITERIA = {"idea": "falsifiability", "method": "identifiability", "proposal": "fidelity",
@@ -493,6 +494,9 @@ class ResearchService:
             raise FrameworkError("dependency_missing", f"{request.kind} needs exactly one {expected_parent} version")
         if request.kind == "idea" and dependencies:
             raise FrameworkError("invalid_dependency", "Idea ancestry belongs in revision lineage, not stage parents")
+        if request.kind == "method":
+            from .design_oversight import require_contrast
+            require_contrast(self, parents[0]["version_id"])
         if expected_parent:
             parent_eligibility = self.eligibility(parents[0]["version_id"])
             if parent_eligibility["qualification"] != "eligible" and not closing_authority:
@@ -668,6 +672,9 @@ class ResearchService:
                     'unclassified_requirements': unclassified, 'requirement_interpretations': interpretations} if plan_design else {}),
                 **({'review_routing_protocol': 'plan-repair-routing/v1'}
                    if version['kind'] == 'experiment_plan' else {}),
+                **({'review_routing_protocol': 'design-repair-routing/v1'}
+                   if design_oversight_enabled(self.conn)
+                   and version['kind'] in {'idea', 'method', 'proposal'} else {}),
                 **({"review_output_requirements": review_duties,
                     "review_reference_sets": review_reference_sets(self.conn, version, review_duties)} if review_duties else {})}
         if version['kind']=='experiment_plan' and version['payload'].get('design_contract')=='plan-design/v2':
@@ -1145,7 +1152,11 @@ class ResearchService:
                 for row in self.conn.execute("SELECT h.artifact_id FROM research_heads h JOIN research_versions v ON v.version_id=h.version_id WHERE h.artifact_id<>'@contract' AND " + predicate + " ORDER BY h.artifact_id", parameters):
                     version = self.head(row[0])
                     if version:
-                        artifacts.append({**version, "eligibility": self.eligibility(version["version_id"])})
+                        artifact = {**version, "eligibility": self.eligibility(version["version_id"])}
+                        if design_oversight_enabled(self.conn) and version['kind'] in {'idea','method','proposal'}:
+                            from .repair_routing import current_summary
+                            artifact['design_repair_routing'] = current_summary(self.conn, artifact)
+                        artifacts.append(artifact)
             selection_revision = self.selection_revision()
             from .rubrics import active as active_rubrics
             rubric = active_rubrics(self.conn)

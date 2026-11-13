@@ -1,5 +1,16 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
+## Current implementation: research design oversight (2026-11-13)
+
+P333-X165 implements an explicit native oversight prototype: stage-scoped startup requirements, typed cross-stage repair routing, author needs_policy handoffs, stable problem progress and evidence-bound novelty before Method. Candidate count/revision limits and independent scientific Gate remain. No paid research run or experiment is started; r1–r21 remain immutable.
+
+Research hypothesis: under matched total budgets, epistemic/stage-aware findings routed to feasible actions may reduce unsupported commitments and repeated unproductive revisions while preserving valuable, testable Plan output. This is unverified. Evidence chains, stage review, role separation and bounded repair have direct precedents and are not claimed as novel contributions alone.
+
+Relevant precedents: [RIDAR](https://arxiv.org/html/2610.31372v2) for evidence-bound runtime feedback; [ScientistOne](https://arxiv.org/html/2605.26340v1) for claim-type verification; [From Trajectories to Evidence](https://arxiv.org/html/2608.05235v1) for isolated downstream requirements and bounded handoff repair; [AI co-scientist](https://arxiv.org/html/2502.18864v1) for literature-grounded review and divergent hypothesis evolution. These are system-design references, outside any topic's frozen literature scope unless explicitly admitted there.
+
+Next scientific validation requires independent tasks and judgments, not another success claim from the development topic. External-agent adapters follow demonstrated native benefit. Remaining engineering/recovery limitations must be included in the launch preflight; a prepared configuration is not launch authorization.
+
+
 ## 当前修复路线（2026-11-12）
 
 采用 `candidate-comparison/v2`：保留证据比较，解除三路强制闭环。复用现有 Idea 版本、独立 Review、修订与树；先两个候选，只有前两个分别有据重复才增加第三个，首个 eligible 沿原选择和后续阶段生成独立评审合格 Plan。未知新颖性可以继续科学评审，已有相关工作覆盖的贡献不作为创新推荐；工程故障不代替科学结论。

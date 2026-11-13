@@ -571,6 +571,8 @@ def compact_decision_observation(view, *, atom_summary=False, author_handoff_pro
                     'completed_atom_ids': [t['atom_id'] for t in targets if t.get('completed')],
                     'pending_atom_ids': [t['atom_id'] for t in targets if not t.get('completed')]},
                 'detail_ref': _detail('version', original['version_id'])}
+        if original.get('design_repair_routing'):
+            artifact['design_repair_routing'] = deepcopy(original['design_repair_routing'])
         artifact["detail_ref"] = _detail("version", original["version_id"])
         artifacts.append(artifact)
     result["research"]["artifacts"] = artifacts

@@ -26,6 +26,7 @@ class CandidateComparisonConfig(Contract):
     initial_candidates: Literal[2] = 2
     max_candidates: Literal[3] = 3
     repair_limit_per_lineage: Literal[1, 2] = 2
+    oversight_protocol: Literal["research-design/v1"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class PairComparison(Contract):
@@ -45,12 +46,20 @@ class PairComparison(Contract):
         return self
 
 
+class ContrastBasis(Contract):
+    covered_by_prior_work: str = Field(min_length=3)
+    new_prediction_or_test: str = Field(min_length=3)
+    research_value: str = Field(min_length=3)
+    boundary: str = Field(min_length=3)
+
+
 class Priority(Contract):
     candidate_ref: str = Field(pattern=r"^[A-Z]$")
     rationale: str = Field(min_length=3)
     evidence_refs: tuple[str, ...] = ()
     novelty_status: Literal["unconfirmed", "duplicate", "contrast_supported"]
     contribution_refs: tuple[str, ...]
+    contrast_basis: ContrastBasis | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class ComparisonOutput(Contract):
@@ -82,6 +91,10 @@ contribution is already supported by supplied related work, not merely that two 
 For duplicate or contrast_supported cite the candidate's supplied body evidence and substantive fields using
 candidate:A/payload/mechanism, candidate:A/payload/prediction or candidate:A/payload/falsifier. Never use operator or
 title as the substantive basis. contrast_supported only establishes a contrast within the supplied literature boundary.
+When oversight_protocol=research-design/v1, each contrast_supported priority must also supply contrast_basis:
+{covered_by_prior_work, new_prediction_or_test, research_value, boundary}, each a substantive explanation grounded
+in its evidence_refs. Search returning no match, renamed modules, combinations or opposite predictions alone
+are not sufficient. Use unconfirmed if this explanation cannot be supported; do not invent related work.
 """
 
 
@@ -247,12 +260,15 @@ def recorded_calls(conn, job_id):
 
 
 def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) -> dict | None:
+    from .design_oversight import novelty_search_count
     config = config_from_mandate(mandate)
     if config is None:
         return None
     candidates = _candidate_versions(research, artifacts)
     rows = _candidate_snapshot(research, candidates, config)
     current = _latest_current(conn, research, rows)
+    if config.oversight_protocol and current and current['packet'].get('oversight_protocol') != config.oversight_protocol:
+        current = None
     expansion = _initial_duplicate_receipt(conn, research, rows)
     result = current["result"] if current else None
     failure = None if current else _failed_comparison(conn, [item["version_id"] for item in rows],
@@ -274,11 +290,22 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
     can_expand = len(rows) == config.initial_candidates and expansion is not None
     eligible = [identity for identity in priority
                 if next(row for row in rows if row["version_id"] == identity)["qualification"] == "eligible"
-                and identity not in duplicate_ids]
+                and identity not in duplicate_ids
+                and (not config.oversight_protocol or result and next(
+                    p["novelty_status"] for p in result["priority"]
+                    if aliases[p["candidate_ref"]] == identity) == "contrast_supported")]
+    if config.oversight_protocol:
+        for row in rows:
+            row['novelty_status'] = next((p['novelty_status'] for p in (result or {}).get('priority', [])
+                                         if aliases[p['candidate_ref']] == row['version_id']), 'unconfirmed')
     unresolved = None
     for identity in priority:
         row = next(item for item in rows if item["version_id"] == identity)
         if identity in duplicate_ids:
+            continue
+        if (config.oversight_protocol and row['novelty_status'] != 'contrast_supported'
+                and row['repairs_used'] >= row['repair_limit']
+                and novelty_search_count(conn, row['lineage_id']) >= 2):
             continue
         if row["qualification"] == "eligible":
             unresolved = identity
@@ -293,6 +320,9 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
     return {
         "protocol": PROTOCOL,
         "config": config.model_dump(mode="json"),
+        **({'novelty_search_remaining': {item['lineage_id']: max(0, 2 -
+              novelty_search_count(conn, item['lineage_id']))
+              for item in rows}} if config.oversight_protocol else {}),
         "candidates": rows,
         "candidate_version_ids": [item["version_id"] for item in rows],
         "comparison_id": current["comparison_id"] if current else None,
@@ -313,6 +343,7 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         "expansion_comparison_id": expansion["comparison_id"] if expansion else None,
         "exhausted": exhausted,
         "exhaustion_reason": "all_candidates_supported_duplicates" if exhausted and len(duplicate_ids) == len(rows)
+            else "novelty_unconfirmed_after_bounded_exploration" if exhausted and config.oversight_protocol and not eligible
             else "no_candidate_passed_independent_review" if exhausted else None,
     }
 
@@ -348,6 +379,9 @@ def build_packet(research, candidates):
         "candidates": cards,
         "candidate_mapping": aliases,
     }
+    from .design_oversight import enabled, PROTOCOL as OVERSIGHT
+    if enabled(research.conn):
+        packet['oversight_protocol'] = OVERSIGHT
     packet["packet_sha256"] = digest({key: value for key, value in packet.items() if key != "candidate_mapping"})
     return packet
 
@@ -370,6 +404,9 @@ def validate_output(packet: dict, raw: dict) -> ComparisonOutput:
         for card in packet["candidates"]
     }
     for item in output.priority:
+        if (packet.get('oversight_protocol') == 'research-design/v1'
+                and item.novelty_status == 'contrast_supported' and item.contrast_basis is None):
+            raise FrameworkError('candidate_contrast_basis_required', 'A supported difference needs prior coverage, new prediction/test, research value and boundary')
         if not set(item.evidence_refs) <= set(evidence_by_alias[item.candidate_ref]):
             raise FrameworkError("candidate_comparison_reference_invalid", "Priority cites evidence outside that candidate's frozen packet")
         card = next(card for card in packet["candidates"] if card["candidate_ref"] == item.candidate_ref)
@@ -413,9 +450,16 @@ def output_schema(packet):
     if len(set(aliases)) != len(aliases):
         raise FrameworkError("output_contract_input_invalid", "Comparison candidate aliases must be unique")
     schema = ComparisonOutput.model_json_schema()
+    if packet.get('oversight_protocol') != 'research-design/v1':
+        schema['$defs']['Priority']['properties'].pop('contrast_basis', None)
+        schema['$defs'].pop('ContrastBasis', None)
     priority = schema["$defs"]["Priority"]
     priority["properties"]["candidate_ref"] = {"enum": aliases}
     priority["allOf"] = []
+    if packet.get('oversight_protocol') == 'research-design/v1':
+        priority['allOf'].append({
+            'if':{'properties':{'novelty_status':{'const':'contrast_supported'}},'required':['novelty_status']},
+            'then':{'required':['contrast_basis'], 'properties':{'contrast_basis':{'$ref':'#/$defs/ContrastBasis'}}}})
     evidence = {}
     for card in cards:
         alias = card["candidate_ref"]

@@ -281,9 +281,9 @@ def projection_candidate(raw, contract, request, *, field_aliases=True, routing_
         # The historical wire omitted this declared reference position. Only
         # the original exact packet directory can supply its representation.
         from ..research.references import reference_aliases, PLAN_ROUTING_REFERENCE_FIELDS
-        if (routing_aliases and packet.get('review_routing_protocol') == 'plan-repair-routing/v1'
+        if (routing_aliases and packet.get('review_routing_protocol') in {'plan-repair-routing/v1', 'design-repair-routing/v1'}
                 and isinstance(candidate.get('repair_routing'), dict)
-                and candidate['repair_routing'].get('protocol') == 'plan-repair-routing/v1'
+                and candidate['repair_routing'].get('protocol') == packet.get('review_routing_protocol')
                 and packet.get('target', {}).get('kind') == 'experiment_plan'
                 and frozen and OutputContract.model_validate(frozen) == contract):
             aliases = reference_aliases(packet)

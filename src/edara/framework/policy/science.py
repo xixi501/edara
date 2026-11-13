@@ -1297,9 +1297,10 @@ class PolicyScienceService:
             return {"window_id": window_id, "completed_checked_rounds": 0, "no_progress_streak": 0, "closed": False, "problems": {}}
         # Count each stable problem independently; adding another problem to a
         # decision cannot reset the existing problem/strategy route.
+        stable = ((self.mandate() or {}).get("idea_portfolio") or {}).get("oversight_protocol") == "research-design/v1"
         outcomes = [value for value in values("policy_science_outcomes")
                     if (windows.get(value.get("strategy_window_id")) or {}).get("family_id") == window["family_id"]
-                    and (windows.get(value.get("strategy_window_id")) or {}).get("strategy_hash") == window["strategy_hash"]]
+                    and (stable or (windows.get(value.get("strategy_window_id")) or {}).get("strategy_hash") == window["strategy_hash"])]
         assessments = values("policy_science_assessments")
         limit = (self.mandate() or {}).get("stagnation_limit", 5) if records is None else records["stagnation_limit"]
         problems = {}

@@ -42545,6 +42545,170 @@
         ],
         "preserve_evidence": true
       }
+    },
+    {
+      "feature_id": "P333-X165",
+      "title": "Stage-aware research design oversight and evidence-bound novelty advancement",
+      "status": "in_progress",
+      "stages": [
+        "cross-stage"
+      ],
+      "problem": "Generated scope expansion, unavailable author inputs and strategy-local progress windows prevented bounded design advancement; unknown novelty could enter Method.",
+      "expected_behavior": "Explicit research-design/v1 freezes stage-aware feedback, author handoffs, stable issue progress and an evidence-bound contrast before Method. Historical runs remain unchanged.",
+      "non_goals": [
+        "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
+      ],
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "CHANGELOG.md"
+      ],
+      "consumers": [
+        "Candidate author",
+        "Evidence-bound comparator",
+        "Independent Idea Review",
+        "Policy selection and native research tree"
+      ],
+      "dependencies": {
+        "feature_ids": [],
+        "components": [
+          "Existing Idea versions, evidence projection, independent Review, Policy Dispatcher, research tree, R2 recovery and ledger"
+        ]
+      },
+      "baseline": {
+        "branch": "codex/trusted-idea-frontier-20261110",
+        "commit": "fd2da690ce4dfea1428139978d85260fc91740ba",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "dd8d1695e718981a422c161837e2d28cbd2f9f819aa6f3f4fa5c362c05ca5e50",
+        "inputs": [
+          {
+            "path": "src/edara/framework/execution/output_catalog.py",
+            "sha256": "def39ca696f0c22687c90490c3236154b03761adc7620f6564193a022e6ccaab"
+          },
+          {
+            "path": "src/edara/framework/execution/output_projection.py",
+            "sha256": "19982e6e47f13e5cd7d2910c017e7e43b72b0d812cc5f65d282c9386d9878d61"
+          },
+          {
+            "path": "src/edara/framework/policy/action_contract.py",
+            "sha256": "4e6b68e18220d928a16b7450bb21afad60d908a051411af1f93790140b52f7de"
+          },
+          {
+            "path": "src/edara/framework/policy/actions.py",
+            "sha256": "eacda4d7e22ed4489804c32e4cf25b681347bea8b37015febdbe67b94ede0144"
+          },
+          {
+            "path": "src/edara/framework/policy/authoring.py",
+            "sha256": "70ab0e8d147526b5d9a7ae0f2628df43190d60b744126c3d50361c2076ffcc07"
+          },
+          {
+            "path": "src/edara/framework/policy/bootstrap.py",
+            "sha256": "9bf57d4eb320868028919ddb91eb8e2a6b33c4fbd8f95a393e084cc351aa9ed1"
+          },
+          {
+            "path": "src/edara/framework/policy/observation_projection.py",
+            "sha256": "ebd32a06236998a4f8add2c257f1664b79c163b8713d67d71bc13e9d0f98bde0"
+          },
+          {
+            "path": "src/edara/framework/policy/offers.py",
+            "sha256": "743c83ef0003aa6b6b9c4a339c728c39940f8b585ec0ea547ab208e18b615aa5"
+          },
+          {
+            "path": "src/edara/framework/policy/program_schedule.py",
+            "sha256": "a88290c3911703b5b58c34c72ca971358795a209cccd4c26ac65938b5d82be05"
+          },
+          {
+            "path": "src/edara/framework/policy/science.py",
+            "sha256": "642596540e8b482f0e84170323d771583705517309d9b893ea5e0c857aa7e006"
+          },
+          {
+            "path": "src/edara/framework/research/candidate_comparison.py",
+            "sha256": "cd78d04b33cd4e5444553eb071189c81bf19c79189bf67c016f07febc5b08e46"
+          },
+          {
+            "path": "src/edara/framework/research/repair_routing.py",
+            "sha256": "0bdd97c22abf5f07b3b2932789bf95b81098dbd98df962a9ac6f932dba3b1b15"
+          },
+          {
+            "path": "src/edara/framework/research/reviews.py",
+            "sha256": "ab7a77918b742ac64e446cc61434f1879686238d4d281501090557183bd162b4"
+          },
+          {
+            "path": "src/edara/framework/research/service.py",
+            "sha256": "b13ead2eb8946e1eb5c8658184c37a1e826d91d91513d601e16df0def6d86704"
+          },
+          {
+            "path": "src/edara/framework/topic/models.py",
+            "sha256": "3ea4d45ba468a755da22fc12129dc1c73c88116557e802e01b2d3cf056e21f43"
+          },
+          {
+            "path": "src/edara/framework/topic/planner.py",
+            "sha256": "b4606f541dc30e83b904b3bf45af6d3e46d5da3a45f2f4ab6c793606a84e5a80"
+          },
+          {
+            "path": "tests/framework/test_candidate_comparison_workflow.py",
+            "sha256": "1b9b6e94d388c037127198eba7fdf56549f86c8db6b59527e94cb323451d7373"
+          }
+        ],
+        "observation": "Read-only r19-r21 diagnosis: scope expansion, repeated res-01 findings, unknown novelty and strategy-local stagnation; no historical run modified."
+      },
+      "implementation": {
+        "boundary": "Opt-in native research design oversight; no paid calls or experiments.",
+        "commits": [],
+        "paths": [
+          "CHANGELOG.md",
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md",
+          "docs/plan.md",
+          "evaluation/README.md",
+          "src/edara/framework/execution/output_catalog.py",
+          "src/edara/framework/execution/output_projection.py",
+          "src/edara/framework/policy/action_contract.py",
+          "src/edara/framework/policy/actions.py",
+          "src/edara/framework/policy/authoring.py",
+          "src/edara/framework/policy/bootstrap.py",
+          "src/edara/framework/policy/observation_projection.py",
+          "src/edara/framework/policy/offers.py",
+          "src/edara/framework/policy/program_schedule.py",
+          "src/edara/framework/policy/science.py",
+          "src/edara/framework/research/candidate_comparison.py",
+          "src/edara/framework/research/design_oversight.py",
+          "src/edara/framework/research/repair_routing.py",
+          "src/edara/framework/research/reviews.py",
+          "src/edara/framework/research/service.py",
+          "src/edara/framework/topic/models.py",
+          "src/edara/framework/topic/planner.py",
+          "tests/framework/test_candidate_comparison_workflow.py",
+          "tests/framework/test_design_oversight.py"
+        ]
+      },
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_design_oversight.py",
+          "tests/framework/test_candidate_comparison_workflow.py::test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewed_plan[strict]"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs remain read-only; fixed external responses exercise actual native benchmark bootstrap and round adoption."
+        },
+        "metrics": [
+          {
+            "metric_id": "offline_native_boundaries",
+            "evidence_field": "offline_native_boundaries",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "result": null,
+      "rollback": {
+        "strategy": "git_revert",
+        "commits": [],
+        "preserve_evidence": true
+      }
     }
   ],
   "registry_id": "edara-public-features",

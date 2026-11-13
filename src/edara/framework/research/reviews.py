@@ -349,8 +349,16 @@ def _freeze_prompts(policy: dict) -> dict:
             reviewer_system += SYSTEM
     if policy.get('review_purpose') == 'plan_design/v1':
         reviewer_system += PLAN_DESIGN_SYSTEM
-    if policy.get('review_routing_protocol') == REPAIR_ROUTING_PROTOCOL:
-        reviewer_system += PLAN_REPAIR_ROUTING_SYSTEM
+    if policy.get('review_routing_protocol') in {REPAIR_ROUTING_PROTOCOL, 'design-repair-routing/v1'}:
+        reviewer_system += PLAN_REPAIR_ROUTING_SYSTEM.replace(
+            'plan-repair-routing/v1', policy['review_routing_protocol'])
+        if policy['review_routing_protocol'] == 'design-repair-routing/v1':
+            reviewer_system += ("\nReview the current artifact stage. plan_local means editing this artifact. "
+                "For each blocker also return epistemic_status=fact|inference|hypothesis|design_requirement and verification_stage=design. Separate sourced facts, inferences and untested hypotheses. A hypothesis needs grounded premises "
+                "and a discriminating test, not an observed positive result. Resource acquisition receipts belong "
+                "to preparation; missing scientific definitions belong here. Missing public factual inputs require "
+                "evidence_search, not repeated prose revision. Never invent new mandatory tasks from source scope. "
+                "Do not default missing routing to local edits; locate each required change and its prerequisite.")
     if policy.get('review_change_protocol') == 'review-field-changes/v1':
         field_duty = (
             'For rubric items cite actual fields of responsible_version, including supplied upstream fields. '
@@ -521,7 +529,7 @@ def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter
         from .repair_routing import normalize_review_output as normalize_repair_routing
         raw = normalize_repair_routing(raw, packet)
     top_level = {"items", "carried_limits"}
-    if packet.get('review_routing_protocol') == REPAIR_ROUTING_PROTOCOL:
+    if packet.get('review_routing_protocol') in {REPAIR_ROUTING_PROTOCOL, 'design-repair-routing/v1'}:
         top_level.add('repair_routing')
     if (not isinstance(raw, dict) or "items" not in raw or
             not set(raw) <= ({"items"} if arbiter else top_level) or
@@ -672,7 +680,7 @@ def _findings(bundle: dict, attempts: list[dict]) -> tuple[dict, list[str], list
         votes = []
         for row in reviewers:
             vote = {"reviewer_id": row["reviewer_id"], **row["result"]["items"][criterion]}
-            if bundle["packet"].get('review_routing_protocol') == REPAIR_ROUTING_PROTOCOL:
+            if bundle["packet"].get('review_routing_protocol') in {REPAIR_ROUTING_PROTOCOL, 'design-repair-routing/v1'}:
                 vote["repair_routing"] = [
                     route for route in
                     (row["result"].get("repair_routing") or {}).get("blockers", [])

@@ -1,5 +1,22 @@
 # 操作、恢复与安全边界
 
+## Opt-in design oversight
+
+For a future, separately authorized new run, freeze:
+
+```json
+{"protocol":"candidate-comparison/v2","initial_candidates":2,"max_candidates":3,"repair_limit_per_lineage":2,"oversight_protocol":"research-design/v1"}
+```
+
+Use the existing idea portfolio configuration entrypoint. New startup responses must explicitly declare stage question indices and necessity reasons. Third-candidate permission still requires two supported duplicates. Novelty-specific search offers bind an exact Idea version and lineage; at most two allocated search jobs per lineage are allowed across revisions. Attempts/recovery reuse that slot and all costs remain charged. Existing search bounds, closing reserve and authorization still apply.
+
+Observe comparison novelty separately from scientific qualification and delivery. A variant is not proof of an independent direction. An unavailable comparator is an engineering fact, never evidence of novelty. Old comparison packets cannot satisfy the new Method gate. Final limited delivery does not override this gate or certify unresolved scientific findings.
+
+Design-only approval does not require acquired GPUs, installed code or unperformed experiments. It does require defined comparisons, measurement and outcome rules, or grounded prospective selection procedures. Unknown effect sizes may be handled with a defined pilot/exploratory design; test outcomes cannot be used to invent thresholds afterward.
+
+The implementation is offline-validated only. The historical-output regression suite has three pre-existing failures reproduced at fd2da690ce; keep their evidence and investigate before declaring a full regression pass. No new paid run, historical resume or experimental execution is authorized by these instructions.
+
+
 ## candidate-comparison/v2 的新运行边界
 
 新建下游稿件尚无 target version 时，offer 的 problem 目录按其明确父版本的 family 构造，与编译后 decision 的 family 保持一致；不依赖研究树必须已有单活跃版本。仍只允许该 family 与 topic 的问题，不扩展到其他候选。准备新探针时分别核验这一作者入口与保存 raw 后的无重发恢复；旧基线失败、响应与费用保留，修复后的测试另记。固定 HTTP 测试还须处理当前 `cross-relation-review-batch/v1`，不能把 fixture 不识别批量输入造成的异常当成真实 provider 故障。

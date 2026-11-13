@@ -1,5 +1,18 @@
 # 架构与制品契约
 
+## Research design oversight (P333-X165)
+
+New runs may explicitly freeze `idea_portfolio.oversight_protocol=research-design/v1` alongside candidate-comparison/v2. This reuses R1 ReviewPacket, R2 accounting/recovery and Policy dispatch. It is a prototype mechanism, not evidence of improved scientific judgment or novelty.
+
+Scientific judgments remain with the independent Reviewer/comparator. Native code checks identity, references, scope, authority and transitions. `contrast_supported` now needs a structured `contrast_basis` explaining prior coverage, the new prediction/test, research value and literature boundary. Both a current comparison under this configuration and independently qualified Idea are required before Method, including restricted closeout. Unknown novelty remains at Idea. Search absence, names, module combinations and opposite predictions alone are insufficient.
+
+The opt-in `design-repair-routing/v1` extends existing Plan routing to Idea/Method/Proposal. Each non-pass route locates responsible fields and references, classifies epistemic_status (fact/inference/hypothesis/design_requirement) and verification_stage=design. Missing or invalid routes are output-contract failures, not implied local edits. Future preparation/execution duties remain carried limits. Scientific opinions are never repaired by resampling them. Legacy Plan routing retains its frozen fallback.
+
+Authors revising these artifacts can return exact base_version_id, needs_policy and reason without creating a replacement version. The existing missing-material guard blocks repeat tasks until actual inputs or upstream definitions change. Policy routes evidence gaps to search, definition gaps to authors and upstream contradictions to their owner. Stable family/problem progress aggregates across strategy text under the new mode; unchanged versions and more evidence do not prove scientific progress.
+
+Startup v2 accepts explicit required_question_indices_by_stage plus necessity reasons for secondary questions. Opt-in oversight requires this declaration. Unrequired questions become optional extensions outside the required scope. The startup auditor must preserve explicit user multi-objective requirements; backgrounds from several tasks do not make every task compulsory. Without the declaration, historical v2 mapping remains unchanged.
+
+
 ## 候选比较后顺序评审（candidate-comparison/v2）
 
 新协议显式冻结在 `idea_portfolio.protocol=candidate-comparison/v2`，替换新运行中的三路强制探索和统一 portfolio 资格前置门；旧 `idea-portfolio/v1` 及历史运行保持原协议。复用不可变 Idea 版本、证据准入、独立 Review、修订、选择和研究树，不另建草稿库。先创建两个不同实质贡献的候选；仅当两个候选分别被具体相关工作及机制／预测／关键检验引用支持为重复时，允许第三个候选，最多三个。operator 标签不构成多样性证据。

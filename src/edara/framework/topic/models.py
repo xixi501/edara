@@ -104,8 +104,20 @@ class StartupBriefV2(Contract):
     min_papers: int = Field(default=3, ge=1, le=50)
     max_papers: int = Field(default=12, ge=1, le=100)
 
+    required_question_indices_by_stage: dict[str, tuple[int, ...]] | None = Field(default=None, exclude_if=lambda v: v is None)
+    question_requirement_reasons: dict[str, str] = Field(default_factory=dict, exclude_if=lambda v: not v)
+
     @model_validator(mode="after")
     def distinct_text(self):
+        stages = self.required_question_indices_by_stage
+        if stages is not None:
+            allowed = set(range(1, len(self.problem_questions) + 1))
+            if (set(stages) != {"idea", "method", "proposal"}
+                    or any(not x or len(x) != len(set(x)) or not set(x) <= allowed for x in stages.values())
+                    or any(1 not in x for x in stages.values())
+                    or any(not self.question_requirement_reasons.get(str(i), "").strip()
+                           for values in stages.values() for i in values if i != 1)):
+                raise ValueError("Required subquestions need explicit stage references and necessity reasons")
         for field in ("problem_questions", "validation_requirements", "optional_extensions"):
             values = [item.strip() for item in getattr(self, field)]
             if any(not item for item in values) or len(values) != len(set(values)):

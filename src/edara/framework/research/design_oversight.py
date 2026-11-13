@@ -40,9 +40,19 @@ def novelty_search_count(conn, lineage_id, exclude_job=None):
     import json
     if not has_table(conn, 'policy_steps'):
         return 0
+    # Slots belong to Policy action jobs. Dispatchers introduce child jobs;
+    # exclude their owning action too, without allocating a new retry slot.
+    excluded = {exclude_job}
+    current = exclude_job
+    while current and has_table(conn, 'jobs'):
+        parent = conn.execute('SELECT parent_job_id FROM jobs WHERE job_id=?', (current,)).fetchone()
+        current = parent[0] if parent else None
+        if current in excluded:
+            break
+        excluded.add(current)
     slots = set()
     for row in conn.execute("SELECT action_job_id,decision_json,step_id FROM policy_steps WHERE action='seek_evidence'"):
-        if row[0] == exclude_job:
+        if row[0] in excluded:
             continue
         decision = json.loads(row[1] or '{}')
         if (decision.get('parameters') or {}).get('novelty_lineage_id') == lineage_id:

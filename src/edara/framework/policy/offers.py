@@ -733,6 +733,9 @@ def offers_from_view(view):
 
 def independent_output_work(view):
     """Concrete unblocked work; a generic search/inspect menu is not progress."""
+    from .supervision import mandatory_failure
+    if mandatory_failure(view):
+        return False
     if view.get('preparation_task_runtime')=='preparation-task/v2' and any(t.get('wait_reason') in {'technical','unknown'} for t in view.get('preparation_tasks',[]) if t.get('effective_state')!='superseded'):
         return False
     if view.get('preparation_task_runtime')=='preparation-task/v2' and any(p.get('status')=='blocked' and p.get('decision',{}).get('action')=='implement_experiment' for p in view.get('output_pending',[])):

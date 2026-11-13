@@ -42554,7 +42554,7 @@
         "cross-stage"
       ],
       "problem": "Generated scope expansion, unavailable author inputs and strategy-local progress windows prevented bounded design advancement; unknown novelty could enter Method.",
-      "expected_behavior": "Explicit research-design/v1 freezes stage-aware feedback, author handoffs, stable issue progress and an evidence-bound contrast before Method. Historical runs remain unchanged.",
+      "expected_behavior": "Explicit research-design/v1 freezes stage-aware feedback, author handoffs, stable issue progress and an evidence-bound contrast before Method. Historical runs remain unchanged. r22 exposed unvalidated scope expansion and liveness/recovery gaps. Follow-up bounded-design/v1 is opt-in and remains in progress until checkpointed real validation.",
       "non_goals": [
         "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
       ],
@@ -42654,7 +42654,7 @@
         "observation": "Read-only r19-r21 diagnosis: scope expansion, repeated res-01 findings, unknown novelty and strategy-local stagnation; no historical run modified."
       },
       "implementation": {
-        "boundary": "Opt-in native research design oversight; no paid calls or experiments.",
+        "boundary": "Opt-in native research design oversight; no paid calls or experiments. Follow-up covers task identities, quota exclusion, mandatory-action engineering stops, review routing, progress, scope provenance, control costs and validation checkpoints; no live authorization.",
         "commits": [
           "e57b8473f1e2962c2857e47dec49fe7d7487175e",
           "9216566386c6c74377216cbd643ce693e1b9b539"
@@ -42684,7 +42684,9 @@
           "src/edara/framework/topic/planner.py",
           "tests/framework/test_candidate_comparison_workflow.py",
           "tests/framework/test_design_oversight.py",
-          "src/edara/framework/execution/shape_recovery.py"
+          "src/edara/framework/execution/shape_recovery.py",
+          "src/edara/framework/policy/supervision.py",
+          "tests/framework/test_bounded_design_supervision.py"
         ]
       },
       "acceptance": {

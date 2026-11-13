@@ -47,7 +47,10 @@ def subject(decision):
     if not targets:
         targets = [x for x in [params.get('core_target'), value.get('target_version'), value.get('target'),
                                params.get('hit_id'), params.get('identity'), params.get('paper_id'),
-                               params.get('document_sha256')] if x]
+                               params.get('document_sha256'), params.get('novelty_version_id')] if x]
+    if not targets and value['action'] == 'assess_evidence':
+        targets = list(params.get('evidence_ids') or value.get('evidence_refs') or [])
+        targets += list(value.get('problem_ids') or [])
     if not targets:
         targets = list(value.get('parent_versions') or [])
     return {'action': value['action'], 'operation': params.get('core_operation') or params.get('operation') or
@@ -85,7 +88,7 @@ def recorded_task(conn, failure):
     its actual parent/source scope so an unrelated candidate remains available.
     """
     task = failure['task']
-    if (task['targets'] or task['action'] not in {'author_artifact', 'admit_evidence'}
+    if (task['targets'] or task['action'] not in {'author_artifact', 'admit_evidence', 'seek_evidence', 'assess_evidence'}
             or not failure.get('step_id') or not has_table(conn, 'policy_steps')):
         return task
     saved = row(conn, 'SELECT decision_json FROM policy_steps WHERE step_id=?', (failure['step_id'],))

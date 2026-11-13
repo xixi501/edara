@@ -985,6 +985,12 @@ reservation. These checks cannot authorize unknown retries or new spending.
             if not existing or not existing["decision_job_id"]:
                 from .offers import independent_output_work
                 fresh = self._research_snapshot()
+                from .supervision import mandatory_failure
+                failure = mandatory_failure(fresh)
+                if failure:
+                    result = self._run_status('waiting_engineering', failure['code'])
+                    result['diagnostics'] = failure
+                    return result
                 pending = [item for item in fresh.get("output_pending", []) if item.get("status") == "blocked"]
                 from .source_reading import required_source_work_available, required_source_waits
                 if ((fresh.get('topic_core') or {}).get('stage')=='source_reading'

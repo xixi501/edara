@@ -27,6 +27,7 @@ class CandidateComparisonConfig(Contract):
     max_candidates: Literal[3] = 3
     repair_limit_per_lineage: Literal[1, 2] = 2
     oversight_protocol: Literal["research-design/v1"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    supervision_protocol: Literal["bounded-design/v1"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class PairComparison(Contract):

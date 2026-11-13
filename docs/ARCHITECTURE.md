@@ -1315,3 +1315,8 @@ Plan repair-routing conflict citations are registered Review reference positions
 Existing field-repair protocols reconstruct their historical normalization independently of newer local routing projections. Source-only repair successors for failed frozen reserve closeouts reuse the existing route-continuation marker, exact original closeout hash and remaining original allowance; no human answer, scientific finding, budget or failed predecessor is rewritten (P333-X164).
 
 Completed exact child Reviews resolve their old Policy wrappers at route boundaries by read-only proof; original failed wrapper rows remain unchanged. Unfinished or unrelated child Reviews do not qualify for this projection.
+
+
+### Bounded design follow-up: mandatory failures and task identity
+
+`idea_portfolio.supervision_protocol="bounded-design/v1"` explicitly enables mandatory-action engineering stops before another paid Policy choice. An isolated required Review cannot be repaired by unrelated material admissions. The native `waiting_engineering` path retains the original error, cost and recovery ownership. Scientific revision and alternate-source waits remain distinct. Novelty slots resolve dispatch children to their existing Policy action ancestry; failure projection binds novelty versions and assessment evidence/problems. Historical raw failures remain immutable.

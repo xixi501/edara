@@ -1398,3 +1398,8 @@ Plan Review `repair_routing.blockers[*].conflict_refs` uses the same exact froze
 Historical field-repair request protocols keep their original normalization (P333-X164); a later local routing projection does not change their original repair fields, schemas, request hashes or retained HTTP-rejection holds. A failed execution with an exact frozen `budget-reserve/v1` closeout event may use `preview_scientific` only for a `source_revision` repair without fabricating a human answer. The existing successor retains the closeout event hash and only the lower remaining Topic/parent balance. Rebinding appends a new closeout event and preserves the failed predecessor. This exception does not restart user-stopped work, change scope/guidance/models or create another correction allowance.
 
 An R1 Review recovered from captured output can complete while its old Policy wrapper stays blocked. Route-boundary checks may recognize only the unique descendant Review for the wrapper's exact target and round, after independent completion; they do not rewrite the wrapper or excuse an unfinished/unrelated Review. Source-only continuations also retain the already-supported `public-supplement/v2` input binding.
+
+
+### r22 follow-up implementation status
+
+The opt-in `idea_portfolio.supervision_protocol="bounded-design/v1"` currently adds mandatory-action engineering stops. Do not treat this flag alone as launch readiness: review routing recovery, execution stagnation, scope provenance, control-cost limits and persistent validation checkpoints still require acceptance. Native pause/restore and R2 ownership remain authoritative. No paid run or r22 resume is authorized by this implementation.

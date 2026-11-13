@@ -727,3 +727,6 @@
 - Declare Plan Review conflict-reference aliases and locally interpret legacy packet-bound aliases without resampling opinions, resetting correction attempts or releasing held charges.
 
 - Keep historical field-repair normalization stable after local projection extensions; permit only bound source-repair successors for failed explicitly frozen reserve closeouts, retaining the original terminal failure and cumulative budget.
+
+
+- r22 follow-up (in progress): add opt-in mandatory-action engineering stops, count novelty searches by owning action job, and scope isolated failures to candidate/evidence targets. Preserve scientific and source-alternative paths; no live validation claim.

@@ -42428,12 +42428,12 @@
     {
       "feature_id": "P333-X164",
       "title": "Stable historical repair normalization and frozen reserve source repair",
-      "status": "accepted",
+      "status": "in_progress",
       "stages": [
         "cross-stage"
       ],
       "problem": "A new local reference projection changed reconstruction of old rejected field-repair requests. A failed owner that had explicit frozen reserve-closeout authority also lacked the existing source-only delivery continuation available to human delivery answers.",
-      "expected_behavior": "Historical structural repair protocols retain their original normalization, so original HTTP errors and held liabilities remain verifiable after new local projections. A failed reserve-closeout owner may use only the existing source-repair successor mechanism, bound to its exact frozen closeout event and remaining original funds. No new research authority, response, retry slot or grant is created; the failed predecessor remains terminal.",
+      "expected_behavior": "Historical structural repair protocols retain their original normalization, so original HTTP errors and held liabilities remain verifiable after new local projections. A failed reserve-closeout owner may use only the existing source-repair successor mechanism, bound to its exact frozen closeout event and remaining original funds. No new research authority, response, retry slot or grant is created; the failed predecessor remains terminal. A blocked native Review wrapper is treated as technically resolved only when its unique exact child Review is complete; the old failed wrapper remains unchanged.",
       "non_goals": [
         "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
       ],
@@ -42496,13 +42496,15 @@
           "src/edara/framework/policy/plan_completion.py",
           "src/edara/framework/policy/loop.py",
           "tests/framework/test_plan_routing_reference_projection.py",
-          "tests/framework/test_round_contract_amendment.py"
+          "tests/framework/test_round_contract_amendment.py",
+          "src/edara/framework/policy/research_tree.py"
         ]
       },
       "acceptance": {
         "fixed_tests": [
           "tests/framework/test_plan_routing_reference_projection.py::test_historical_shape_normalization_keeps_its_original_reference_fields",
-          "tests/framework/test_round_contract_amendment.py::test_failed_frozen_reserve_owner_allows_only_bound_source_repair"
+          "tests/framework/test_round_contract_amendment.py::test_failed_frozen_reserve_owner_allows_only_bound_source_repair",
+          "tests/framework/test_plan_completion.py::test_completed_child_review_resolves_wrapper_without_rewriting_failure"
         ],
         "historical_backtest": {
           "applicable": false,

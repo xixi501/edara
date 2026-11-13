@@ -39,7 +39,8 @@ def fixture(research, *, query_count=1, policy_protocol=None, activate_idea=Fals
     if completion_target:
         config['research_tree'] = {**config['research_tree'], 'completion_target':completion_target}
     if reserve_delivery:
-        config.update(plan_closeout_policy='budget-reserve/v1', final_plan_review_required=True)
+        config.update(plan_closeout_policy='budget-reserve/v1', final_plan_review_required=True,
+                      benchmark_input_guidance_version='public-supplement/v2')
     def search_choice(observation):
         choice = choose(observation)
         if choice['action'] == 'seek_evidence' and query_count != 1:

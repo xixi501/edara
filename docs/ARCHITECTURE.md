@@ -1293,3 +1293,5 @@ Only a new execution explicitly freezing `plan_closeout_policy: budget-reserve/v
 Plan repair-routing conflict citations are registered Review reference positions (P333-X163). A legacy omitted position can be interpreted only from its original, verified packet alias table using the existing append-only local projection. This records a new processing receipt without changing the frozen request/schema, scientific judgment, previous failure or fee. Reviewer/ScopeProjector boundaries and scientific eligibility remain independently enforced.
 
 Existing field-repair protocols reconstruct their historical normalization independently of newer local routing projections. Source-only repair successors for failed frozen reserve closeouts reuse the existing route-continuation marker, exact original closeout hash and remaining original allowance; no human answer, scientific finding, budget or failed predecessor is rewritten (P333-X164).
+
+Completed exact child Reviews resolve their old Policy wrappers at route boundaries by read-only proof; original failed wrapper rows remain unchanged. Unfinished or unrelated child Reviews do not qualify for this projection.

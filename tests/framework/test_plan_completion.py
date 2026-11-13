@@ -753,3 +753,31 @@ def test_budget_reserve_uses_lower_topic_and_run_balance(delivered, monkeypatch,
     basis = delivery.reserve_basis(db.conn, execution['execution_id'])
     assert basis['available_microusd'] == original(RuntimeService(db.conn))['available_microusd']-100
     assert set(basis['budget_revision']) == {'topic','run'}
+
+
+@pytest.mark.parametrize('delivered', ['review_required'], indirect=True)
+@pytest.mark.parametrize('completed', [False,True])
+def test_completed_child_review_resolves_wrapper_without_rewriting_failure(delivered, completed):
+    from edara.framework.execution.context import job_scope
+    from edara.framework.policy.entrypoints import start_job,finish_job
+    db,service,contract,science,_,execution=delivered
+    parent=choose_route(db,service,contract)
+    approve(db,service,parent,overrides={'rq:rq-1':'partial'})
+    user_close(db,science,execution)
+    plan=finish_chain(db,service,contract,science,parent)
+    wrapper=start_job(db,kind='policy_review_version',phase='policy_actions',
+        payload={'decision':{'target_version':plan['version_id']}})
+    if completed:
+        with job_scope(db,wrapper):
+            approve(db,service,plan,overrides={'rq:rq-1':'partial'},key='captured-final-review')
+    finish_job(db,wrapper,status='blocked',error='Original failed native Review wrapper')
+    before=dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?',(wrapper,)))
+    changes=db.conn.total_changes
+    if completed:
+        tree._no_pending(db.conn)
+    else:
+        with pytest.raises(FrameworkError) as blocked:
+            tree._no_pending(db.conn)
+        assert blocked.value.code=='research_tree_waiting'
+    assert db.conn.total_changes==changes
+    assert dict(db.fetchone('SELECT * FROM jobs WHERE job_id=?',(wrapper,)))==before

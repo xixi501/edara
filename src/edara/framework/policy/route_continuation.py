@@ -248,7 +248,7 @@ def preview_scientific(conn, execution_id, *, changes, response_ids):
     config.update(changes)
     validate_version(config.get('policy_guidance_version'))
     _require(rubric and config.get('rubric_policy') == rubric['protocol'], 'Freeze the explicitly adopted rubric policy')
-    _require(config.get('benchmark_input_guidance_version') in (None,'public-supplement/v1'),
+    _require(config.get('benchmark_input_guidance_version') in (None,'public-supplement/v1','public-supplement/v2'),
              'Retain an explicit supported input clarification')
     budget = runtime.budget()
     remaining = min(budget['available_microusd'] or 0, parent['budget']['available_microusd'] or 0)

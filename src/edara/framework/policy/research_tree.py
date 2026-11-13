@@ -614,6 +614,20 @@ def _no_pending(conn, *, retained_review_jobs=()):
                 "JOIN a ON a.job_id=b.job_id OR a.job_id=r.job_id OR (a.kind='review_bundle_continuation' "
                 "AND json_extract(a.payload,'$.origin_job_id')=b.job_id AND json_extract(a.payload,'$.bundle_id')=b.bundle_id)",
                 (job['job_id'],)) if has_table(conn, 'research_review_bundles') else None
+            if not bundle and parent != 'NULL' and job['kind'] == 'policy_review_version':
+                # R1 recovery completes its exact Review, not the failed Policy
+                # wrappers above it. Recognize that immutable completion without
+                # rewriting wrappers or accepting an unrelated sibling Review.
+                saved = row(conn, 'SELECT payload FROM jobs WHERE job_id=?', (job['job_id'],))
+                target = (json.loads(saved['payload']).get('decision') or {}).get('target_version') if saved else None
+                matches = rows(conn, 'WITH RECURSIVE child(job_id) AS (SELECT ? UNION SELECT j.job_id '
+                    'FROM jobs j JOIN child ON j.parent_job_id=child.job_id) '
+                    'SELECT b.bundle_id FROM research_review_bundles b JOIN child ON b.job_id=child.job_id '
+                    "WHERE json_extract(b.binding_json,'$.version_id')=? "
+                    "AND json_extract(b.binding_json,'$.round_id') IS ?",
+                    (job['job_id'], target, research_rounds.scope_id(conn))) if target else []
+                if len(matches) == 1:
+                    bundle = matches[0]
             if bundle:
                 from ..research.reviews import evaluate_bundle
                 if evaluate_bundle(conn, bundle['bundle_id']).get('review_completed'):

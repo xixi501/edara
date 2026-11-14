@@ -129,3 +129,23 @@ def test_claim_bound_startup_projects_only_required_work(tmp_path, research, use
         assert not packet['topic']['validation_requirements']
         assert not packet['topic']['optional_extensions']
         assert not any(key.startswith('validation:') for key in packet['required_criteria'])
+
+
+@pytest.mark.parametrize('source_refs', [['rq:rq-1'], ['scope:CIRCULAR']])
+def test_claim_bound_audit_cannot_approve_self_citing_primary_duty(source_refs):
+    p = {
+        'scope_audit_protocol': CLAIM_BOUND_PROTOCOL,
+        'scope_rq_ids': ['rq-1'],
+        'required_rq_ids_by_stage': {'idea': ['rq-1']},
+        'required_validation_ids_by_stage': {'method': []},
+        'requirement_basis_inputs': {'user_topic': 'Original question.'},
+        'requirement_basis': {
+            'scope': {'origin': 'user_requirement', 'source_ref': 'user_topic', 'quote': 'Original', 'reason': 'Grounded.'},
+            'scope:CIRCULAR': {'origin': 'scientific_necessity', 'source_ref': 'rq:rq-1', 'reason': 'Depends on rq-1.'},
+            'rq:rq-1': {'origin': 'research_focus', 'source_ref': 'user_topic', 'reason': 'Focused question.'},
+        },
+    }
+    a = audit(0)
+    a['scope_checks'][-1]['source_refs'] = source_refs
+    with pytest.raises(FrameworkError, match='without citing themselves'):
+        validate(StartupScopeAudit.model_validate(a), p)

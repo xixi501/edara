@@ -33,6 +33,9 @@ optional dimension in a required duty. Field completeness is not scientific appr
 
 CLAIM_BOUND_PLANNER_GUIDANCE = '''
 Choose one open, minimal question the candidates can answer with a concrete, testable prediction.
+Formulate rq-1 around one core manipulated or studied factor and one primary outcome under fixed
+background conditions; do not bind a background condition (such as dataset regime or budget) into
+a multi-factor interaction or ratio inside rq-1 unless the user explicitly asked to vary both.
 Keep separable outcomes, populations, efficiency dimensions, and variation of a fixed condition
 out of that question unless the user explicitly requests them. Preserve explicit additional user
 objectives as separate questions with exact user provenance and required stage references.
@@ -43,11 +46,17 @@ condition can define a fixed setting without requiring an additional study of it
 
 CLAIM_BOUND_AUDIT_GUIDANCE = '''
 Judge the primary question against the original request before evaluating any proposed tests.
+Inspect every variable and relational phrase ("relative to", "across regimes", "jointly with")
+inside rq-1 itself: if rq-1 turns a background condition into a second varying factor alongside the
+main factor when one fixed condition would still fulfill the request, return verdict="revise" so
+rq-1 isolates a single primary factor.
 Ask whether a narrower claim under one fixed condition could still fulfill that request. A seed
 can motivate a focus without making its other outcomes or factors indispensable. Reject bundled
 claims when the user's request can be answered without the additional commitments. Keep every
 explicit user objective in scope and verify each required secondary question directly against the
 user's words. A quotation that merely mentions the topic is insufficient.
+Do not cite a duty as its own justification; every required duty check must trace back to original
+user or seed provenance.
 Planner validation_requirements are archived suggestions. Do not use them to justify the scope
 or require their completion. Judge actual design sufficiency after the concrete claim is available.
 '''
@@ -112,6 +121,19 @@ class ScopeCheck(Contract):
     reason: str = Field(min_length=10)
 
 
+def _reaches_original_input(ref, basis, original_inputs, excluded):
+    """Return True when provenance reaches an original input without passing through excluded keys."""
+    seen = set(excluded)
+    current = ref
+    while True:
+        if current in original_inputs:
+            return True
+        if current in seen or current not in basis:
+            return False
+        seen.add(current)
+        current = basis[current]['source_ref']
+
+
 def required_duties(plan):
     return {'scope', *('rq:'+q for values in plan['required_rq_ids_by_stage'].values() for q in values),
             *('validation:'+v for values in plan['required_validation_ids_by_stage'].values() for v in values)}
@@ -119,9 +141,10 @@ def required_duties(plan):
 
 def validate(audit, plan):
     required = required_duties(plan)
-    directory = set(plan['requirement_basis_inputs']) | set(plan['requirement_basis'])
+    original_inputs = set(plan.get('requirement_basis_inputs', {}))
+    directory = original_inputs | set(plan['requirement_basis'])
     claim_bound = plan.get('scope_audit_protocol') == CLAIM_BOUND_PROTOCOL
-    required_sources = (set(plan['requirement_basis_inputs']) | design_basis(plan).keys()
+    required_sources = (original_inputs | design_basis(plan).keys()
                         if claim_bound else directory)
     covered = set()
     dimensions = set()
@@ -135,10 +158,16 @@ def validate(audit, plan):
         dimensions.add(identity); covered.add(check.duty_ref)
         if audit.verdict == 'approve' and check.duty_ref in required and check.necessity == 'optional':
             raise FrameworkError('startup_scope_audit_invalid', 'Approval contradicts an optional dimension in a required duty')
-        if (audit.verdict == 'approve' and claim_bound
-                and check.duty_ref in required and check.duty_ref.startswith('rq:') and check.duty_ref != 'rq:rq-1'
-                and (check.necessity != 'user_required' or
-                     plan['requirement_basis'][check.duty_ref]['source_ref'] not in check.source_refs)):
-            raise FrameworkError('startup_scope_audit_invalid', 'Required secondary questions must be independently traced to the original user request')
+        if audit.verdict == 'approve' and claim_bound and check.duty_ref in required:
+            if check.duty_ref in check.source_refs or not any(
+                    _reaches_original_input(ref, plan['requirement_basis'], original_inputs, {check.duty_ref})
+                    for ref in check.source_refs):
+                raise FrameworkError('startup_scope_audit_invalid',
+                                     'Required scope duties must trace to original inputs without citing themselves')
+            if (check.duty_ref.startswith('rq:') and check.duty_ref != 'rq:rq-1'
+                    and (check.necessity != 'user_required' or
+                         plan['requirement_basis'][check.duty_ref]['source_ref'] not in check.source_refs)):
+                raise FrameworkError('startup_scope_audit_invalid',
+                                     'Required secondary questions must be independently traced to the original user request')
     if not required <= covered:
         raise FrameworkError('startup_scope_audit_invalid', 'Scope audit missed required duties: '+str(sorted(required-covered)))

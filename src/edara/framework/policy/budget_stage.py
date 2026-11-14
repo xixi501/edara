@@ -12,7 +12,10 @@ def closing_reserve(budget):
 
 
 def search_allowance(budget, *, reserve=None):
-    available = max(0, int((budget or {}).get("available_microusd") or 0))
+    raw_available = (budget or {}).get("available_microusd")
+    if raw_available is None:
+        raw_available = (budget or {}).get("remaining_microusd")
+    available = max(0, int(raw_available or 0))
     held = reserve if reserve is not None else closing_reserve(budget)
     return max(0, available - max(0, int(held)))
 

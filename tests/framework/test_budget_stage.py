@@ -57,3 +57,9 @@ def test_atom_batch_is_capped_to_the_search_allowance():
     offers = offers_from_view(observation)
     batch = next(offer for offer in offers if offer.operation == "atom_evidence_batch" and offer.enabled)
     assert len(batch.parameters["targets"]) <= 2
+
+
+def test_historical_remaining_microusd_keeps_search_allowance_without_available_key():
+    assert search_allowance({"remaining_microusd": 100_000}) == 100_000
+    assert search_budget_blocked({"remaining_microusd": 100_000}) is False
+    assert search_allowance({"available_microusd": 0, "remaining_microusd": 100_000}) == 0

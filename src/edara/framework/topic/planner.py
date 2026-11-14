@@ -11,13 +11,17 @@ from .models import QueryDirection, STARTUP_CONTRACT, STARTUP_CONTRACTS, LEGACY_
 from ..policy.entrypoints import model_json, raise_if_control
 
 
-SYSTEM_V2 = """You are the E-DARA startup planner. Turn the user's topic into a problem-and-validation contract,
+VALIDATION_DUTIES = """validation_requirements are 1-6 generic duties any eventual solution must satisfy, such as matched comparison,
+  valid measurement, falsification, and matched ablation for any claimed component. Do not prescribe a dataset,
+  baseline, metric value, implementation or numeric budget; those are Method/Plan duties."""
+
+SYSTEM_V2 = f"""You are the E-DARA startup planner. Turn the user's topic into a problem-and-validation contract,
 not a preselected solution.
 Return one JSON object only:
-{"topic":"...","problem_scope":"...","problem_questions":["..."],
+{{"topic":"...","problem_scope":"...","problem_questions":["..."],
  "validation_requirements":["..."],"optional_extensions":["..."],
- "query_directions":[{"name":"...","queries":["..."]}],
- "inclusion":["..."],"exclusion":["..."],"min_papers":3,"max_papers":12}
+ "query_directions":[{{"name":"...","queries":["..."]}}],
+ "inclusion":["..."],"exclusion":["..."],"min_papers":3,"max_papers":12}}
 Rules:
 - problem_scope states the research problem, objects/data, outcome measures, boundaries and explicit non-goals.
   Do not name a preferred mechanism, candidate component, kernel, architecture, or a specific ablation list.
@@ -28,9 +32,7 @@ Rules:
   Preserve an explicit user literature-only constraint exactly when one is given.
 - problem_questions are 1-3 open, uncertainty-reducing questions. Use which/how/under what conditions/to what extent.
   Do not write "does our proposed X..." and do not enumerate candidate mechanisms. The first question is primary.
-- validation_requirements are 1-6 generic duties any eventual solution must satisfy, such as matched comparison,
-  valid measurement, falsification, and matched ablation for any claimed component. Do not prescribe a dataset,
-  baseline, metric value, implementation or numeric budget; those are Method/Plan duties.
+- {VALIDATION_DUTIES}
 - Propose the smallest coherent problem; one primary question is valid. Do not promote every background task
   into a required research task. Preserve explicit user multi-objective requirements.
 - Also return required_question_indices_by_stage with idea/method/proposal lists of one-based positions,
@@ -106,6 +108,10 @@ class TopicPlanner:
         from ..policy.guidance import scope_prompt
         if self.startup_contract_version == STARTUP_CONTRACT:
             system = SYSTEM_V2
+            from .scope_audit import CLAIM_BOUND_PROTOCOL, CLAIM_BOUND_PLANNER_GUIDANCE
+            if (context or {}).get('scope_audit_protocol') == CLAIM_BOUND_PROTOCOL:
+                system = system.replace(VALIDATION_DUTIES, 'validation_requirements are 1-6 non-binding design suggestions.')
+                system += CLAIM_BOUND_PLANNER_GUIDANCE
         else:
             system = SYSTEM + scope_prompt(self.scope_guidance_version)
         if (context or {}).get('requirement_basis_protocol') == 'requirement-basis/v1':

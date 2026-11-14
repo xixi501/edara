@@ -10,6 +10,7 @@ from edara.framework.execution.operations import OperationService
 from edara.framework.execution.service import RuntimeService,RuntimeControlError
 from edara.framework.policy.entrypoints import start_job,finish_job
 from edara.framework.research.service import ResearchService
+from edara.framework.topic.models import LEGACY_STARTUP_CONTRACT
 from tests.framework.test_fresh_round_bootstrap import fresh_round
 from tests.framework.test_execution_operations import _raw
 from tests.framework.test_p1a_live_ledger import _profile
@@ -29,18 +30,18 @@ def test_startup_consumes_corrected_role_and_replays_without_rebilling(tmp_path,
         request = json.loads(prepared.body['messages'][-1]['content'])
         sent.append(request)
         if request.get('mode') == 'schema_repair':
-            field = '/scope' if role == 'planner' else '/reason'
+            field = '/topic' if role == 'planner' else '/reason'
             assert [v['field'] for v in request['repair_specification']] == [field]
             value = {'repairs': [{'field': field, 'operation': 'set',
-                'value': PLAN['scope'] if role == 'planner' else AUDIT['reason']}]}
+                'value': PLAN['topic'] if role == 'planner' else AUDIT['reason']}]}
         elif 'plan' in request:
             value = {'verdict': verdict} if role == 'audit' else {**AUDIT, 'verdict': verdict}
         else:
-            value = {**PLAN, **({'scope': 'x' * 1001} if role == 'planner' else {})}
+            value = {**PLAN, **({'topic': 'x'} if role == 'planner' else {})}
         return _raw(prepared, content=json.dumps(value), model=profile.model)
     monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
     options = {'mode': 'live', 'budget_microusd': 100000,
-        'planner_profile': _profile(), 'audit_profile': _profile()}
+        'planner_profile': _profile(), 'audit_profile': _profile(), 'startup_contract_version': LEGACY_STARTUP_CONTRACT}
     topic = 'Auditable startup field recovery'
     if interrupt:
         def fault(point, identity):
@@ -81,7 +82,8 @@ def test_saved_unsent_startup_keeps_original_request_and_new_work_binds_scoped_c
         sent.append(prepared)
         return _raw(prepared,content=json.dumps(PLAN if len(sent)%2 else AUDIT),model=profile.model)
     monkeypatch.setattr('edara.framework.providers.live.send_raw',send)
-    options={'mode':'live','budget_microusd':100000,'planner_profile':_profile(),'audit_profile':_profile()}
+    options={'mode':'live','budget_microusd':100000,'planner_profile':_profile(),'audit_profile':_profile(),
+             'startup_contract_version':LEGACY_STARTUP_CONTRACT}
     original=bootstrap(tmp_path,'Fresh scoped startup',evidence_search_policy=None,**options)
     db=Database(Path(original['workspace'])/'research.db')
     try:

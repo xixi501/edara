@@ -49,6 +49,10 @@ def project_constraints(payload: dict, kind: str) -> dict:
                 item["origin"] == "user" and item["strength"] == "required" and kind in item["applies_to"]]
     basis = {key: payload[key] for key in ('requirement_basis_protocol', 'requirement_basis', 'requirement_basis_inputs')
              if key in payload}
+    from .scope_audit import CLAIM_BOUND_PROTOCOL, design_basis
+    if payload.get('scope_audit_protocol') == CLAIM_BOUND_PROTOCOL:
+        basis['requirement_basis'] = design_basis(payload)
+        basis['scope_audit_protocol'] = CLAIM_BOUND_PROTOCOL
     return {**basis, "constraint_policy_version": CONSTRAINT_POLICY, "constraint_records": selected,
             "user_constraints": list(dict.fromkeys(item["text"] for item in selected if item["kind"] == "requirement")),
             "exclusion": list(dict.fromkeys(item["text"] for item in selected if item["kind"] == "exclusion"))}

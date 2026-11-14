@@ -70,14 +70,19 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
         raise AssertionError('Offline acceptance cannot contact external services')
     monkeypatch.setattr('httpx.Client.request', no_network)
     monkeypatch.setattr('httpx.AsyncClient.request', no_network)
-    if scenario in {'startup_v2', 'supervised', 'checkpoints'}:
+    if scenario in {'startup_v2', 'supervised', 'checkpoints'} or exploratory:
         from tests.framework import test_research_plan_workflow as workflow
         from tests.framework.test_policy_offer_integration import BootstrapResponse
         original_bootstrap = workflow.bootstrap
         class StartupV2Response(BootstrapResponse):
             def response(self, request):
                 if 'user_topic' in request:
-                    return {'verdict': 'approve', 'reason': 'Future experiments may be designed; current execution is prohibited.'}
+                    result = {'verdict': 'approve', 'reason': 'Future experiments may be designed; current execution is prohibited.'}
+                    if exploratory:
+                        result['scope_checks'] = [{'duty_ref': key, 'dimension': 'Focused prospective design',
+                            'necessity': 'minimum_claim', 'source_refs': ['user_topic'], 'reason': result['reason']}
+                            for key in ('scope', 'rq:rq-1')]
+                    return result
                 legacy = super().response(request)
                 value = {key: legacy[key] for key in ('topic', 'query_directions', 'inclusion', 'exclusion', 'min_papers', 'max_papers')} | {
                     'problem_scope': legacy['scope'] + ' Design a future empirical study; do not execute it in this round.',
@@ -85,7 +90,7 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
                     'validation_requirements': ['Any comparative claim requires matched budgets and observation units.'],
                     'optional_extensions': [],
                 }
-                if scenario in {'supervised', 'checkpoints'}:
+                if scenario in {'supervised', 'checkpoints'} or exploratory:
                     value['required_question_indices_by_stage'] = {'idea': [1], 'method': [1, 2], 'proposal': [1, 2]}
                     value['question_requirement_reasons'] = {'2': 'A matched comparison is necessary to interpret the primary claim.'}
                     value['requirement_basis'] = {'scope': {'origin': 'research_focus', 'source_ref': 'user_topic',
@@ -103,6 +108,10 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
                           audit_factory=lambda db, budget: StartupV2Response(db))
             if scenario in {'supervised', 'checkpoints'}:
                 kwargs['idea_portfolio'].update(oversight_protocol='research-design/v1', supervision_protocol='bounded-design/v1')
+            if exploratory:
+                from edara.framework.topic.scope_audit import CLAIM_BOUND_PROTOCOL
+                kwargs['scope_audit_protocol'] = CLAIM_BOUND_PROTOCOL
+                kwargs['idea_portfolio'].update(oversight_protocol='research-design/v2', supervision_protocol='bounded-design/v2')
             return original_bootstrap(*args, **kwargs)
         monkeypatch.setattr(workflow, 'bootstrap', bootstrap_v2)
     workspace = prepare_case(tmp_path / 'case', 'comparison-plan')
@@ -257,6 +266,12 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
         plan = service.get_version(state['final_version_id'])
         assert plan['kind'] == 'experiment_plan'
         if exploratory:
+            contract = service.current_contract()['payload']
+            assert contract['scope_audit_protocol'] == 'minimal-scope-audit/v2'
+            assert contract['required_rq_ids_by_stage']['method'] == ['rq-1']
+            for version in service.snapshot()['artifacts']:
+                packet = service.review_packet(version['version_id'])
+                assert not any(key.startswith('validation:') for key in packet['required_criteria'])
             assert service.eligibility(plan['version_id'])['novelty_status'] == (
                 'unconfirmed' if scenario == 'exploratory_delivery' else 'contrast_supported')
             assert delivery['plan_delivery_details'][0]['innovation_supported'] == (scenario == 'exploratory_supported')

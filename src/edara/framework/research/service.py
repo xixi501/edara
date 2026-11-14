@@ -96,6 +96,8 @@ def contract_payload(contract, *, legacy_constraints=False):
                              *('validation:' + key for values in required_validation.values() for key in values)}
             payload['requirement_basis'] = validate_basis(raw.get('requirement_basis') or {}, keys,
                 required_keys, raw.get('requirement_basis_inputs') or {})
+        from ..topic.scope_audit import validate_claim_bound_contract
+        validate_claim_bound_contract(payload)
         return payload
     brief = raw.get("brief", {})
     ids = list(raw.get("rq_ids") or [])
@@ -325,6 +327,10 @@ class ResearchService:
             if (current and current['payload'].get('requirement_basis_protocol') == 'requirement-basis/v1'
                     and payload.get('requirement_basis_protocol') != 'requirement-basis/v1'):
                 raise FrameworkError('startup_basis_invalid', 'A contract amendment must retain explicit requirement provenance')
+            from ..topic.scope_audit import CLAIM_BOUND_PROTOCOL
+            if (current and current['payload'].get('scope_audit_protocol') == CLAIM_BOUND_PROTOCOL
+                    and payload.get('scope_audit_protocol') != CLAIM_BOUND_PROTOCOL):
+                raise FrameworkError('invalid_scope', 'A contract amendment must retain the frozen scope audit protocol')
             if expected_version is not None and (current or {}).get("version_id") != expected_version:
                 raise FrameworkError("stale_snapshot", "Research contract changed")
             if current and current["version_id"] == identity:
@@ -644,6 +650,8 @@ class ResearchService:
         required = (version["payload"]["rq_ids"] if version["kind"] in {"experiment_plan", "result_assessment"}
                     else topic["required_rq_ids_by_stage"].get(version["kind"], topic["required_rq_ids_by_stage"]["proposal"]))
         required_validation = topic.get("required_validation_ids_by_stage", {}).get(version["kind"], [])
+        from ..topic.scope_audit import CLAIM_BOUND_PROTOCOL
+        claim_bound = topic.get('scope_audit_protocol') == CLAIM_BOUND_PROTOCOL
         criteria = ["grounding", "alignment", "constraints", "consistency", EXTRA_CRITERIA[version["kind"]]]
         from .design_oversight import EXPLORATORY, NOVELTY_CRITERION, protocol
         if protocol(self.conn) == EXPLORATORY and version['kind'] in {'method', 'experiment_plan'}:
@@ -674,8 +682,8 @@ class ResearchService:
                           "topic": topic["topic"], "problem_scope": topic.get("problem_scope"),
                           "scope_rq_ids": topic["scope_rq_ids"], "required_rq_ids": required,
                           "required_validation_ids": required_validation,
-                          "validation_requirements": topic.get("validation_requirements", []),
-                          "optional_extensions": topic.get("optional_extensions", []),
+                          "validation_requirements": [] if claim_bound else topic.get("validation_requirements", []),
+                          "optional_extensions": [] if claim_bound else topic.get("optional_extensions", []),
                           "questions": [q for q in topic["questions"] if q["rq_id"] in allowed],
                           **project_constraints(topic, version["kind"])},
                 "evidence": version["evidence"],

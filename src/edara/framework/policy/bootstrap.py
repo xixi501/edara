@@ -28,6 +28,7 @@ from ..research.service import ResearchService
 from ..topic.models import (CONSTRAINT_POLICY, DESIGN_TARGETS, LEGACY_STARTUP_CONTRACT, STARTUP_CONTRACT, STARTUP_CONTRACTS,
                             STARTUP_STAGES, StartupBriefV2, TopicBrief, TopicConstraint)
 from ..topic.planner import TopicPlanner
+from ..topic.scope_audit import CLAIM_BOUND_PROTOCOL, PROTOCOLS as SCOPE_AUDIT_PROTOCOLS
 from ..topic.service import slug
 from .entrypoints import finish_job, start_job
 from .materials import _publish_snapshot, _snapshot_bytes
@@ -47,11 +48,15 @@ Approval must not include required changes. Your audit does not establish scient
 Planner inclusion/exclusion are advisory source-screening suggestions. They are not user research-design constraints.
 Check each constraint's declared origin and applicable objects; do not promote a suggestion into user authority.
 """
-STARTUP_AUDIT_SYSTEM_V2 = """You are an independent startup auditor for a problem-and-validation contract.
+STARTUP_VALIDATION_AUDIT = """validation_requirements are generic duties (matched comparison, valid measurement, falsification, matched ablation
+  for any claimed component), not a preselected dataset, baseline, metric value or implementation."""
+STARTUP_VALIDATION_STAGE = '  Validation duties apply at Method/Proposal, not Idea.\n'
+
+STARTUP_AUDIT_SYSTEM_V2 = f"""You are an independent startup auditor for a problem-and-validation contract.
 Check whether the proposed contract faithfully represents the user's topic and constraints, remains neutral about
 unobserved outcomes, and does not preselect a solution. Return one JSON object:
-{"verdict":"approve|revise|reject","coverage":"...","issues":[{"code":"...","message":"..."}],
- "required_changes":["..."],"reason":"..."}
+{{"verdict":"approve|revise|reject","coverage":"...","issues":[{{"code":"...","message":"..."}}],
+ "required_changes":["..."],"reason":"..."}}
 Check:
 - problem_scope states the problem, objects/data, outcome measures, boundaries and explicit non-goals; a scope that
   names a preferred mechanism, candidate component, kernel, architecture or a specific ablation list is a defect.
@@ -62,14 +67,12 @@ Check:
 - Preserve explicit user constraints on future methods and scope; do not broaden them or silently reinterpret them.
 - problem_questions are open, uncertainty-reducing and mechanism-agnostic; "does our proposed X..." or a list of
   candidate components is a defect. The first question is primary.
-- validation_requirements are generic duties (matched comparison, valid measurement, falsification, matched ablation
-  for any claimed component), not a preselected dataset, baseline, metric value or implementation.
+- {STARTUP_VALIDATION_AUDIT}
 - optional_extensions are explicitly non-binding.
 - When explicit stage indices are supplied, check every required secondary question's necessity reason against
   the original user request. Backgrounds from multiple tasks do not require studying all those tasks. Preserve
   explicit user multi-objective requirements. Without explicit indices the historical stage mapping applies.
-  Validation duties apply at Method/Proposal, not Idea.
-- Do not invent evidence, a preferred answer, database identities, budgets or authorization.
+{STARTUP_VALIDATION_STAGE}- Do not invent evidence, a preferred answer, database identities, budgets or authorization.
 Use revise for a correctable semantic mismatch and reject for a substantive departure from the user's intent.
 Approval must not include required changes. Your audit does not establish scientific results.
 """
@@ -438,8 +441,9 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
     previous_request = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
     if scope_audit_protocol is None and previous_request is not None:
         scope_audit_protocol = previous_request.get('scope_audit_protocol')
-    if scope_audit_protocol not in (None, 'minimal-scope-audit/v1'):
+    if scope_audit_protocol not in (None, *SCOPE_AUDIT_PROTOCOLS):
         raise FrameworkError('execution_config_invalid', 'Unknown scope audit protocol')
+    claim_bound = scope_audit_protocol == CLAIM_BOUND_PROTOCOL
     if dispatch_deadline_epoch is None and previous_request is not None:
         dispatch_deadline_epoch = previous_request.get('dispatch_deadline_epoch')
     from ..execution.dispatch_deadline import validate as validate_deadline
@@ -455,6 +459,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
         startup_contract_version = STARTUP_CONTRACT if mode == "live" else LEGACY_STARTUP_CONTRACT
     if startup_contract_version not in STARTUP_CONTRACTS:
         raise FrameworkError('startup_input_invalid', 'Unsupported startup contract')
+    if claim_bound and startup_contract_version != STARTUP_CONTRACT:
+        raise FrameworkError('startup_input_invalid', 'Claim-bound scope audit requires startup-contract/v2')
     if startup_contract_version == STARTUP_CONTRACT and scope_guidance_version is not None:
         raise FrameworkError('startup_input_invalid', 'startup-contract/v2 owns its scope prompt')
     if seed_document_titles is None and previous_request is not None:
@@ -474,6 +480,7 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
         from ..research.idea_portfolio import parse_config
 
         idea_portfolio = parse_config(idea_portfolio).model_dump(mode="json")
+    basis_required = claim_bound or (idea_portfolio or {}).get('supervision_protocol') in {'bounded-design/v1', 'bounded-design/v2'}
     if evidence_search_policy is _UNSET:
         evidence_search_policy = (previous_request.get('evidence_search_policy') if previous_request is not None
                                   else round_record['evidence_search_policy'] if round_record else SEARCH_POLICY)
@@ -548,7 +555,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                                    startup_contract_version=startup_contract_version)
         from ..topic.requirement_basis import input_directory
         planner_system, planner_user = planner_api.request(topic, context={"user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
-                                                                         **({'requirement_basis_protocol': 'requirement-basis/v1', 'requirement_basis_sources': input_directory(topic, user_constraints, planning_context)} if (idea_portfolio or {}).get('supervision_protocol') in {'bounded-design/v1', 'bounded-design/v2'} else {}),
+                                                                         **({'requirement_basis_protocol': 'requirement-basis/v1', 'requirement_basis_sources': input_directory(topic, user_constraints, planning_context)} if basis_required else {}),
+                                                                         **({'scope_audit_protocol': scope_audit_protocol} if claim_bound else {}),
                                                                          "requested_scope_rq_ids": list(scope_rq_ids) if scope_rq_ids is not None else None,
                                                                          "seed_documents": [{"title": item["title"], "sha256": item["sha256"]} for item in documents],
                                                                           **({"literature_preferences": literature_preferences} if literature_preferences else {}),
@@ -557,13 +565,20 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                     "audit_system": (STARTUP_AUDIT_SYSTEM_V2 if startup_contract_version == STARTUP_CONTRACT
                                      else STARTUP_AUDIT_SYSTEM + scope_prompt(scope_guidance_version))}
                    if previous is None else previous["config"]["prompts"])
-        if previous is None and (idea_portfolio or {}).get('supervision_protocol') in {'bounded-design/v1', 'bounded-design/v2'}:
+        if previous is None and basis_required:
             from ..topic.requirement_basis import GUIDANCE
             prompts['audit_system'] += GUIDANCE + '\nReject unsupported scope expansion even when every basis field is populated. Explain each disputed duty against the original request.'
         if previous is None and scope_audit_protocol:
             from ..topic.scope_audit import GUIDANCE as scope_audit_guidance, PLANNER_GUIDANCE
-            prompts['planner_system'] += PLANNER_GUIDANCE
             prompts['audit_system'] += scope_audit_guidance
+            if claim_bound:
+                from ..topic.scope_audit import CLAIM_BOUND_AUDIT_GUIDANCE
+                prompts['audit_system'] = prompts['audit_system'].replace(
+                    STARTUP_VALIDATION_AUDIT, 'validation_requirements are archived design suggestions.')
+                prompts['audit_system'] = prompts['audit_system'].replace(STARTUP_VALIDATION_STAGE, '')
+                prompts['audit_system'] += CLAIM_BOUND_AUDIT_GUIDANCE
+            else:
+                prompts['planner_system'] += PLANNER_GUIDANCE
         config = {"mode": mode, "protocol": PROTOCOL, "policy_protocol": PROTOCOL, "startup_request": request, "prompts": prompts,
                   **({'control_cost_policy': control_cost_policy} if control_cost_policy is not None else {}),
                   **({'dispatch_deadline_epoch': dispatch_deadline_epoch} if dispatch_deadline_epoch is not None else {}),
@@ -646,13 +661,13 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                         payload = _brief_payload_v2(brief, user_constraints, out_of_scope,
                             user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
                             planner_source_ref="job:" + planner_job,
-                            require_explicit_stage_scope=(idea_portfolio or {}).get('oversight_protocol') in {'research-design/v1', 'research-design/v2'})
+                            require_explicit_stage_scope=claim_bound or (idea_portfolio or {}).get('oversight_protocol') in {'research-design/v1', 'research-design/v2'})
                     else:
                         payload = _brief_payload(brief, user_constraints, out_of_scope, scope_rq_ids,
                             legacy_constraints=legacy_constraints, user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
                             planner_source_ref="job:" + planner_job,
                             require_explicit_stage_scope=(idea_portfolio or {}).get('oversight_protocol') in {'research-design/v1', 'research-design/v2'})
-                    if (idea_portfolio or {}).get('supervision_protocol') in {'bounded-design/v1', 'bounded-design/v2'} and startup_contract_version == STARTUP_CONTRACT:
+                    if basis_required and startup_contract_version == STARTUP_CONTRACT:
                         from ..topic.requirement_basis import validate as validate_basis
                         from ..topic.requirement_basis import input_directory
                         inputs = input_directory(topic, user_constraints, planning_context)
@@ -660,9 +675,14 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                                 *('validation:' + v['validation_id'] for v in payload['validation_requirements'])}
                         required = {'scope', *('rq:' + q for ids in payload['required_rq_ids_by_stage'].values() for q in ids),
                                     *('validation:' + v for ids in payload['required_validation_ids_by_stage'].values() for v in ids)}
-                        payload['requirement_basis'] = validate_basis(brief.requirement_basis, keys, required, inputs)
+                        payload['requirement_basis'] = validate_basis(brief.requirement_basis, keys,
+                            {'scope', 'rq:rq-1'} if claim_bound else required, inputs)
                         payload['requirement_basis_inputs'] = inputs
                         payload['requirement_basis_protocol'] = 'requirement-basis/v1'
+                        if claim_bound:
+                            from ..topic.scope_audit import defer_candidate_duties, validate_claim_bound_contract
+                            defer_candidate_duties(payload)
+                            validate_claim_bound_contract(payload)
                 except (ValueError, FrameworkError) as error:
                     attempts.append({"attempt": attempt_index + 1, "planner_job_id": planner_job,
                                      "planner_kind": planner_kind, "audit_job_id": None, "verdict": None,

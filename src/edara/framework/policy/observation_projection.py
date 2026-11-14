@@ -327,6 +327,7 @@ def compact_policy_observation(view):
     if view.get("model_projection", {}).get("version") == POLICY_PROJECTION:
         return deepcopy(view)
     result = compact_observation(view)
+    _project_claim_bound_topic(result.get('research', {}).get('topic_contract'))
     pinned = set().union(*(_strings_in(view.get(key)) for key in _CURRENT_FIELDS))
     history = {"version": POLICY_PROJECTION, "omitted": {}, "detail_refs": []}
 
@@ -491,6 +492,20 @@ def _author_handoffs(outcomes, current_version_ids):
     return list(latest.values())
 
 
+def _project_claim_bound_topic(contract):
+    from ..topic.scope_audit import CLAIM_BOUND_PROTOCOL, design_basis
+    payload = (contract or {}).get('payload', {})
+    if payload.get('scope_audit_protocol') != CLAIM_BOUND_PROTOCOL:
+        return
+    payload['requirement_basis'] = design_basis(payload)
+    payload['questions'] = [q for q in payload['questions'] if q['rq_id'] in payload['scope_rq_ids']]
+    payload.pop('optional_extensions', None)
+    payload.pop('validation_requirements', None)
+    payload['question_requirement_reasons'] = {
+        index: reason for index, reason in payload.get('question_requirement_reasons', {}).items()
+        if 'rq-' + index in payload['scope_rq_ids']}
+
+
 def compact_decision_observation(view, *, atom_summary=False, author_handoff_protocol=AUTHOR_HANDOFF_PROTOCOL,
                                  user_response_protocol=USER_RESPONSE_PROTOCOL):
     """Current facts once; no admissions/input snapshots or recursively copied results.
@@ -526,6 +541,7 @@ def compact_decision_observation(view, *, atom_summary=False, author_handoff_pro
         result['atom_evidence_needs'] = [atom_need_summary(n) for n in view.get('atom_evidence_needs', [])]
     research = view.get("research") or {}
     result["research"] = _fields(research, ("topic_contract", "current_selection", "selection_revision", "review_policy_version"))
+    _project_claim_bound_topic(result['research'].get('topic_contract'))
     selected = (research.get("current_selection") or {}).get("version_id")
     if selected:
         for outcome in reversed(view.get("outcomes", [])):

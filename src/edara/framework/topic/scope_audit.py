@@ -4,6 +4,8 @@ from pydantic import Field
 from ..domain.contracts import Contract, FrameworkError
 
 PROTOCOL = 'minimal-scope-audit/v1'
+CLAIM_BOUND_PROTOCOL = 'minimal-scope-audit/v2'
+PROTOCOLS = (PROTOCOL, CLAIM_BOUND_PROTOCOL)
 PLANNER_GUIDANCE = '''
 Choose the smallest self-contained research claim faithful to the original request.
 Do not add independently measurable outcomes, shifts or populations merely because they
@@ -29,6 +31,79 @@ optional and request revision of the required duties. An approve verdict cannot 
 optional dimension in a required duty. Field completeness is not scientific approval.
 '''
 
+CLAIM_BOUND_PLANNER_GUIDANCE = '''
+Choose one open, minimal question the candidates can answer with a concrete, testable prediction.
+Keep separable outcomes, populations, efficiency dimensions, and variation of a fixed condition
+out of that question unless the user explicitly requests them. Preserve explicit additional user
+objectives as separate questions with exact user provenance and required stage references.
+Treat validation_requirements as design suggestions. The chosen Idea's mechanism and prediction
+will determine which comparisons, measures, and controls Method and Plan need. A background
+condition can define a fixed setting without requiring an additional study of its effects.
+'''
+
+CLAIM_BOUND_AUDIT_GUIDANCE = '''
+Judge the primary question against the original request before evaluating any proposed tests.
+Ask whether a narrower claim under one fixed condition could still fulfill that request. A seed
+can motivate a focus without making its other outcomes or factors indispensable. Reject bundled
+claims when the user's request can be answered without the additional commitments. Keep every
+explicit user objective in scope and verify each required secondary question directly against the
+user's words. A quotation that merely mentions the topic is insufficient.
+Planner validation_requirements are archived suggestions. Do not use them to justify the scope
+or require their completion. Judge actual design sufficiency after the concrete claim is available.
+'''
+
+
+def defer_candidate_duties(plan):
+    """Freeze the primary question and directly sourced additional user objectives."""
+    required = plan['required_rq_ids_by_stage']
+    user_questions = {q['rq_id'] for q in plan['questions']
+                      if plan['requirement_basis'].get('rq:' + q['rq_id'], {}).get('origin') == 'user_requirement'}
+    for stage, ids in required.items():
+        required[stage] = sorted((set(ids) if stage == 'idea' else set(ids) | user_questions)
+                                 & (user_questions | {'rq-1'}))
+    plan['scope_rq_ids'] = sorted({identity for ids in required.values() for identity in ids})
+    required_questions = {q['question'] for q in plan['questions'] if q['rq_id'] in plan['scope_rq_ids']}
+    plan['optional_extensions'] = list(dict.fromkeys([
+        *(text for text in plan['optional_extensions'] if text not in required_questions),
+        *(q['question'] for q in plan['questions'] if q['rq_id'] not in plan['scope_rq_ids'])]))
+    plan['required_validation_ids_by_stage'] = {stage: [] for stage in required}
+    plan['scope_audit_protocol'] = CLAIM_BOUND_PROTOCOL
+
+
+def validate_claim_bound_contract(plan):
+    if plan.get('scope_audit_protocol') != CLAIM_BOUND_PROTOCOL:
+        return
+    required = plan['required_rq_ids_by_stage']
+    in_scope = {identity for ids in required.values() for identity in ids}
+    basis = plan.get('requirement_basis', {})
+    user_questions = {q['rq_id'] for q in plan['questions']
+                      if basis.get('rq:' + q['rq_id'], {}).get('origin') == 'user_requirement'}
+    if (plan.get('requirement_basis_protocol') != 'requirement-basis/v1'
+            or any('rq-1' not in ids for ids in required.values())
+            or set(plan['scope_rq_ids']) != in_scope
+            or not in_scope <= user_questions | {'rq-1'}
+            or any(not user_questions <= set(required[stage]) for stage in ('method', 'proposal'))
+            or any(plan['required_validation_ids_by_stage'].values())):
+        raise FrameworkError('invalid_scope', 'Claim-bound startup requires a primary question, direct user objectives, and deferred design suggestions')
+    visible = design_basis(plan)
+    if not {'scope', *('rq:' + identity for identity in in_scope)} <= visible.keys():
+        raise FrameworkError('invalid_scope', 'Required scope cannot depend on a deferred suggestion')
+
+
+def design_basis(plan):
+    """Expose provenance that resolves without consulting deferred work."""
+    basis = plan['requirement_basis']
+    allowed = {'scope', *('rq:' + identity for identity in plan['scope_rq_ids']),
+               *(key for key in basis if key.startswith('scope:'))}
+    visible = {key: value for key, value in basis.items() if key in allowed}
+    while True:
+        hidden = {key for key, entry in visible.items()
+                  if entry['source_ref'] in basis and entry['source_ref'] not in visible}
+        if not hidden:
+            return visible
+        for key in hidden:
+            del visible[key]
+
 class ScopeCheck(Contract):
     duty_ref: str = Field(min_length=1)
     dimension: str = Field(min_length=3)
@@ -45,10 +120,14 @@ def required_duties(plan):
 def validate(audit, plan):
     required = required_duties(plan)
     directory = set(plan['requirement_basis_inputs']) | set(plan['requirement_basis'])
+    claim_bound = plan.get('scope_audit_protocol') == CLAIM_BOUND_PROTOCOL
+    required_sources = (set(plan['requirement_basis_inputs']) | design_basis(plan).keys()
+                        if claim_bound else directory)
     covered = set()
     dimensions = set()
     for check in audit.scope_checks:
-        if check.duty_ref not in plan['requirement_basis'] or not set(check.source_refs) <= directory:
+        source_directory = required_sources if check.duty_ref in required else directory
+        if check.duty_ref not in plan['requirement_basis'] or not set(check.source_refs) <= source_directory:
             raise FrameworkError('startup_scope_audit_invalid', 'Scope audit cites an unknown original input or duty')
         identity = (check.duty_ref, check.dimension)
         if identity in dimensions:
@@ -56,5 +135,10 @@ def validate(audit, plan):
         dimensions.add(identity); covered.add(check.duty_ref)
         if audit.verdict == 'approve' and check.duty_ref in required and check.necessity == 'optional':
             raise FrameworkError('startup_scope_audit_invalid', 'Approval contradicts an optional dimension in a required duty')
+        if (audit.verdict == 'approve' and claim_bound
+                and check.duty_ref in required and check.duty_ref.startswith('rq:') and check.duty_ref != 'rq:rq-1'
+                and (check.necessity != 'user_required' or
+                     plan['requirement_basis'][check.duty_ref]['source_ref'] not in check.source_refs)):
+            raise FrameworkError('startup_scope_audit_invalid', 'Required secondary questions must be independently traced to the original user request')
     if not required <= covered:
         raise FrameworkError('startup_scope_audit_invalid', 'Scope audit missed required duties: '+str(sorted(required-covered)))

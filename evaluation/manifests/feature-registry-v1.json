@@ -42553,8 +42553,8 @@
       "stages": [
         "cross-stage"
       ],
-      "problem": "Generated scope expansion, unavailable author inputs and strategy-local progress windows prevented bounded design advancement; unknown novelty could enter Method.",
-      "expected_behavior": "Explicit research-design/v1 freezes stage-aware feedback, author handoffs, stable issue progress and an evidence-bound contrast before Method. Historical runs remain unchanged. r22 exposed unvalidated scope expansion and liveness/recovery gaps. Follow-up bounded-design/v1 is opt-in. The research-design/v2 successor stages contract recovery and bounded exploratory advancement before checkpointed real validation. In bounded-design/v2 a new draft awaits independent Review; completed Reviews recover omitted problem references from the exact reviewed revision and its saved feedback bindings.",
+      "problem": "Generated scope expansion, unavailable author inputs and strategy-local progress windows prevented bounded design advancement. r30 exposed a second scope problem: generated validation suggestions became mandatory before the candidate claim existed.",
+      "expected_behavior": "Explicit research-design/v1 freezes stage-aware feedback, author handoffs, stable issue progress and an evidence-bound contrast before Method. Historical runs remain unchanged. r22 exposed unvalidated scope expansion and liveness/recovery gaps. Follow-up bounded-design/v1 is opt-in. The research-design/v2 successor stages contract recovery and bounded exploratory advancement before checkpointed real validation. In bounded-design/v2 a new draft awaits independent Review; completed Reviews recover omitted problem references from the exact reviewed revision and its saved feedback bindings. The opt-in minimal-scope-audit/v2 keeps the primary question and directly sourced user objectives in scope, archives Planner validation suggestions, and relies on existing stage rubrics to check the selected candidate's actual design.",
       "non_goals": [
         "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
       ],
@@ -42762,7 +42762,8 @@
           "tests/framework/test_policy_offers.py::test_novelty_search_obeys_the_shared_topic_query_budget",
           "tests/framework/test_scope_audit.py::test_native_startup_revises_an_optional_required_duty",
           "tests/framework/test_scope_audit.py::test_invalid_audit_cannot_approve_by_field_completeness",
-          "tests/framework/test_scope_audit.py::test_scope_audit_wire_is_opt_in"
+          "tests/framework/test_scope_audit.py::test_scope_audit_wire_is_opt_in",
+          "tests/framework/test_scope_audit.py::test_claim_bound_startup_projects_only_required_work"
         ],
         "historical_backtest": {
           "applicable": false,

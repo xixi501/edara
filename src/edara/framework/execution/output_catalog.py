@@ -387,6 +387,8 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
         packet = {}
     if not isinstance(packet, dict):
         packet = {}
+    from ..topic.scope_audit import PROTOCOLS as SCOPE_AUDIT_PROTOCOLS
+    scoped_startup_audit = kind == 'startup_audit' and packet.get('scope_audit_protocol') in SCOPE_AUDIT_PROTOCOLS
     metadata = {}
     core_roles = {'topic_core_sources_draft':'core_sources_draft','topic_core_sources_review':'core_sources_review',
                   'topic_paper_selection':'paper_selection','topic_core_draft':'core_draft',
@@ -398,7 +400,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
             schema['properties']['atom_id']['const'] = packet['review_packet']['artifact']['target']['atom_id']
     elif kind in _MODELS:
         schema = _model(*_MODELS[kind])
-        if kind == 'startup_audit' and packet.get('scope_audit_protocol') == 'minimal-scope-audit/v1':
+        if scoped_startup_audit:
             schema = _model('policy.bootstrap', 'StartupScopeAudit')
         if kind == "edge_critic_batch":
             from ..p1b.cross_review import batch_schema
@@ -572,7 +574,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
         if aliases:
             references = {"reference_aliases": aliases, "reference_fields": REVIEW_REFERENCE_FIELDS}
     plan_packet = kind == 'policy_author_experiment_plan' and packet.get('author_contract_version') in {'experiment-plan-design/v3','experiment-plan-design/v4'}
-    return OutputContract(role=kind, schema=schema, semantic_validator=kind + ("/v2" if kind == "startup_audit" and packet.get("scope_audit_protocol") == "minimal-scope-audit/v1" or kind in {"research_reviewer", "research_candidate_comparator"} or kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else "/v1"), metadata_echoes=metadata,
+    return OutputContract(role=kind, schema=schema, semantic_validator=kind + ("/v2" if scoped_startup_audit or kind in {"research_reviewer", "research_candidate_comparator"} or kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else "/v1"), metadata_echoes=metadata,
                           wire_version="selection-catalog/v1" if kind == "policy_selection" and
                           packet.get("packet_version") in {"policy-selection-packet/v2", "policy-selection-packet/v3", "policy-selection-packet/v4", "policy-selection-packet/v5"} else 'packet-schema/v1' if plan_packet else "schema-only/v1", **references,
                           **({"list_note_aliases": CONCLUSION_NOTE_ALIASES} if kind == "policy_selection" else {}),

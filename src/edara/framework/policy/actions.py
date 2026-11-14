@@ -632,9 +632,11 @@ class ResearchActions:
 
     def _topic(self, contract, kind):
         from ..topic.models import project_constraints
+        from ..topic.scope_audit import CLAIM_BOUND_PROTOCOL
         topic = contract["payload"]
         allowed = set(topic["scope_rq_ids"])
         return {"version_id": contract["version_id"], "topic": topic["topic"],
+                **({'problem_scope': topic['problem_scope']} if topic.get('scope_audit_protocol') == CLAIM_BOUND_PROTOCOL else {}),
                 "scope_rq_ids": topic["scope_rq_ids"],
                 "questions": [q for q in topic["questions"] if q["rq_id"] in allowed],
                 "required_rq_ids": topic["required_rq_ids_by_stage"].get(kind, []),
@@ -973,6 +975,11 @@ class ResearchActions:
                     "Preserve a real conceptual difference from the existing candidate cards when creating another candidate."
                 )
         validations = (packet.get("topic") or {}).get("validation_requirements") or []
+        from ..topic.scope_audit import CLAIM_BOUND_PROTOCOL
+        if kind in {'method', 'proposal', 'experiment_plan'} and packet['topic'].get('scope_audit_protocol') == CLAIM_BOUND_PROTOCOL:
+            packet['authoring_guidance'] += (' Derive the necessary comparisons, controls and measurements from '
+                'the bound mechanism, prediction and user requirements. A fixed condition does not require studying '
+                'variation in that condition unless the prediction or the user calls for it.')
         if validations:
             packet["validation_requirements"] = validations
             packet["authoring_guidance"] += (

@@ -2,10 +2,11 @@ import json
 from copy import deepcopy
 import pytest
 from edara.framework.policy.bootstrap import StartupScopeAudit
-from edara.framework.topic.scope_audit import validate
+from edara.framework.topic.scope_audit import CLAIM_BOUND_PROTOCOL, validate
 from edara.framework.execution.output_catalog import contract_for_call
 from edara.framework.domain.contracts import FrameworkError
 from tests.framework.test_startup_contract_v2 import PLAN, _boot
+from tests.framework.test_research_versions import research  # noqa: F401
 
 
 def plan(n=2):
@@ -54,3 +55,77 @@ def test_scope_audit_wire_is_opt_in():
     assert 'scope_checks' not in old.output_schema['properties']
     assert 'scope_checks' in new.output_schema['required']
     assert new.semantic_validator != old.semantic_validator
+    claim_bound = contract_for_call('startup_audit', json.dumps({'scope_audit_protocol': CLAIM_BOUND_PROTOCOL}))
+    assert claim_bound.output_schema == new.output_schema
+
+
+@pytest.mark.parametrize('user_secondary', [False, True])
+def test_claim_bound_startup_projects_only_required_work(tmp_path, research, user_secondary):
+    from edara.framework.policy.actions import ResearchActions
+    from edara.framework.policy.observation_projection import compact_decision_observation, compact_policy_observation
+    from edara.framework.research.service import contract_payload
+    from tests.framework.test_research_dfs import method as make_method
+    from tests.framework.test_research_versions import approve, idea_request
+
+    user = 'Propose a testable main hypothesis.'
+    secondary = 'Also evaluate transfer to a second population.'
+    constraints = ['Design only. No experiment execution.']
+    p = plan()
+    p['problem_questions'].append(secondary)
+    p['required_question_indices_by_stage']['method'].append(2)
+    p['required_question_indices_by_stage']['proposal'].append(2)
+    p['question_requirement_reasons'] = {'2': 'Test transfer as an additional research objective.'}
+    p['requirement_basis']['rq:rq-2'] = {'origin': 'scientific_necessity', 'source_ref': 'rq:rq-1',
+                                       'reason': 'The Planner considers transfer informative.'}
+    a = audit(0)
+    if user_secondary:
+        constraints.append(secondary)
+        p['required_question_indices_by_stage']['method'] = [1]
+        p['required_question_indices_by_stage']['proposal'] = [1]
+        p['requirement_basis']['rq:rq-2'] = {'origin': 'user_requirement', 'source_ref': 'user_constraints:1',
+                                           'quote': secondary, 'reason': 'Preserve the explicit user objective.'}
+        a['scope_checks'].append({'duty_ref': 'rq:rq-2', 'dimension': 'Required transfer objective',
+            'necessity': 'user_required', 'source_refs': ['user_constraints:1'], 'reason': 'The user explicitly requests this.'})
+
+    result, planner, auditor = _boot(tmp_path / 'startup', plans=[p], audits=[a], user_request=user,
+                               user_constraints=constraints, scope_audit_protocol=CLAIM_BOUND_PROTOCOL)
+    assert result['status'] == 'bootstrapped'
+    payload = result['contract']['payload']
+    required = ['rq-1', 'rq-2'] if user_secondary else ['rq-1']
+    assert payload['required_rq_ids_by_stage']['method'] == required
+    assert payload['user_constraints'] == constraints
+    assert (secondary in payload['optional_extensions']) is not user_secondary
+    assert auditor.calls[0][1]['plan']['required_validation_ids_by_stage']['method'] == []
+    assert planner.calls[0][1]['context']['scope_audit_protocol'] == CLAIM_BOUND_PROTOCOL
+    assert len(payload['validation_requirements']) == 2  # Preserve the original proposals for audit.
+    with pytest.raises(FrameworkError, match='deferred design suggestions'):
+        contract_payload({**payload, 'required_validation_ids_by_stage': {
+            **payload['required_validation_ids_by_stage'], 'method': ['val-1']}})
+    with pytest.raises(FrameworkError, match='depend on a deferred suggestion'):
+        contract_payload({**payload, 'requirement_basis': {**payload['requirement_basis'], 'rq:rq-1': {
+            'origin': 'scientific_necessity', 'source_ref': 'validation:val-1',
+            'reason': 'An invalid circular-in-substance justification.'}}})
+
+    author_topic = ResearchActions._topic(None, result['contract'], 'method')
+    assert author_topic['required_rq_ids'] == required
+    assert author_topic['user_constraints'] == constraints
+    assert 'validation:val-1' not in author_topic['requirement_basis']
+    observation = {'research': {'topic_contract': result['contract']}}
+    for project in (compact_decision_observation, compact_policy_observation):
+        policy_topic = project(observation)['research']['topic_contract']['payload']
+        assert [q['rq_id'] for q in policy_topic['questions']] == required
+        assert 'validation_requirements' not in policy_topic
+    assert len(payload['validation_requirements']) == 2
+
+    db, service, _ = research
+    contract = service.register_contract(payload, expected_version=service.current_contract()['version_id'])
+    idea = service.create_version(idea_request(contract, key='claim-bound-idea'))
+    assert approve(db, service, idea, key='claim-bound-idea-review')['qualification'] == 'eligible'
+    if not user_secondary:
+        method = make_method(service, contract, idea, 'claim-bound-method')
+        packet = service.review_packet(method['version_id'])
+        assert packet['topic']['user_constraints'] == constraints
+        assert packet['topic']['required_rq_ids'] == ['rq-1']
+        assert not packet['topic']['validation_requirements']
+        assert not packet['topic']['optional_extensions']
+        assert not any(key.startswith('validation:') for key in packet['required_criteria'])

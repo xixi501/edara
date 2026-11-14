@@ -566,8 +566,8 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                                      else STARTUP_AUDIT_SYSTEM + scope_prompt(scope_guidance_version))}
                    if previous is None else previous["config"]["prompts"])
         if previous is None and basis_required:
-            from ..topic.requirement_basis import GUIDANCE
-            prompts['audit_system'] += GUIDANCE + '\nReject unsupported scope expansion even when every basis field is populated. Explain each disputed duty against the original request.'
+            from ..topic.requirement_basis import AUDIT_GUIDANCE
+            prompts['audit_system'] += AUDIT_GUIDANCE
         if previous is None and scope_audit_protocol:
             from ..topic.scope_audit import GUIDANCE as scope_audit_guidance, PLANNER_GUIDANCE
             prompts['audit_system'] += scope_audit_guidance
@@ -700,22 +700,37 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                         finish_job(db, planner_job, status="blocked", error=blocked)
                     raise blocked from error
                 TopicPlanner.save(db, brief, identity="tbrief-" + digest(planner_job)[:32])
-                audit_user = canonical({"user_topic": topic, "user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
-                                        "plan": payload, "brief": brief.model_dump(mode="json"),
-                                        **({"scope_audit_protocol": scope_audit_protocol} if scope_audit_protocol else {}),
-                                        **({'source_context': planning_context} if planning_context is not None else {})})
-                audit_raw, audit_job = _call(db, execution, auditor, prompts["audit_system"], audit_user, "startup_audit", mode, fault)
-                try:
-                    audit = (StartupScopeAudit if scope_audit_protocol else StartupAudit).model_validate(audit_raw)
-                    if scope_audit_protocol:
-                        from ..topic.scope_audit import validate as validate_scope_audit
-                        validate_scope_audit(audit, payload)
-                except (ValueError, FrameworkError) as error:
-                    from ..execution.output_catalog import semantic_failure
-                    blocked = semantic_failure(db, auditor, error, "startup-audit/v1")
-                    if blocked is not error:
-                        finish_job(db, audit_job, status="blocked", error=blocked)
-                    raise blocked from error
+                audit_payload = {"user_topic": topic, "user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
+                                 "plan": payload, "brief": brief.model_dump(mode="json"),
+                                 **({"scope_audit_protocol": scope_audit_protocol} if scope_audit_protocol else {}),
+                                 **({'source_context': planning_context} if planning_context is not None else {})}
+                audit_user = canonical(audit_payload)
+                for audit_attempt in range(2):
+                    audit_raw, audit_job = _call(db, execution, auditor, prompts["audit_system"], audit_user, "startup_audit", mode, fault)
+                    try:
+                        audit = (StartupScopeAudit if scope_audit_protocol else StartupAudit).model_validate(audit_raw)
+                        if scope_audit_protocol:
+                            from ..topic.scope_audit import validate as validate_scope_audit
+                            validate_scope_audit(audit, payload)
+                        break
+                    except (ValueError, FrameworkError) as error:
+                        if audit_attempt == 0 and startup_contract_version == STARTUP_CONTRACT:
+                            audit_user = canonical({
+                                **audit_payload,
+                                "audit_repair": {
+                                    "previous_output": audit_raw,
+                                    "validation_error": {"code": getattr(error, "code", type(error).__name__), "message": str(error)},
+                                    "instruction": ("Return one complete corrected JSON audit object for the same startup contract. "
+                                                    "Fix only the validation error (never include duty_ref in its own source_refs; "
+                                                    "cite upstream keys from plan.requirement_basis_inputs or distinct upstream plan.requirement_basis keys)."),
+                                },
+                            })
+                            continue
+                        from ..execution.output_catalog import semantic_failure
+                        blocked = semantic_failure(db, auditor, error, "startup-audit/v1")
+                        if blocked is not error:
+                            finish_job(db, audit_job, status="blocked", error=blocked)
+                        raise blocked from error
                 attempts.append({"attempt": attempt_index + 1, "planner_job_id": planner_job,
                                  "planner_kind": planner_kind, "audit_job_id": audit_job,
                                  "verdict": audit.verdict, "issues": list(audit.issues),

@@ -20,7 +20,10 @@ Planner inclusion/exclusion criteria, optional extensions, and the expanded prop
 are not independent authority for requiring extra outcomes, populations, conditions or tasks.
 Decompose each required duty into its separable dimensions. For every dimension report a
 scope_checks entry: duty_ref (scope, rq:ID or validation:ID), dimension, necessity
-(user_required|minimum_claim|optional), source_refs, reason. Cover scope and every required
+(user_required|minimum_claim|optional), source_refs, reason. For source_refs, cite upstream
+provenance keys from plan.requirement_basis_inputs (user_topic, user_constraints:N, or a seed
+reference_id) or distinct upstream plan.requirement_basis keys tracing to them; never include
+duty_ref itself in source_refs. Cover scope and every required
 question and validation duty. For minimum_claim explain why removing this dimension prevents
 a faithful test of the smallest selected claim. Broad words such as reliability or robustness
 alone do not require every compatible measurement or distribution shift. Trace necessity to
@@ -55,8 +58,10 @@ can motivate a focus without making its other outcomes or factors indispensable.
 claims when the user's request can be answered without the additional commitments. Keep every
 explicit user objective in scope and verify each required secondary question directly against the
 user's words. A quotation that merely mentions the topic is insufficient.
-Do not cite a duty as its own justification; every required duty check must trace back to original
-user or seed provenance.
+Never cite duty_ref in its own source_refs (for example, a scope check cites user_topic,
+user_constraints:N, or a seed reference_id rather than "scope"; an rq:rq-1 check cites scope
+or original inputs rather than "rq:rq-1"); every required duty check must trace back to
+plan.requirement_basis_inputs.
 Planner validation_requirements are archived suggestions. Do not use them to justify the scope
 or require their completion. Judge actual design sufficiency after the concrete claim is available.
 '''
@@ -114,10 +119,19 @@ def design_basis(plan):
             del visible[key]
 
 class ScopeCheck(Contract):
-    duty_ref: str = Field(min_length=1)
+    duty_ref: str = Field(
+        min_length=1,
+        description="Duty key from plan.requirement_basis being audited (scope, scope:LABEL, rq:ID, or validation:ID).",
+    )
     dimension: str = Field(min_length=3)
     necessity: Literal['user_required', 'minimum_claim', 'optional']
-    source_refs: tuple[str, ...] = Field(min_length=1)
+    source_refs: tuple[str, ...] = Field(
+        min_length=1,
+        description=(
+            "Upstream provenance keys from plan.requirement_basis_inputs (e.g. user_topic, user_constraints:0, "
+            "or a seed reference_id) or distinct upstream plan.requirement_basis keys tracing to them; never cite duty_ref itself."
+        ),
+    )
     reason: str = Field(min_length=10)
 
 

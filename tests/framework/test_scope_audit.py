@@ -1,5 +1,7 @@
 import json
+import sqlite3
 from copy import deepcopy
+from pathlib import Path
 import pytest
 from edara.framework.policy.bootstrap import StartupScopeAudit
 from edara.framework.topic.scope_audit import CLAIM_BOUND_PROTOCOL, validate
@@ -149,3 +151,34 @@ def test_claim_bound_audit_cannot_approve_self_citing_primary_duty(source_refs):
     a['scope_checks'][-1]['source_refs'] = source_refs
     with pytest.raises(FrameworkError, match='without citing themselves'):
         validate(StartupScopeAudit.model_validate(a), p)
+
+
+def test_claim_bound_audit_repairs_self_citing_source_refs_and_avoids_planner_format(tmp_path):
+    bad = audit(0)
+    bad['scope_checks'][0]['source_refs'] = ['scope', 'rq:rq-1']
+    good = audit(0)
+    result, planner, auditor = _boot(
+        tmp_path, plans=[plan()], audits=[bad, good],
+        user_request='Propose a testable main hypothesis.',
+        scope_audit_protocol=CLAIM_BOUND_PROTOCOL,
+    )
+    assert result['status'] == 'bootstrapped'
+    assert len(planner.calls) == 1 and len(auditor.calls) == 2
+    assert 'audit_repair' in auditor.calls[1][1]
+    assert 'without citing themselves' in auditor.calls[1][1]['audit_repair']['validation_error']['message']
+    schema = contract_for_call('startup_audit', json.dumps({'scope_audit_protocol': CLAIM_BOUND_PROTOCOL})).output_schema
+    assert 'never cite duty_ref itself' in schema['$defs']['ScopeCheck']['properties']['source_refs']['description']
+    with sqlite3.connect(Path(result['workspace']) / 'research.db') as conn:
+        row = conn.execute("SELECT payload FROM jobs WHERE job_id=?", (result['audit_job_id'],)).fetchone()
+    assert 'Return requirement_basis' not in json.loads(row[0])['system']
+
+
+def test_claim_bound_audit_stops_after_failed_repair(tmp_path):
+    bad = audit(0)
+    bad['scope_checks'][0]['source_refs'] = ['scope']
+    with pytest.raises(FrameworkError, match='without citing themselves'):
+        _boot(
+            tmp_path, plans=[plan()], audits=[bad, bad],
+            user_request='Propose a testable main hypothesis.',
+            scope_audit_protocol=CLAIM_BOUND_PROTOCOL,
+        )

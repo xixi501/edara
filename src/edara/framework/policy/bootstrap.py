@@ -645,60 +645,63 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                 }
                 return json.dumps(base, ensure_ascii=False, sort_keys=True)
 
+            last_audit = None
             for attempt_index in range(2):
                 planner_user = prompts["planner_user"] if attempt_index == 0 else revision_user
-                raw, planner_job = _call(db, execution, planner, prompts["planner_system"], planner_user,
-                                         planner_kind, mode, fault)
-                try:
-                    brief = planner_api.parse(raw).model_copy(update={"topic": topic})
-                    constraint_policy = execution["config"].get("constraint_policy_version")
-                    if constraint_policy not in {None, CONSTRAINT_POLICY}:
-                        raise FrameworkError("invalid_constraint_policy", "Frozen startup uses an unsupported constraint policy")
-                    legacy_constraints = constraint_policy is None
-                    from ..research.design_oversight import is_oversight
-                    explicit_stage_oversight = is_oversight((idea_portfolio or {}).get('oversight_protocol'))
-                    if startup_contract_version == STARTUP_CONTRACT:
-                        if legacy_constraints:
-                            raise FrameworkError("startup_input_invalid", "startup-contract/v2 requires the constraint policy")
-                        payload = _brief_payload_v2(brief, user_constraints, out_of_scope,
-                            user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
-                            planner_source_ref="job:" + planner_job,
-                            require_explicit_stage_scope=claim_bound or explicit_stage_oversight)
-                    else:
-                        payload = _brief_payload(brief, user_constraints, out_of_scope, scope_rq_ids,
-                            legacy_constraints=legacy_constraints, user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
-                            planner_source_ref="job:" + planner_job,
-                            require_explicit_stage_scope=explicit_stage_oversight)
-                    if basis_required and startup_contract_version == STARTUP_CONTRACT:
-                        from ..topic.requirement_basis import validate as validate_basis
-                        from ..topic.requirement_basis import input_directory
-                        inputs = input_directory(topic, user_constraints, planning_context)
-                        keys = {'scope', *('rq:' + q['rq_id'] for q in payload['questions']),
-                                *('validation:' + v['validation_id'] for v in payload['validation_requirements'])}
-                        required = {'scope', *('rq:' + q for ids in payload['required_rq_ids_by_stage'].values() for q in ids),
-                                    *('validation:' + v for ids in payload['required_validation_ids_by_stage'].values() for v in ids)}
-                        payload['requirement_basis'] = validate_basis(brief.requirement_basis, keys,
-                            {'scope', 'rq:rq-1'} if claim_bound else required, inputs)
-                        payload['requirement_basis_inputs'] = inputs
-                        payload['requirement_basis_protocol'] = 'requirement-basis/v1'
-                        if claim_bound:
-                            from ..topic.scope_audit import defer_candidate_duties, validate_claim_bound_contract
-                            defer_candidate_duties(payload)
-                            validate_claim_bound_contract(payload)
-                except (ValueError, FrameworkError) as error:
-                    attempts.append({"attempt": attempt_index + 1, "planner_job_id": planner_job,
-                                     "planner_kind": planner_kind, "audit_job_id": None, "verdict": None,
-                                     "issues": [], "required_changes": [],
-                                     "error": {"code": getattr(error, "code", type(error).__name__),
-                                               "message": str(error)}})
-                    if attempt_index == 0 and startup_contract_version == STARTUP_CONTRACT:
-                        revision_user = _revision_user(raw, None, error)
-                        continue
-                    from ..execution.output_catalog import semantic_failure
-                    blocked = semantic_failure(db, planner, error, "topic-brief/v2" if startup_contract_version == STARTUP_CONTRACT else "topic-brief/v1")
-                    if blocked is not error:
-                        finish_job(db, planner_job, status="blocked", error=blocked)
-                    raise blocked from error
+                for plan_repair in range(2):
+                    raw, planner_job = _call(db, execution, planner, prompts["planner_system"], planner_user,
+                                             planner_kind, mode, fault)
+                    try:
+                        brief = planner_api.parse(raw).model_copy(update={"topic": topic})
+                        constraint_policy = execution["config"].get("constraint_policy_version")
+                        if constraint_policy not in {None, CONSTRAINT_POLICY}:
+                            raise FrameworkError("invalid_constraint_policy", "Frozen startup uses an unsupported constraint policy")
+                        legacy_constraints = constraint_policy is None
+                        from ..research.design_oversight import is_oversight
+                        explicit_stage_oversight = is_oversight((idea_portfolio or {}).get('oversight_protocol'))
+                        if startup_contract_version == STARTUP_CONTRACT:
+                            if legacy_constraints:
+                                raise FrameworkError("startup_input_invalid", "startup-contract/v2 requires the constraint policy")
+                            payload = _brief_payload_v2(brief, user_constraints, out_of_scope,
+                                user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
+                                planner_source_ref="job:" + planner_job,
+                                require_explicit_stage_scope=claim_bound or explicit_stage_oversight)
+                        else:
+                            payload = _brief_payload(brief, user_constraints, out_of_scope, scope_rq_ids,
+                                legacy_constraints=legacy_constraints, user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
+                                planner_source_ref="job:" + planner_job,
+                                require_explicit_stage_scope=explicit_stage_oversight)
+                        if basis_required and startup_contract_version == STARTUP_CONTRACT:
+                            from ..topic.requirement_basis import validate as validate_basis
+                            from ..topic.requirement_basis import input_directory
+                            inputs = input_directory(topic, user_constraints, planning_context)
+                            keys = {'scope', *('rq:' + q['rq_id'] for q in payload['questions']),
+                                    *('validation:' + v['validation_id'] for v in payload['validation_requirements'])}
+                            required = {'scope', *('rq:' + q for ids in payload['required_rq_ids_by_stage'].values() for q in ids),
+                                        *('validation:' + v for ids in payload['required_validation_ids_by_stage'].values() for v in ids)}
+                            payload['requirement_basis'] = validate_basis(brief.requirement_basis, keys,
+                                {'scope', 'rq:rq-1'} if claim_bound else required, inputs)
+                            payload['requirement_basis_inputs'] = inputs
+                            payload['requirement_basis_protocol'] = 'requirement-basis/v1'
+                            if claim_bound:
+                                from ..topic.scope_audit import defer_candidate_duties, validate_claim_bound_contract
+                                defer_candidate_duties(payload)
+                                validate_claim_bound_contract(payload)
+                        break
+                    except (ValueError, FrameworkError) as error:
+                        attempts.append({"attempt": attempt_index + 1, "planner_job_id": planner_job,
+                                         "planner_kind": planner_kind, "audit_job_id": None, "verdict": None,
+                                         "issues": [], "required_changes": [],
+                                         "error": {"code": getattr(error, "code", type(error).__name__),
+                                                   "message": str(error)}})
+                        if plan_repair == 0 and startup_contract_version == STARTUP_CONTRACT:
+                            planner_user = _revision_user(raw, last_audit, error)
+                            continue
+                        from ..execution.output_catalog import semantic_failure
+                        blocked = semantic_failure(db, planner, error, "topic-brief/v2" if startup_contract_version == STARTUP_CONTRACT else "topic-brief/v1")
+                        if blocked is not error:
+                            finish_job(db, planner_job, status="blocked", error=blocked)
+                        raise blocked from error
                 TopicPlanner.save(db, brief, identity="tbrief-" + digest(planner_job)[:32])
                 audit_payload = {"user_topic": topic, "user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
                                  "plan": payload, "brief": brief.model_dump(mode="json"),
@@ -738,6 +741,7 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                 if audit.verdict == "approve":
                     break
                 if audit.verdict == "revise" and attempt_index == 0 and startup_contract_version == STARTUP_CONTRACT:
+                    last_audit = audit
                     revision_user = _revision_user(brief, audit, None)
                     continue
                 break

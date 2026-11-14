@@ -182,3 +182,28 @@ def test_claim_bound_audit_stops_after_failed_repair(tmp_path):
             user_request='Propose a testable main hypothesis.',
             scope_audit_protocol=CLAIM_BOUND_PROTOCOL,
         )
+
+
+def test_claim_bound_planner_repairs_unexpected_optional_basis_key_after_audit_revise(tmp_path):
+    bad_plan = plan(1)
+    bad_plan['requirement_basis']['optional:extra'] = {
+        'origin': 'optional_extension',
+        'source_ref': 'rq:rq-1',
+        'reason': 'Descriptive enrichment only.',
+    }
+    revise = audit(2, optional=True)
+    good_plan = plan(1)
+    result, planner, auditor = _boot(
+        tmp_path,
+        plans=[plan(2), bad_plan, good_plan],
+        audits=[revise, audit(1)],
+        user_request='Propose a testable main hypothesis.',
+        scope_audit_protocol=CLAIM_BOUND_PROTOCOL,
+    )
+    assert result['status'] == 'bootstrapped'
+    assert len(planner.calls) == 3 and len(auditor.calls) == 2
+    from edara.framework.topic.requirement_basis import AUDIT_GUIDANCE, GUIDANCE
+    assert 'optional:*' in GUIDANCE and 'optional:*' in AUDIT_GUIDANCE
+    rev = planner.calls[2][1]['revision']
+    assert rev['startup_audit']['verdict'] == 'revise'
+    assert "unexpected=['optional:extra']" in rev['validation_error']['message']

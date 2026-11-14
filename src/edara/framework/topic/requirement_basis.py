@@ -21,11 +21,13 @@ GUIDANCE = '''
 Return requirement_basis keyed by scope, rq:rq-1 ... and validation:val-1 ...,
 covering the entire problem scope, every proposed question and every validation duty.
 Additional scope clauses may use scope:LABEL; they retain provenance and do not create extra questions or validation duties.
+Do not add keys for optional_extensions (such as optional:*); optional extensions live only in optional_extensions.
 Choose source_ref only from context.requirement_basis_sources keys or declared basis keys.
 ''' + _SHARED_BASIS_RULES
 AUDIT_GUIDANCE = '''
 Inspect plan.requirement_basis (keyed by scope, scope:LABEL, rq:ID, validation:ID) against
 plan.requirement_basis_inputs (such as user_topic, user_constraints:N, and seed reference_id keys).
+Only scope, scope:LABEL, rq:ID, and validation:ID keys exist in requirement_basis; when asking to move an item to optional_extensions, instruct removing the duty rather than adding an optional:* basis key.
 ''' + _SHARED_BASIS_RULES + 'Reject unsupported scope expansion even when every basis field is populated. Explain each disputed duty against the original request.\n'
 
 

@@ -17,11 +17,11 @@ from tests.framework.test_startup_contract_v2 import PLAN
 from tests.framework.test_plan_repair_routing import packet, finding, blocker
 
 
-def enable(db, contract):
+def enable(db, contract, protocol='research-design/v1'):
     science = PolicyScienceService(db.conn)
     science.initialize()
     return science.ensure_mandate(contract['version_id'], idea_portfolio={
-        'protocol': comparison.PROTOCOL, 'oversight_protocol': 'research-design/v1'})
+        'protocol': comparison.PROTOCOL, 'oversight_protocol': protocol})
 
 
 def test_scoped_questions_do_not_promote_every_background_task():
@@ -153,11 +153,12 @@ def test_unknown_novelty_does_not_force_another_author_round():
     assert next_program_obligation(view) is None
 
 
-def test_supported_receipt_cannot_follow_a_revised_contribution(research):
+@pytest.mark.parametrize('protocol', ['research-design/v1', 'research-design/v2'])
+def test_supported_receipt_cannot_follow_a_revised_contribution(research, protocol):
     from tests.framework.test_research_versions import idea_request
     db, service, contract = research
     values = candidates(research)
-    enable(db, contract)
+    enable(db, contract, protocol)
     approve(db, service, values[0], key='before-revision')
     cards = comparison.build_packet(service, comparison._candidate_versions(service, service.snapshot()['artifacts']))
     raw = _supported(cards)
@@ -172,6 +173,34 @@ def test_supported_receipt_cannot_follow_a_revised_contribution(research):
     with pytest.raises(FrameworkError) as rejected:
         require_contrast(service, revised['version_id'])
     assert rejected.value.code == 'novelty_contrast_required'
+
+
+def test_exploratory_progress_distinguishes_a_cited_duplicate_from_unknown(research):
+    db, service, contract = research
+    ideas = candidates(research)
+    mandate = enable(db, contract, 'research-design/v2')
+    for i, idea in enumerate(ideas):
+        approve(db, service, idea, key=f'qualified-{i}')
+    cards = comparison.build_packet(service, comparison._candidate_versions(service, service.snapshot()['artifacts']))
+    raw = comparison.fixture_unknown_output(cards)
+    a, b = raw['priority']
+    a.update(novelty_status='duplicate', evidence_refs=[cards['candidates'][0]['evidence'][0]['evidence_id']],
+             contribution_refs=['candidate:A/payload/mechanism'])
+    b.update(contribution_refs=['candidate:B/payload/mechanism'],
+             contrast_basis={'covered_by_prior_work': 'Earlier work studies the reference setting.',
+                             'new_prediction_or_test': 'Test whether the effect reverses across the boundary.',
+                             'research_value': 'Discriminate the two explanations.',
+                             'boundary': 'The relevant result has not been established.'})
+    _save(db, service, cards, raw)
+    state = comparison.project_status(db.conn, service, mandate, service.snapshot()['artifacts'])
+    duplicate, exploratory = state['candidate_version_ids']
+    assert state['duplicate_version_ids'] == [duplicate]
+    assert state['eligible_version_ids'] == [exploratory]
+    assert state['candidates'][1]['novelty_status'] == 'unconfirmed'
+    assert not state['may_create_third_candidate']
+    with pytest.raises(FrameworkError):
+        require_contrast(service, duplicate)
+    require_contrast(service, exploratory)
 
 
 def test_large_correction_payload_is_rejected_before_transport_with_counted_policy():

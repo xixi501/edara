@@ -388,12 +388,15 @@ def completeness(conn, version_id):
     if any(not plan.get(k) for k in required) or not chain['proposal']['payload'].get('method'):
         return {'complete':False, 'reason':'missing_plan_section'}
     qualifications = {k:service.eligibility(v['version_id']) for k,v in chain.items()}
-    from ..research.design_oversight import EXPLORATORY, protocol
+    from ..research.design_oversight import EXPLORATORY, novelty_review, protocol
     exploratory = protocol(conn) == EXPLORATORY
     plan_qualification = qualifications['experiment_plan']
     if (exploratory or final_review_required(conn)) and not plan_qualification.get('review_completed'):
         return {'complete':False, 'reason':'final_plan_review_required'}
     novelty = plan_qualification.get('novelty_status', 'unconfirmed')
+    if exploratory and 'novelty_status' not in plan_qualification:
+        from ..research.reviews import evaluate_bundle
+        novelty = novelty_review(evaluate_bundle(conn, plan_qualification.get('review_bundle_id')))
     if exploratory and (novelty == 'duplicate' or qualifications['method'].get('novelty_status') == 'duplicate'):
         return {'complete':False, 'reason':'duplicate_contribution'}
     if exploratory:

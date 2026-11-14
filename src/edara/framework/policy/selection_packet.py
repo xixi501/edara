@@ -313,7 +313,7 @@ def verify_selected_packet(saved, selected, observation, repair_error=None):
     Offers and verify_saved_selection; unrelated old menu entries are not replayed.
     The caller must additionally verify the original R2 request/raw/profile receipt.
     """
-    from .offers import PolicyOffer, reference_catalog
+    from .offers import PolicyOffer, offer_catalog, reference_catalog
     offer = PolicyOffer.model_validate(selected)
     if not offer.enabled or offer.blocking_reasons:
         raise FrameworkError('operation_identity_conflict','The original selected Offer must have been enabled')
@@ -334,7 +334,21 @@ def verify_selected_packet(saved, selected, observation, repair_error=None):
     if any(getattr(offer,key) != item for key,item in expected.items()):
         raise FrameworkError('operation_identity_conflict','Selected bindings do not belong to the original observation')
     catalog = reference_catalog(observation)
-    if offer.catalog != catalog:
+    scope_args = dict(
+        action=offer.action,
+        operation=offer.operation,
+        kind=offer.artifact_kind,
+        target=offer.target_version,
+        parents=offer.parent_versions,
+        params=offer.parameters,
+    )
+    valid_catalogs = [offer_catalog(catalog, observation, **scope_args)]
+    if not offer.target_version:
+        valid_catalogs.append(offer_catalog(catalog, observation, bind_downstream_family=False, **scope_args))
+    valid_catalogs.append(offer_catalog(catalog, observation, scoped_problems=False, bind_downstream_family=False, **scope_args))
+    if offer.operation != 'atom_evidence_batch':
+        valid_catalogs.append(catalog)
+    if offer.catalog not in valid_catalogs:
         raise FrameworkError('operation_identity_conflict','Selected reference identities differ from the original observation directory')
     packet = json.loads(saved['user'])
     if (not contains_offer(packet,json.loads(json.dumps(offer.public())))

@@ -176,6 +176,72 @@ def _target_catalog(view, result, add):
                          created_at=steps[identity].get('created_at'))
 
 
+def _offer_family_id(families, target, parents, params):
+    """Resolve the unique family identity attached to an Offer or target."""
+    return (families.get(target)
+            or next((families[p] for p in parents if p in families), None)
+            or (params or {}).get('scope', {}).get('family_id'))
+
+
+def offer_catalog(
+    catalog,
+    view,
+    *,
+    action,
+    operation='',
+    kind=None,
+    target=None,
+    parents=(),
+    params=None,
+    families=None,
+    catalog_override=None,
+    permitted_evidence=None,
+    scoped_evidence=True,
+    scoped_problems=True,
+    bind_downstream_family=True,
+):
+    """Build the deterministic reference catalog subset exposed to one Offer."""
+    action_catalog = catalog_override or None
+    if action_catalog is None and action == 'seek_evidence' and operation == 'atom_evidence_batch':
+        target_ids = {item['atom_id'] for item in (params or {}).get('targets', [])
+                      if isinstance(item, dict) and item.get('atom_id')}
+        action_catalog = {alias: item for alias, item in catalog.items()
+                          if item.get('kind') == 'evidence' and item.get('id') in target_ids} or None
+    action_catalog = catalog if action_catalog is None else action_catalog
+    if scoped_evidence and action == 'author_artifact':
+        permitted = permitted_evidence
+        if permitted is None:
+            from .plan_completion import closing_binding
+            if not closing_binding(view, action, kind, operation, target, parents):
+                from .search_obligations import author_offer_basis, source_revision
+                recovery = source_revision(view, target)
+                basis = author_offer_basis(view, target=target, parents=parents)
+                if recovery:
+                    permitted = set(recovery['searched_evidence_ids'])
+                elif basis is not None:
+                    permitted = set(basis['ready_evidence_ids'])
+        if permitted is not None:
+            # A source-bounded revision may cite only already searched
+            # evidence, never the atom whose search cannot continue.
+            action_catalog = {alias: item for alias, item in catalog.items()
+                              if item['kind'] != 'evidence' or item['id'] in permitted}
+    if scoped_problems:
+        from .problem_scope import problem_scope
+        if families is None:
+            families = {identity: f['family_id'] for f in view.get('families', []) for identity in f.get('version_ids', [])}
+        creates_candidate = (action == 'author_artifact' and kind == 'idea'
+                             and (not target or bool((params or {}).get('fork'))))
+        family_id = _offer_family_id(families, target, parents, params)
+        # New downstream artifacts have parents but no target version yet.
+        # Bind their catalog to the same family as the compiled decision,
+        # even when there is no research-tree cursor to supply an active version.
+        problem_view = {**view, 'family_id': family_id} if bind_downstream_family and family_id and not target else view
+        allowed_problems = problem_scope(action, target, problem_view, creates_candidate=creates_candidate)
+        action_catalog = {alias: item for alias, item in action_catalog.items()
+                          if item['kind'] != 'problem' or item['id'] in allowed_problems}
+    return action_catalog
+
+
 def binding_errors(action, kind, operation, target, parents, view):
     from .action_contract import binding_errors as shared_binding_errors
     return shared_binding_errors(action, kind, operation, target, parents, view)
@@ -276,7 +342,7 @@ def offers_from_view(view):
             disposition_contract = None
         if disposition_contract and (op in {'design_ready', 'proposal_reviewed', 'inconclusive'} or plan_tree and op == 'plan_reviewed'):
             params = {**(params or {}), 'search_disposition_inputs': view['run_requirements'].get('disposition_inputs', [])}
-        action_catalog = catalog_override or catalog
+        permitted = None
         if action == 'author_artifact' and not closing_task:
             from .author_review import MATERIAL_WAIT_PROTOCOL
             waits = view.get('author_material_waits') or {}
@@ -295,24 +361,13 @@ def offers_from_view(view):
                 params = {**(params or {}), 'author_basis': basis}
                 if permitted is None:
                     permitted = set(basis['ready_evidence_ids'])
-            if permitted is not None:
-                # A source-bounded revision may cite only already searched
-                # evidence, never the atom whose search cannot continue.
-                action_catalog = {alias: item for alias, item in catalog.items()
-                                  if item['kind'] != 'evidence' or item['id'] in permitted}
-        from .problem_scope import problem_scope
-        creates_candidate = (action == 'author_artifact' and kind == 'idea'
-                             and (not target or bool((params or {}).get('fork'))))
-        family_id = (families.get(target)
-                     or next((families[p] for p in parents if p in families), None)
-                     or (params or {}).get('scope', {}).get('family_id'))
-        # New downstream artifacts have parents but no target version yet.
-        # Bind their catalog to the same family as the compiled decision,
-        # even when there is no research-tree cursor to supply an active version.
-        problem_view = {**view, 'family_id': family_id} if family_id and not target else view
-        allowed_problems = problem_scope(action, target, problem_view, creates_candidate=creates_candidate)
-        action_catalog = {alias: item for alias, item in action_catalog.items()
-                          if item['kind'] != 'problem' or item['id'] in allowed_problems}
+        family_id = _offer_family_id(families, target, parents, params)
+        action_catalog = offer_catalog(
+            catalog, view, action=action, operation=op, kind=kind,
+            target=target, parents=parents, params=params, families=families,
+            catalog_override=catalog_override, permitted_evidence=permitted,
+            scoped_evidence=permitted is not None,
+        )
         schema = task_schema(action, op, kind, target, action_catalog, input_contract=input_contract, disposition_contract=disposition_contract)
         repairs = (params or {}).get('source_recovery', {}).get('dependency_repairs', [])
         if action == 'author_artifact' and kind == 'idea' and any(p['owner_kind'] == 'gap' for p in repairs):

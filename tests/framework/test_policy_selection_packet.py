@@ -366,3 +366,116 @@ def test_current_shared_packet_audit_keeps_raw_and_local_processing_receipts(res
     saved = db.fetchone("SELECT processor_version FROM execution_processing WHERE processing_id=?", (receipt["processing_id"],))
     assert saved["processor_version"].startswith("structured-output-processing/v1:")
     assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 2
+
+
+def _rehashed_offer(offer, catalog):
+    from edara.framework.execution.store import digest
+    candidate = offer.model_copy(update={"catalog": catalog})
+    payload = candidate.model_dump(mode="json")
+    identity = {key: item for key, item in payload.items()
+                if key not in {"offer_id", "summary", "task_schema", "protocol", "scientific_route"}}
+    if candidate.scientific_route:
+        identity["scientific_route"] = candidate.scientific_route
+    return candidate.model_copy(update={"offer_id": "offer-" + digest(identity)[:32]})
+
+
+def test_scoped_offer_catalog_verifies_packet_and_rejects_catalog_tampering(research):
+    from edara.framework.policy.offers import offer_catalog, reference_catalog
+    from edara.framework.policy.research_observation import snapshot
+    from edara.framework.policy.selection_packet import verify_selected_packet
+    from tests.framework.test_policy_research_loop import seed_design_problems
+    from tests.framework.test_research_versions import approve, idea_request, promotion
+
+    db, scientific, contract = research[:3]
+    first = scientific.create_version(idea_request(contract))
+    other = scientific.create_version(idea_request(contract, artifact="other-idea", key="other-idea",
+        payload={**first["payload"], "mechanism": "Vary allocation timing to distinguish a separate bounded mechanism."}))
+    approve(db, scientific, first)
+    scientific.promote(promotion(scientific, first))
+    science = seed_design_problems(db, scientific, contract, first)
+    seed_design_problems(db, scientific, contract, other)
+    view = snapshot(db.conn, budget_microusd=100_000)
+
+    offers = offers_from_view(view)
+    method_offer = next(item for item in offers if item.action == "author_artifact"
+                        and item.artifact_kind == "method" and item.parent_versions == (first["version_id"],)
+                        and item.enabled)
+    full_catalog = reference_catalog(view)
+    assert method_offer.catalog != full_catalog
+
+    saved = {"user": json.dumps(_plain(selection_packet(offers, view)))}
+    assert verify_selected_packet(saved, method_offer.model_dump(mode="json"), view) == method_offer
+
+    # Historical unfiltered receipts and pre-downstream-family receipts still verify cleanly.
+    for old_catalog in (
+        full_catalog,
+        offer_catalog(full_catalog, view, action=method_offer.action, operation=method_offer.operation,
+                      kind=method_offer.artifact_kind, target=method_offer.target_version,
+                      parents=method_offer.parent_versions, params=method_offer.parameters,
+                      bind_downstream_family=False),
+    ):
+        historical = _rehashed_offer(method_offer, old_catalog)
+        historical_saved = {"user": json.dumps(_plain(selection_packet([historical], view)))}
+        assert verify_selected_packet(historical_saved, historical.model_dump(mode="json"), view) == historical
+
+    # Stale catalog mismatch without rehashing offer_id is rejected.
+    with pytest.raises(FrameworkError) as mismatch:
+        verify_selected_packet(saved, {**method_offer.model_dump(mode="json"), "catalog": full_catalog}, view)
+    assert mismatch.value.code == "operation_identity_conflict"
+
+    # Fabricated, mutated, or arbitrarily pruned catalogs are rejected even when self-consistently rehashed.
+    own_family = science.family_for(first["version_id"])
+    own_alias = next(k for k, v in method_offer.catalog.items()
+                     if v["kind"] == "problem" and any(p["problem_id"] == v["id"] and p["family_id"] == own_family
+                                                       for p in view["problems"]))
+    first_alias, first_entry = next(iter(method_offer.catalog.items()))
+    tampered_catalogs = [
+        {**method_offer.catalog, "p99": {"kind": "problem", "id": "fabricated-problem", "label": "Fabricated"}},
+        {**method_offer.catalog, first_alias: {**first_entry, "id": first_entry["id"] + "-tampered"}},
+        {k: v for k, v in method_offer.catalog.items() if k != own_alias},
+    ]
+    for bad_catalog in tampered_catalogs:
+        forged = _rehashed_offer(method_offer, bad_catalog)
+        forged_saved = {"user": json.dumps(_plain(selection_packet([forged], view)))}
+        with pytest.raises(FrameworkError) as failure:
+            verify_selected_packet(forged_saved, forged.model_dump(mode="json"), view)
+        assert failure.value.code == "operation_identity_conflict"
+
+
+from tests.framework.test_research_rounds import research as round_research
+
+
+def test_atom_evidence_batch_scoped_catalog_verifies_and_rejects_unfiltered_catalog(round_research):
+    from edara.framework.policy import research_scope
+    from edara.framework.policy.atom_evidence import atom_binding, limits
+    from edara.framework.policy.offers import reference_catalog
+    from edara.framework.policy.selection_packet import verify_selected_packet
+    from tests.framework.test_policy_offers import view as make_offer_view
+
+    db = round_research[0]
+    observation = make_offer_view(round_research)
+    observation.update(
+        task_constraint_protocol="mainline-task/v3",
+        research_scope=research_scope.focused(),
+        atom_evidence_targets=[atom_binding(db.conn, key) for key in ("e1", "e2")],
+        atom_evidence_limits=limits(),
+        atom_evidence_needs=[],
+        core_evidence_budget={
+            "stage": {"queries": 0},
+            "usage": {key: {"queries": 0, "rounds": 0, "evaluations": 0, "latest_verdict": None}
+                      for key in ("e1", "e2")},
+        },
+    )
+    offers = offers_from_view(observation)
+    batch = next(item for item in offers if item.operation == "atom_evidence_batch" and item.enabled)
+    full_catalog = reference_catalog(observation)
+    assert batch.catalog != full_catalog and set(batch.catalog)
+
+    saved = {"user": json.dumps(_plain(selection_packet(offers, observation)))}
+    assert verify_selected_packet(saved, batch.model_dump(mode="json"), observation) == batch
+
+    forged = _rehashed_offer(batch, full_catalog)
+    forged_saved = {"user": json.dumps(_plain(selection_packet([forged], observation)))}
+    with pytest.raises(FrameworkError) as failure:
+        verify_selected_packet(forged_saved, forged.model_dump(mode="json"), observation)
+    assert failure.value.code == "operation_identity_conflict"

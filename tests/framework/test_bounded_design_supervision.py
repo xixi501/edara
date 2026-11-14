@@ -214,3 +214,31 @@ def test_handoff_union_preserves_nested_draft_definitions(kind):
         'required':['needs_policy'],'additionalProperties':False}
     contract=OutputContract(role='policy_author_'+kind,schema=_union([schema,handoff]),semantic_validator='test-author-contract/v1')
     assert len(contract.output_schema.get('$defs', {})) == len(schema.get('$defs', {}))
+
+
+@pytest.mark.parametrize('kind,field', [('idea', 'mechanism'), ('method', 'steps'),
+    ('proposal', 'validation'), ('experiment_plan', 'analysis')])
+def test_current_blocker_binds_already_named_fields_without_a_second_vote(kind, field):
+    from copy import deepcopy
+    from edara.framework.domain.contracts import FrameworkError
+    from edara.framework.research.repair_routing import DESIGN_V3, normalize_review_output
+    packet = {'review_routing_protocol': DESIGN_V3, 'review_policy_version': 'research-stage/light-plan-v1',
+              'required_criteria': ['constraints', 'review_output:advisory'],
+              'target': {'kind': kind, 'version_id': 'current', 'payload': {field: 'Current definition'}},
+              'upstream': [], 'topic': {'user_constraints': ['A fixed user requirement']}}
+    opinion = {'verdict': 'partial', 'reason': 'Specific problem', 'required_changes': ['Repair the definition']}
+    route = {'criterion': 'constraints', 'action': 'plan_local', 'responsible_version': 'current',
+             'affected_fields': [field], 'conflict_refs': ['packet:/topic/user_constraints/0'],
+             'reason': 'Specific problem', 'epistemic_status': 'design_requirement',
+             'verification_stage': 'design'}
+    raw = {'items': {'constraints': opinion, 'review_output:advisory': opinion},
+           'repair_routing': {'protocol': DESIGN_V3, 'blockers': [route]}}
+    normalized = normalize_review_output(deepcopy(raw), packet)
+    assert normalized['items'] == raw['items']
+    assert normalized['repair_routing']['blockers'][0]['conflict_refs'] == [
+        'packet:/topic/user_constraints/0', f'packet:/target/payload/{field}']
+    assert raw['repair_routing']['blockers'][0]['conflict_refs'] == ['packet:/topic/user_constraints/0']
+    route['responsible_version'] = 'unknown'
+    with pytest.raises(FrameworkError) as exc:
+        normalize_review_output(deepcopy(raw), packet)
+    assert exc.value.diagnostics['uncovered_criteria'] == ['constraints']

@@ -278,7 +278,7 @@ def projection_candidate(raw, contract, request, *, field_aliases=True, routing_
         from ..research.reviews import _valid_ref
         if not isinstance(packet, dict):
             return None
-        if packet.get('review_routing_protocol') == 'design-repair-routing/v2':
+        if packet.get('review_routing_protocol') in {'design-repair-routing/v2', 'design-repair-routing/v3'}:
             from ..policy.reopening import editable_fields
             versions = [packet['target'], *packet.get('upstream', [])]
             for i, route in enumerate((candidate.get('repair_routing') or {}).get('blockers', [])):
@@ -300,7 +300,7 @@ def projection_candidate(raw, contract, request, *, field_aliases=True, routing_
         # The historical wire omitted this declared reference position. Only
         # the original exact packet directory can supply its representation.
         from ..research.references import reference_aliases, PLAN_ROUTING_REFERENCE_FIELDS
-        if (routing_aliases and packet.get('review_routing_protocol') in {'plan-repair-routing/v1', 'design-repair-routing/v1', 'design-repair-routing/v2'}
+        if (routing_aliases and packet.get('review_routing_protocol') in {'plan-repair-routing/v1', 'design-repair-routing/v1', 'design-repair-routing/v2', 'design-repair-routing/v3'}
                 and isinstance(candidate.get('repair_routing'), dict)
                 and candidate['repair_routing'].get('protocol') == packet.get('review_routing_protocol')
                 and packet.get('target', {}).get('kind') == 'experiment_plan'

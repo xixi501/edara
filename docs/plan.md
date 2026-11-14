@@ -1,5 +1,11 @@
 # E-DARA 分阶段计划：Policy 指挥官 + 证据链 + 方向树
 
+## 当前整改：恢复可审计的设计推进
+
+r23–r29 均未到达 Method。r29 原 Review 的两个阻塞路由分别声明了四个和五个受影响字段。两份纠错都提交了原 schema 允许的子集，但未达到消费者的全覆盖要求。原科学意见和费用保留。离线在 r29 原始内容上采用后继路由规则，原消费校验接受全部 19 项意见及两个路由，未重采样。
+
+设计路由 v3 与阶段资格共用阻塞分类。原评审已明确选定的责任版本及可编辑字段由冻结包解析为精确位置。科学支持仍由 Reviewer 选择。无法解析的路由使用原操作有界纠错，建议和未来义务可随原科学意见交付。
+
 ## Current: r22 failure repairs and checkpointed validation
 
 r22 remains paused and immutable: $4.387915 settled, zero held/unknown, two Ideas and no Plan. It exposed review-routing consumption, mandatory-action liveness, quota/job identity, scope-fidelity and control-cost gaps; the first prototype did not establish the intended real behavior.

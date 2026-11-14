@@ -42548,13 +42548,13 @@
     },
     {
       "feature_id": "P333-X165",
-      "title": "Stage-aware research design oversight and evidence-bound novelty advancement",
+      "title": "Stage-aware research design oversight and bounded novelty advancement",
       "status": "in_progress",
       "stages": [
         "cross-stage"
       ],
       "problem": "Generated scope expansion, unavailable author inputs and strategy-local progress windows prevented bounded design advancement; unknown novelty could enter Method.",
-      "expected_behavior": "Explicit research-design/v1 freezes stage-aware feedback, author handoffs, stable issue progress and an evidence-bound contrast before Method. Historical runs remain unchanged. r22 exposed unvalidated scope expansion and liveness/recovery gaps. Follow-up bounded-design/v1 is opt-in and remains in progress until checkpointed real validation.",
+      "expected_behavior": "Explicit research-design/v1 freezes stage-aware feedback, author handoffs, stable issue progress and an evidence-bound contrast before Method. Historical runs remain unchanged. r22 exposed unvalidated scope expansion and liveness/recovery gaps. Follow-up bounded-design/v1 is opt-in. The research-design/v2 successor stages contract recovery, obligation-aware progress and bounded exploratory advancement before checkpointed real validation.",
       "non_goals": [
         "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
       ],

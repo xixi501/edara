@@ -54,13 +54,16 @@ def specification(request, value):
             raise OutputIssue('No frozen responsible-version citation can complete this finding')
         result.append({'criterion': criterion, 'allowed_references': allowed,
                        'finding': deepcopy(item)})
-    from ..research.repair_routing import routing_reference_specs
+    from ..research.repair_routing import (DESIGN_V2, DESIGN_V3, _validate_blocker,
+                                          bind_route_fields, required_routes, routing_reference_specs)
     result.extend(routing_reference_specs(value, packet))
-    if packet.get('review_routing_protocol') == 'design-repair-routing/v2':
-        from ..research.repair_routing import _validate_blocker
+    protocol = packet.get('review_routing_protocol')
+    if protocol in {DESIGN_V2, DESIGN_V3}:
         criteria = set(packet['required_criteria'])
-        nonpass = {k for k, item in value['items'].items() if item['verdict'] != 'pass'}
+        nonpass = required_routes(value, packet)
         routes = (value.get('repair_routing') or {}).get('blockers', [])
+        if protocol == DESIGN_V3:
+            routes = [bind_route_fields(route, packet) for route in routes]
         covered = {route['criterion'] for route in routes if isinstance(route, dict)
             and _validate_blocker(route, packet, criteria, nonpass, value['items'].get(route.get('criterion')))}
         covered.update(routes[spec['route_index']]['criterion'] for spec in result if 'route_index' in spec)
@@ -211,7 +214,8 @@ def _apply(basis, material, additions):
         if 'route_index' in spec:
             result['repair_routing']['blockers'][spec['route_index']]['conflict_refs'].extend(addition['references'])
         elif 'route_criterion' in spec:
-            routing = result.setdefault('repair_routing', {'protocol': 'design-repair-routing/v2', 'blockers': []})
+            protocol = json.loads(basis[0]['request']['user'])['packet']['review_routing_protocol']
+            routing = result.setdefault('repair_routing', {'protocol': protocol, 'blockers': []})
             routing['blockers'] = [r for r in routing['blockers'] if r.get('criterion') != spec['route_criterion']]
             routing['blockers'].append(addition['route'])
         else:

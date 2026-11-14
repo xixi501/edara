@@ -169,8 +169,9 @@ def test_supported_receipt_cannot_follow_a_revised_contribution(research):
     revised = service.create_version(idea_request(contract, artifact=old['artifact_id'], head=old['version_id'], key='new-prediction',
         payload={**old['payload'],'prediction':'A different mechanism predicts a different outcome.'}))
     approve(db, service, service.get_version(revised['version_id']), key='after-revision')
-    with pytest.raises(FrameworkError, match='current evidence-bound contrast'):
+    with pytest.raises(FrameworkError) as rejected:
         require_contrast(service, revised['version_id'])
+    assert rejected.value.code == 'novelty_contrast_required'
 
 
 def test_large_correction_payload_is_rejected_before_transport_with_counted_policy():

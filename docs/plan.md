@@ -6,7 +6,9 @@ r23–r29 均未到达 Method。r29 原 Review 的两个阻塞路由分别声明
 
 设计路由 v3 与阶段资格共用阻塞分类。原评审已明确选定的责任版本及可编辑字段由冻结包解析为精确位置。科学支持仍由 Reviewer 选择。无法解析的路由使用原操作有界纠错，建议和未来义务可随原科学意见交付。
 
-## Current: r22 failure repairs and checkpointed validation
+分阶段整改采用 research-design/v2。比较明确差异假设后，独立 Idea Review 合格的未确认候选可推进。Method 和 Plan 分别审核精确设计的贡献差异。最终未确认的完整已评审 Plan 可以受限交付。bounded-design/v2 按同一义务的证据消费累计，仍以独立 Review 判断科研问题是否解决。离线覆盖先否定后修订的合格路径、未确认的受限交付和原生停止；真实效果等待新身份验证。
+
+## Historical: r22 failure repairs and checkpointed validation
 
 r22 remains paused and immutable: $4.387915 settled, zero held/unknown, two Ideas and no Plan. It exposed review-routing consumption, mandatory-action liveness, quota/job identity, scope-fidelity and control-cost gaps; the first prototype did not establish the intended real behavior.
 

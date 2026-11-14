@@ -1100,9 +1100,15 @@ class ResearchActions:
                 'and limitations explicit. Do not relabel unsupported observations as established facts, '
                 'hide an actual dependency, or claim that an exhausted search was completed. A revised '
                 'draft still requires its full dependency checks and independent scientific Review.')
-        from ..research.design_oversight import enabled, PROTOCOL
-        if enabled(self.db.conn):
-            packet['design_oversight_protocol'] = PROTOCOL
+        from ..research.design_oversight import EXPLORATORY, protocol
+        if oversight := protocol(self.db.conn):
+            packet['design_oversight_protocol'] = oversight
+            if oversight == EXPLORATORY:
+                packet['authoring_guidance'] += (
+                    ' Separate the distinctive test or prediction from established prior work. '
+                    'Keep unconfirmed differences explicit and preserve unresolved limitations. '
+                    'Define the comparison and how it could refute the proposed contribution. '
+                    'Leave acquisition receipts and actual results to their later stages.')
             if kind == 'method':
                 from ..research.design_oversight import require_contrast
                 for parent in packet.get('upstream', []):
@@ -1584,6 +1590,9 @@ class ResearchActions:
                 raise_if_control(error)
             if not isinstance(error, FrameworkError):
                 raise
+            from ..research.design_oversight import EXPLORATORY, protocol
+            if protocol(self.db.conn) == EXPLORATORY:
+                raise
             # Budget/control and stale bindings retain their owning recovery path.
             if error.code.startswith(('budget_', 'execution_', 'runtime_', 'candidate_comparison_stale',
                                       'candidate_comparison_candidate_set', 'stale_')):
@@ -1612,7 +1621,7 @@ class ResearchActions:
         from ..execution.correction import complete_validated
         self._credential_available(client, decision=decision)
         output = complete_validated(
-            client, candidate_comparison.SYSTEM,
+            client, candidate_comparison.system(packet),
             json.dumps(model_packet, ensure_ascii=False, sort_keys=True),
             job_id=job, kind="research_candidate_comparator",
             validator=lambda raw: candidate_comparison.validate_output(packet, raw),

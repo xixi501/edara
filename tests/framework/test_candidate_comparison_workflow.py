@@ -61,10 +61,11 @@ class ComparisonPolicy(PlanWorkflowPolicy):
         return OfferSelection(offer_id=match['offer_id'], reason='Follow the current bounded comparison obligation.', research_task=task)
 
 
-@pytest.mark.parametrize('scenario', ['normal', 'startup_v2', 'strict', 'supervised', 'checkpoints', 'unavailable', 'service_unavailable', 'invalid_comparison', 'next_candidate', 'all_rejected', 'third_then_plan', 'all_duplicate'])
+@pytest.mark.parametrize('scenario', ['normal', 'startup_v2', 'strict', 'supervised', 'checkpoints', 'unavailable', 'service_unavailable', 'invalid_comparison', 'next_candidate', 'all_rejected', 'third_then_plan', 'all_duplicate', 'exploratory_delivery', 'exploratory_supported'])
 def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewed_plan(tmp_path, monkeypatch, scenario):
     import json
     unavailable = scenario == 'unavailable'
+    exploratory = scenario.startswith('exploratory_')
     def no_network(*args, **kwargs):
         raise AssertionError('Offline acceptance cannot contact external services')
     monkeypatch.setattr('httpx.Client.request', no_network)
@@ -115,6 +116,11 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
         if scenario == 'checkpoints':
             config['validation_checkpoints'] = {'protocol': 'research-validation/v1',
                 'phases': ['startup_audited', 'first_idea_reviewed', 'final_plan_reviewed']}
+        if exploratory:
+            config['idea_portfolio'].update(oversight_protocol='research-design/v2',
+                                            supervision_protocol='bounded-design/v2')
+            if scenario == 'exploratory_delivery':
+                config['research_tree'] = {**config['research_tree'], 'completion_target': 'plan_delivered'}
         policy = ComparisonPolicy(trace=[], case_id='comparison')
         class RepairAuthor(ContrastAuthor):
             def response(self, packet):
@@ -125,7 +131,35 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
                     result.update(mechanism='Test a threshold response at a declared boundary.', prediction='The contrast reverses beyond the threshold.', falsifier='No reversal occurs beyond the threshold.')
                 return result
         author = RepairAuthor(db)
-        suite = reviewers(db, partial_reserve=scenario in {'next_candidate', 'all_rejected'})
+        suite = reviewers(db, partial_reserve=scenario in {'next_candidate', 'all_rejected', 'exploratory_supported'})
+        if exploratory:
+            for reviewer in suite:
+                original = reviewer.client.response
+                def response(request, original=original):
+                    result = original(request)
+                    packet = request['packet']
+                    if 'contribution_novelty' in packet['required_criteria']:
+                        finding = result['items']['contribution_novelty']
+                        if scenario == 'exploratory_delivery':
+                            finding.update(verdict='insufficient', reason='The frozen work does not settle the distinctive prediction.',
+                                           required_changes=['Compare the proposed prediction with the nearest documented method.'])
+                            if 'artifact_refs' in finding:
+                                finding['artifact_refs'] = ['packet:/target/payload/objective']
+                        else:
+                            finding['evidence_ids'] = [e['evidence_id'] for e in packet['evidence'] if e.get('paper_id')][:1]
+                    if (scenario == 'exploratory_supported' and packet['target']['kind'] == 'idea'
+                            and 'additional independent contrast' in packet['target']['payload']['falsifier']):
+                        result['items']['rq:rq-1'] = {'verdict': 'pass', 'reason': 'The revised test defines paired contrasts.',
+                                                     'evidence_ids': [], 'required_changes': []}
+                    blockers = []
+                    if packet['target']['kind'] == 'idea' and result['items']['rq:rq-1']['verdict'] == 'partial':
+                        blockers.append({'criterion': 'rq:rq-1', 'action': 'plan_local',
+                            'responsible_version': packet['target']['version_id'], 'affected_fields': ['falsifier'],
+                            'conflict_refs': ['packet:/target/payload/falsifier'], 'reason': 'The unit pairing is missing.',
+                            'epistemic_status': 'design_requirement', 'verification_stage': 'design'})
+                    result['repair_routing'] = {'protocol': 'design-repair-routing/v3', 'blockers': blockers}
+                    return result
+                reviewer.client.response = response
         if scenario in {'all_rejected', 'all_duplicate'}:
             for reviewer in suite:
                 original = reviewer.client.response
@@ -153,6 +187,13 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
                         contrast_basis={'covered_by_prior_work':'The reference reports the source condition.',
                             'new_prediction_or_test':'The candidate tests a conditional reversal.',
                             'research_value':'Discriminates the competing explanations.', 'boundary':'Frozen supplied evidence only.'})
+            if exploratory:
+                for item in result['priority']:
+                    item.update(contribution_refs=[f"candidate:{item['candidate_ref']}/payload/mechanism"],
+                        contrast_basis={'covered_by_prior_work': 'The supplied source reports the baseline condition.',
+                            'new_prediction_or_test': 'Test an interaction under fixed resources.',
+                            'research_value': 'Separates the competing mechanisms.',
+                            'boundary': 'The literature does not settle the proposed interaction.'})
             if scenario in {'third_then_plan', 'all_duplicate'}:
                 for item in result['priority']:
                     card = cards[item['candidate_ref']]
@@ -183,13 +224,13 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
                 loop = PolicyLoop(workspace, policy, dispatcher, mode='fake', budget_microusd=100_000,
                     execute=True, audit_model=policy, config=config, run_id=loop.run_id)
                 result = loop.run()
-        assert result['status'] == ('inconclusive' if scenario in {'all_rejected', 'all_duplicate'} else 'plan_reviewed'), result
+        assert result['status'] == ('inconclusive' if scenario in {'all_rejected', 'all_duplicate'} else 'plan_delivered' if scenario == 'exploratory_delivery' else 'plan_reviewed'), result
         from edara.framework.policy.delivery import load
         delivery = load(workspace)
         assert delivery['candidate_comparison']['selected_idea_novelty_status'] == ('contrast_supported' if scenario in {'strict', 'supervised', 'checkpoints'} else 'unconfirmed')
         assert len(delivery['candidate_comparison']['status']['candidates']) == (3 if scenario in {'third_then_plan', 'all_duplicate'} else 2)
         assert all(r['verification']['valid'] for r in delivery['candidate_comparison']['records'])
-        assert bool(delivery['qualified_plan_version_ids']) == (scenario not in {'all_rejected', 'all_duplicate'})
+        assert bool(delivery['qualified_plan_version_ids']) == (scenario not in {'all_rejected', 'all_duplicate', 'exploratory_delivery'})
         actions = dispatcher.dispatched
         comparison_index = next(i for i, d in enumerate(actions) if d['action'] == 'compare_candidates')
         review_indices = [i for i, d in enumerate(actions) if d['action'] == 'review_version']
@@ -197,7 +238,7 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
             assert not review_indices
         else:
             assert comparison_index < review_indices[0]
-        assert sum(d['action'] == 'author_artifact' and d.get('artifact_kind') == 'idea' for d in actions) == (6 if scenario == 'all_rejected' else 4 if scenario == 'next_candidate' else 3 if scenario in {'third_then_plan', 'all_duplicate'} else 2)
+        assert sum(d['action'] == 'author_artifact' and d.get('artifact_kind') == 'idea' for d in actions) == (6 if scenario == 'all_rejected' else 4 if scenario == 'next_candidate' else 3 if scenario == 'exploratory_supported' else 3 if scenario in {'third_then_plan', 'all_duplicate'} else 2)
         service = ResearchService(db.conn)
         assert [d['action'] for d in actions[:3]] == ['seek_evidence', 'admit_evidence', 'assess_evidence']
         if scenario == 'startup_v2':
@@ -215,6 +256,12 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
             return
         plan = service.get_version(state['final_version_id'])
         assert plan['kind'] == 'experiment_plan'
+        if exploratory:
+            assert service.eligibility(plan['version_id'])['novelty_status'] == (
+                'unconfirmed' if scenario == 'exploratory_delivery' else 'contrast_supported')
+            assert delivery['plan_delivery_details'][0]['innovation_supported'] == (scenario == 'exploratory_supported')
+            if scenario == 'exploratory_delivery':
+                assert delivery['delivery_status'] == 'complete_plan_with_limits'
         assert service.eligibility(plan['version_id'])['qualification'] == 'eligible'
         assert service.eligibility(plan['version_id'])['review_completed']
         assert not any(d['action'] == 'review_portfolio' for d in actions)
@@ -225,6 +272,6 @@ def test_comparison_precedes_review_and_first_eligible_candidate_reaches_reviewe
             assert json.loads(saved['result'])['comparison_status'] == ('contrast_supported' if scenario in {'strict', 'supervised', 'checkpoints'} else 'unconfirmed')
             assert json.loads(saved['result'])['scientific_qualification'] == 'not_assessed'
         else:
-            assert db.fetchone('SELECT COUNT(*) n FROM research_candidate_comparisons')['n'] == (3 if scenario == 'next_candidate' else 2 if scenario == 'third_then_plan' else 1)
+            assert db.fetchone('SELECT COUNT(*) n FROM research_candidate_comparisons')['n'] == (3 if scenario == 'next_candidate' else 2 if scenario in {'third_then_plan', 'exploratory_supported'} else 1)
     finally:
         db.close()

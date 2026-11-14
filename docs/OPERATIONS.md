@@ -1,5 +1,9 @@
 # 操作、恢复与安全边界
 
+## 分阶段整改验证
+
+新真实验证冻结 research-design/v2、bounded-design/v2、minimal-scope-audit/v1 和最终独立 Review。依次核查开题、首份有效 Idea Review、首个 Method 和最终 Plan Review。Idea Review 与 Method 两次暂停共同验证中段。所有继续沿原身份使用原生控制。资金边界使用既有 $7 总额、$2.50 收尾预留和 $1.50 内含控制上限，启动前另行授权并核实账户和绝对截止。原始结果与回放结果分别保留。
+
 ## Design oversight engineering closeout (2026-11-13)
 
 Historical structured-output/v1 author contracts cannot purchase fresh model-based shape repairs. Existing valid correction receipts remain readable; local processing and already captured responses are retained. This closes the pre-existing three citation-contract regression failures without changing old calls or charges.

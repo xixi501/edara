@@ -213,6 +213,12 @@ def _review(packet, arbiter, *, field_references=True):
             if material.get('change_context'):
                 item['allOf'].append({'if':{'properties':{'verdict':{'enum':['partial','insufficient','misaligned']}}},
                                       'then':{'properties':{'artifact_refs':{'minItems':1}}}})
+            from ..research.design_oversight import NOVELTY_CRITERION, novelty_sources
+            if criterion == NOVELTY_CRITERION:
+                work = sorted(novelty_sources(material))
+                item['allOf'].append({'if': {'properties': {'verdict': {'enum': ['pass', 'misaligned']}}},
+                                      'then': {'properties': {'evidence_ids': {
+                                          'contains': {'enum': work} if work else False}}}})
         items[criterion] = item
     properties = {"items": _object(items)}
     if not arbiter:
@@ -472,7 +478,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
                     schema.get('$defs', {}).pop(name, None)
         else:
             schema = _model(*_AUTHORS[kind[len("policy_author_"):]])
-        if (packet.get('design_oversight_protocol') == 'research-design/v1'
+        if (packet.get('design_oversight_protocol') in {'research-design/v1', 'research-design/v2'}
                 and packet.get('base_version_id') and kind != 'policy_author_experiment_plan'):
             schema = packet['output_schema']
 

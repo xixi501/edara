@@ -377,6 +377,15 @@ def _freeze_prompts(policy: dict) -> dict:
             'a newly discovered error. Do not assume a change caused the issue. Requirement classifications cite only '
             'original text: newly proposed stronger scientific requirements cannot inherit original user authority. '
             'Historical interpretation references are provenance only, not additional current obligations.\n')
+    from .design_oversight import NOVELTY_CRITERION
+    if NOVELTY_CRITERION in policy.get("required_criteria", []):
+        reviewer_system += (" Judge contribution_novelty against the supplied frozen related work and exact design. "
+                            "Pass only with admitted source citations and a specific new prediction or test and its value. "
+                            "Use misaligned only for a demonstrated duplicate with admitted source citations. "
+                            "Use partial or insufficient when the difference is plausible but unconfirmed. "
+                            "Report the remaining gap and preserve uncertainty in the design. "
+                            "No search hit, new module names, or a different combination alone is not evidence of novelty. "
+                            "Assess the current contribution, not merely the upstream Idea claim.")
     prompts = {role: {"text": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
                for role, text in (("reviewer", reviewer_system), ("arbiter", arbiter_system))}
     if "prompts" in policy and policy["prompts"] != prompts:
@@ -578,6 +587,10 @@ def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter
                     any(not isinstance(change, str) or not change.strip() for change in item["required_changes"]) or
                     (item["verdict"] == "pass" and item["required_changes"])):
                 _fail("review_output_invalid", f"Contradictory or invalid finding for {criterion}")
+            from .design_oversight import NOVELTY_CRITERION, novelty_sources
+            if (criterion == NOVELTY_CRITERION and item["verdict"] in {"pass", "misaligned"}
+                    and not novelty_sources(packet).intersection(refs)):
+                _fail("review_output_invalid", "Novelty acceptance or duplication requires admitted related work")
             if rubric:
                 validate_finding(item, packet)
             if field_changes and not rubric:

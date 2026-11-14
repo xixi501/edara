@@ -19,7 +19,7 @@ UPSTREAM = 'packet:/upstream/0/payload/claim'
 
 def task():
     packet = {'required_criteria': ['scope'], 'evidence': [], 'target': {'version_id': 'method', 'kind': 'method', 'payload': {'measurement': 'Short standalone tasks'}},
-              'upstream': [{'version_id': 'idea', 'payload': {'claim': 'A broader target population'}}]}
+              'upstream': [{'version_id': 'idea', 'kind': 'idea', 'payload': {'claim': 'A broader target population'}}]}
     item = {'type': 'object', 'properties': {
         'verdict': {'enum': ['partial', 'pass']}, 'reason': {'type': 'string'},
         'required_changes': {'type': 'array', 'items': {'type': 'string'}},
@@ -55,7 +55,7 @@ def addition():
     return {'additions': [{'criterion': 'scope', 'references': [OWN]}]}
 
 
-@pytest.mark.parametrize('route_problem', ['missing_reference', 'missing_route', 'invalid_responsibility'])
+@pytest.mark.parametrize('route_problem', ['missing_reference', 'missing_route', 'invalid_responsibility', 'successor_missing_route'])
 def test_routing_reference_gap_uses_original_slots_and_preserves_scientific_items(env, route_problem):
     db, client, responses, sent, _ = env
     db.execute("UPDATE jobs SET payload=? WHERE job_id='origin'", (canonical({'reviewer_id': 'reviewer'}),))
@@ -64,24 +64,25 @@ def test_routing_reference_gap_uses_original_slots_and_preserves_scientific_item
     request = json.loads(user)
     own = 'packet:/target/payload/steps'
     request['packet']['target']['payload']['steps'] = ['A declared comparison']
-    request['packet']['review_routing_protocol'] = 'design-repair-routing/v2'
+    protocol = 'design-repair-routing/v3' if route_problem == 'successor_missing_route' else 'design-repair-routing/v2'
+    request['packet']['review_routing_protocol'] = protocol
     output['items']['scope']['artifact_refs'].append(own)
     route = {'criterion': 'scope', 'action': 'plan_local', 'responsible_version': 'method',
         'affected_fields': ['steps'], 'conflict_refs': [UPSTREAM],
         'reason': 'The current measure does not match the target.',
         'epistemic_status': 'design_requirement', 'verification_stage': 'design'}
-    output['repair_routing'] = {'protocol': 'design-repair-routing/v2', 'blockers': [route]}
+    output['repair_routing'] = {'protocol': protocol, 'blockers': [route]}
     schema = json.loads(json.dumps(contract.output_schema))
     schema['properties']['items']['properties']['scope']['properties']['artifact_refs']['items']['enum'].append(own)
     schema['properties']['repair_routing'] = {'type': 'object', 'properties': {
-        'protocol': {'const': 'design-repair-routing/v2'},
+        'protocol': {'const': protocol},
         'blockers': {'type': 'array', 'items': {'type': 'object', 'properties': {
             k: {'type': 'array', 'items': {'type': 'string'}} if isinstance(v, list)
             else {'type': 'string'} for k, v in route.items()},
             'required': list(route), 'additionalProperties': False}}},
         'required': ['protocol', 'blockers'], 'additionalProperties': False}
     contract = OutputContract(role='research_reviewer', schema=schema, semantic_validator='fixture/v1')
-    if route_problem == 'missing_route':
+    if route_problem in {'missing_route', 'successor_missing_route'}:
         output['repair_routing']['blockers'] = []
     elif route_problem == 'invalid_responsibility':
         output['repair_routing']['blockers'][0]['responsible_version'] = 'unrelated'
@@ -91,14 +92,17 @@ def test_routing_reference_gap_uses_original_slots_and_preserves_scientific_item
     if route_problem == 'missing_reference':
         responses.append({'additions': [{'criterion': 'routing:0', 'references': [own]}]})
     else:
-        corrected = {**route, 'responsible_version': 'method', 'conflict_refs': [UPSTREAM, own]}
+        corrected = {**route, 'responsible_version': 'method',
+                     'conflict_refs': [UPSTREAM] if route_problem == 'successor_missing_route' else [UPSTREAM, own]}
         responses.append({'additions': [{'criterion': 'route:scope', 'route': corrected}]})
     from edara.framework.execution.output import processed_receipt
     saved = OperationService(db.conn).get(origin)
     assert specification(saved['request'], processed_receipt(db.conn, origin)['result'])
     result = correct(client, origin, job_id='origin')
     assert result['items'] == output['items']
-    assert result['repair_routing']['blockers'][0]['conflict_refs'] == [UPSTREAM, own]
+    from edara.framework.research.repair_routing import normalize_review_output
+    normalized = normalize_review_output(deepcopy(result), request['packet'])
+    assert normalized['repair_routing']['blockers'][0]['conflict_refs'] == [UPSTREAM, own]
     assert len(sent) == 2
     assert correct(client, origin, job_id='origin') == result
     assert len(sent) == 2

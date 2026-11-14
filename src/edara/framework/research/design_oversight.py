@@ -3,21 +3,45 @@ from .store import has_table
 from ..domain.contracts import FrameworkError
 
 PROTOCOL = "research-design/v1"
+EXPLORATORY = "research-design/v2"
+PROTOCOLS = (PROTOCOL, EXPLORATORY)
+NOVELTY_CRITERION = "contribution_novelty"
+
+
+def protocol(conn):
+    from ..policy.science import PolicyScienceService
+    if not has_table(conn, "policy_science_mandates"):
+        return None
+    mandate = PolicyScienceService(conn).mandate() or {}
+    return (mandate.get("idea_portfolio") or {}).get("oversight_protocol")
+
 
 
 def routing_protocol(conn):
     from ..policy.science import PolicyScienceService
     mandate = PolicyScienceService(conn).mandate() or {}
+    if (mandate.get('idea_portfolio') or {}).get('oversight_protocol') == EXPLORATORY:
+        return 'design-repair-routing/v3'
     supervised = (mandate.get('idea_portfolio') or {}).get('supervision_protocol') in {'bounded-design/v1', 'bounded-design/v2'}
     return 'design-repair-routing/v2' if supervised else 'design-repair-routing/v1'
 
 
 def enabled(conn):
-    from ..policy.science import PolicyScienceService
-    if not has_table(conn, "policy_science_mandates"):
-        return False
-    mandate = PolicyScienceService(conn).mandate() or {}
-    return (mandate.get("idea_portfolio") or {}).get("oversight_protocol") == PROTOCOL
+    return protocol(conn) in PROTOCOLS
+
+
+def novelty_review(assessment):
+    """Read the exact independent Review, never the author's own novelty claim."""
+    votes = (assessment.get('items', {}).get(NOVELTY_CRITERION) or {}).get('votes', [])
+    if not assessment.get('review_completed') or not votes:
+        return 'unconfirmed'
+    if any(v['verdict'] == 'misaligned' for v in votes):
+        return 'duplicate'
+    return 'contrast_supported' if all(v['verdict'] == 'pass' for v in votes) else 'unconfirmed'
+
+
+def novelty_sources(packet):
+    return {entry['evidence_id'] for entry in packet.get('evidence', []) if entry.get('paper_id')}
 
 
 def require_contrast(research, version_id):
@@ -29,7 +53,7 @@ def require_contrast(research, version_id):
                             research.snapshot()["artifacts"])
     if not status or version_id not in status["eligible_version_ids"]:
         raise FrameworkError("novelty_contrast_required",
-                             "Method requires an independently qualified Idea and a current evidence-bound contrast")
+                             "Method requires an independently qualified Idea and current comparison authorization")
 
 
 def handoff(value, packet):

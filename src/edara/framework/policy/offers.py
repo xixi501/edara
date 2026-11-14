@@ -428,7 +428,7 @@ def offers_from_view(view):
     from .budget_stage import search_allowance, search_budget_blocked
     search_blocked = ('closing_reserve_protected',) if search_budget_blocked(view.get('budget')) else ()
     strict_portfolio = view.get('idea_portfolio') or {}
-    if (mandate.get('idea_portfolio') or {}).get('oversight_protocol') == 'research-design/v1':
+    if (mandate.get('idea_portfolio') or {}).get('oversight_protocol') in {'research-design/v1', 'research-design/v2'}:
         for candidate in strict_portfolio.get('candidates', []):
             available = strict_portfolio.get('novelty_search_remaining', {}).get(candidate['lineage_id'], 0)
             add('seek_evidence', op='novelty_search', params={

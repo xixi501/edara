@@ -63,6 +63,9 @@ def blocking_finding(stage, criterion, verdict, version=LEGACY_POLICY, packet=No
     """Classify a recorded judgment, never infer scientific meaning from prose."""
     if verdict == "pass":
         return False
+    from .design_oversight import NOVELTY_CRITERION
+    if criterion == NOVELTY_CRITERION:
+        return verdict == 'misaligned'  # A cited duplicate blocks. Uncertainty limits the claim.
     if criterion.startswith('rubric:'):
         from .rubrics import check_for, blocking
         return blocking(finding or {'verdict':verdict}) if check_for(packet or {}, criterion) else True

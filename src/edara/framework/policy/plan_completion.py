@@ -388,9 +388,23 @@ def completeness(conn, version_id):
     if any(not plan.get(k) for k in required) or not chain['proposal']['payload'].get('method'):
         return {'complete':False, 'reason':'missing_plan_section'}
     qualifications = {k:service.eligibility(v['version_id']) for k,v in chain.items()}
-    if final_review_required(conn) and not qualifications['experiment_plan'].get('review_completed'):
+    from ..research.design_oversight import EXPLORATORY, protocol
+    exploratory = protocol(conn) == EXPLORATORY
+    plan_qualification = qualifications['experiment_plan']
+    if (exploratory or final_review_required(conn)) and not plan_qualification.get('review_completed'):
         return {'complete':False, 'reason':'final_plan_review_required'}
+    novelty = plan_qualification.get('novelty_status', 'unconfirmed')
+    if exploratory and (novelty == 'duplicate' or qualifications['method'].get('novelty_status') == 'duplicate'):
+        return {'complete':False, 'reason':'duplicate_contribution'}
+    if exploratory:
+        from .science import PolicyScienceService
+        from ..research.candidate_comparison import project_status
+        status = project_status(conn, service, PolicyScienceService(conn).mandate(), service.snapshot()['artifacts'])
+        if not status or chain['idea']['version_id'] not in status['eligible_version_ids']:
+            return {'complete':False, 'reason':'candidate_comparison_selection_required'}
     return {'complete':True, 'version_id':version_id, 'chain':{k:v['version_id'] for k,v in chain.items()},
+            **({'novelty_status': novelty, 'innovation_supported': novelty == 'contrast_supported'}
+               if exploratory else {}),
             'scientific_qualification':qualifications['experiment_plan']['qualification'],
             'review_completed':bool(qualifications['experiment_plan'].get('review_completed')),
             'unresolved':[{ 'kind':k, 'version_id':chain[k]['version_id'], 'qualification':q,

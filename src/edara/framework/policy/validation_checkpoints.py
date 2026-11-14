@@ -3,7 +3,7 @@ from ..execution.store import digest, transaction, row
 from ..execution.service import RuntimeControlError
 
 PROTOCOL = 'research-validation/v1'
-PHASES = ('startup_audited', 'first_idea_reviewed', 'final_plan_reviewed')
+PHASES = ('startup_audited', 'first_idea_reviewed', 'first_method_authored', 'final_plan_reviewed')
 
 
 def validate(config):
@@ -28,6 +28,10 @@ def ready(view, phases):
                     and v.get('eligibility', {}).get('review_completed')]
         if reviewed:
             result.append(('first_idea_reviewed', sorted(reviewed)[0]))
+    if 'first_method_authored' in phases and (view.get('idea_portfolio') or {}).get('selected_candidate_valid'):
+        methods = [v['version_id'] for v in artifacts if v['kind'] == 'method']
+        if methods:
+            result.append(('first_method_authored', sorted(methods)[0]))
     for version in artifacts:
         if ('final_plan_reviewed' in phases and version['kind'] == 'experiment_plan'
                 and version.get('eligibility', {}).get('review_completed')):
@@ -42,7 +46,7 @@ def enforce(loop, view):
         return
     for phase, binding in ready(view, policy['phases']):
         runtime = loop.runtime
-        if phase == 'first_idea_reviewed':
+        if phase in {'first_idea_reviewed', 'first_method_authored'}:
             import json
             previous = row(loop.db.conn, "SELECT result_json FROM execution_commands WHERE kind='validation_checkpoint' "
                 "AND execution_id=? AND json_extract(result_json,'$.phase')=? ORDER BY rowid LIMIT 1",

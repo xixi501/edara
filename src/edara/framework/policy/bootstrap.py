@@ -646,12 +646,12 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                         payload = _brief_payload_v2(brief, user_constraints, out_of_scope,
                             user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
                             planner_source_ref="job:" + planner_job,
-                            require_explicit_stage_scope=(idea_portfolio or {}).get('oversight_protocol') == 'research-design/v1')
+                            require_explicit_stage_scope=(idea_portfolio or {}).get('oversight_protocol') in {'research-design/v1', 'research-design/v2'})
                     else:
                         payload = _brief_payload(brief, user_constraints, out_of_scope, scope_rq_ids,
                             legacy_constraints=legacy_constraints, user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
                             planner_source_ref="job:" + planner_job,
-                            require_explicit_stage_scope=(idea_portfolio or {}).get('oversight_protocol') == 'research-design/v1')
+                            require_explicit_stage_scope=(idea_portfolio or {}).get('oversight_protocol') in {'research-design/v1', 'research-design/v2'})
                     if (idea_portfolio or {}).get('supervision_protocol') in {'bounded-design/v1', 'bounded-design/v2'} and startup_contract_version == STARTUP_CONTRACT:
                         from ..topic.requirement_basis import validate as validate_basis
                         from ..topic.requirement_basis import input_directory

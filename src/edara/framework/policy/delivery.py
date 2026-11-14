@@ -124,6 +124,8 @@ def _snapshot(conn, run, scope, *, pending=None, requested_policy_run_id=None):
     complete = [read('plan-completeness:'+v['version_id'], lambda v=v: completeness(conn, v['version_id']), {'complete':False})
                 for v in artifacts if v['kind']=='experiment_plan' and v.get('is_head')]
     complete = [v for v in complete if v['complete']]
+    limited_novelty = {v['version_id'] for v in complete if v.get('innovation_supported') is False}
+    qualified = [identity for identity in qualified if identity not in limited_novelty]
     result = {'schema_version': 'edara.research-progress/v1', 'round_id': scope,
               'topic_contract': read('topic_contract', service.current_contract),
               'policy_run': policy, 'execution': execution,

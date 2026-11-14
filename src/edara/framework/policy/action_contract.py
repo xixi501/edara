@@ -652,7 +652,7 @@ def binding_errors(action, kind, operation, target, parents, view):
     from .search_obligations import core_phase_errors
     version, errors = versions.get(target), core_phase_errors(view,action,operation)
     routing = view.get('plan_repair_routing') or {}
-    if (view.get('mandate', {}).get('idea_portfolio') or {}).get('oversight_protocol') == 'research-design/v1':
+    if (view.get('mandate', {}).get('idea_portfolio') or {}).get('oversight_protocol') in {'research-design/v1', 'research-design/v2'}:
         if action == 'author_artifact' and kind == 'method':
             eligible = (view.get('idea_portfolio') or {}).get('eligible_version_ids', [])
             if not any(parent in eligible for parent in parents):
@@ -668,10 +668,10 @@ def binding_errors(action, kind, operation, target, parents, view):
     if route_action == 'user_scope' and action not in {'inspect', 'request_user_input'}:
         errors.append('plan_user_scope_decision_required')
     if (route_action == 'evidence_search' and action == 'author_artifact'
-            and (kind == 'experiment_plan' or routing.get('protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2'})):
+            and (kind == 'experiment_plan' or routing.get('protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2', 'design-repair-routing/v3'})):
         errors.append('plan_evidence_search_required')
     if (route_action == 'upstream_change' and action == 'author_artifact'
-            and (kind == 'experiment_plan' or routing.get('protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2'})):
+            and (kind == 'experiment_plan' or routing.get('protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2', 'design-repair-routing/v3'})):
         errors.append('plan_upstream_change_required')
     if view.get('research_tree'):
         from .research_tree import action_errors
@@ -754,7 +754,7 @@ def binding_errors(action, kind, operation, target, parents, view):
             errors.append('qualified_plan_requires_new_basis' if version['kind'] == 'experiment_plan' else 'qualified_research_requires_new_basis')
         if kind == 'idea' and not target and advancing(view) and not portfolio and not comparison:
             errors.append('qualified_route_progress_available')
-        if kind not in DESIGN and not (plan_scope and (kind == 'experiment_plan' or routing.get('protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2'})):
+        if kind not in DESIGN and not (plan_scope and (kind == 'experiment_plan' or routing.get('protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2', 'design-repair-routing/v3'})):
             errors.append('artifact_kind_outside_design_protocol')
         if (kind == 'experiment_plan' and (view.get('research_tree') or {}).get('completion_target') in {'plan_reviewed','plan_delivered'}
                 and view.get('run_requirements', {}).get('required') and not view['run_requirements'].get('search_completed')):

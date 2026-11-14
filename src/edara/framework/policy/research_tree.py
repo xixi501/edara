@@ -268,6 +268,7 @@ def view(conn):
         from .science import PolicyScienceService
         from .run_requirements import completion
         from ..research.policy import PLAN_POLICY
+        from ..research.design_oversight import EXPLORATORY, protocol
         mandate = PolicyScienceService(conn).mandate() or {}
         for branch in branches:
             if not branch['active']:
@@ -280,6 +281,8 @@ def view(conn):
                         and qualification.get('required_reviewers') == qualification.get('completed_reviewers') == 1
                         and version['payload']['mandate_version'] == mandate.get('mandate_version')
                         and version['payload']['proposal_version_id'] == mandate.get('plan_proposal_version_id')
+                        and (settings['completion_target'] == 'plan_delivered'
+                             or protocol(conn) != EXPLORATORY or qualification.get('novelty_status') == 'contrast_supported')
                         and (not mandate.get('require_supplementary_search') or completion(conn, mandate)['search_completed'])):
                     ready = {'goal_ready_version_id': identity}
                     break
@@ -290,12 +293,15 @@ def view(conn):
     from .plan_completion import final_review_required
     if final_review_required(conn):
         result['final_plan_review_required'] = True
-    if settings['completion_target'] == 'plan_delivered' and cursor.get('delivery'):
+    if settings['completion_target'] == 'plan_delivered' and (
+            cursor.get('delivery') or ready and protocol(conn) == EXPLORATORY):
         from .plan_completion import completeness
         for identity in active:
             version = service.get_version(identity)
             if version['kind'] == 'experiment_plan' and completeness(conn, identity)['complete']:
                 result['goal_ready_version_id'] = identity
+            elif result.get('goal_ready_version_id') == identity:
+                result.pop('goal_ready_version_id')
     result['portfolio_unselected'] = _portfolio_unselected(conn)
     repair = dependency_repair(result)
     if repair:

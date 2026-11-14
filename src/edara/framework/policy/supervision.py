@@ -63,7 +63,8 @@ def evidence_stagnation(records, view):
     current = progress_binding(view)
     for index, record in enumerate(records):
         before = progress_binding(record['observation'])
-        after = progress_binding(records[index + 1]['observation']) if index + 1 < len(records) else current
+        next_view = records[index + 1]['observation'] if index + 1 < len(records) else view
+        after = progress_binding(next_view)
         resolved = set(before['resolved'])
         for key in resolved:
             cycles.pop(key, None)
@@ -107,8 +108,13 @@ def evidence_stagnation(records, view):
             continue
         if not keys:
             continue
+        evidence = result.get('evidence')
         refs = {e if isinstance(e, str) else e.get('evidence_id')
-                for e in result.get('evidence', []) if isinstance(e, (str, dict))}
+                for e in (evidence if isinstance(evidence, list) else []) if isinstance(e, (str, dict))}
+        if action == 'admit_evidence' and result.get('paper_id'):
+            known = record['observation'].get('evidence_bindings', {})
+            refs.update(e['evidence_id'] for e in next_view.get('evidence', [])
+                        if e.get('paper_id') == result['paper_id'] and e['evidence_id'] not in known)
         for assessment in result.get('assessments', []):
             refs.update(assessment.get('evidence_refs', []))
         refs.discard(None)

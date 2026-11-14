@@ -559,7 +559,7 @@ def compact_decision_observation(view, *, atom_summary=False, author_handoff_pro
         artifact["eligibility"] = _fields(original.get("eligibility", {}), ("qualification", "transition", "review_bundle_id",
             "review_policy_version", "required_reviewer_count", "completed_reviewer_count", "review_completed",
             "blocking_reasons", "advisory_findings", "open_requirements", "carried_limits", "required_actions",
-            "requirement_applicability"))
+            "requirement_applicability", "novelty_status"))
         obligations = original.get('eligibility', {}).get('search_obligations')
         if obligations is not None:
             atoms = obligations.get('atoms', {})

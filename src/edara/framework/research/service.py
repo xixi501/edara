@@ -509,6 +509,8 @@ class ResearchService:
             require_contrast(self, parents[0]["version_id"])
         if expected_parent:
             parent_eligibility = self.eligibility(parents[0]["version_id"])
+            if parent_eligibility.get('novelty_status') == 'duplicate':
+                raise FrameworkError('duplicate_contribution', 'Revise the cited duplicate before advancing')
             if parent_eligibility["qualification"] != "eligible" and not closing_authority:
                 raise FrameworkError("parent_ineligible", "Parent has not qualified for this stage")
             for item in parent_eligibility["carried_limits"]:
@@ -643,6 +645,9 @@ class ResearchService:
                     else topic["required_rq_ids_by_stage"].get(version["kind"], topic["required_rq_ids_by_stage"]["proposal"]))
         required_validation = topic.get("required_validation_ids_by_stage", {}).get(version["kind"], [])
         criteria = ["grounding", "alignment", "constraints", "consistency", EXTRA_CRITERIA[version["kind"]]]
+        from .design_oversight import EXPLORATORY, NOVELTY_CRITERION, protocol
+        if protocol(self.conn) == EXPLORATORY and version['kind'] in {'method', 'experiment_plan'}:
+            criteria.append(NOVELTY_CRITERION)
         criteria.extend("rq:" + identity for identity in required)
         criteria.extend("validation:" + identity for identity in required_validation)
         order = list(TRANSITIONS.values())
@@ -685,7 +690,7 @@ class ResearchService:
                 **({'review_routing_protocol': routing_protocol(self.conn)}
                    if design_oversight_enabled(self.conn)
                    and (version['kind'] in {'idea', 'method', 'proposal'}
-                        or routing_protocol(self.conn) == 'design-repair-routing/v2') else {}),
+                        or routing_protocol(self.conn) in {'design-repair-routing/v2', 'design-repair-routing/v3'}) else {}),
                 **({"review_output_requirements": review_duties,
                     "review_reference_sets": review_reference_sets(self.conn, version, review_duties)} if review_duties else {})}
         if version['kind']=='experiment_plan' and version['payload'].get('design_contract')=='plan-design/v2':
@@ -1002,6 +1007,9 @@ class ResearchService:
             return result
         assessment = evaluate_bundle(self.conn, bundle["bundle_id"])
         result = self._qualify_assessment(result, bundle, assessment, delivery_due)
+        from .design_oversight import EXPLORATORY, novelty_review, protocol
+        if protocol(self.conn) == EXPLORATORY and version['kind'] in {'method', 'experiment_plan'}:
+            result['novelty_status'] = novelty_review(assessment)
         if result.get("review_completed"):
             evidence_ids = self._post_review_evidence(version, bundle)
             if evidence_ids:
@@ -1122,6 +1130,9 @@ class ResearchService:
             eligibility = self.eligibility(version["version_id"])
             if eligibility["qualification"] != "eligible":
                 raise FrameworkError("candidate_ineligible", canonical(eligibility))
+            from .design_oversight import EXPLORATORY, protocol, require_contrast
+            if protocol(self.conn) == EXPLORATORY:
+                require_contrast(self, version["version_id"])
             if eligibility["review_bundle_id"] != request.review_bundle_id or eligibility["binding_fingerprint"] != request.binding_fingerprint:
                 raise FrameworkError("stale_snapshot", "The qualifying review bundle changed")
             for identity in request.comparison_refs:

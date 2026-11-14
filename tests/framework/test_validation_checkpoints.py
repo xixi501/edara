@@ -33,6 +33,14 @@ def test_diagnostic_review_can_trigger_checkpoint_but_incomplete_review_cannot()
     assert ready(view, ['first_idea_reviewed', 'final_plan_reviewed']) == [('final_plan_reviewed', 'plan-1')]
 
 
+def test_first_method_checkpoint_requires_a_selected_route():
+    view = {'idea_portfolio': {'selected_candidate_valid': False},
+            'research': {'artifacts': [{'kind': 'method', 'version_id': 'method-1'}]}}
+    assert not ready(view, ['first_method_authored'])
+    view['idea_portfolio']['selected_candidate_valid'] = True
+    assert ready(view, ['first_method_authored']) == [('first_method_authored', 'method-1')]
+
+
 def test_first_idea_checkpoint_does_not_recur_for_each_scientific_revision(db):
     config = {'validation_checkpoints': {'protocol': 'research-validation/v1', 'phases': ['first_idea_reviewed']}}
     with execution_scope(db, kind='fixture', budget_microusd=1000, config=config) as execution:

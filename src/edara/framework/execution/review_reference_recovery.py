@@ -61,7 +61,10 @@ def specification(request, value):
     if protocol in {DESIGN_V2, DESIGN_V3}:
         criteria = set(packet['required_criteria'])
         nonpass = required_routes(value, packet)
-        routes = (value.get('repair_routing') or {}).get('blockers', [])
+        supplied = value.get('repair_routing') or {}
+        routes = supplied.get('blockers', [])
+        if protocol == DESIGN_V3 and supplied.get('protocol') != protocol:
+            routes = []
         if protocol == DESIGN_V3:
             routes = [bind_route_fields(route, packet) for route in routes]
         covered = {route['criterion'] for route in routes if isinstance(route, dict)
@@ -90,7 +93,10 @@ def _basis(conn, operation_id):
     if contract.role != 'research_reviewer' or contract.correction_policy:
         return None
     items = contract.output_schema.get('properties', {}).get('items', {}).get('properties', {})
-    if not any('rubric' in item.get('properties', {}) for item in items.values()):
+    from ..research.repair_routing import DESIGN_V3
+    packet = json.loads(origin['request']['user'])['packet']
+    if (packet.get('review_routing_protocol') != DESIGN_V3
+            and not any('rubric' in item.get('properties', {}) for item in items.values())):
         return None
     captured = operations.captured_response(operation_id)
     if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':

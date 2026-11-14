@@ -483,6 +483,7 @@ class BatchService:
                                 applicable = PolicyScienceService(conn)._conclusion_applicable(conclusion) is True
                                 result['delivery_verified'] = result['delivery_verified'] and applicable
                                 result['plan_reviewed_verified'] = (owned_delivery and applicable and qualification.get('qualification') == 'eligible'
+                                    and result['delivery_details'].get('innovation_supported') is not False
                                     and qualification.get('review_completed') is True
                                     and qualification.get('required_reviewers') == qualification.get('completed_reviewers') == 1)
                                 result['goal_verified'] = (owned_delivery and result['status'] == target and version['kind'] == 'experiment_plan'

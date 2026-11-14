@@ -128,6 +128,7 @@ def test_selection_replans_share_two_round_limit_across_pause_and_restart(resear
 
 def test_compiler_uses_frozen_offer_limits_and_does_not_accept_a_model_override(research):
     observation = view(research)
+    observation['budget'] = {'limit_microusd': 7_000_000, 'available_microusd': 7_000_000}
     observation["search_limits"] = limits({"search_limits": {"max_queries": 4}})
     offer = next(item for item in offers_from_view(observation) if item.action == "seek_evidence")
     problem = next(alias for alias, item in offer.catalog.items() if item["kind"] == "problem")
@@ -150,6 +151,7 @@ def test_compiler_uses_frozen_offer_limits_and_does_not_accept_a_model_override(
 def test_topic_remaining_queries_match_menu_schema_compiler_and_consumer(research, used):
     from edara.framework.policy.research_scope import focused, topic_query_contract, validate_decision_queries
     observation=view(research);scope=focused();observation['research_scope']=scope
+    observation['budget'] = {'limit_microusd': 7_000_000, 'available_microusd': 7_000_000}
     observation['core_evidence_budget']={'topic_queries':used,'usage':{},'stage':{'queries':0,'reads':0}}
     offer=next(o for o in offers_from_view(observation) if o.action=='seek_evidence' and o.operation=='search')
     bounds=topic_query_contract(scope,used);remaining=bounds['max_queries']
@@ -192,6 +194,7 @@ def test_replaying_original_search_does_not_spend_its_reservation_twice():
 def test_policy_request_distinguishes_satisfied_search_from_deferred_report_disposition(research):
     # This checks the model-facing interface, not whether a real search is proved.
     observation = view(research)
+    observation['budget'] = {'limit_microusd': 7_000_000, 'available_microusd': 7_000_000}
     observation["mandate"]["require_supplementary_search"] = True
     requirement = {"required": True, "search_completed": True, "completed": False,
                    "status": "pending", "blocking_reasons": ["search_disposition_required"],

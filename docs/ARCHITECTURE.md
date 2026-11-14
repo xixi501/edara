@@ -7,6 +7,12 @@ Historical structured-output/v1 author contracts cannot purchase fresh model-bas
 New-run capacity configuration uses the existing max_available/v1 conservative wire-byte policy for model profiles previously using max_available/v2. The old v2 input token count is explicitly unverified and may send oversized correction packets. Conservative preparation rejects oversized inputs before dispatch; the byte bound may reject inputs that would fit actual tokenization. Do not silently omit mandatory material or change an existing operation's frozen profile. Provider context-error recovery remains on the existing bounded R2 path with held costs preserved.
 
 
+## 分阶段研究设计推进
+
+新执行显式冻结 `research-design/v2` 和 `bounded-design/v2` 时，独立评审合格、当前比较含具体差异假设且未判重的 Idea 可进入 Method。比较结果保留 unconfirmed。Method 和 ExperimentPlan 的现有 ReviewPacket 加入贡献差异判断。确认差异或判重需要所提供的已准入文献证据。Method 的有据重复阻止后续采用，最终有据重复阻止交付。最终未确认时，完整且已完成独立 Review 的路线可按 plan_delivered 交付，创新资格单独记录。严格 plan_reviewed 要求最终差异依据和科学资格。
+
+设计修复路由 v3 只要求当前 Gate 阻塞项有路由。冻结目录绑定已明确命名的受影响字段，科学支持引用和原始意见保留。无有效路由的阻塞项使用原操作的纠错槽。bounded-design/v2 使用持久 Policy 记录，按义务累计补证和消费，保留重复读取与必需动作失败检查。
+
 ## Research design oversight (P333-X165)
 
 New runs may explicitly freeze `idea_portfolio.oversight_protocol=research-design/v1` alongside candidate-comparison/v2. This reuses R1 ReviewPacket, R2 accounting/recovery and Policy dispatch. It is a prototype mechanism, not evidence of improved scientific judgment or novelty.

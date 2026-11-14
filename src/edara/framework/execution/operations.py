@@ -28,6 +28,8 @@ JSON_IDENTICAL_RECOVERY_PROCESSOR = "model-json-identical-members/v1"
 JSON_EMPTY_RECOVERY_PROCESSOR = "model-json-empty-members/v1"
 JSON_EMPTY_KEY_RECOVERY_PROCESSOR = "model-json-empty-key-member/v1"
 JSON_FIELD_HEADER_RECOVERY_PROCESSOR = "model-json-schema-field-header/v1"
+JSON_LITERAL_RECOVERY_PROCESSOR = "model-json-literal-syntax/v1"
+JSON_COMPOSED_RECOVERY_PROCESSOR = "model-json-composed-syntax/v1"
 JSON_RECOVERY_CODES = {
     JSON_RECOVERY_PROCESSOR: 'single_closure_interpretation',
     JSON_FENCED_RECOVERY_PROCESSOR: 'fenced_object_notes',
@@ -37,6 +39,8 @@ JSON_RECOVERY_CODES = {
     JSON_EMPTY_RECOVERY_PROCESSOR: 'empty_members_interpretation',
     JSON_EMPTY_KEY_RECOVERY_PROCESSOR: 'empty_key_member_interpretation',
     JSON_FIELD_HEADER_RECOVERY_PROCESSOR: 'schema_field_header_interpretation',
+    JSON_LITERAL_RECOVERY_PROCESSOR: 'literal_syntax_interpretation',
+    JSON_COMPOSED_RECOVERY_PROCESSOR: 'composed_syntax_interpretation',
 }
 JSON_RECOVERY_PROCESSORS = tuple(JSON_RECOVERY_CODES)
 SCHEMA = """
@@ -723,7 +727,8 @@ class OperationService:
         """Read-only proof using syntax first, then original field shape if needed."""
         from .json_syntax import (recover_container_syntax, recover_contract_closure, recover_redundant_closures,
                                   recover_identical_members, recover_empty_members, recover_empty_key_array_member,
-                                  recover_fenced_object, recover_field_header)
+                                  recover_fenced_object, recover_field_header,
+                                  recover_literal_syntax, recover_composed_syntax)
         operation = self._operation(operation_id)
         original = operation.get("original_processing")
         if not original or original["status"] != "invalid" or original["error_code"] != "model_json_shape":
@@ -734,6 +739,13 @@ class OperationService:
         saved_processor = (operation.get('processing') or {}).get('processor_version')
         processor_version = JSON_RECOVERY_PROCESSOR
         frozen = operation['request'].get('output_contract')
+
+        def frozen_schema():
+            if not frozen:
+                return None
+            from .output_contract import OutputContract
+            return OutputContract.model_validate(frozen).output_schema
+
         identical = None
         empty_key = None
         fenced = None
@@ -785,11 +797,17 @@ class OperationService:
             repaired = recover_contract_closure(captured['content'],contract.model_dump(mode='json',by_alias=True)['schema'])
             processor_version = JSON_CONTRACT_RECOVERY_PROCESSOR
         elif saved_processor == JSON_FIELD_HEADER_RECOVERY_PROCESSOR:
-            from .output_contract import OutputContract
-            repaired = recover_field_header(captured['content'], OutputContract.model_validate(frozen).output_schema)
+            repaired = recover_field_header(captured['content'], frozen_schema())
             processor_version = JSON_FIELD_HEADER_RECOVERY_PROCESSOR
+        elif saved_processor == JSON_LITERAL_RECOVERY_PROCESSOR:
+            repaired = recover_literal_syntax(captured['content'])
+            processor_version = JSON_LITERAL_RECOVERY_PROCESSOR
+        elif saved_processor == JSON_COMPOSED_RECOVERY_PROCESSOR:
+            repaired = recover_composed_syntax(captured['content'], frozen_schema())
+            processor_version = JSON_COMPOSED_RECOVERY_PROCESSOR
         else:
             resolved = False
+            pending_error = None
             try:
                 repaired = recover_container_syntax(captured['content'])
                 resolved = True
@@ -809,8 +827,8 @@ class OperationService:
                             raise
                         contract_failure = strict
                 if not resolved and error.code == 'json_recovery_ambiguous':
-                    raise contract_failure or error
-                if not resolved:
+                    pending_error = contract_failure or error
+                if not resolved and pending_error is None:
                     # A bounded missing-closure proof under the frozen field
                     # structure is preferred; syntax-only deletions remain the
                     # historical fallback for contracts that cannot be shaped.
@@ -820,17 +838,50 @@ class OperationService:
                         resolved = True
                     except FrameworkError as redundant:
                         if redundant.code != 'json_recovery_ineligible':
-                            raise
-                        try:
-                            repaired = recover_empty_key_array_member(captured['content'])
-                            processor_version = JSON_EMPTY_KEY_RECOVERY_PROCESSOR
-                            resolved = True
-                        except FrameworkError as empty:
-                            if empty.code != 'json_recovery_ineligible' or not frozen:
+                            if redundant.code == 'json_recovery_resource_limit':
                                 raise
-                            from .output_contract import OutputContract
-                            repaired = recover_field_header(captured['content'], OutputContract.model_validate(frozen).output_schema)
-                            processor_version = JSON_FIELD_HEADER_RECOVERY_PROCESSOR
+                            pending_error = redundant
+                        if pending_error is None:
+                            try:
+                                repaired = recover_empty_key_array_member(captured['content'])
+                                processor_version = JSON_EMPTY_KEY_RECOVERY_PROCESSOR
+                                resolved = True
+                            except FrameworkError as empty:
+                                if empty.code != 'json_recovery_ineligible':
+                                    if empty.code == 'json_recovery_resource_limit':
+                                        raise
+                                    pending_error = empty
+                                if pending_error is None and frozen:
+                                    try:
+                                        repaired = recover_field_header(captured['content'], frozen_schema())
+                                        processor_version = JSON_FIELD_HEADER_RECOVERY_PROCESSOR
+                                        resolved = True
+                                    except FrameworkError as header_err:
+                                        if header_err.code != 'json_recovery_ineligible':
+                                            if header_err.code == 'json_recovery_resource_limit':
+                                                raise
+                                            pending_error = header_err
+                if not resolved and pending_error is None:
+                    try:
+                        repaired = recover_literal_syntax(captured['content'])
+                        processor_version = JSON_LITERAL_RECOVERY_PROCESSOR
+                        resolved = True
+                    except FrameworkError as lit_err:
+                        if lit_err.code == 'json_recovery_resource_limit':
+                            raise
+                        if lit_err.code != 'json_recovery_ineligible':
+                            pending_error = lit_err
+                if not resolved:
+                    try:
+                        repaired = recover_composed_syntax(captured['content'], frozen_schema())
+                        processor_version = JSON_COMPOSED_RECOVERY_PROCESSOR
+                        resolved = True
+                    except FrameworkError as composed_err:
+                        if composed_err.code == 'json_recovery_resource_limit':
+                            raise
+                        if pending_error is not None:
+                            raise pending_error from composed_err
+                        raise
         interpretation = JSON_RECOVERY_CODES[processor_version]
         payload = {"result": repaired["result"], "syntax": repaired["proof"], "request_hash": captured["request_hash"],
                    "raw_hash": captured["raw_hash"], "original_processing_id": original["processing_id"],

@@ -315,3 +315,90 @@ def test_empty_object_key_member_is_unambiguously_repaired():
     with pytest.raises(FrameworkError, match="empty-key"):
         recover_empty_key_array_member(
             '{"items":["":{"evidence_id":"a"},"evidence_id":"b","reason":"different"]}')
+
+
+def test_literal_syntax_recovers_replace_concat_and_trailing_comma():
+    from edara.framework.execution.json_syntax import (
+        LITERAL_SYNTAX_RULE_VERSION, recover_literal_syntax,
+    )
+    content = (
+        '```json\n'
+        '{\n'
+        '  "artifact_refs": ["f113-a6e4e104d3", "f123-a6e4e124d3".replace("e124d3", "e104d3"), "f125-a6e4e104d3",],\n'
+        '  "chained": "abc-123".replace("abc", "xyz").replace("123", "456"),\n'
+        '  "joined": "prefix-" + "suffix",\n'
+        '  "LiteralCommaInsideString": "keep, ] as-is",\n'
+        '}\n'
+        '```'
+    )
+    recovered = recover_literal_syntax(content)
+    assert recovered["result"] == {
+        "artifact_refs": ["f113-a6e4e104d3", "f123-a6e4e104d3", "f125-a6e4e104d3"],
+        "chained": "xyz-456",
+        "joined": "prefix-suffix",
+        "LiteralCommaInsideString": "keep, ] as-is",
+    }
+    assert recovered["proof"]["rule_version"] == LITERAL_SYNTAX_RULE_VERSION
+    assert recovered["proof"]["edit_count"] == 6
+    assert recovered["proof"]["scientific_content_equal"] is True
+
+
+@pytest.mark.parametrize("content", [
+    '{"a": "abab".replace("ab", "cd")}',
+    '{"a": "abc".replace("xyz", "q")}',
+    '{"a": "abc".replace("", "q")}',
+    '{"a": "abc".replace("a", 123)}',
+    '{"a": [,]}',
+    '{"a": [1,,2]}',
+    '{"a": 1,,}',
+    '{"a": 1}',
+    '[{"a": "x".replace("x", "y")}]',
+])
+def test_literal_syntax_rejects_ambiguous_replace_empty_commas_or_valid_json(content):
+    from edara.framework.execution.json_syntax import recover_literal_syntax
+    with pytest.raises(FrameworkError):
+        recover_literal_syntax(content)
+
+
+def test_composed_syntax_recovers_redundant_closure_with_identical_duplicates():
+    from edara.framework.execution.json_syntax import (
+        COMPOSED_RULE_VERSION, IDENTICAL_RULE_VERSION, recover_composed_syntax,
+    )
+    content = (
+        '{"offer_id": "o1", "research_task": '
+        '{"change": "test regime shift", "change": "test regime shift", "evidence_refs": ["e1"]}}}'
+    )
+    recovered = recover_composed_syntax(content)
+    assert recovered["result"] == {
+        "offer_id": "o1",
+        "research_task": {"change": "test regime shift", "evidence_refs": ["e1"]},
+    }
+    assert recovered["proof"]["rule_version"] == COMPOSED_RULE_VERSION
+    assert IDENTICAL_RULE_VERSION in recovered["proof"]["stage_rules"]
+    assert recovered["proof"]["scientific_content_equal"] is True
+
+    conflicting = '{"offer_id": "o1", "research_task": {"change": "a", "change": "b"}}}'
+    with pytest.raises(FrameworkError) as err:
+        recover_composed_syntax(conflicting)
+    assert err.value.code == "json_recovery_ambiguous"
+
+
+def test_composed_syntax_recovers_fenced_notes_literal_and_identical_duplicates():
+    from edara.framework.execution.json_syntax import (
+        COMPOSED_RULE_VERSION, FENCED_RULE_VERSION, LITERAL_SYNTAX_RULE_VERSION, recover_composed_syntax,
+    )
+    content = (
+        "Summary note:\n```json\n"
+        '{"id": "x1".replace("1", "2"), "id": "x2", "items": [1,],}\n'
+        "```\nEnd of review."
+    )
+    recovered = recover_composed_syntax(content)
+    assert recovered["result"] == {"id": "x2", "items": [1]}
+    assert recovered["proof"]["rule_version"] == COMPOSED_RULE_VERSION
+    assert recovered["proof"]["stage_rules"][:2] == [FENCED_RULE_VERSION, LITERAL_SYNTAX_RULE_VERSION]
+    assert len(recovered["proof"]["unconsumed_text"]) == 2
+
+    with pytest.raises(FrameworkError):
+        recover_composed_syntax('Notes {"extra": 1}\n```json\n{"id": "x"}\n```')
+    with pytest.raises(FrameworkError):
+        recover_composed_syntax('{"a": 1}')

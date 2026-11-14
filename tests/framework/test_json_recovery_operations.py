@@ -6,7 +6,10 @@ import pytest
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope
-from edara.framework.execution.operations import OperationService, PROCESSOR_VERSION, JSON_RECOVERY_PROCESSOR, JSON_CONTRACT_RECOVERY_PROCESSOR
+from edara.framework.execution.operations import (
+    OperationService, PROCESSOR_VERSION, JSON_RECOVERY_PROCESSOR, JSON_CONTRACT_RECOVERY_PROCESSOR,
+    JSON_LITERAL_RECOVERY_PROCESSOR, JSON_COMPOSED_RECOVERY_PROCESSOR,
+)
 from edara.framework.execution.output import preview_recovery, processed_receipt
 from edara.framework.execution.output_contract import OutputContract, OutputIssue
 from edara.framework.execution.service import RuntimeService
@@ -532,3 +535,81 @@ def test_contract_closure_recovers_fenced_evidence_assessment_missing_two_closer
     for key in ("raw", "attempts", "request", "original_processing"):
         assert after[key] == before[key]
     assert len(sent) == 1
+
+
+@pytest.mark.parametrize("historical", [False, True])
+def test_operation_preview_and_recover_literal_syntax_replace(db, monkeypatch, historical):
+    content = (
+        '```json\n'
+        '{"answer": "retain uncertainty", '
+        '"requirements": [{"text": "f123-a6e4e124d3".replace("e124d3", "e104d3"), "confidence": 0.85}]}\n'
+        '```'
+    )
+    expected = {
+        "answer": "retain uncertainty",
+        "requirements": [{"text": "f123-a6e4e104d3", "confidence": 0.85}],
+    }
+    operation_id, sent, result, error = capture(db, monkeypatch, historical=historical, content=content)
+    if historical:
+        assert isinstance(error, OutputIssue) and result is None
+    else:
+        assert error is None and result == expected
+    writes = db.conn.total_changes
+    preview = preview_recovery(db.conn, operation_id)
+    assert db.conn.total_changes == writes
+    assert preview["status"] == "ready"
+    assert preview["json_processor_version"] == JSON_LITERAL_RECOVERY_PROCESSOR
+    assert preview["result"] == expected
+    service = OperationService(db.conn)
+    with execution_scope(db, kind="recovery", budget_microusd=0, config={}):
+        _job(db, "recover-lit")
+        service.recover_json(operation_id, job_id="recover-lit")
+    replay = service.preview_json_recovery(operation_id)
+    assert replay["json_processor_version"] == JSON_LITERAL_RECOVERY_PROCESSOR
+    assert replay["existing_processing"] is True
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize("historical", [False, True])
+def test_operation_preview_recovers_composed_redundant_closure_and_identical_duplicates(db, monkeypatch, historical):
+    content = (
+        '{"answer": "retain uncertainty", "answer": "retain uncertainty", '
+        '"requirements": [{"text": "bounded", "confidence": 0.85}]}}}'
+    )
+    expected = {
+        "answer": "retain uncertainty",
+        "requirements": [{"text": "bounded", "confidence": 0.85}],
+    }
+    operation_id, sent, result, error = capture(db, monkeypatch, historical=historical, content=content)
+    if historical:
+        assert isinstance(error, OutputIssue) and result is None
+    else:
+        assert error is None and result == expected
+    writes = db.conn.total_changes
+    preview = preview_recovery(db.conn, operation_id)
+    assert db.conn.total_changes == writes
+    assert preview["status"] == "ready"
+    assert preview["json_processor_version"] == JSON_COMPOSED_RECOVERY_PROCESSOR
+    assert preview["result"] == expected
+    service = OperationService(db.conn)
+    with execution_scope(db, kind="recovery", budget_microusd=0, config={}):
+        _job(db, "recover-comp")
+        service.recover_json(operation_id, job_id="recover-comp")
+    replay = service.preview_json_recovery(operation_id)
+    assert replay["json_processor_version"] == JSON_COMPOSED_RECOVERY_PROCESSOR
+    assert replay["existing_processing"] is True
+    assert len(sent) == 1
+
+
+def test_operation_preview_still_rejects_conflicting_duplicates_under_redundant_closure(db, monkeypatch):
+    content = (
+        '{"answer": "retain uncertainty", "answer": "different", '
+        '"requirements": [{"text": "bounded", "confidence": 0.85}]}}}'
+    )
+    operation_id, sent, result, error = capture(db, monkeypatch, historical=True, content=content)
+    assert isinstance(error, OutputIssue) and result is None
+    preview = preview_recovery(db.conn, operation_id)
+    assert preview["status"] == "blocked"
+    with pytest.raises(FrameworkError) as err:
+        OperationService(db.conn).preview_json_recovery(operation_id)
+    assert err.value.code == "json_recovery_ambiguous"

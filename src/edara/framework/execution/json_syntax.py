@@ -18,12 +18,15 @@ EMPTY_KEY_RULE_VERSION = "json-empty-key-array-member/v1"
 FENCED_RULE_VERSION = "json-fenced-object-notes/v1"
 OPEN_FENCED_RULE_VERSION = "json-open-fenced-object/v1"
 FIELD_HEADER_RULE_VERSION = "json-schema-field-header/v1"
+LITERAL_SYNTAX_RULE_VERSION = "json-literal-syntax/v1"
+COMPOSED_RULE_VERSION = "json-composed-syntax/v1"
 MAX_CLOSER_REMOVALS = 2
 MAX_CLOSER_INSERTIONS = 2
 MAX_CLOSER_CANDIDATES = 4096
 MAX_CONTRACT_CANDIDATES = 16384
 MAX_CONTENT_BYTES = 256 * 1024
 MAX_BOUNDARIES = 2048
+MAX_LITERAL_EDITS = 32
 _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 
 
@@ -117,14 +120,8 @@ def _strict_object(text):
     return result
 
 
-def recover_fenced_object(content):
-    """One complete structured object; surrounding prose remains recorded notes.
-
-    Never choose among JSON objects, repair the enclosed values, or treat prose
-    as an instruction or scientific decision. The full output contract follows.
-    An open presentation fence is harmless only if its entire remaining body
-    is already one complete strict object; no missing JSON token is inferred.
-    """
+def _fenced_span(content, *, require_notes=True):
+    """Extract one fenced JSON span and validated non-JSON surrounding prose notes."""
     try:
         encoded_content = content.encode('utf-8') if isinstance(content, str) else b''
     except UnicodeEncodeError as error:
@@ -141,7 +138,8 @@ def recover_fenced_object(content):
     start, end = sum(map(len, lines[:first+1])), sum(map(len, lines[:last]))
     notes = [{'position': place, 'text': text} for place, text in (
         ('before', ''.join(lines[:first])), ('after', ''.join(lines[last+1:]))) if text.strip()]
-    if (not notes and not open_fence) or any(any(token in item['text'] for token in ('{', '}', '[', ']')) for item in notes):
+    if (require_notes and not notes and not open_fence) or any(
+            any(token in item['text'] for token in ('{', '}', '[', ']')) for item in notes):
         raise _error('Surrounding text must be prose, without another structured payload')
     for item in notes:
         try:
@@ -149,6 +147,18 @@ def recover_fenced_object(content):
         except ValueError:
             continue
         raise _error('Another JSON value outside the fence is ambiguous')
+    return encoded_content, start, end, open_fence, notes
+
+
+def recover_fenced_object(content):
+    """One complete structured object; surrounding prose remains recorded notes.
+
+    Never choose among JSON objects, repair the enclosed values, or treat prose
+    as an instruction or scientific decision. The full output contract follows.
+    An open presentation fence is harmless only if its entire remaining body
+    is already one complete strict object; no missing JSON token is inferred.
+    """
+    encoded_content, start, end, open_fence, notes = _fenced_span(content)
     try:
         result = _strict_object(content[start:end])
     except (ValueError, TypeError, RecursionError) as error:
@@ -161,24 +171,11 @@ def recover_fenced_object(content):
         'unconsumed_text': notes, 'structured_content_equal': True}}
 
 
-def recover_identical_members(content):
-    """Interpret repeated members only when all their JSON values are identical.
-
-    Parse the entire object with pairs intact. No first/last-wins choice, schema
-    preference, substring salvage or change to the original response is allowed.
-    """
+def _collapse_identical_tree(body):
+    """Collapse repeated object members only when every occurrence is strictly identical."""
     from .output_contract import strict_equal
-    if not isinstance(content, str):
-        raise _error("Duplicate-member interpretation requires text")
     try:
-        original_bytes = content.encode("utf-8")
-    except UnicodeEncodeError as error:
-        raise _error("Captured content is not valid UTF-8") from error
-    if len(original_bytes) > MAX_CONTENT_BYTES:
-        raise _error("Duplicate-member interpretation exceeds its text bound", "json_recovery_resource_limit")
-    start, end, wrapper = _body_span(content)
-    try:
-        tree = json.loads(content[start:end], object_pairs_hook=_Pairs, parse_constant=_reject_constant)
+        tree = json.loads(body, object_pairs_hook=_Pairs, parse_constant=_reject_constant)
     except (ValueError, TypeError, RecursionError) as error:
         raise _error("Duplicate-member interpretation requires a complete JSON object") from error
     repeated = []
@@ -207,6 +204,25 @@ def recover_identical_members(content):
         raise _error("JSON nesting exceeds the local interpretation bound", "json_recovery_resource_limit") from error
     if not isinstance(tree, _Pairs) or not repeated:
         raise _error("No identical duplicate members in a complete object")
+    return result, repeated
+
+
+def recover_identical_members(content):
+    """Interpret repeated members only when all their JSON values are identical.
+
+    Parse the entire object with pairs intact. No first/last-wins choice, schema
+    preference, substring salvage or change to the original response is allowed.
+    """
+    if not isinstance(content, str):
+        raise _error("Duplicate-member interpretation requires text")
+    try:
+        original_bytes = content.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise _error("Captured content is not valid UTF-8") from error
+    if len(original_bytes) > MAX_CONTENT_BYTES:
+        raise _error("Duplicate-member interpretation exceeds its text bound", "json_recovery_resource_limit")
+    start, end, wrapper = _body_span(content)
+    result, repeated = _collapse_identical_tree(content[start:end])
     encoded = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return {"result": result, "proof": {"rule_version": IDENTICAL_RULE_VERSION, "wrapper": wrapper,
         "original_sha256": hashlib.sha256(original_bytes).hexdigest(),
@@ -372,7 +388,7 @@ def _source(content):
     return original_bytes, start, wrapper, body, positions
 
 
-def recover_single_closure(content: str) -> dict:
+def recover_single_closure(content: str, *, _object_parser=_strict_object) -> dict:
     """Keep the historical syntax-only proof unchanged; never choose by schema."""
     original_bytes, start, wrapper, body, positions = _source(content)
     selected = structure = None
@@ -395,7 +411,7 @@ def recover_single_closure(content: str) -> dict:
         raise _error("No complete JSON object can be recovered by one container closure")
     offset, char, candidate = selected
     try:
-        result = _strict_object(candidate)
+        result = _object_parser(candidate)
     except (ValueError, TypeError) as error:
         raise _error("The unique recovered structure violates strict JSON: " + str(error)) from error
     offset += start
@@ -409,7 +425,7 @@ def recover_single_closure(content: str) -> dict:
         "exhaustive": True, "token_boundaries": len(positions), "wrapper": wrapper}}
 
 
-def recover_container_syntax(content: str) -> dict:
+def recover_container_syntax(content: str, *, _object_parser=_strict_object) -> dict:
     """One redundant terminal closer, or the unchanged historical insertion proof."""
     try:
         bounded=isinstance(content,str) and len(content.encode('utf8')) <= MAX_CONTENT_BYTES
@@ -420,7 +436,7 @@ def recover_container_syntax(content: str) -> dict:
         body=content[start:end]
         if body and body[-1] in '}]':
             try:
-                value=_strict_object(body[:-1])
+                value=_object_parser(body[:-1])
             except (ValueError,TypeError,RecursionError):
                 pass
             else:
@@ -431,10 +447,10 @@ def recover_container_syntax(content: str) -> dict:
                     'repaired_sha256':hashlib.sha256(repaired.encode()).hexdigest(),
                     'offset':offset,'offset_unit':'unicode_codepoint','char':body[-1],
                     'structural_candidates':1,'syntactic_candidates':1,'exhaustive':True,'wrapper':wrapper}}
-    return recover_single_closure(content)
+    return recover_single_closure(content, _object_parser=_object_parser)
 
 
-def recover_redundant_closures(content: str) -> dict:
+def recover_redundant_closures(content: str, *, _object_parser=_strict_object) -> dict:
     """Prove the unique minimal deletion of bounded redundant closing tokens.
 
     Every nondeleted character, including numeric lexemes and object order, is
@@ -467,7 +483,7 @@ def recover_redundant_closures(content: str) -> dict:
         if selected is not None and tree != structure:
             raise _error('Minimal closer deletions permit different JSON structures','json_recovery_ambiguous')
         try:
-            value = _strict_object(candidate)
+            value = _object_parser(candidate)
         except (ValueError,TypeError) as error:
             raise _error('A possible deletion has duplicate fields, nonfinite values or a nonobject root',
                          'json_recovery_ambiguous') from error
@@ -544,7 +560,7 @@ def _shape_schema(schema, *, collection_selection=True):
     return project(schema)
 
 
-def recover_contract_closure(content: str, schema: dict) -> dict:
+def recover_contract_closure(content: str, schema: dict, *, _object_parser=_strict_object) -> dict:
     """Prove one field binding under the ORIGINAL contract, adding bounded closers.
 
     At most :data:`MAX_CLOSER_INSERTIONS` adjacent closing containers may be
@@ -585,7 +601,7 @@ def recover_contract_closure(content: str, schema: dict) -> dict:
             syntactic_candidates += 1
             syntax_trees.add(tree)
             try:
-                value = _strict_object(candidate)
+                value = _object_parser(candidate)
             except (ValueError, TypeError) as error:
                 # Never select an alternative by discarding a duplicate-key tree.
                 raise _error("A candidate has duplicate fields or nonfinite values; field ownership is unsafe",
@@ -624,7 +640,7 @@ def recover_contract_closure(content: str, schema: dict) -> dict:
         "value_constraints_used": False}}
 
 
-def recover_field_header(content, schema):
+def recover_field_header(content, schema, *, _object_parser=_strict_object):
     """One damaged field header, one declared owner, unchanged value bytes.
 
     Only the header at the first colon error may change. It cannot contain a
@@ -676,7 +692,7 @@ def recover_field_header(content, schema):
             continue
         candidate = body[:field_start] + json.dumps(key) + ':' + body[offset:]
         try:
-            value = _strict_object(candidate)
+            value = _object_parser(candidate)
             _, value_end = json.JSONDecoder().raw_decode(body, offset)
         except (ValueError, TypeError, RecursionError):
             continue
@@ -717,3 +733,282 @@ def recover_field_header(content, schema):
                              'text':body[field_start:offset]}],
         'offset_unit':'unicode_codepoint','structural_candidates':1,
         'value_constraints_used':False,'field_value_bytes_unchanged':True}}
+
+
+def _skip_ws(text, pos):
+    while pos < len(text) and text[pos] in ' \t\r\n':
+        pos += 1
+    return pos
+
+
+def _eval_string_expr(body, pos, max_edits_left):
+    """Evaluate bounded JSON string literal ``.replace(old, new)`` and ``+`` expressions."""
+    try:
+        value, cur = json.decoder.scanstring(body, pos + 1, True)
+    except ValueError as error:
+        raise _error("Invalid or unclosed JSON string literal") from error
+    edits = []
+    while True:
+        p = _skip_ws(body, cur)
+        if body.startswith(".replace", p):
+            arg_start = _skip_ws(body, p + len(".replace"))
+            if arg_start >= len(body) or body[arg_start] != "(":
+                raise _error("Unsupported literal expression after string")
+            q = _skip_ws(body, arg_start + 1)
+            if q >= len(body) or body[q] != '"':
+                raise _error("String replace requires a JSON string target")
+            try:
+                old, q = json.decoder.scanstring(body, q + 1, True)
+            except ValueError as error:
+                raise _error("Invalid string replace target") from error
+            q = _skip_ws(body, q)
+            if q >= len(body) or body[q] != ",":
+                raise _error("String replace requires two JSON string arguments")
+            q = _skip_ws(body, q + 1)
+            if q >= len(body) or body[q] != '"':
+                raise _error("String replace requires a JSON string replacement")
+            try:
+                new, q = json.decoder.scanstring(body, q + 1, True)
+            except ValueError as error:
+                raise _error("Invalid string replace replacement") from error
+            q = _skip_ws(body, q)
+            if q >= len(body) or body[q] != ")":
+                raise _error("Malformed string replace call")
+            if len(edits) + 1 > max_edits_left:
+                raise _error("Literal expression edits exceed recovery limit", "json_recovery_resource_limit")
+            if not old:
+                raise _error("Empty string replace target cannot be recovered")
+            if value.count(old) != 1:
+                raise _error("String replace target must match exactly once in literal", "json_recovery_ambiguous")
+            value = value.replace(old, new, 1)
+            edits.append({"kind": "string_replace", "offset": pos, "method_offset": p})
+            cur = q + 1
+            continue
+        if p < len(body) and body[p] == "+":
+            q = _skip_ws(body, p + 1)
+            if q >= len(body) or body[q] != '"':
+                raise _error("String concatenation requires a JSON string operand")
+            if len(edits) + 1 > max_edits_left:
+                raise _error("Literal expression edits exceed recovery limit", "json_recovery_resource_limit")
+            rhs_value, end_pos, rhs_edits = _eval_string_expr(body, q, max_edits_left - len(edits) - 1)
+            if len(edits) + 1 + len(rhs_edits) > max_edits_left:
+                raise _error("Literal expression edits exceed recovery limit", "json_recovery_resource_limit")
+            value = value + rhs_value
+            edits.append({"kind": "string_concat", "offset": p})
+            edits.extend(rhs_edits)
+            cur = end_pos
+        break
+    return value, cur, edits
+
+
+def _rewrite_literal_syntax(body):
+    """Rewrite deterministic JS/Python string expressions and trailing commas outside strings."""
+    out = []
+    edits = []
+    last_sig = ""
+    i = 0
+    while i < len(body):
+        char = body[i]
+        if char == '"':
+            val, end_pos, expr_edits = _eval_string_expr(body, i, MAX_LITERAL_EDITS - len(edits))
+            if expr_edits:
+                out.append(json.dumps(val, ensure_ascii=True))
+                edits.extend(expr_edits)
+            else:
+                out.append(body[i:end_pos])
+            last_sig = "value"
+            i = end_pos
+            continue
+        if char in " \t\r\n":
+            out.append(char)
+            i += 1
+            continue
+        if char == ",":
+            k = _skip_ws(body, i + 1)
+            if k < len(body) and body[k] in "}]" and last_sig in ("value", "}", "]"):
+                if len(edits) + 1 > MAX_LITERAL_EDITS:
+                    raise _error("Literal expression edits exceed recovery limit", "json_recovery_resource_limit")
+                edits.append({"kind": "trailing_comma", "offset": i})
+                i += 1
+                continue
+            out.append(char)
+            last_sig = ","
+            i += 1
+            continue
+        out.append(char)
+        last_sig = char if char in "{[:]}" else "value"
+        i += 1
+    return "".join(out), edits
+
+
+def _validate_bounded_text(content, *, message):
+    if not isinstance(content, str):
+        raise _error(message)
+    try:
+        original_bytes = content.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise _error("Captured content is not valid UTF-8") from error
+    if not original_bytes or len(original_bytes) > MAX_CONTENT_BYTES:
+        raise _error(message + " within content bounds", "json_recovery_resource_limit" if original_bytes else "json_recovery_ineligible")
+    return original_bytes
+
+
+def recover_literal_syntax(content: str) -> dict:
+    """Recover deterministic JS/Python literal syntax defects outside JSON strings.
+
+    Handles unambiguous ``.replace(old, new)`` (where ``old`` occurs once),
+    literal string concatenation ``"a" + "b"``, and trailing commas before
+    ``}``/``]``, while preserving every unmodified string and requiring strict JSON.
+    """
+    original_bytes = _validate_bounded_text(content, message="Literal syntax recovery requires bounded text")
+    start, end, wrapper = _body_span(content)
+    body = content[start:end]
+    repaired_body, edits = _rewrite_literal_syntax(body)
+    if not edits:
+        raise _error("No deterministic literal syntax defects found")
+    try:
+        result = _strict_object(repaired_body)
+    except (ValueError, TypeError, RecursionError) as error:
+        raise _error("Rewritten literal syntax is not a strict JSON object") from error
+    repaired = content[:start] + repaired_body + content[end:]
+    encoded = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return {
+        "result": result,
+        "repaired_content": repaired,
+        "proof": {
+            "rule_version": LITERAL_SYNTAX_RULE_VERSION,
+            "wrapper": wrapper,
+            "original_sha256": hashlib.sha256(original_bytes).hexdigest(),
+            "repaired_sha256": hashlib.sha256(repaired.encode("utf-8")).hexdigest(),
+            "result_sha256": hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+            "edits": [{"kind": e["kind"], "offset": start + e["offset"]} for e in edits],
+            "edit_count": len(edits),
+            "max_literal_edits": MAX_LITERAL_EDITS,
+            "offset_unit": "unicode_codepoint",
+            "scientific_content_equal": True,
+        },
+    }
+
+
+def _parse_with_duplicates(text, *, schema=None, sink=None):
+    """Parse strict JSON object or deterministically collapse identical/empty duplicates."""
+    try:
+        result = _strict_object(text)
+    except ValueError as error:
+        if str(error) != "Duplicate JSON object field":
+            raise
+    else:
+        if sink is not None:
+            sink["duplicate"] = None
+        return result
+    try:
+        result, repeated = _collapse_identical_tree(text)
+    except FrameworkError as error:
+        if error.code == "json_recovery_ambiguous" and schema is not None:
+            empty = recover_empty_members(text, schema)
+            if sink is not None:
+                sink["duplicate"] = {"stage": "duplicate_members", "rule_version": EMPTY_RULE_VERSION,
+                                     "duplicate_members": empty["proof"]["duplicate_members"]}
+            return empty["result"]
+        raise
+    if sink is not None:
+        sink["duplicate"] = {"stage": "duplicate_members", "rule_version": IDENTICAL_RULE_VERSION,
+                             "duplicate_members": repeated}
+    return result
+
+
+def recover_composed_syntax(content: str, schema: dict | None = None) -> dict:
+    """Safely compose outer fence unwrapping, literal syntax normalization,
+    bounded container/header repair, and identical or empty duplicate collapse.
+
+    Preserves strict ambiguity and non-JSON-note rejection invariants across stages.
+    """
+    original_bytes = _validate_bounded_text(content, message="Composed syntax recovery requires bounded text")
+    working = content
+    fence_stage = None
+    lines = content.splitlines()
+    if any(line.lstrip().startswith("```") for line in lines):
+        _, fstart, fend, open_fence, notes = _fenced_span(content, require_notes=False)
+        working = content[fstart:fend]
+        if notes or open_fence:
+            fence_stage = {
+                "stage": "fenced_object_notes",
+                "rule_version": OPEN_FENCED_RULE_VERSION if open_fence else FENCED_RULE_VERSION,
+                "body_span": [fstart, fend],
+                "unconsumed_text": notes,
+            }
+    bstart, bend, wrapper = _body_span(working)
+    repaired_body, lit_edits = _rewrite_literal_syntax(working[bstart:bend])
+    lit_stage = None
+    if lit_edits:
+        working = working[:bstart] + repaired_body + working[bend:]
+        lit_stage = {
+            "stage": "literal_syntax",
+            "rule_version": LITERAL_SYNTAX_RULE_VERSION,
+            "edits": [{"kind": e["kind"], "offset": bstart + e["offset"]} for e in lit_edits],
+        }
+    sink = {"duplicate": None}
+    parser = lambda text: _parse_with_duplicates(text, schema=schema, sink=sink)
+    wstart, wend, _ = _body_span(working)
+    wbody = working[wstart:wend]
+    structural_stage = None
+    result = None
+    try:
+        result = parser(wbody)
+    except (ValueError, TypeError, RecursionError, FrameworkError) as direct_err:
+        if isinstance(direct_err, FrameworkError) and direct_err.code != "json_recovery_ineligible":
+            raise
+        repaired_struct = None
+        container_err = None
+        try:
+            repaired_struct = recover_container_syntax(working, _object_parser=parser)
+        except FrameworkError as error:
+            if error.code == "json_recovery_resource_limit":
+                raise
+            container_err = error
+            contract_failure = None
+            if error.code in {"json_recovery_ambiguous", "json_recovery_ineligible"} and schema is not None:
+                try:
+                    repaired_struct = recover_contract_closure(working, schema, _object_parser=parser)
+                except FrameworkError as strict:
+                    if strict.code == "json_recovery_resource_limit":
+                        raise
+                    contract_failure = strict
+            if repaired_struct is None and error.code == "json_recovery_ambiguous":
+                raise contract_failure or error
+            if repaired_struct is None:
+                try:
+                    repaired_struct = recover_redundant_closures(working, _object_parser=parser)
+                except FrameworkError as redundant:
+                    if redundant.code != "json_recovery_ineligible":
+                        raise
+                    if schema is None:
+                        raise container_err
+                    repaired_struct = recover_field_header(working, schema, _object_parser=parser)
+        result = repaired_struct["result"]
+        sproof = repaired_struct["proof"]
+        structural_stage = {"stage": "structural_syntax", "rule_version": sproof["rule_version"], "proof": sproof}
+        if "unconsumed_text" in sproof:
+            notes_list = (fence_stage["unconsumed_text"] if fence_stage else []) + sproof["unconsumed_text"]
+            if fence_stage:
+                fence_stage["unconsumed_text"] = notes_list
+            else:
+                fence_stage = {"stage": "field_header_notes", "rule_version": sproof["rule_version"],
+                               "unconsumed_text": notes_list}
+    dup_stage = sink["duplicate"]
+    stages = [stage for stage in (fence_stage, lit_stage, structural_stage, dup_stage) if stage is not None]
+    if not stages:
+        raise _error("Complete strict JSON needs no composed recovery")
+    encoded = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    proof = {
+        "rule_version": COMPOSED_RULE_VERSION,
+        "wrapper": wrapper,
+        "original_sha256": hashlib.sha256(original_bytes).hexdigest(),
+        "result_sha256": hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+        "stage_rules": [stage["rule_version"] for stage in stages],
+        "stages": stages,
+        "scientific_content_equal": True,
+    }
+    if fence_stage is not None:
+        proof["unconsumed_text"] = fence_stage["unconsumed_text"]
+    return {"result": result, "proof": proof}

@@ -59,10 +59,12 @@ def _decode_proof(proof, contract, request=None):
                 "json-open-fenced-object/v1": "json_open_fenced_object",
                 "json-schema-field-header/v1": "json_schema_field_header",
                 "json-empty-members/v1": "json_empty_members",
-                "json-identical-members/v1": "json_identical_members"}.get(recovery["syntax"].get("rule_version"), "json_single_closure")
+                "json-identical-members/v1": "json_identical_members",
+                "json-literal-syntax/v1": "json_literal_syntax",
+                "json-composed-syntax/v1": "json_composed_syntax"}.get(recovery["syntax"].get("rule_version"), "json_single_closure")
         value = {**value, "changes": [{"kind": kind, **recovery["syntax"]}, *value["changes"]],
                  "original_error": value.get("original_error") or recovery["original_error"]}
-        if recovery['syntax'].get('rule_version') in {'json-fenced-object-notes/v1', 'json-open-fenced-object/v1', 'json-schema-field-header/v1'}:
+        if "unconsumed_text" in recovery["syntax"]:
             value['metadata'] = {**value['metadata'], 'unconsumed_text': recovery['syntax']['unconsumed_text']}
     return value
 

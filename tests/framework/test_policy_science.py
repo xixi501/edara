@@ -715,3 +715,62 @@ def test_administrative_and_targeted_actions_filter_foreign_problems(research):
     receipt = science.admit(revise, _job(db, "author-mixed-problem"))
     assert own in receipt["problem_ids"]
     assert foreign not in receipt["problem_ids"]
+
+
+def test_passing_topic_criterion_and_seek_evidence_label_do_not_stagnate_across_reviews(research):
+    db, service, contract, science, mandate = _science(research)
+    science.sync_families()
+    rq_problem = next(p["problem_id"] for p in science.observation()["problems"] if p.get("criterion") == "rq:rq-1")
+    evidence_problem = science.register_problem("topic", {"criterion": "research_design", "stage": "evidence", "required_action": "seek_evidence"})
+    idea = service.create_version(idea_request(contract))
+    science.sync_families()
+    family = science.family_for(idea["version_id"])
+    blocker = science.register_problem(family, {"criterion": "constraints", "stage": "idea", "required_action": "resolve"})
+    current = idea
+    last_window = None
+    for index in range(6):
+        author_decision = _decision(mandate, current, science, action="author_artifact",
+                                    problems=[rq_problem, evidence_problem, blocker], label=f"iter-{index}")
+        author_job = _job(db, f"author-pass-{index}")
+        science.admit(author_decision, author_job)
+        current = service.create_version(idea_request(contract, head=current["version_id"], key=f"pass-rev-{index}",
+            payload={**current["payload"], "prediction": f"Distinct testable prediction {index}."}))
+        science.sync_families()
+        science.record_outcome(author_job, author_decision, {"status": "done", "version_id": current["version_id"]})
+        approve(db, service, current, overrides={"constraints": "partial"})
+        review_decision = _decision(mandate, current, science, action="review_version",
+                                    problems=[rq_problem, evidence_problem], label=f"iter-{index}")
+        review_job = _job(db, f"review-pass-{index}")
+        admitted = science.admit(review_decision, review_job)
+        science.record_outcome(review_job, review_decision, {"status": "done", "version_id": current["version_id"], "verified": True})
+        last_window = admitted["strategy_window_id"]
+    progress = science._window_progress(last_window)
+    assert not progress["closed"]
+    assert progress["no_progress_streak"] == 0
+
+
+def test_unchanged_rereview_does_not_reset_prior_criterion_failure_streak(research):
+    db, service, contract, science, mandate = _science(research)
+    current = service.create_version(idea_request(contract))
+    science.sync_families()
+    family = science.family_for(current["version_id"])
+    problem = science.register_problem(family, {"criterion": "rq:rq-1", "stage": "idea", "required_action": "resolve"})
+    last_window = None
+    for index in range(5):
+        approve(db, service, current, overrides={"rq:rq-1": "partial"})
+        decision = _decision(mandate, current, science, action="review_version", problems=[problem], label=f"fail-{index}")
+        job = _job(db, f"fail-job-{index}")
+        admitted = science.admit(decision, job)
+        science.record_outcome(job, decision, {"status": "done", "version_id": current["version_id"]})
+        last_window = admitted["strategy_window_id"]
+        if index < 4:
+            current = service.create_version(idea_request(contract, head=current["version_id"], key=f"fail-rev-{index}",
+                payload={**current["payload"], "prediction": f"Failing prediction {index}."}))
+            science.sync_families()
+    approve(db, service, current)
+    recheck = _decision(mandate, current, science, action="review_version", problems=[problem], label="recheck-unchanged")
+    recheck_job = _job(db, "recheck-job")
+    with pytest.raises(FrameworkError) as err:
+        science.admit(recheck, recheck_job)
+    assert err.value.code == "strategy_stagnant"
+    assert science._window_progress(last_window)["closed"]

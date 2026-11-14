@@ -1304,8 +1304,18 @@ class PolicyScienceService:
                     and (stable or (windows.get(value.get("strategy_window_id")) or {}).get("strategy_hash") == window["strategy_hash"])]
         assessments = values("policy_science_assessments")
         limit = (self.mandate() or {}).get("stagnation_limit", 5) if records is None else records["stagnation_limit"]
+        from ..research.reviews import evaluate_bundle
+        eval_cache = {}
+        changed_rounds = ({o.get("scientific_round_id", "round-" + o["admission_id"])
+                           for o in values("policy_science_outcomes")
+                           if (o.get("material_changes") or {}).get("scientific_content_changed")}
+                          if records is None and hasattr(self, "conn") else set())
         problems = {}
         for problem in window["problem_ids"]:
+            problem_row = (row(self.conn, "SELECT data_json FROM policy_science_problems WHERE problem_id=?", (problem,))
+                           if records is None and hasattr(self, "conn") and has_table(self.conn, "policy_science_problems") else None)
+            pdata = json.loads(problem_row["data_json"]) if problem_row else {}
+            criterion = pdata.get("criterion")
             rounds = {}
             for outcome in outcomes:
                 if problem not in outcome["problem_ids"] or outcome["execution_result"] == "technical_pending":
@@ -1313,8 +1323,22 @@ class PolicyScienceService:
                 audit = [a for a in assessments if a["outcome_step_id"] == outcome["step_id"] and a["problem_id"] == problem]
                 if not outcome["independently_checked"] and not audit:
                     continue
-                verified = problem in outcome.get("resolved_problem_ids", []) or any(a["verified_progress"] for a in audit)
                 identity = outcome.get("scientific_round_id", "round-" + outcome["admission_id"])
+                verified = problem in outcome.get("resolved_problem_ids", []) or any(a["verified_progress"] for a in audit)
+                if not verified and not audit and criterion and records is None and hasattr(self, "conn"):
+                    bundle_id = (outcome.get("stage_qualification") or {}).get("review_bundle_id")
+                    if bundle_id:
+                        if bundle_id not in eval_cache:
+                            eval_cache[bundle_id] = evaluate_bundle(self.conn, bundle_id).get("items", {})
+                        eval_items = eval_cache[bundle_id]
+                        if criterion in eval_items:
+                            if eval_items[criterion].get("passed"):
+                                if identity in changed_rounds:
+                                    verified = True
+                                else:
+                                    continue
+                        elif criterion == "research_design" and pdata.get("required_action") == "seek_evidence":
+                            continue
                 rounds[identity] = rounds.get(identity, False) or verified
             streak = 0
             for verified in rounds.values():

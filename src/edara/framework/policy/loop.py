@@ -987,9 +987,15 @@ reservation. These checks cannot authorize unknown retries or new spending.
                 from .validation_checkpoints import enforce as enforce_checkpoint
                 enforce_checkpoint(self, self._research_snapshot())
                 return self._run_status(tree_state['status'])
-            existing = self.db.fetchone("SELECT decision_job_id FROM policy_steps WHERE policy_run_id=? AND step=?",
-                                        (self.run_id, number))
-            if not existing or not existing["decision_job_id"]:
+            existing = self.db.fetchone(
+                "SELECT status, decision_job_id, decision_json FROM policy_steps WHERE policy_run_id=? AND step=?",
+                (self.run_id, number),
+            )
+            fresh = None
+            has_recovered_decision = bool(
+                existing and existing["status"] == "technical_recovery_ready" and existing["decision_json"]
+            )
+            if not existing or (not existing["decision_job_id"] and not has_recovered_decision):
                 from .offers import independent_output_work
                 fresh = self._research_snapshot()
                 from .validation_checkpoints import enforce as enforce_checkpoint
@@ -1053,7 +1059,7 @@ reservation. These checks cannot authorize unknown retries or new spending.
             if supersede_unstarted(self, step):
                 continue
             if self._supersede_changed_scope(step, observation,
-                    current_observation=fresh if existing and not existing["decision_job_id"] else None):
+                    current_observation=fresh if fresh is not None and existing and not existing["decision_job_id"] else None):
                 continue
             if step["status"] == "output_waiting":
                 from .offers import independent_output_work

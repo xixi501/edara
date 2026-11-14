@@ -322,3 +322,94 @@ def test_review_consumes_evidence_without_optional_problem_refs(binding):
     assert execution_failure(conn, current)['obligations'] == ['open-control']
     assert execution_failure(conn, view_for(3, evidence='evidence-3', reviewed=True, resolved=True)) is None
     conn.close()
+
+
+def test_technical_recovery_ready_program_review_step_is_not_blocked_by_own_failure(tmp_path, monkeypatch):
+    from edara.framework.execution.context import execution_scope
+    from edara.framework.p1a.db import Database
+    from edara.framework.policy.loop import PolicyLoop
+    from edara.framework.policy.models import PolicyDecision
+
+    db = Database(tmp_path / 'research.db')
+    try:
+        from edara.framework.execution.service import RuntimeService
+        RuntimeService(db.conn)
+        db.execute(
+            'CREATE TABLE IF NOT EXISTS policy_runs(policy_run_id TEXT PRIMARY KEY,execution_id TEXT,mandate_version_id TEXT,mode TEXT,status TEXT,config_json TEXT,created_at TEXT)'
+        )
+        db.execute(
+            'CREATE TABLE IF NOT EXISTS policy_steps(step_id TEXT PRIMARY KEY,policy_run_id TEXT,step INTEGER,status TEXT,'
+            'observation_json TEXT,offer_json TEXT,selection_json TEXT,decision_json TEXT,decision_job_id TEXT,'
+            'audit_json TEXT,audit_job_id TEXT,action TEXT,target TEXT,action_job_id TEXT,result_json TEXT,error TEXT,'
+            'attempt INTEGER DEFAULT 0,cost_microusd INTEGER DEFAULT 0,created_at TEXT,completed_at TEXT)'
+        )
+        decision = PolicyDecision(
+            action='review_version', target_version='rv-proposal', contract_version='c1',
+            mandate_version='m1', problem_ids=['p1'], reason='Mandatory review',
+        )
+        obs = {
+            'mandate': {'idea_portfolio': {'supervision_protocol': 'bounded-design/v2'}, 'version_id': 'm1'},
+            'research_tree': {'active_version_ids': ['rv-proposal']},
+            'scientific_snapshot_token': 'tok-1',
+            'research': {},
+            'evidence_bindings': {},
+            'task_failures': [{
+                'failure_id': 'task-failure:job-old',
+                'category': 'engineering',
+                'next_action': 'isolate_and_replan',
+                'task': {'action': 'review_version', 'operation': None, 'targets': ['rv-proposal']},
+            }],
+        }
+        db.execute("INSERT INTO policy_runs VALUES('run-1','exec-1','m1','live','paused','{}','2026-11-15T00:00:00Z')")
+        db.execute(
+            "INSERT INTO policy_steps(step_id,policy_run_id,step,status,observation_json,decision_json,decision_job_id,action,target,action_job_id) "
+            "VALUES('step-1','run-1',1,'technical_recovery_ready',?,?,NULL,'review_version','rv-proposal','job-old')",
+            (json.dumps(obs), decision.model_dump_json()),
+        )
+        db.conn.commit()
+
+        class FakeScience:
+            def __init__(self, conn): pass
+            def initialize(self): pass
+            def ensure_mandate(self, *a): pass
+            def configure_research_tree(self, *a): pass
+            def sync_families(self): pass
+            def advance_research_tree(self): return None
+            def mandate(self): return {'version_id': 'm1'}
+
+        monkeypatch.setattr('edara.framework.policy.science.PolicyScienceService', FakeScience)
+        monkeypatch.setattr('edara.framework.policy.loop.current_context', lambda conn: {'owner_token': 'tok', 'control_revision': 0})
+
+        class StubLoop(PolicyLoop):
+            def __init__(self):
+                self.db = db
+                self.run_id = 'run-1'
+                self.execution_id = 'exec-1'
+                self.mode = 'live'
+                self.execute = False
+                self.offer_protocol = None
+                self.research_protocol = None
+                self.config = {'idea_portfolio': {'supervision_protocol': 'bounded-design/v2'}}
+                self.runtime = type('RT', (), {
+                    'reconcile': lambda *a: None,
+                    'assert_dispatch': lambda *a: None,
+                    'get_execution': lambda *a: {'control_revision': 0},
+                    'control': lambda *a, **kw: pytest.fail('Must not pause for own recovered failure'),
+                })()
+                self.dispatcher = None
+
+            def _record_run(self): pass
+            def _step_numbers(self): return [1]
+            def _research_snapshot(self): return obs
+            def _run_status(self, status, error=None): return {'status': status, 'error': str(error) if error else None}
+            def _committed_action(self, step): return None
+            def _budget(self): return {'available_microusd': 1000}
+            def _update_step(self, step_id, **fields):
+                sets = ', '.join(f'{k}=?' for k in fields)
+                self.db.execute(f'UPDATE policy_steps SET {sets} WHERE step_id=?', (*fields.values(), step_id))
+
+        with execution_scope(db, kind='fixture', budget_microusd=1000):
+            out = StubLoop()._run_research()
+        assert out['status'] == 'dry_run'
+    finally:
+        db.close()

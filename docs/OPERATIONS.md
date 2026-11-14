@@ -2,7 +2,7 @@
 
 ## 分阶段整改验证
 
-新真实验证冻结 research-design/v2、bounded-design/v2、minimal-scope-audit/v1 和最终独立 Review。依次核查开题、首份有效 Idea Review、首个 Method 和最终 Plan Review。Idea Review 与 Method 两次暂停共同验证中段。所有继续沿原身份使用原生控制。资金边界使用既有 $7 总额、$2.50 收尾预留和 $1.50 内含控制上限，启动前另行授权并核实账户和绝对截止。原始结果与回放结果分别保留。
+新真实验证冻结 research-design/v2、bounded-design/v2、minimal-scope-audit/v1 和最终独立 Review。依次核查开题、首份有效 Idea Review、首个 Method 和最终 Plan Review。Idea Review 与 Method 两次暂停共同验证中段。所有继续沿原身份使用原生控制。首次启动和每次检查点恢复都运行同一个观察器，每分钟保存快照，并在该段退出时保存最终快照。资金边界使用既有 $7 总额、$2.50 收尾预留和 $1.50 内含控制上限，启动前另行授权并核实账户和绝对截止。原始结果与回放结果分别保留。
 
 ## Design oversight engineering closeout (2026-11-13)
 

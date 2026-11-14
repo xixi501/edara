@@ -42554,7 +42554,7 @@
         "cross-stage"
       ],
       "problem": "Generated scope expansion, unavailable author inputs and strategy-local progress windows prevented bounded design advancement; unknown novelty could enter Method.",
-      "expected_behavior": "Explicit research-design/v1 freezes stage-aware feedback, author handoffs, stable issue progress and an evidence-bound contrast before Method. Historical runs remain unchanged. r22 exposed unvalidated scope expansion and liveness/recovery gaps. Follow-up bounded-design/v1 is opt-in. The research-design/v2 successor stages contract recovery, obligation-aware progress and bounded exploratory advancement before checkpointed real validation.",
+      "expected_behavior": "Explicit research-design/v1 freezes stage-aware feedback, author handoffs, stable issue progress and an evidence-bound contrast before Method. Historical runs remain unchanged. r22 exposed unvalidated scope expansion and liveness/recovery gaps. Follow-up bounded-design/v1 is opt-in. The research-design/v2 successor stages contract recovery and bounded exploratory advancement before checkpointed real validation. In bounded-design/v2 a new draft awaits independent Review; completed Reviews recover omitted problem references from the exact reviewed revision and its saved feedback bindings.",
       "non_goals": [
         "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
       ],
@@ -42741,6 +42741,7 @@
           "tests/framework/test_bounded_design_supervision.py::test_revision_and_strategy_labels_do_not_clear_the_same_unresolved_obligation",
           "tests/framework/test_bounded_design_supervision.py::test_repeated_inspections_stop_but_new_pages_and_resource_waits_continue",
           "tests/framework/test_bounded_design_supervision.py::test_inspection_reuses_only_an_exact_original_scientific_snapshot",
+          "tests/framework/test_bounded_design_supervision.py::test_review_consumes_evidence_without_optional_problem_refs",
           "tests/framework/test_control_cost_ceiling.py::test_native_claim_counts_holds_and_unknown_once_before_reserving",
           "tests/framework/test_control_cost_ceiling.py::test_invalid_cost_limits_fail_before_freezing",
           "tests/framework/test_control_cost_ceiling.py::test_settled_attempt_releases_hold_without_resetting_cost",

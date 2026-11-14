@@ -81,16 +81,33 @@ def evidence_stagnation(records, view):
             keys.add(target['need_id'])
         status = result.get('status')
         if action in {'author_artifact', 'review_version', 'compare_candidates'}:
-            if status not in {'done', 'needs_policy'}:
+            # A new draft can change the answer to an open problem. Wait for
+            # its Review. Handoffs and unchanged drafts have no new Review.
+            if action == 'author_artifact':
+                if status != 'needs_policy' and not (
+                        status == 'done' and result.get('author_result') == 'unchanged'):
+                    continue
+            elif status != 'done':
                 continue
-            # A completed Review can evaluate the evidence bound to its target.
             identity = decision.get('target_version')
-            versions = record['observation'].get('research', {}).get('artifacts', [])
+            observation = record['observation']
+            versions = observation.get('research', {}).get('artifacts', [])
             refs = set(decision.get('evidence_refs') or ())
             if action == 'review_version':
-                refs.update(e for v in versions if v.get('version_id') == identity for e in v.get('evidence_refs', []))
-                refs.update(e['evidence_id'] for v in versions if v.get('version_id') == identity
-                            for e in v.get('evidence', []) if isinstance(e, dict) and e.get('evidence_id'))
+                recovered = (result.get('outcome') or {}).get('recovery_completion')
+                if (not identity or result.get('version_id') != identity
+                        or not (result.get('eligibility') or {}).get('review_completed')
+                        or (result.get('reused') and not recovered)):
+                    continue
+                version = next((v for v in versions if v['version_id'] == identity), None)
+                if version is None:
+                    continue
+                # Review task problem_refs are optional. Use the saved revision
+                # and feedback for the exact reviewed head.
+                keys.update(version.get('provenance', {}).get('finding_ids', []))
+                keys.update(p['problem_id'] for p in observation.get('problems', [])
+                            if any(f.get('target_version') == identity for f in p.get('feedback', [])))
+                refs = {e['evidence_id'] for e in version.get('evidence', [])}
             if action == 'compare_candidates':
                 keys.update('novelty:' + v['lineage_id'] for v in versions
                             if v.get('version_id') in decision.get('parent_versions', []) and v.get('lineage_id'))

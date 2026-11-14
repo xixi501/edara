@@ -265,3 +265,60 @@ def test_evidence_stagnation_waits_for_consumption_and_counts_unresolved_cycles(
     assert stagnation(records, current)['obligations'] == ['same-obligation']
     resolved = {**current, 'problems': [{'problem_id': 'same-obligation', 'status': 'resolved'}]}
     assert stagnation(records, resolved) is None
+
+
+@pytest.mark.parametrize('binding', ['revision', 'feedback'])
+def test_review_consumes_evidence_without_optional_problem_refs(binding):
+    from edara.framework.policy.action_contract import ReviewTask
+    from edara.framework.policy.supervision import execution_failure
+
+    conn = sqlite3.connect(':memory:')
+    conn.row_factory = sqlite3.Row
+    conn.execute('CREATE TABLE policy_steps(action,observation_json,decision_json,result_json,status)')
+
+    def view_for(i, *, evidence=None, reviewed=False, resolved=False):
+        identity = f'method-{i}'
+        version = {'kind': 'method', 'lineage_id': 'same-method', 'version_id': identity,
+                   'evidence': [{'evidence_id': evidence}] if evidence else [],
+                   'eligibility': {'review_completed': reviewed}}
+        problem = {'problem_id': 'open-control', 'status': 'resolved' if resolved else 'unresolved'}
+        if binding == 'revision':
+            version['provenance'] = {'finding_ids': ['open-control']}
+        else:
+            problem['feedback'] = [{'target_version': identity}]
+        unrelated = {'problem_id': 'other-control', 'status': 'unresolved',
+                     'feedback': [{'target_version': 'other-method'}]}
+        return {'topic_core': {'round_id': 'round-a'},
+                'mandate': {'idea_portfolio': {'supervision_protocol': 'bounded-design/v2'}},
+                'research': {'artifacts': [version]}, 'problems': [problem, unrelated]}
+
+    def record(action, view, decision, result, status='done'):
+        conn.execute('INSERT INTO policy_steps VALUES (?,?,?,?,?)',
+                     (action, json.dumps(view), json.dumps(decision), json.dumps(result), status))
+
+    current = view_for(0, reviewed=True)
+    for i in range(1, 4):
+        ref = f'evidence-{i}'
+        task = {'problem_ids': ['open-control'], 'evidence_refs': [ref]}
+        record('assess_evidence', current, {**task, 'problem_ids': ['open-control', 'other-control']},
+               {'status': 'done', 'assessments': [{'evidence_refs': [ref]}]})
+        record('author_artifact', current, task,
+               {'status': 'done', 'version_id': f'method-{i}', 'author_result': 'saved'})
+        current = view_for(i, evidence=ref)
+        assert execution_failure(conn, current) is None  # No pause before the new draft's Review.
+
+        review = {'target_version': f'method-{i}', 'problem_ids': list(ReviewTask(purpose='Review this Method').problem_refs)}
+        outcome = {'status': 'done', 'version_id': f'method-{i}', 'eligibility': {'review_completed': False}}
+        record('review_version', current, review, {**outcome, 'review_status': 'unavailable'})
+        assert execution_failure(conn, current) is None
+        completed = {**outcome, 'review_status': 'reused', 'reused': True,
+                     'eligibility': {'review_completed': True}}
+        record('review_version', current, review, completed)
+        assert execution_failure(conn, current) is None  # Reuse alone does not consume the cycle.
+        record('review_version', current, review, {**completed, 'outcome': {'recovery_completion': {
+            'bundle_id': f'review-method-{i}'}}}, status='done_recovered')
+        current = view_for(i, evidence=ref, reviewed=True)
+
+    assert execution_failure(conn, current)['obligations'] == ['open-control']
+    assert execution_failure(conn, view_for(3, evidence='evidence-3', reviewed=True, resolved=True)) is None
+    conn.close()

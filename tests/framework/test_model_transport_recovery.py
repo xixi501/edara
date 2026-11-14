@@ -366,3 +366,48 @@ def test_recovered_unknown_hold_remains_charged_at_reserve_closeout(db, monkeypa
         assert basis['budget_granted'] is False
         assert RuntimeService(db.conn).budget() == budget
         assert len(sent) == 2
+
+
+def test_send_raw_configures_tcp_keepalive_and_bounded_phase_timeouts(db, monkeypatch):
+    import httpx
+    from edara.framework.providers import live as providers_live
+    from tests.framework.test_p1a_max_capacity import Body, maximum_profile
+
+    captured = {}
+
+    class RecordingTransport(httpx.MockTransport):
+        def __init__(self, **kwargs):
+            captured['transport_kwargs'] = kwargs
+            body = {
+                'model': 'deepseek-flash',
+                'choices': [{'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': '{"answer":"ok"}'}}],
+                'usage': {'prompt_tokens': 5, 'completion_tokens': 5, 'total_tokens': 10},
+            }
+            super().__init__(lambda request: httpx.Response(200, stream=Body(json.dumps(body).encode())))
+
+    real_async_client = httpx.AsyncClient
+
+    def recording_client(*args, **kwargs):
+        captured['client_timeout'] = kwargs.get('timeout')
+        return real_async_client(*args, **kwargs)
+
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-fixture')
+    monkeypatch.setattr(providers_live.httpx, 'AsyncHTTPTransport', RecordingTransport)
+    monkeypatch.setattr(providers_live.httpx, 'AsyncClient', recording_client)
+
+    profile = maximum_profile(context_window=200_000, max_output_tokens=131_072)
+    client = LiveModelClient(db, profile, budget_microusd=5_000_000)
+    with execution_scope(db, kind='fixture', budget_microusd=5_000_000,
+                         config={'model': profile.model_dump(mode='json')}):
+        _job(db, 'model-job')
+        assert client.complete_json('sys', 'user', job_id='model-job', kind='fixture', output_contract=FIXTURE_OUTPUT) == {'answer': 'ok'}
+        saved = OperationService(db.conn).get(client.last_call_id)
+        assert saved['prepared']['capacity_decision']['timeout_seconds'] == 1800
+    assert captured['transport_kwargs']['socket_options'] == providers_live.tcp_keepalive_socket_options()
+    timeout = captured['client_timeout']
+    assert timeout.connect == 30.0
+    assert timeout.write == 60.0
+    assert timeout.pool == 30.0
+    assert timeout.read == providers_live.MAX_NON_STREAMING_READ_TIMEOUT_SECONDS
+    small = providers_live.transport_timeout(12.0)
+    assert (small.connect, small.write, small.pool, small.read) == (12.0, 12.0, 12.0, 12.0)

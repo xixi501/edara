@@ -19,6 +19,7 @@ from typing import Callable
 import httpx
 
 from ..domain.contracts import FrameworkError
+from ..providers.live import tcp_keepalive_socket_options, transport_timeout
 from .models import WorkItem
 
 
@@ -159,8 +160,11 @@ class ArxivSearchClient:
             last_error = None
             for attempt in range(2):
                 try:
-                    with httpx.Client(timeout=self.timeout, follow_redirects=True, trust_env=False,
-                                      headers={"User-Agent": "E-DARA-P1b/0.1"}, transport=self.transport) as client:
+                    transport = self.transport if self.transport is not None else httpx.HTTPTransport(
+                        trust_env=False, socket_options=tcp_keepalive_socket_options())
+                    with httpx.Client(timeout=transport_timeout(self.timeout, max_read_seconds=None),
+                                      follow_redirects=True, trust_env=False,
+                                      headers={"User-Agent": "E-DARA-P1b/0.1"}, transport=transport) as client:
                         response = client.get(url)
                     for captured in [*response.history, response]:
                         self.last_receipts.append(_response_receipt(captured, search_query))

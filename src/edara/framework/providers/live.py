@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 from urllib.parse import urlsplit
 
 import httpx
@@ -20,7 +21,36 @@ from .capacity import MAXIMUM_POLICIES, UNCOUNTED_POLICY, CEILING_ESTIMATOR
 PARAMETERS = frozenset({"max_tokens", "temperature", "top_p", "reasoning_effort", "thinking",
                         "response_format", "tool_choice", "parallel_tool_calls", "stop"})
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_NON_STREAMING_READ_TIMEOUT_SECONDS = 480.0
 ESTIMATOR = "canonical-request-utf8-bytes-plus-1024/v1"
+
+
+def tcp_keepalive_socket_options(
+    *, idle_seconds: int = 60, interval_seconds: int = 15, count: int = 4
+) -> list[tuple[int, int, int]]:
+    """Enable OS TCP keepalives so silently dropped proxy sockets fail promptly."""
+    options: list[tuple[int, int, int]] = []
+    if hasattr(socket, "SO_KEEPALIVE"):
+        options.append((socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1))
+    if hasattr(socket, "IPPROTO_TCP"):
+        for attr, value in (("TCP_KEEPIDLE", idle_seconds), ("TCP_KEEPINTVL", interval_seconds), ("TCP_KEEPCNT", count)):
+            opt = getattr(socket, attr, None)
+            if opt is not None:
+                options.append((socket.IPPROTO_TCP, opt, value))
+    return options
+
+
+def transport_timeout(
+    read_seconds: float, *, max_read_seconds: float | None = MAX_NON_STREAMING_READ_TIMEOUT_SECONDS
+) -> httpx.Timeout:
+    """Bound connect/write/pool waits separately from long model generation reads."""
+    read = float(read_seconds) if max_read_seconds is None else min(float(read_seconds), max_read_seconds)
+    return httpx.Timeout(
+        read,
+        connect=min(read, 30.0),
+        write=min(read, 60.0),
+        pool=min(read, 30.0),
+    )
 
 
 def _canonical(value):
@@ -308,7 +338,7 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
     credential = os.environ.get(profile.credential_env)
     if not credential:
         raise FrameworkError("not_sent", "The explicitly referenced model credential is unavailable")
-    transport = httpx.AsyncHTTPTransport(retries=0, trust_env=False)
+    transport = httpx.AsyncHTTPTransport(retries=0, trust_env=False, socket_options=tcp_keepalive_socket_options())
     chunks, length, status, headers = [], 0, None, {}
     transport_closed, complete_raw, exchange_error = False, None, None
     def transfer_evidence(error):
@@ -318,7 +348,7 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
             'partial_response_base64':base64.b64encode(partial).decode('ascii'),
             'received_bytes':len(partial),'received_sha256':hashlib.sha256(partial).hexdigest(),
             'transport_closed':transport_closed,'response_complete':complete_raw is not None}
-    client = httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False, timeout=timeout)
+    client = httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False, timeout=transport_timeout(timeout))
     try:
         try:
             async with client.stream("POST", prepared.endpoint, content=wire,

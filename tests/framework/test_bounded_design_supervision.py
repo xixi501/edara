@@ -242,3 +242,26 @@ def test_current_blocker_binds_already_named_fields_without_a_second_vote(kind, 
     with pytest.raises(FrameworkError) as exc:
         normalize_review_output(deepcopy(raw), packet)
     assert exc.value.diagnostics['uncovered_criteria'] == ['constraints']
+
+
+def test_evidence_stagnation_waits_for_consumption_and_counts_unresolved_cycles():
+    from edara.framework.policy.supervision import stagnation
+    current = view()
+    current['mandate']['idea_portfolio']['supervision_protocol'] = 'bounded-design/v2'
+    records = []
+
+    def append(action, result, **decision):
+        records.append({'action': action, 'result': result, 'observation': current,
+                        'decision': {'problem_ids': ['same-obligation'], **decision}})
+
+    for index in range(3):
+        ref = f'evidence-{index}'
+        append('seek_evidence', {'status': 'done'}, parameters={'queries': [f'query {index}']})
+        append('admit_evidence', {'status': 'admitted', 'evidence': [{'evidence_id': ref}]})
+        append('assess_evidence', {'status': 'done', 'assessments': [{'evidence_refs': [ref]}]})
+        assert stagnation(records, current) is None
+        append('author_artifact', {'status': 'needs_policy'}, evidence_refs=[ref], target_version=f'version-{index}')
+
+    assert stagnation(records, current)['obligations'] == ['same-obligation']
+    resolved = {**current, 'problems': [{'problem_id': 'same-obligation', 'status': 'resolved'}]}
+    assert stagnation(records, resolved) is None

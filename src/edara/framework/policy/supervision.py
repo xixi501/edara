@@ -2,6 +2,8 @@
 from .program_schedule import next_program_obligation
 
 PROTOCOL = 'bounded-design/v1'
+OBLIGATION_PROTOCOL = 'bounded-design/v2'
+PROTOCOLS = (PROTOCOL, OBLIGATION_PROTOCOL)
 
 
 def progress_binding(view):
@@ -44,9 +46,98 @@ def stagnation(records, view):
     from collections import Counter
     if any(count >= 3 for count in Counter(repeated).values()):
         return {'code': 'repeated_inspection', 'count': 3, 'scientific_acceptance': False}
+    if (view.get('mandate', {}).get('idea_portfolio') or {}).get('supervision_protocol') == OBLIGATION_PROTOCOL:
+        return evidence_stagnation(records, view)
     if evidence_streak >= 3:
         return {'code': 'evidence_progress_unconfirmed', 'count': evidence_streak,
                 'scientific_acceptance': False}
+    return None
+
+
+def evidence_stagnation(records, view):
+    """Count closed evidence work against its stable obligation, across restarts."""
+    from collections import Counter
+    from ..research.store import digest
+
+    cycles, unsuccessful, repeated = {}, Counter(), Counter()
+    current = progress_binding(view)
+    for index, record in enumerate(records):
+        before = progress_binding(record['observation'])
+        after = progress_binding(records[index + 1]['observation']) if index + 1 < len(records) else current
+        resolved = set(before['resolved'])
+        for key in resolved:
+            cycles.pop(key, None)
+            unsuccessful.pop(key, None)
+        action, decision, result = record['action'], record['decision'], record['result']
+        params = decision.get('parameters') or {}
+        keys = set(decision.get('problem_ids') or ())
+        if params.get('novelty_lineage_id'):
+            keys.add('novelty:' + params['novelty_lineage_id'])
+        keys.update(m['evidence_target']['need_id'] for m in params.get('members', [])
+                    if (m.get('evidence_target') or {}).get('need_id'))
+        target = params.get('evidence_target') or {}
+        if target.get('need_id'):
+            keys.add(target['need_id'])
+        status = result.get('status')
+        if action in {'author_artifact', 'review_version', 'compare_candidates'}:
+            if status not in {'done', 'needs_policy'}:
+                continue
+            # A completed Review can evaluate the evidence bound to its target.
+            identity = decision.get('target_version')
+            versions = record['observation'].get('research', {}).get('artifacts', [])
+            refs = set(decision.get('evidence_refs') or ())
+            if action == 'review_version':
+                refs.update(e for v in versions if v.get('version_id') == identity for e in v.get('evidence_refs', []))
+                refs.update(e['evidence_id'] for v in versions if v.get('version_id') == identity
+                            for e in v.get('evidence', []) if isinstance(e, dict) and e.get('evidence_id'))
+            if action == 'compare_candidates':
+                keys.update('novelty:' + v['lineage_id'] for v in versions
+                            if v.get('version_id') in decision.get('parent_versions', []) and v.get('lineage_id'))
+            for key in keys & cycles.keys():
+                cycle = cycles[key]
+                if refs & cycle['evidence'] or action == 'compare_candidates':
+                    cycles.pop(key)
+                    if set(after['stages']) - set(before['stages']) or key in after['resolved']:
+                        unsuccessful.pop(key, None)
+                    else:
+                        unsuccessful[key] += 1
+            continue
+        if action not in {'seek_evidence', 'admit_evidence', 'assess_evidence'} or status in {
+                'not_executed', 'source_unavailable', 'waiting', 'failed', 'paused', 'isolated'}:
+            continue
+        if not keys:
+            continue
+        refs = {e if isinstance(e, str) else e.get('evidence_id')
+                for e in result.get('evidence', []) if isinstance(e, (str, dict))}
+        for assessment in result.get('assessments', []):
+            refs.update(assessment.get('evidence_refs', []))
+        refs.discard(None)
+        task = digest([action, decision.get('target'), params.get('queries'), params.get('section_ids'),
+                       params.get('document_sha256'), sorted(decision.get('evidence_refs') or ()),
+                       sorted(refs), status])
+        for key in keys - resolved:
+            repeated[key, task] += 1
+            cycle = cycles.setdefault(key, {'evidence': set(), 'searched': False})
+            if action == 'seek_evidence':
+                if cycle['searched'] and not cycle['evidence']:
+                    unsuccessful[key] += 1
+                cycle['searched'] = True
+            cycle['evidence'].update(refs)
+            if status in {'unavailable', 'rejected', 'exhausted'} and not cycle['evidence']:
+                cycles.pop(key)
+                unsuccessful[key] += 1
+        # Reset only for an observable new downstream capability, never a new
+        # version label. Keep independent obligations on separate counters.
+        if set(after['reachable']) - set(before['reachable']):
+            for key in keys:
+                unsuccessful.pop(key, None)
+    resolved = set(current['resolved'])
+    stalled = {key for key, count in unsuccessful.items() if count >= 3
+               and not cycles.get(key, {}).get('evidence')}
+    stalled.update(key for (key, _), count in repeated.items() if count >= 3)
+    if stalled - resolved:
+        return {'code': 'evidence_progress_unconfirmed', 'count': 3,
+                'obligations': sorted(stalled - resolved), 'scientific_acceptance': False}
     return None
 
 
@@ -70,7 +161,7 @@ def execution_failure(conn, view):
 
 
 def enabled(view):
-    return (view.get('mandate', {}).get('idea_portfolio') or {}).get('supervision_protocol') == PROTOCOL
+    return (view.get('mandate', {}).get('idea_portfolio') or {}).get('supervision_protocol') in PROTOCOLS
 
 
 def mandatory_failure(view):
@@ -98,7 +189,8 @@ def mandatory_failure(view):
 
 
 def pause_for_diagnosis(loop, reason, diagnostics=None):
-    if (loop.config.get('idea_portfolio') or {}).get('supervision_protocol') != PROTOCOL:
+    protocol = (loop.config.get('idea_portfolio') or {}).get('supervision_protocol')
+    if protocol not in PROTOCOLS:
         return
     from ..execution.store import digest
     from ..execution.service import RuntimeControlError
@@ -107,5 +199,5 @@ def pause_for_diagnosis(loop, reason, diagnostics=None):
         idempotency_key='supervision-pause:' + digest([loop.execution_id, execution['control_revision'], str(reason)]),
         reason=str(reason))
     raise RuntimeControlError('runtime_paused', str(reason),
-        diagnostics={'supervision_protocol': PROTOCOL, 'reason': str(reason),
+        diagnostics={'supervision_protocol': protocol, 'reason': str(reason),
                      **(diagnostics or {}), 'scientific_acceptance': False})

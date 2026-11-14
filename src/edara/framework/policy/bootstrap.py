@@ -646,7 +646,9 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                 return json.dumps(base, ensure_ascii=False, sort_keys=True)
 
             last_audit = None
-            for attempt_index in range(2):
+            prev_contract_key = None
+            max_attempts = 3 if (startup_contract_version == STARTUP_CONTRACT and scope_audit_protocol) else 2
+            for attempt_index in range(max_attempts):
                 planner_user = prompts["planner_user"] if attempt_index == 0 else revision_user
                 for plan_repair in range(2):
                     raw, planner_job = _call(db, execution, planner, prompts["planner_system"], planner_user,
@@ -740,7 +742,20 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                                  "required_changes": list(audit.required_changes)})
                 if audit.verdict == "approve":
                     break
-                if audit.verdict == "revise" and attempt_index == 0 and startup_contract_version == STARTUP_CONTRACT:
+                if (audit.verdict == "revise" and attempt_index + 1 < max_attempts
+                        and startup_contract_version == STARTUP_CONTRACT):
+                    contract_key = canonical({
+                        "problem_scope": payload.get("problem_scope"),
+                        "questions": payload.get("questions"),
+                        "validation_requirements": payload.get("validation_requirements"),
+                        "optional_extensions": payload.get("optional_extensions"),
+                        "required_rq_ids_by_stage": payload.get("required_rq_ids_by_stage"),
+                        "required_validation_ids_by_stage": payload.get("required_validation_ids_by_stage"),
+                        "requirement_basis": payload.get("requirement_basis"),
+                    })
+                    if prev_contract_key is not None and contract_key == prev_contract_key:
+                        break
+                    prev_contract_key = contract_key
                     last_audit = audit
                     revision_user = _revision_user(brief, audit, None)
                     continue

@@ -207,3 +207,35 @@ def test_claim_bound_planner_repairs_unexpected_optional_basis_key_after_audit_r
     rev = planner.calls[2][1]['revision']
     assert rev['startup_audit']['verdict'] == 'revise'
     assert "unexpected=['optional:extra']" in rev['validation_error']['message']
+
+
+def test_claim_bound_startup_allows_second_revision_on_progress_and_stops_when_stagnant(tmp_path):
+    p0 = plan(1)
+    p1 = {**p0, 'problem_scope': p0['problem_scope'] + ' Optional descriptor.'}
+    p2 = {**p0, 'optional_extensions': [*p0['optional_extensions'], 'Optional descriptor.']}
+    revise = audit(0)
+    revise['verdict'] = 'revise'
+    revise['required_changes'] = ['Remove the optional descriptor from problem_scope; keep it only in optional_extensions.']
+    result, planner, auditor = _boot(
+        tmp_path / 'progress',
+        plans=[p0, p1, p2],
+        audits=[revise, revise, audit(0)],
+        user_request='Propose a testable main hypothesis.',
+        scope_audit_protocol=CLAIM_BOUND_PROTOCOL,
+    )
+    assert result['status'] == 'bootstrapped'
+    assert len(planner.calls) == 3 and len(auditor.calls) == 3
+    assert planner.calls[2][1]['revision']['startup_audit']['verdict'] == 'revise'
+
+    stagnant, s_planner, s_auditor = _boot(
+        tmp_path / 'stagnant',
+        plans=[p0, p0, p2],
+        audits=[revise, revise, audit(0)],
+        user_request='Propose a testable main hypothesis.',
+        scope_audit_protocol=CLAIM_BOUND_PROTOCOL,
+    )
+    assert stagnant['status'] == 'startup_revision_required'
+    assert len(s_planner.calls) == 2 and len(s_auditor.calls) == 2
+    from edara.framework.topic.scope_audit import CLAIM_BOUND_AUDIT_GUIDANCE, CLAIM_BOUND_PLANNER_GUIDANCE
+    assert 'optional_extensions' in CLAIM_BOUND_PLANNER_GUIDANCE
+    assert 'Do not emit validation:*' in CLAIM_BOUND_AUDIT_GUIDANCE

@@ -40,11 +40,14 @@ Formulate rq-1 around one core manipulated or studied factor and one primary out
 background conditions; do not bind a background condition (such as dataset regime or budget) into
 a multi-factor interaction or ratio inside rq-1 unless the user explicitly asked to vary both.
 Keep separable outcomes, populations, efficiency dimensions, and variation of a fixed condition
-out of that question unless the user explicitly requests them. Preserve explicit additional user
-objectives as separate questions with exact user provenance and required stage references.
-Treat validation_requirements as design suggestions. The chosen Idea's mechanism and prediction
-will determine which comparisons, measures, and controls Method and Plan need. A background
-condition can define a fixed setting without requiring an additional study of its effects.
+out of that question unless the user explicitly requests them. Put all separable additions and
+optional secondary descriptors exclusively in optional_extensions; never leave optional dimensions
+or clauses such as "may optionally be reported" inside problem_scope or required questions.
+Preserve explicit additional user objectives as separate questions with exact user provenance and
+required stage references. Treat validation_requirements as design suggestions. The chosen Idea's
+mechanism and prediction will determine which comparisons, measures, and controls Method and Plan
+need. A background condition can define a fixed setting without requiring an additional study of
+its effects.
 '''
 
 CLAIM_BOUND_AUDIT_GUIDANCE = '''
@@ -62,8 +65,12 @@ Never cite duty_ref in its own source_refs (for example, a scope check cites use
 user_constraints:N, or a seed reference_id rather than "scope"; an rq:rq-1 check cites scope
 or original inputs rather than "rq:rq-1"); every required duty check must trace back to
 plan.requirement_basis_inputs.
-Planner validation_requirements are archived suggestions. Do not use them to justify the scope
-or require their completion. Judge actual design sufficiency after the concrete claim is available.
+Planner validation_requirements are already deferred archived suggestions (required_validation_ids_by_stage
+is empty). Do not emit validation:* scope_checks for deferred suggestions or return verdict="revise"
+to modify validation_requirements; audit only scope, scope:*, and required rq:* duties. When asking
+to remove an optional dimension from problem_scope or a required question, instruct deleting it
+from that required field and keeping it solely in optional_extensions rather than calling it optional
+inside problem_scope.
 '''
 
 

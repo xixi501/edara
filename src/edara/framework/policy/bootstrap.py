@@ -655,18 +655,20 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                     if constraint_policy not in {None, CONSTRAINT_POLICY}:
                         raise FrameworkError("invalid_constraint_policy", "Frozen startup uses an unsupported constraint policy")
                     legacy_constraints = constraint_policy is None
+                    from ..research.design_oversight import is_oversight
+                    explicit_stage_oversight = is_oversight((idea_portfolio or {}).get('oversight_protocol'))
                     if startup_contract_version == STARTUP_CONTRACT:
                         if legacy_constraints:
                             raise FrameworkError("startup_input_invalid", "startup-contract/v2 requires the constraint policy")
                         payload = _brief_payload_v2(brief, user_constraints, out_of_scope,
                             user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
                             planner_source_ref="job:" + planner_job,
-                            require_explicit_stage_scope=claim_bound or (idea_portfolio or {}).get('oversight_protocol') in {'research-design/v1', 'research-design/v2'})
+                            require_explicit_stage_scope=claim_bound or explicit_stage_oversight)
                     else:
                         payload = _brief_payload(brief, user_constraints, out_of_scope, scope_rq_ids,
                             legacy_constraints=legacy_constraints, user_source_ref="execution:" + execution["execution_id"] + ":startup_request",
                             planner_source_ref="job:" + planner_job,
-                            require_explicit_stage_scope=(idea_portfolio or {}).get('oversight_protocol') in {'research-design/v1', 'research-design/v2'})
+                            require_explicit_stage_scope=explicit_stage_oversight)
                     if basis_required and startup_contract_version == STARTUP_CONTRACT:
                         from ..topic.requirement_basis import validate as validate_basis
                         from ..topic.requirement_basis import input_directory

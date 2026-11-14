@@ -726,9 +726,19 @@ def _actionable(value, fields):
     return result
 
 
+def _need_closed(need):
+    reason = need.get('stop_reason')
+    return bool(
+        need.get('support_gap_closed')
+        or need.get('status') in {'satisfied', 'exhausted', 'closed', 'skipped'}
+        or (reason and reason != 'recover_original_round')
+    )
+
+
 def atom_research_memory(need, view):
     """Compact scientific memory without search/provider/processing history."""
     target = need.get('target') or {}
+    closed = _need_closed(need)
     result = _fields(need, ('need_id', 'rounds', 'queries', 'reads',
         'consecutive_no_progress', 'stop_reason', 'scientific_sufficiency', 'support_gap_closed'))
     result['target'] = _fields(target, ('atom_id', 'atom_sha256', 'proposition', 'mechanism',
@@ -758,14 +768,21 @@ def atom_research_memory(need, view):
             'reused_source_refs': body.get('reused_source_refs', []),
             'detail_ref': _detail('job', record.get('job_id')),
         }
-        summary['reads'] = [{key: deepcopy(item[key]) for key in
-            ('status','paper_id','source_ref','hit_id','evidence','scientific_acceptance') if key in item}
-            for item in body.get('reads', [])]
-        summary['cards'] = [_fields(card, (
-            'evidence_id','edge_id','actual_relation','reason','conditions','measurement',
-            'limitations','requested_need','source_ref','source_identity','source_family',
-            'paper_id','section_id','review_id','review_verdict','independence',
-            'scientific_acceptance','detail_ref')) for card in body.get('cards', [])]
+        if closed:
+            summary['read_count'] = len(body.get('reads', []))
+            summary['card_refs'] = [_fields(card, (
+                'evidence_id', 'actual_relation', 'review_verdict', 'scientific_acceptance', 'detail_ref'))
+                for card in body.get('cards', [])]
+            summary['omitted'] = {'closed_need_details': 'Need is closed; inspect detail_ref for full reads and card text'}
+        else:
+            summary['reads'] = [{key: deepcopy(item[key]) for key in
+                ('status','paper_id','source_ref','hit_id','evidence','scientific_acceptance') if key in item}
+                for item in body.get('reads', [])]
+            summary['cards'] = [_fields(card, (
+                'evidence_id','edge_id','actual_relation','reason','conditions','measurement',
+                'limitations','requested_need','source_ref','source_identity','source_family',
+                'paper_id','section_id','review_id','review_verdict','independence',
+                'scientific_acceptance','detail_ref')) for card in body.get('cards', [])]
         result['history'].append(summary)
     return result
 

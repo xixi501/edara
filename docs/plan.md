@@ -10,6 +10,8 @@ r23–r29 均未到达 Method。r29 原 Review 的两个阻塞路由分别声明
 
 分阶段整改采用 research-design/v2。比较明确差异假设后，独立 Idea Review 合格的未确认候选可推进。Method 和 Plan 分别审核精确设计的贡献差异。最终未确认的完整已评审 Plan 可以受限交付。bounded-design/v2 按同一义务的证据消费累计，仍以独立 Review 判断科研问题是否解决。离线覆盖先否定后修订的合格路径、未确认的受限交付和原生停止；真实效果等待新身份验证。
 
+进一步收敛闭环成本与审核独立性：新增 `research-design/v3`、`stage-rubrics/v9`、`design-repair-routing/v4` 与 `candidate-evidence/v3`，并将 `ideabench_run` 与 `aiib` 入口默认 `rubric_policy` 切换为 `stage-rubrics/v9`（保持 `rubrics.PROTOCOL` 初始化基线 `stage-rubrics/v2` 与显式 `v1..v8` 及冻结历史 run 兼容，`research-design/v3` 与 `design-repair-routing/v4` 保持显式启用）：核心条目锁定 `current`、非核心与特定 `light` Idea partial 来源局限可带条件结转为 `carried_limits`；支持无 `rubric` 的 `upstream_change` 路由并在 recovery 压缩查询体；精简关闭 `atom` 记忆与 offer/hit 阻塞检查；并在单审稿人模式强制跨 `model_family` 选择与校验。当前仅完成离线单元测试，尚未启动付费真实 run。
+
 ## Historical: r22 failure repairs and checkpointed validation
 
 r22 remains paused and immutable: $4.387915 settled, zero held/unknown, two Ideas and no Plan. It exposed review-routing consumption, mandatory-action liveness, quota/job identity, scope-fidelity and control-cost gaps; the first prototype did not establish the intended real behavior.

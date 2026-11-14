@@ -95,13 +95,15 @@ def _reviewers(factory, config, workspace, db, request, *, policy_version=None):
     target = service.get_version(request.version_id)
     if target is None:
         raise FrameworkError("version_missing", "Review requires an existing artifact version")
-    from ..research.policy import active_policy, is_light, reviewer_count
+    from ..research.policy import active_policy, is_light, reviewer_count, select_reviewers
+    from ..policy.runtime import build_reviewers, stage_author_family
     version = policy_version or active_policy(db.conn)
     if factory is not None:
         reviewers, arbiter = factory(workspace.path, db, mode=request.mode,
                                     budget_microusd=request.budget_microusd)
-        return reviewers[:reviewer_count(target["kind"], version)], None if is_light(version) and target["kind"] in {"idea", "method", "proposal"} else arbiter
-    from ..policy.runtime import build_reviewers
+        author_family = stage_author_family(config, target["kind"])
+        return (select_reviewers(reviewers, reviewer_count(target["kind"], version), author_family=author_family),
+                None if is_light(version) and target["kind"] in {"idea", "method", "proposal"} else arbiter)
 
     return build_reviewers(db, config, mode=request.mode, budget_microusd=request.budget_microusd,
                            stage=target["kind"], policy_version=version)

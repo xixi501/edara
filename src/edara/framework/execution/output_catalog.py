@@ -190,26 +190,68 @@ def _review(packet, arbiter, *, field_references=True):
             if (material.get('change_context') or {}).get('protocol') == 'review-field-changes/v1':
                 item['properties']['artifact_refs'] = _strings(sorted(ref for ref in refs if ref.startswith('packet:/target/payload/')))
                 if 'artifact_refs' not in item['required']:item['required'].append('artifact_refs')
-            from ..research.rubrics import check_for as rubric_for, properties as rubric_properties
+            from ..research.rubrics import check_for as rubric_for, properties as rubric_properties, supports_future
             if rubric_for(material, criterion):
-                item['properties']['rubric'] = rubric_properties(material)
+                item['properties']['rubric'] = rubric_properties(material, criterion=criterion)
                 item['properties']['artifact_refs'] = _strings(sorted(ref for ref in refs
                     if ref.startswith(('packet:/target/payload/', 'packet:/upstream/'))), minimum=1)
                 item['required'] = list(dict.fromkeys([*item['required'], 'rubric', 'artifact_refs']))
             item["allOf"] = [{"if": {"properties": {"verdict": {"const": "pass"}}},
                               "then": {"properties": passed}}]
             if rubric_for(material, criterion) and staged(material):
-                item['allOf'].append({
-                    'if': {'properties': {'verdict': {'const': 'pass'}}},
-                    'then': {'properties': {'rubric': {'properties': {
-                        **item['properties']['rubric']['properties'],
-                        'level': {'enum': ['stage_adequate', 'well_supported']},
-                        'required_by': {'type': 'null'}, 'verification_stage': {'type': 'null'}}}}},
-                    'else': {'properties': {'required_changes': {'minItems': 1}, 'rubric': {'properties': {
-                        **item['properties']['rubric']['properties'],
-                        'level': {'enum': ['not_met', 'major_gap']},
-                        'required_by': {'const': TRANSITIONS[material['target']['kind']]},
-                        'verification_stage': {'const': 'design'}}}}}})
+                current_transition = TRANSITIONS[material['target']['kind']]
+                rubric_props = item['properties']['rubric']['properties']
+                if not supports_future(material, criterion):
+                    item['allOf'].append({
+                        'if': {'properties': {'verdict': {'const': 'pass'}}},
+                        'then': {'properties': {'rubric': {'properties': {
+                            **rubric_props,
+                            'level': {'enum': ['stage_adequate', 'well_supported']},
+                            'required_by': {'type': 'null'}, 'verification_stage': {'type': 'null'}}}}},
+                        'else': {'properties': {'required_changes': {'minItems': 1}, 'rubric': {'properties': {
+                            **rubric_props,
+                            'level': {'enum': ['not_met', 'major_gap']},
+                            'required_by': {'const': current_transition},
+                            'verification_stage': {'const': 'design'}}}}}})
+                else:
+                    transitions = list(TRANSITIONS.values())
+                    later = transitions[transitions.index(current_transition) + 1:]
+                    plan_stage = material['target']['kind'] == 'experiment_plan'
+                    future_due = [current_transition, *later] if plan_stage else later
+                    item['allOf'].extend([
+                        {'if': {'properties': {'verdict': {'const': 'pass'}}},
+                         'then': {'properties': {'rubric': {'properties': {
+                             **rubric_props,
+                             'applicability': {'const': 'current'},
+                             'level': {'enum': ['stage_adequate', 'well_supported']},
+                             'required_by': {'type': 'null'}, 'verification_stage': {'type': 'null'}}}}},
+                         'else': {'properties': {'required_changes': {'minItems': 1}}}},
+                        {'if': {'properties': {'verdict': {'const': 'misaligned'}}},
+                         'then': {'properties': {'rubric': {'properties': {
+                             **rubric_props,
+                             'applicability': {'const': 'current'}}}}}},
+                        {'if': {'properties': {'verdict': {'enum': ['partial', 'insufficient', 'misaligned']},
+                                               'rubric': {'properties': {'applicability': {'const': 'current'}}}}},
+                         'then': {'properties': {'rubric': {'properties': {
+                             **rubric_props,
+                             'level': {'enum': ['not_met', 'major_gap']},
+                             'required_by': {'const': current_transition},
+                             'verification_stage': {'const': 'design'}}}}}},
+                        {'if': {'properties': {'rubric': {'properties': {'applicability': {'const': 'future'}}}}},
+                         'then': {'properties': {'rubric': {'properties': {
+                             **rubric_props,
+                             'level': {'const': 'pending'},
+                             'required_by': {'enum': future_due} if future_due else False,
+                             'verification_stage': {'enum': ['design', 'preparation', 'execution']}}}}}},
+                    ])
+                    if plan_stage:
+                        item['allOf'].append({
+                            'if': {'properties': {'rubric': {'properties': {
+                                'applicability': {'const': 'future'},
+                                'required_by': {'const': current_transition}}}}},
+                            'then': {'properties': {'rubric': {'properties': {
+                                **rubric_props,
+                                'verification_stage': {'enum': ['preparation', 'execution']}}}}}})
             if material.get('change_context'):
                 item['allOf'].append({'if':{'properties':{'verdict':{'enum':['partial','insufficient','misaligned']}}},
                                       'then':{'properties':{'artifact_refs':{'minItems':1}}}})
@@ -242,7 +284,9 @@ def _review(packet, arbiter, *, field_references=True):
                 [material['target'], *material.get('upstream', [])]]}
             limit['required'].append('responsible_version')
         properties["carried_limits"] = {"type": "array", "items": limit}
-    if not arbiter and material.get('review_routing_protocol') in {'plan-repair-routing/v1', 'design-repair-routing/v1', 'design-repair-routing/v2', 'design-repair-routing/v3'}:
+    from ..research.repair_routing import DESIGN_PROTOCOLS, FIELD_BOUND_PROTOCOLS, FIELD_DIRECTORY_PROTOCOLS, PROTOCOLS as ROUTING_PROTOCOLS
+    routing_proto = material.get('review_routing_protocol')
+    if not arbiter and routing_proto in ROUTING_PROTOCOLS:
         versions = [v['version_id'] for v in [material['target'], *material.get('upstream', [])]]
         blocker = _object({
             "criterion": {"type": "string", "minLength": 1},
@@ -255,15 +299,15 @@ def _review(packet, arbiter, *, field_references=True):
             "conflict_refs": _strings(sorted(refs), minimum=1),
             "reason": {"type": "string", "minLength": 3},
         })
-        if material.get('review_routing_protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2', 'design-repair-routing/v3'}:
+        if routing_proto in DESIGN_PROTOCOLS:
             blocker['properties']['epistemic_status'] = {'enum':['fact','inference','hypothesis','design_requirement']}
             blocker['properties']['verification_stage'] = {'const':'design'}
             blocker['required'].extend(['epistemic_status','verification_stage'])
-        if material.get('review_routing_protocol') in {'design-repair-routing/v2', 'design-repair-routing/v3'}:
+        if routing_proto in FIELD_BOUND_PROTOCOLS:
             from ..policy.reopening import editable_fields
             blocker['properties']['affected_fields'] = _strings(sorted(set().union(*(
                 editable_fields(v['kind']) for v in [material['target'], *material.get('upstream', [])]))), minimum=1)
-        if material.get('review_routing_protocol') == 'design-repair-routing/v3':
+        if routing_proto in FIELD_DIRECTORY_PROTOCOLS:
             from ..research.repair_routing import field_directory
             blocker['properties']['criterion'] = {"enum": material['required_criteria']}
             blocker['properties']['affected_fields'] = _strings(sorted({
@@ -273,7 +317,7 @@ def _review(packet, arbiter, *, field_references=True):
             "blockers": {"type": "array", "items": blocker},
         })
     return _object(properties, ["items", *(['repair_routing']
-        if material.get('review_routing_protocol') in {'design-repair-routing/v1', 'design-repair-routing/v2', 'design-repair-routing/v3'} and not arbiter else [])])
+        if routing_proto in DESIGN_PROTOCOLS and not arbiter else [])])
 
 
 def _alignment(kind, packet):
@@ -480,7 +524,8 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
                     schema.get('$defs', {}).pop(name, None)
         else:
             schema = _model(*_AUTHORS[kind[len("policy_author_"):]])
-        if (packet.get('design_oversight_protocol') in {'research-design/v1', 'research-design/v2'}
+        from ..research.design_oversight import is_oversight
+        if (is_oversight(packet.get('design_oversight_protocol'))
                 and packet.get('base_version_id') and kind != 'policy_author_experiment_plan'):
             schema = packet['output_schema']
 

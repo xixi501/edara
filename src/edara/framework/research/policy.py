@@ -46,6 +46,33 @@ def reviewer_count(stage, version=LEGACY_POLICY):
                  or version == PLAN_POLICY and stage == "experiment_plan") else 3
 
 
+def reviewer_family(reviewer):
+    if isinstance(reviewer, dict):
+        return reviewer.get("model_family")
+    return getattr(reviewer, "model_family", None)
+
+
+def select_reviewers(reviewers, required: int, *, author_family: str | None = None,
+                     require_cross_family: bool = False):
+    """Select reviewers, prioritizing cross-family independence when author_family is known."""
+    pool = list(reviewers or [])
+    if not pool or not required:
+        return pool
+    if author_family:
+        different = [item for item in pool if reviewer_family(item) != author_family]
+        if require_cross_family and not different:
+            raise FrameworkError(
+                "review_independence",
+                "At least one reviewer from a different model family than the author is required",
+            )
+        if len(pool) > required:
+            if len(different) >= required:
+                return different[:required]
+            same = [item for item in pool if reviewer_family(item) == author_family]
+            return [*different, *same][:required]
+    return pool[:required]
+
+
 def stage_policy(stage, version=LEGACY_POLICY):
     if version not in POLICIES:
         raise FrameworkError("review_policy_invalid", "Unknown research review policy")
@@ -59,6 +86,25 @@ def stage_policy(stage, version=LEGACY_POLICY):
                 "proposal_reviewed" if is_light(effective) else "design_ready")}
 
 
+def source_conditional_carry(stage, criterion, verdict, packet=None, *, finding=None):
+    """Under research-design/v3 (design-repair-routing/v4) at idea stage,
+    partial applicability/counterevidence findings with concrete required_changes
+    carry forward to method_to_proposal instead of blocking Idea.
+    """
+    if stage != "idea" or verdict != "partial" or not criterion.startswith("source:"):
+        return False
+    dimension = criterion.rsplit(":", 1)[-1]
+    if dimension not in {"applicability", "counterevidence"}:
+        return False
+    pkt = packet or {}
+    if (pkt.get("design_oversight_protocol") != "research-design/v3"
+            and pkt.get("review_routing_protocol") != "design-repair-routing/v4"):
+        return False
+    if finding is not None and not finding.get("required_changes"):
+        return False
+    return True
+
+
 def blocking_finding(stage, criterion, verdict, version=LEGACY_POLICY, packet=None, *, finding=None):
     """Classify a recorded judgment, never infer scientific meaning from prose."""
     if verdict == "pass":
@@ -70,7 +116,7 @@ def blocking_finding(stage, criterion, verdict, version=LEGACY_POLICY, packet=No
         from .rubrics import check_for, blocking
         return blocking(finding or {'verdict':verdict}) if check_for(packet or {}, criterion) else True
     if criterion.startswith('source:'):
-        return True
+        return not (is_light(version) and source_conditional_carry(stage, criterion, verdict, packet, finding=finding))
     from .rubrics import staged
     if staged(packet or {}) and criterion.startswith('requirement:'):
         return True  # A future scientific obligation becomes mandatory when due.

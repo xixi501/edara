@@ -428,7 +428,8 @@ def offers_from_view(view):
     from .budget_stage import search_allowance, search_budget_blocked
     search_blocked = ('closing_reserve_protected',) if search_budget_blocked(view.get('budget')) else ()
     strict_portfolio = view.get('idea_portfolio') or {}
-    if (mandate.get('idea_portfolio') or {}).get('oversight_protocol') in {'research-design/v1', 'research-design/v2'}:
+    from ..research.design_oversight import is_oversight
+    if is_oversight((mandate.get('idea_portfolio') or {}).get('oversight_protocol')):
         for candidate in strict_portfolio.get('candidates', []):
             available = strict_portfolio.get('novelty_search_remaining', {}).get(candidate['lineage_id'], 0)
             add('seek_evidence', op='novelty_search', params={
@@ -731,6 +732,26 @@ def offers_from_view(view):
     return offers
 
 
+def _bound_source_admission_work(view, offer):
+    """Under scoped atom search, stale search hits without open obligations do not count as progress."""
+    params = offer.parameters
+    if not any(params.get(key) for key in ('hit_id', 'document_sha256', 'paper_id')):
+        return False
+    if params.get('document_sha256'):
+        return True
+    obligations = view.get('search_obligations') or {}
+    scoped = view.get('research_scope') is not None or obligations.get('protocol') == 'idea-first-evidence/v3'
+    if not scoped:
+        return True
+    core = view.get('topic_core') or {}
+    if core.get('protocol') == 'topic-core-first-atom/v2' and not core.get('usable_for_idea'):
+        return True
+    if obligations.get('status') not in {None, 'ready', 'not_required'}:
+        return True
+    from .observation_projection import _need_closed
+    return any(not _need_closed(need) for need in view.get('atom_evidence_needs', []))
+
+
 def independent_output_work(view):
     """Concrete unblocked work; a generic search/inspect menu is not progress."""
     from .supervision import mandatory_failure
@@ -758,7 +779,7 @@ def independent_output_work(view):
         if (offer.action == 'author_artifact' and offer.artifact_kind == 'idea'
                 and view.get('search_obligations', {}).get('protocol') == 'idea-first-evidence/v3'):
             return True
-        if offer.action == 'admit_evidence' and any(offer.parameters.get(key) for key in ('hit_id', 'document_sha256', 'paper_id')):
+        if offer.action == 'admit_evidence' and _bound_source_admission_work(view, offer):
             return True
         from .research_tree import TERMINAL_TARGETS
         if offer.action == 'conclude' and offer.operation in {'design_ready', 'proposal_reviewed', *TERMINAL_TARGETS} and offer.target_version:

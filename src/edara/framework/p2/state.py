@@ -144,17 +144,18 @@ def selected_method(db, *, require_eligible=True):
     raise FrameworkError("method_missing", "No Method revision binds the selected candidate revision")
 
 
-def stage_review_clients(db, stage, reviewers, arbiter, mode):
+def stage_review_clients(db, stage, reviewers, arbiter, mode, *, author_family=None):
     """Resolve configured slots using the same frozen stage policy as R1."""
-    from ..research.policy import active_policy, is_light, reviewer_count, stage_policy
+    from ..research.policy import active_policy, is_light, reviewer_count, select_reviewers, stage_policy
     policy = stage_policy(stage, active_policy(db.conn))["policy_version"]
     count = reviewer_count(stage, policy)
     if reviewers is None and mode == "fake":
         return None, None
-    if (not reviewers or len(reviewers) not in {count, 3}
-            or (mode == "live" and not is_light(policy) and arbiter is None)):
+    pool = list(reviewers or [])
+    if not pool or len(pool) not in {count, 3} or (mode == "live" and not is_light(policy) and arbiter is None):
         raise FrameworkError("review_config_required", f"This stage requires {count} independent reviewers under {policy}")
-    return list(reviewers)[:count], None if is_light(policy) else arbiter
+    selected = select_reviewers(pool, count, author_family=author_family) if is_light(policy) else pool[:count]
+    return selected, None if is_light(policy) else arbiter
 
 
 def review_stage(db, version, *, reviewers=None, arbiter=None, mode="live", fixture_verdict=None,

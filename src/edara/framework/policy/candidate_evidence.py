@@ -14,7 +14,9 @@ from ..execution.read_scope import scoped_read
 
 LEGACY_PROTOCOL = 'candidate-evidence/v1'
 PROTOCOL = 'candidate-evidence/v2'
+COMPACT_PROTOCOL = 'candidate-evidence/v3'
 DIMENSIONS = ('semantics', 'units_conditions', 'applicability', 'counterevidence')
+ABSTRACT_LIMIT = 280
 SYSTEM = """
 The candidate_evidence checklist is system-derived from the entire actual source
 dependency closure, including gap, mechanism and upstream versions. Cover each
@@ -164,7 +166,66 @@ def packet(conn, version):
                        'allowed_evidence_ids': allowed} for dimension in required)
     material = {'protocol': LEGACY_PROTOCOL, 'dependencies': entries, 'checklist': checks,
                 'closure_sha256': digest(targets), 'scientific_acceptance': False}
-    return _query_projection(conn, version.get('version_id'), material)
+    projected = _query_projection(conn, version.get('version_id'), material)
+    return _compact_projection(projected) if _use_compact_protocol(conn) else projected
+
+
+def _use_compact_protocol(conn):
+    from ..research import design_oversight, rubrics
+    if design_oversight.protocol(conn) == design_oversight.CONDITIONAL:
+        return True
+    active = rubrics.active(conn)
+    return bool(active and active.get('protocol') == rubrics.CONDITIONAL_CARRY_PROTOCOL)
+
+
+def _compact_work(work):
+    if not isinstance(work, dict):
+        return work
+    abstract = work.get('abstract')
+    if isinstance(abstract, str) and len(abstract) > ABSTRACT_LIMIT:
+        return {**work, 'abstract': abstract[:ABSTRACT_LIMIT].rstrip() + '...', 'abstract_compacted': True}
+    return work
+
+
+def _compact_query(query):
+    result = {key: value for key, value in query.items() if key != 'transport_receipts'}
+    for key in ('works', 'deferred_works'):
+        if isinstance(result.get(key), list):
+            result[key] = [_compact_work(item) for item in result[key]]
+    if isinstance(result.get('source_results'), list):
+        parts = []
+        for part in result['source_results']:
+            if isinstance(part, dict) and isinstance(part.get('works'), list):
+                parts.append({**part, 'works': [_compact_work(item) for item in part['works']]})
+            else:
+                parts.append(part)
+        result['source_results'] = parts
+    return result
+
+
+def _compact_projection(result):
+    if result.get('protocol') != PROTOCOL:
+        return result
+    source_library = {}
+
+    def ref_source(src):
+        if isinstance(src, dict) and isinstance(src.get('evidence_id'), str):
+            eid = src['evidence_id']
+            source_library.setdefault(eid, src)
+            return {'source_ref': eid}
+        return src
+
+    dependencies = []
+    for entry in result['dependencies']:
+        related = [{**item, 'source': ref_source(item.get('source'))} for item in entry.get('related_records', [])]
+        queries = [_compact_query(q) for q in entry['exploration']['queries']]
+        dependencies.append({
+            **entry,
+            'source': ref_source(entry.get('source')),
+            'related_records': related,
+            'exploration': {**entry['exploration'], 'queries': queries},
+        })
+    return {**result, 'protocol': COMPACT_PROTOCOL, 'source_library': source_library, 'dependencies': dependencies}
 
 
 def _query_projection(conn, version_id, material):

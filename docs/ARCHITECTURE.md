@@ -15,6 +15,8 @@ New-run capacity configuration uses the existing max_available/v1 conservative w
 
 设计修复路由 v3 只要求当前 Gate 阻塞项有路由。冻结目录绑定已明确命名的受影响字段，科学支持引用和原始意见保留。无有效路由的阻塞项使用原操作的纠错槽。bounded-design/v2 使用持久 Policy 记录，按义务累计补证和消费，保留重复读取与必需动作失败检查。作者保存新稿后，关联证据等待该版本的独立 Review。即使 Review 决策省略可选的问题引用，系统也会依据该版本的修订记录与反馈绑定识别义务。作者返回缺输入或原稿未变时，仍可计入已消费但未推进的周期。
 
+`ideabench_run` 与 `aiib` 基准入口默认将 `rubric_policy` 设为 `stage-rubrics/v9`（`rubrics.PROTOCOL` 初始化基线与显式指定的 `v1..v8` 兼容保留），`research-design/v3` 与 `design-repair-routing/v4` 仍由新运行显式启用：`stage-rubrics/v9` 将各阶段核心条目（`idea: prb-01, att-01, dat-01` 等）锁定为 `applicability='current'`；非核心条目与 `light` 模式 Idea 阶段满足非阻塞条件的 `source:*:applicability|counterevidence` (`verdict='partial'` 且含 `required_changes`) 记为 `carried_limits` 并绑定 `verification_stage='design'`，非阻塞项不进入 `required_routes`。`design-repair-routing/v4` 允许 `action='upstream_change'` 无 `rubric` 路由 `source:*`/`contribution_novelty`/`rq:*`，并在 Reference Recovery 压缩臃肿 `candidate_evidence` 查询负载。`select_reviewers` 与 `research-design/v3` 单审稿人选择优先并校验 `reviewer.model_family != author_model_family`（`require_cross_family`）。Policy 观测中已关闭的 `atom_evidence_needs` 在 `atom_research_memory` 压缩为 `read_count`/`card_refs`/`omitted`，`selection_packet` 对关闭的 `atom_history` 隐藏 inspect offer，`independent_output_work` 仅在 scoped/`idea-first-evidence/v3` 仍需补证时阻断等待。
+
 ## Research design oversight (P333-X165)
 
 New runs may explicitly freeze `idea_portfolio.oversight_protocol=research-design/v1` alongside candidate-comparison/v2. This reuses R1 ReviewPacket, R2 accounting/recovery and Policy dispatch. It is a prototype mechanism, not evidence of improved scientific judgment or novelty.
@@ -373,6 +375,8 @@ KDD IdeaBench 适配器复用 bootstrap、research round、PolicyLoop 和 R2，�
 `output-review-field-alias/v1` 将原 ReviewPacket 唯一短引用的本地解释扩展到字段编号；只有原 packet 与冻结 alias catalog 精确一致、且短编号无歧义时，才在声明的引用字段映射到原字段路径。正文、判词和外来完整编号不改写。解释原响应不需要新模型调用，也不删除既有失败或费用。 新字段纠错使用 `output-correction/v10`；核验旧 v9 请求时仍使用其原证据编号投影，避免新解释能力改变旧失败回执的摘要与字段清单。
 
 新候选审核材料使用 `candidate-evidence/v2`。查询的逐平台 `source_results` 保留完整检索结果、失败和回执；仅当顶层 `works` 与逐平台结果按原顺序展开完全相同时，省去这个重复副本。不删查询、来源内容、反证或限制。当前材料与已冻结 v1 包完全相同则继续按 v1 投影，保持旧请求和审核身份；新材料生成新包、引用目录及绑定哈希，不能套用旧意见。
+
+启用 `research-design/v3` 或 `stage-rubrics/v9`（`ideabench_run` 与 `aiib` 默认启用 `stage-rubrics/v9`，显式 `v1..v8` 仍保持兼容）时，候选审核证据启用 `candidate-evidence/v3`：将逐来源元信息去重抽取到顶层 `source_library` 并以 `source_ref` 关联，移除传输层 `transport_receipts`，并对超过 280 字符的 `abstract` 截断标记 `abstract_compacted: true`；`_query_projection` 与已冻结 v1/v2 包继续保留原投影。
 
 原始纯模型调用收到完整 HTTP 400／413／422 上下文拒绝且没有答案时，`model-capacity-recovery/v1` 复用原 `output_correction` 命令槽位。每个剩余槽位把实际拒绝请求的输出上限减半；原消息、schema、Reviewer 身份和冻结配置不变。容量恢复、字段纠错和任务重规划共享两次额外回合，控制、材料及预算检查继续生效。恢复回执绑定原拒绝 raw 与实际消费的成功 raw；完整成功答案结束容量恢复，科学否定不能触发整份重生成。
 

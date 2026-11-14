@@ -93,12 +93,37 @@ def freeze_runtime_config(config: dict) -> dict:
     return frozen
 
 
+def stage_author_family(config: dict, stage: str | None) -> str | None:
+    if not stage or not isinstance(config, dict):
+        return None
+    keys = {
+        "idea": ("p2_model_config",),
+        "method": ("p2_model_config",),
+        "proposal": ("p3_editor_model_config", "p2_model_config"),
+        "experiment_plan": ("experiment_plan_model_config", "p3_editor_model_config", "p2_model_config"),
+        "result_assessment": ("result_assessment_model_config", "experiment_plan_model_config", "p2_model_config"),
+        "study_synthesis": ("study_synthesis_model_config", "p3_editor_model_config", "p2_model_config"),
+    }.get(stage, ())
+    for key in keys:
+        entry = config.get(key)
+        if not entry:
+            continue
+        if isinstance(entry, dict) and entry.get("model_family"):
+            return entry["model_family"]
+        try:
+            return load_profile(entry).model_family
+        except (OSError, ValueError, TypeError):
+            return None
+    return None
+
+
 def build_reviewers(db, config: dict, *, mode: str, budget_microusd: int,
                     stage: str | None = None, policy_version: str | None = None):
     """One configured R1 review suite shared by CLI, Policy and UI."""
     from ..research.reviews import Reviewer
     from ..research.fake import fake_reviewers, FakeStageClient
-    from ..research.policy import active_policy, is_light, reviewer_count
+    from ..research.policy import active_policy, is_light, reviewer_count, select_reviewers
+    from ..research.design_oversight import CONDITIONAL, protocol as oversight_protocol
 
     version = policy_version or active_policy(db.conn)
     light = is_light(version) and stage in {None, "idea", "method", "proposal"}
@@ -109,7 +134,7 @@ def build_reviewers(db, config: dict, *, mode: str, budget_microusd: int,
         arbiter = Reviewer(reviewer_id="fixture-arbiter", model_family="fixture-arbiter",
                            config_hash=hashlib.sha256(b"fixture-arbiter/v1").hexdigest(),
                            client=FakeStageClient(db))
-        return reviewers[:required] if required else reviewers, None if light and stage else arbiter
+        return select_reviewers(reviewers, required) if required else reviewers, None if light and stage else arbiter
     if mode != "live":
         raise FrameworkError("invalid_review_mode", "Review mode must be fake or live")
     choices = [config[key] for key in ("review_model_configs", "alignment_model_config",
@@ -121,8 +146,6 @@ def build_reviewers(db, config: dict, *, mode: str, budget_microusd: int,
     if (light and (len(paths) not in {1, 3} or (required and len(paths) < required))) or (
             not light and (len(paths) != 3 or not arbiter_path)):
         raise FrameworkError("review_config_required", "Review profiles do not satisfy this frozen stage policy")
-    if required:
-        paths = paths[:required]
 
     def configured(path, reviewer_id):
         try:
@@ -136,7 +159,17 @@ def build_reviewers(db, config: dict, *, mode: str, budget_microusd: int,
                         client=LiveModelClient(db, profile, budget_microusd=budget_microusd,
                                                phase="research"))
 
-    return ([configured(path, f"research-reviewer-{index + 1}") for index, path in enumerate(paths)],
+    loaded = [configured(path, f"research-reviewer-{index + 1}") for index, path in enumerate(paths)]
+    if required:
+        author_family = stage_author_family(config, stage)
+        oversight = (config.get("idea_portfolio") or {}).get("oversight_protocol") or oversight_protocol(db.conn)
+        loaded = select_reviewers(
+            loaded, required,
+            author_family=author_family,
+            require_cross_family=bool(oversight == CONDITIONAL and author_family),
+        )
+
+    return (loaded,
             configured(arbiter_path, "research-arbiter") if arbiter_path and (not light or stage is None) else None)
 
 

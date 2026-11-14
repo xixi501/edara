@@ -86,7 +86,7 @@ def test_native_startup_uses_same_topic_budget_and_cannot_rerun(prepared,tmp_pat
     config['budget_microusd']=allocation
     result=aiib.bootstrap_case(prepared,entry,tmp_path/'run',config,mode='fake',bootstrap_options=options())
     assert result['status']=='bootstrapped'
-    assert result['config']['rubric_policy']==config.get('rubric_policy','stage-rubrics/v6')
+    assert result['config']['rubric_policy']==config.get('rubric_policy','stage-rubrics/v9')
     assert result['config']['research_tree']['completion_target']==target
     initial=observe(result['workspace'])
     assert initial['budget']['limit_microusd']==allocation

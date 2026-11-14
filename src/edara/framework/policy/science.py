@@ -1297,7 +1297,8 @@ class PolicyScienceService:
             return {"window_id": window_id, "completed_checked_rounds": 0, "no_progress_streak": 0, "closed": False, "problems": {}}
         # Count each stable problem independently; adding another problem to a
         # decision cannot reset the existing problem/strategy route.
-        stable = ((self.mandate() or {}).get("idea_portfolio") or {}).get("oversight_protocol") in {"research-design/v1", "research-design/v2"}
+        from ..research.design_oversight import is_oversight
+        stable = is_oversight(((self.mandate() or {}).get("idea_portfolio") or {}).get("oversight_protocol"))
         outcomes = [value for value in values("policy_science_outcomes")
                     if (windows.get(value.get("strategy_window_id")) or {}).get("family_id") == window["family_id"]
                     and (stable or (windows.get(value.get("strategy_window_id")) or {}).get("strategy_hash") == window["strategy_hash"])]
@@ -1551,7 +1552,7 @@ class PolicyScienceService:
                     raise FrameworkError("plan_delivery_stale", "Plan delivery must retain the current mandate")
             if report["status"] == "plan_reviewed":
                 from ..research.policy import PLAN_POLICY
-                from ..research.design_oversight import EXPLORATORY, protocol
+                from ..research.design_oversight import is_exploratory, protocol
                 mandate = self.mandate() or {}
                 version = self.research.get_version(report["version_id"])
                 qualification = self.research.eligibility(report["version_id"])
@@ -1561,7 +1562,7 @@ class PolicyScienceService:
                         or version["payload"]["mandate_version"] != mandate.get("mandate_version")
                         or qualification.get("review_policy_version") != PLAN_POLICY
                         or qualification.get("qualification") != "eligible" or not qualification.get("review_completed")
-                        or (protocol(self.conn) == EXPLORATORY and qualification.get("novelty_status") != "contrast_supported")
+                        or (is_exploratory(protocol(self.conn)) and qualification.get("novelty_status") != "contrast_supported")
                         or qualification.get("required_reviewers") != 1 or qualification.get("completed_reviewers") != 1):
                     raise FrameworkError("plan_review_incomplete", "Plan-only completion requires the exact current qualified Plan and its one independent Review")
             if report["status"] == "proposal_reviewed":
@@ -1687,10 +1688,10 @@ historical step counts as authority to continue or a reason to block.
             except FrameworkError:
                 return False
         if report["status"] == "plan_reviewed":
-            from ..research.design_oversight import EXPLORATORY, protocol
+            from ..research.design_oversight import is_exploratory, protocol
             qualification = self.research.eligibility(report.get("version_id"))
             return (qualification["qualification"] == "eligible"
-                    and (protocol(self.conn) != EXPLORATORY
+                    and (not is_exploratory(protocol(self.conn))
                          or qualification.get('novelty_status') == 'contrast_supported'))
         if report["status"] == "design_ready":
             return self.research.eligibility(report.get("version_id"))["qualification"] == "eligible"

@@ -996,7 +996,8 @@ class ResearchActions:
             from .experiment_actions import author_materials
             packet["experimental_materials"] = author_materials(self, decision, kind)
         packet["output_schema"] = schema.model_json_schema()
-        from ..research.rubrics import author_packet, STAGED_PROTOCOLS, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL
+        from ..research.rubrics import (author_packet, STAGED_PROTOCOLS, EXPLAINED_PROTOCOLS,
+                                         INTEGRITY_PROTOCOLS, RECOVERY_PROTOCOLS)
         rubric = author_packet(self.db.conn, kind)
         if rubric:
             packet['authoring_rubrics'] = rubric
@@ -1006,7 +1007,7 @@ class ResearchActions:
                  ' Use the complete canonical authoring_rubrics as stage-relative design duties. ') +
                 'Keep current scientific definitions separate from future validation or resource acquisition. '
                 'Address upstream responsibility explicitly; independent Review decides adequacy.')
-            if rubric['protocol'] in {EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL} and kind in {'proposal', 'experiment_plan'}:
+            if rubric['protocol'] in EXPLAINED_PROTOCOLS and kind in {'proposal', 'experiment_plan'}:
                 packet['authoring_guidance'] += (
                     ' Integrate the exact bound Idea, Method and authorized research questions without adding '
                     'unsupported contributions, extra populations or mandatory success promises. Preserve necessary '
@@ -1014,9 +1015,9 @@ class ResearchActions:
                     'self-contained mechanism and main testable prediction; keep detailed statistical rules and '
                     'operational obligations in their authoritative Plan fields. A negative result can be valid '
                     'research. Short wording does not authorize changing scope or deleting necessary validation.')
-            if rubric['protocol'] in {INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL}:
+            if rubric['protocol'] in INTEGRITY_PROTOCOLS:
                 packet['authoring_guidance'] += rubric['spec']['stage_policy']['authoring_guidance'][kind]
-            if rubric['protocol'] in {RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL}:
+            if rubric['protocol'] in RECOVERY_PROTOCOLS:
                 from ..research.review_ancestry import requirement_ancestors
                 from ..research.design_comparison import projection as comparison
                 parents = [self.research.get_version(v) for v in decision.get('parent_versions', [])]
@@ -1107,10 +1108,10 @@ class ResearchActions:
                 'and limitations explicit. Do not relabel unsupported observations as established facts, '
                 'hide an actual dependency, or claim that an exhausted search was completed. A revised '
                 'draft still requires its full dependency checks and independent scientific Review.')
-        from ..research.design_oversight import EXPLORATORY, protocol
+        from ..research.design_oversight import is_exploratory, protocol
         if oversight := protocol(self.db.conn):
             packet['design_oversight_protocol'] = oversight
-            if oversight == EXPLORATORY:
+            if is_exploratory(oversight):
                 packet['authoring_guidance'] += (
                     ' Separate the distinctive test or prediction from established prior work. '
                     'Keep unconfirmed differences explicit and preserve unresolved limitations. '
@@ -1308,8 +1309,14 @@ class ResearchActions:
             bundle = get_bundle(self.db.conn, qualification["review_bundle_id"]) if qualification.get("review_bundle_id") else None
             if bundle is None:
                 reviewers, arbiter = self._review_suite(version)
-                policy = self.research.review_policy(version["version_id"], reviewers=[r.descriptor() for r in reviewers],
-                                                    arbiter=arbiter.descriptor() if arbiter else None)
+                author_family = self._author_family(version.get("kind"))
+                policy = self.research.review_policy(
+                    version["version_id"],
+                    reviewers=[r.descriptor() for r in reviewers],
+                    arbiter=arbiter.descriptor() if arbiter else None,
+                    author_model_family=author_family,
+                    require_cross_family=self._review_cross_family_required(author_family),
+                )
                 bundle = {"stage": version["kind"], "packet": self.research.review_packet(version["version_id"]),
                           "policy": _freeze_prompts(policy), "attempts": []}
             self._review_cost(bundle, self._review_suite(version)[0], job)
@@ -1461,14 +1468,37 @@ class ResearchActions:
                 **author_result(self.db.conn, job, version["version_id"]),
                 "eligibility": self.research.eligibility(version["version_id"])}
 
+    def _author_client(self, kind):
+        dispatcher = self.dispatcher
+        if kind in {"idea", "method"}:
+            return (getattr(dispatcher, "p2_clients", None) or {}).get(kind) or getattr(dispatcher, "p2", None)
+        if kind == "proposal":
+            return getattr(dispatcher, "p3_editor", None)
+        return (getattr(dispatcher, "experiment_clients", None) or {}).get(kind)
+
+    def _author_family(self, kind):
+        client = self._author_client(kind)
+        inner = getattr(client, "client", client)
+        profile = getattr(inner, "profile", None)
+        return getattr(profile, "model_family", None)
+
+    def _review_cross_family_required(self, author_family):
+        if self.dispatcher.mode != "live" or not author_family:
+            return False
+        from ..research.design_oversight import CONDITIONAL, protocol as oversight_protocol
+        return oversight_protocol(self.db.conn) == CONDITIONAL
+
     def _review_suite(self, version):
-        from ..research.policy import active_policy, reviewer_count, is_light, stage_policy
+        from ..research.policy import active_policy, reviewer_count, is_light, select_reviewers, stage_policy
         policy = stage_policy((version or {}).get("kind", "proposal"), active_policy(self.db.conn))["policy_version"]
         required = reviewer_count((version or {}).get("kind", "proposal"), policy)
-        reviewers = list(self.dispatcher.reviewers or [])[:required]
+        pool = list(self.dispatcher.reviewers or [])
         arbiter = self.dispatcher.arbiter if stage_policy(version["kind"], active_policy(self.db.conn))["auto_arbitrate"] else None
-        if not version or len(reviewers) != required or (not is_light(policy) and self.dispatcher.mode == "live" and arbiter is None):
+        if not version or len(pool) < required or (not is_light(policy) and self.dispatcher.mode == "live" and arbiter is None):
             raise FrameworkError("review_config_required", f"Configure {required} independent reviewer slots for this stage")
+        author_family = self._author_family(version.get("kind"))
+        require_cross = self._review_cross_family_required(author_family)
+        reviewers = select_reviewers(pool, required, author_family=author_family, require_cross_family=require_cross)
         return reviewers, arbiter
 
     def _review_version(self, decision, job):
@@ -1483,8 +1513,14 @@ class ResearchActions:
             return {"status": "done", "version_id": version["version_id"],
                     "bundle_id": qualification.get("review_bundle_id"), "eligibility": qualification,
                     "review_status": "reused", "reused": True}
-        policy = self.research.review_policy(version["version_id"], reviewers=[r.descriptor() for r in reviewers],
-                                             arbiter=arbiter.descriptor() if arbiter else None)
+        author_family = self._author_family(version.get("kind"))
+        policy = self.research.review_policy(
+            version["version_id"],
+            reviewers=[r.descriptor() for r in reviewers],
+            arbiter=arbiter.descriptor() if arbiter else None,
+            author_model_family=author_family,
+            require_cross_family=self._review_cross_family_required(author_family),
+        )
         bundle = self.research.prepare_review({"version_id": version["version_id"], "expected_head": decision["expected_head"],
             "expected_topic_contract_version": decision["contract_version"], "idempotency_key": job + ":review",
             "mode": self.dispatcher.mode, "budget_microusd": decision["budget_microusd"],
@@ -1597,8 +1633,8 @@ class ResearchActions:
                 raise_if_control(error)
             if not isinstance(error, FrameworkError):
                 raise
-            from ..research.design_oversight import EXPLORATORY, protocol
-            if protocol(self.db.conn) == EXPLORATORY:
+            from ..research.design_oversight import is_exploratory, protocol
+            if is_exploratory(protocol(self.db.conn)):
                 raise
             # Budget/control and stale bindings retain their owning recovery path.
             if error.code.startswith(('budget_', 'execution_', 'runtime_', 'candidate_comparison_stale',

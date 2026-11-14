@@ -54,18 +54,18 @@ def specification(request, value):
             raise OutputIssue('No frozen responsible-version citation can complete this finding')
         result.append({'criterion': criterion, 'allowed_references': allowed,
                        'finding': deepcopy(item)})
-    from ..research.repair_routing import (DESIGN_V2, DESIGN_V3, _validate_blocker,
-                                          bind_route_fields, required_routes, routing_reference_specs)
+    from ..research.repair_routing import (DESIGN_V2, FIELD_BOUND_PROTOCOLS, FIELD_DIRECTORY_PROTOCOLS,
+                                          _validate_blocker, bind_route_fields, required_routes, routing_reference_specs)
     result.extend(routing_reference_specs(value, packet))
     protocol = packet.get('review_routing_protocol')
-    if protocol in {DESIGN_V2, DESIGN_V3}:
+    if protocol in FIELD_BOUND_PROTOCOLS:
         criteria = set(packet['required_criteria'])
         nonpass = required_routes(value, packet)
         supplied = value.get('repair_routing') or {}
         routes = supplied.get('blockers', [])
-        if protocol == DESIGN_V3 and supplied.get('protocol') != protocol:
+        if protocol in FIELD_DIRECTORY_PROTOCOLS and supplied.get('protocol') != protocol:
             routes = []
-        if protocol == DESIGN_V3:
+        if protocol in FIELD_DIRECTORY_PROTOCOLS:
             routes = [bind_route_fields(route, packet) for route in routes]
         covered = {route['criterion'] for route in routes if isinstance(route, dict)
             and _validate_blocker(route, packet, criteria, nonpass, value['items'].get(route.get('criterion')))}
@@ -93,9 +93,9 @@ def _basis(conn, operation_id):
     if contract.role != 'research_reviewer' or contract.correction_policy:
         return None
     items = contract.output_schema.get('properties', {}).get('items', {}).get('properties', {})
-    from ..research.repair_routing import DESIGN_V3
+    from ..research.repair_routing import FIELD_DIRECTORY_PROTOCOLS
     packet = json.loads(origin['request']['user'])['packet']
-    if (packet.get('review_routing_protocol') != DESIGN_V3
+    if (packet.get('review_routing_protocol') not in FIELD_DIRECTORY_PROTOCOLS
             and not any('rubric' in item.get('properties', {}) for item in items.values())):
         return None
     captured = operations.captured_response(operation_id)
@@ -173,6 +173,45 @@ def profile_authority(conn, request, profile):
     return origin['profile']
 
 
+def _recovery_original_request(request):
+    user = request.get('user', '')
+    if not isinstance(user, str):
+        return {k: request[k] for k in ('system', 'user')}
+    try:
+        payload = json.loads(user)
+    except ValueError:
+        return {k: request[k] for k in ('system', 'user')}
+    pkt = payload.get('packet') if isinstance(payload, dict) else None
+    if not isinstance(pkt, dict):
+        return {k: request[k] for k in ('system', 'user')}
+    cand_ev = pkt.get('candidate_evidence')
+    from ..research.repair_routing import DESIGN_V4
+    if not (pkt.get('review_routing_protocol') == DESIGN_V4
+            or isinstance(cand_ev, dict) and cand_ev.get('protocol') == 'candidate-evidence/v3'):
+        return {k: request[k] for k in ('system', 'user')}
+    if isinstance(cand_ev, dict) and isinstance(cand_ev.get('dependencies'), list):
+        for dep in cand_ev['dependencies']:
+            exploration = dep.get('exploration') if isinstance(dep, dict) else None
+            if not isinstance(exploration, dict) or not isinstance(exploration.get('queries'), list):
+                continue
+            compact_queries = []
+            for query in exploration['queries']:
+                if not isinstance(query, dict):
+                    compact_queries.append(query)
+                    continue
+                kept = {k: v for k, v in query.items() if k not in {'works', 'source_results'}}
+                if isinstance(query.get('source_results'), list):
+                    kept['source_results'] = [
+                        {k: v for k, v in part.items() if k != 'works'}
+                        | ({'work_count': len(part['works'])} if isinstance(part.get('works'), list) and 'work_count' not in part else {})
+                        if isinstance(part, dict) else part
+                        for part in query['source_results']
+                    ]
+                compact_queries.append(kept)
+            exploration['queries'] = compact_queries
+    return {'system': request['system'], 'user': json.dumps(payload, ensure_ascii=False, sort_keys=True)}
+
+
 def _material(basis, number, *, capacity=None):
     origin, contract, previous, specs = basis
     choices = []
@@ -189,7 +228,7 @@ def _material(basis, number, *, capacity=None):
     return {'protocol': PROTOCOL, 'mode': 'schema_repair', 'origin_operation_id': origin['operation_id'],
         'correction_number': number, 'source_raw_id': previous['raw_id'],
         'source_processing_id': previous['processing_id'], 'preserved_output_sha256': digest(previous['result']),
-        'original_request': {k: origin['request'][k] for k in ('system', 'user')},
+        'original_request': _recovery_original_request(origin['request']),
         'missing_references': specs, 'output_schema': schema,
         **({'capacity_recovery': capacity} if capacity else {})}
 

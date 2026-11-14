@@ -268,7 +268,8 @@ def view(conn):
         from .science import PolicyScienceService
         from .run_requirements import completion
         from ..research.policy import PLAN_POLICY
-        from ..research.design_oversight import EXPLORATORY, protocol
+        from ..research.design_oversight import is_exploratory, protocol
+        exploratory = is_exploratory(protocol(conn))
         mandate = PolicyScienceService(conn).mandate() or {}
         for branch in branches:
             if not branch['active']:
@@ -282,7 +283,7 @@ def view(conn):
                         and version['payload']['mandate_version'] == mandate.get('mandate_version')
                         and version['payload']['proposal_version_id'] == mandate.get('plan_proposal_version_id')
                         and (settings['completion_target'] == 'plan_delivered'
-                             or protocol(conn) != EXPLORATORY or qualification.get('novelty_status') == 'contrast_supported')
+                             or not exploratory or qualification.get('novelty_status') == 'contrast_supported')
                         and (not mandate.get('require_supplementary_search') or completion(conn, mandate)['search_completed'])):
                     ready = {'goal_ready_version_id': identity}
                     break
@@ -294,7 +295,7 @@ def view(conn):
     if final_review_required(conn):
         result['final_plan_review_required'] = True
     if settings['completion_target'] == 'plan_delivered' and (
-            cursor.get('delivery') or ready and protocol(conn) == EXPLORATORY):
+            cursor.get('delivery') or ready and is_exploratory(protocol(conn))):
         from .plan_completion import completeness
         for identity in active:
             version = service.get_version(identity)

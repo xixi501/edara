@@ -54,7 +54,7 @@ def case_config(case, config, *, mode):
     if mode not in {'fake', 'live'}:
         raise FrameworkError('benchmark_config_invalid', 'Only explicit fake/live modes are supported')
     guidance = config.get('policy_guidance_version', VERSION)
-    rubric = config.get('rubric_policy', rubrics.PROTOCOL)
+    rubric = config.get('rubric_policy', rubrics.CONDITIONAL_CARRY_PROTOCOL)
     if guidance not in VERSIONS or rubric not in rubrics.STAGED_PROTOCOLS:
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen Policy or stage-rubric version')
     if config.get('benchmark_input_guidance_version') not in (None, INPUT_GUIDANCE, TITLED_INPUT_GUIDANCE):

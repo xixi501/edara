@@ -247,11 +247,18 @@ class Reviewer:
 
 def review_policy(reviewers: Sequence[Reviewer], *, required_criteria: Sequence[str],
                   author_id: str, arbiter: Reviewer | None = None,
-                  carried_limits: Sequence[dict] = (), policy_version=POLICY_VERSION) -> dict:
-    return {"policy_version": policy_version, "required_criteria": list(required_criteria),
-            "author_id": author_id, "reviewers": [item.descriptor() for item in reviewers],
-            "arbiter": arbiter.descriptor() if arbiter else None,
-            "carried_limits": list(carried_limits)}
+                  carried_limits: Sequence[dict] = (), policy_version=POLICY_VERSION,
+                  author_model_family: str | None = None,
+                  require_cross_family: bool = False) -> dict:
+    policy = {"policy_version": policy_version, "required_criteria": list(required_criteria),
+              "author_id": author_id, "reviewers": [item.descriptor() for item in reviewers],
+              "arbiter": arbiter.descriptor() if arbiter else None,
+              "carried_limits": list(carried_limits)}
+    if author_model_family:
+        policy["author_model_family"] = author_model_family
+    if require_cross_family:
+        policy["require_cross_family"] = True
+    return policy
 
 
 def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
@@ -306,41 +313,57 @@ def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
         identities.append(item["reviewer_id"])
     if len(set(identities)) != len(identities) or author in identities:
         _fail("review_independence", "Reviewer, arbiter and author identities must be distinct")
+    author_family = policy.get("author_model_family")
+    if author_family is not None:
+        if not isinstance(author_family, str) or not author_family.strip():
+            _fail("review_configuration_missing", "The author model family must be a non-empty string")
+        if policy.get("require_cross_family") and policy.get("mode", "live") == "live":
+            if not any(item["model_family"] != author_family for item in reviewers):
+                _fail("review_independence",
+                      "At least one reviewer from a different model family than the author is required")
 
 
 def _freeze_prompts(policy: dict) -> dict:
+    from .repair_routing import DESIGN_PROTOCOLS, DESIGN_V4, FIELD_DIRECTORY_PROTOCOLS, ROUTING_PROTOCOLS
     from .rubrics import (STAGED_PROTOCOLS, LEGACY_PROTOCOL as OLD_RUBRICS, STAGE_SYSTEM,
-                         CALIBRATED_PROTOCOL, CALIBRATED_SYSTEM, EXPLAINED_PROTOCOL, EXPLAINED_SYSTEM,
-                         TIMED_PROTOCOL, TIMED_SYSTEM, INTEGRITY_PROTOCOL, INTEGRITY_SYSTEM, RECOVERY_PROTOCOL, RECOVERY_SYSTEM, IDEA_SCOPE_PROTOCOL)
+                         CALIBRATED_PROTOCOLS, CALIBRATED_SYSTEM, EXPLAINED_PROTOCOLS, EXPLAINED_SYSTEM,
+                         TIMED_PROTOCOLS, TIMED_SYSTEM, INTEGRITY_PROTOCOLS, INTEGRITY_SYSTEM,
+                         RECOVERY_PROTOCOLS, RECOVERY_SYSTEM, CONDITIONAL_CARRY_PROTOCOL, CONDITIONAL_CARRY_SYSTEM)
     stage_duties = policy.get('rubric_protocol') in STAGED_PROTOCOLS
     reviewer_system = (STAGE_SYSTEM if stage_duties else REVIEW_SYSTEM) + (REVIEW_DELIVERY_SYSTEM if policy.get("review_output_protocol") == "review-delivery/v1" else "")
     arbiter_system = ARBITER_SYSTEM
-    if policy.get('rubric_protocol') in {CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL}:
+    if policy.get('rubric_protocol') in CALIBRATED_PROTOCOLS:
         reviewer_system += CALIBRATED_SYSTEM
         arbiter_system += CALIBRATED_SYSTEM
-    if policy.get('rubric_protocol') in {EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL}:
+    if policy.get('rubric_protocol') in EXPLAINED_PROTOCOLS:
         reviewer_system += EXPLAINED_SYSTEM
         arbiter_system += EXPLAINED_SYSTEM
-    if policy.get('rubric_protocol') in {TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL}:
+    if policy.get('rubric_protocol') in TIMED_PROTOCOLS:
         reviewer_system += TIMED_SYSTEM
         arbiter_system += TIMED_SYSTEM
-    if policy.get('rubric_protocol') in {INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL}:
+    if policy.get('rubric_protocol') in INTEGRITY_PROTOCOLS:
         reviewer_system += INTEGRITY_SYSTEM
         arbiter_system += INTEGRITY_SYSTEM
-    if policy.get('rubric_protocol') in {RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL}:
+    if policy.get('rubric_protocol') in RECOVERY_PROTOCOLS:
         reviewer_system += RECOVERY_SYSTEM
         arbiter_system += RECOVERY_SYSTEM
+    if policy.get('rubric_protocol') == CONDITIONAL_CARRY_PROTOCOL:
+        reviewer_system += CONDITIONAL_CARRY_SYSTEM
+        arbiter_system += CONDITIONAL_CARRY_SYSTEM
     if is_light(policy.get("policy_version")) and not stage_duties:
         reviewer_system += LIGHT_REVIEW_SYSTEM
     if policy.get('candidate_evidence_protocol'):
-        from ..policy.candidate_evidence import PROTOCOL, LEGACY_PROTOCOL, SYSTEM
-        if policy['candidate_evidence_protocol'] not in {LEGACY_PROTOCOL, PROTOCOL}:
+        from ..policy.candidate_evidence import COMPACT_PROTOCOL, PROTOCOL, LEGACY_PROTOCOL, SYSTEM
+        if policy['candidate_evidence_protocol'] not in {LEGACY_PROTOCOL, PROTOCOL, COMPACT_PROTOCOL}:
             _fail('review_policy_invalid', 'Unknown candidate evidence protocol')
         reviewer_system += SYSTEM
-        if policy['candidate_evidence_protocol'] == PROTOCOL:
+        if policy['candidate_evidence_protocol'] in {PROTOCOL, COMPACT_PROTOCOL}:
             reviewer_system += ('\nEach multi-provider query retains its complete results in source_results. '
                 'A top-level works list is omitted only when it exactly duplicates those results in provider order; '
                 'absence of that duplicate is not absence of search results. Failed providers remain explicit.\n')
+        if policy['candidate_evidence_protocol'] == COMPACT_PROTOCOL:
+            reviewer_system += ('Source records are stored once in source_library (referenced by source_ref) and unread search abstracts are compacted; '
+                'all IDs, titles, facts, assessments and failures remain explicit.\n')
     if policy.get('rubric_protocol'):
         from .rubrics import PROTOCOLS, SYSTEM
         if policy['rubric_protocol'] not in PROTOCOLS:
@@ -349,22 +372,27 @@ def _freeze_prompts(policy: dict) -> dict:
             reviewer_system += SYSTEM
     if policy.get('review_purpose') == 'plan_design/v1':
         reviewer_system += PLAN_DESIGN_SYSTEM
-    if policy.get('review_routing_protocol') in {REPAIR_ROUTING_PROTOCOL, 'design-repair-routing/v1', 'design-repair-routing/v2', 'design-repair-routing/v3'}:
+    if policy.get('review_routing_protocol') in ROUTING_PROTOCOLS:
         reviewer_system += PLAN_REPAIR_ROUTING_SYSTEM.replace(
             'plan-repair-routing/v1', policy['review_routing_protocol'])
-        if policy['review_routing_protocol'] in {'design-repair-routing/v1', 'design-repair-routing/v2', 'design-repair-routing/v3'}:
+        if policy['review_routing_protocol'] in DESIGN_PROTOCOLS:
             reviewer_system += ("\nReview the current artifact stage. plan_local means editing this artifact. "
                 "For each blocker also return epistemic_status=fact|inference|hypothesis|design_requirement and verification_stage=design. Separate sourced facts, inferences and untested hypotheses. A hypothesis needs grounded premises "
                 "and a discriminating test, not an observed positive result. Resource acquisition receipts belong "
                 "to preparation; missing scientific definitions belong here. Missing public factual inputs require "
                 "evidence_search, not repeated prose revision. Never invent new mandatory tasks from source scope. "
                 "Do not default missing routing to local edits; locate each required change and its prerequisite.")
-    if policy.get('review_routing_protocol') == 'design-repair-routing/v3':
+    if policy.get('review_routing_protocol') in FIELD_DIRECTORY_PROTOCOLS:
         reviewer_system = reviewer_system.replace('For every non-pass item,', 'For every current blocking finding,')
         reviewer_system = reviewer_system.replace('Use plan_local conservatively when the routing basis is incomplete. ', '')
         reviewer_system += (' Only current stage blockers need a route. Keep advisory findings and future obligations '
                             'without routes. Name the affected editable fields and cite the supporting evidence. '
                             'The system binds named field locations to their packet references.')
+    if policy.get('review_routing_protocol') == DESIGN_V4:
+        reviewer_system += (' upstream_change may cite any responsible finding criterion including source:* or '
+                            'contribution_novelty when an upstream version owns the fix. At the idea stage, '
+                            'partial source applicability or counterevidence findings with concrete required_changes '
+                            'carry forward without a blocker route.')
     if policy.get('review_change_protocol') == 'review-field-changes/v1':
         field_duty = (
             'For rubric items cite actual fields of responsible_version, including supplied upstream fields. '
@@ -543,8 +571,9 @@ def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter
     if not arbiter:
         from .repair_routing import normalize_review_output as normalize_repair_routing
         raw = normalize_repair_routing(raw, packet)
+    from .repair_routing import ROUTING_PROTOCOLS
     top_level = {"items", "carried_limits"}
-    if packet.get('review_routing_protocol') in {REPAIR_ROUTING_PROTOCOL, 'design-repair-routing/v1', 'design-repair-routing/v2', 'design-repair-routing/v3'}:
+    if packet.get('review_routing_protocol') in ROUTING_PROTOCOLS:
         top_level.add('repair_routing')
     if (not isinstance(raw, dict) or "items" not in raw or
             not set(raw) <= ({"items"} if arbiter else top_level) or
@@ -592,7 +621,7 @@ def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter
                     and not novelty_sources(packet).intersection(refs)):
                 _fail("review_output_invalid", "Novelty acceptance or duplication requires admitted related work")
             if rubric:
-                validate_finding(item, packet)
+                validate_finding(item, packet, criterion=criterion)
             if field_changes and not rubric:
                 refs = item['artifact_refs']
                 if (not isinstance(refs,list) or any(not isinstance(ref,str) or not ref.startswith('packet:/target/payload/')
@@ -695,11 +724,12 @@ def _findings(bundle: dict, attempts: list[dict]) -> tuple[dict, list[str], list
     items, conflicts, consensus_blockers = {}, [], []
     if len(reviewers) != reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION)):
         return items, conflicts, consensus_blockers
+    from .repair_routing import ROUTING_PROTOCOLS
     for criterion in bundle["policy"]["required_criteria"]:
         votes = []
         for row in reviewers:
             vote = {"reviewer_id": row["reviewer_id"], **row["result"]["items"][criterion]}
-            if bundle["packet"].get('review_routing_protocol') in {REPAIR_ROUTING_PROTOCOL, 'design-repair-routing/v1', 'design-repair-routing/v2', 'design-repair-routing/v3'}:
+            if bundle["packet"].get('review_routing_protocol') in ROUTING_PROTOCOLS:
                 vote["repair_routing"] = [
                     route for route in
                     (row["result"].get("repair_routing") or {}).get("blockers", [])
@@ -814,6 +844,22 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
         for derived in future_limits(attempt):
             if derived['requirement_id'] not in limit_ids:
                 limits.append(derived); limit_ids.add(derived['requirement_id'])
+        if is_light(bundle["policy"].get("policy_version")):
+            from .policy import source_conditional_carry
+            for criterion, item in attempt["result"].get("items", {}).items():
+                if not source_conditional_carry(bundle["stage"], criterion, item.get("verdict"), bundle["packet"], finding=item):
+                    continue
+                identity = "rql-" + _sha([attempt["attempt_id"], criterion, item])[:24]
+                if identity not in limit_ids:
+                    limits.append({
+                        "requirement_id": identity,
+                        "text": criterion + ": " + "; ".join(item["required_changes"]),
+                        "required_by": "method_to_proposal",
+                        "verification_stage": "design",
+                        "responsible_version": bundle["packet"]["target"]["version_id"],
+                        "source_ref": attempt["attempt_id"],
+                    })
+                    limit_ids.add(identity)
         for limit in attempt["result"].get("carried_limits", []):
             identity = "rql-" + _sha([attempt["attempt_id"], limit["text"], limit["required_by"]]
                                     + ([limit['verification_stage']] if 'verification_stage' in limit else [])

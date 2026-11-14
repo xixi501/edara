@@ -13,8 +13,12 @@ PROTOCOL = 'plan-repair-routing/v1'
 DESIGN_PROTOCOL = 'design-repair-routing/v1'
 DESIGN_V2 = 'design-repair-routing/v2'
 DESIGN_V3 = 'design-repair-routing/v3'
-DESIGN_PROTOCOLS = (DESIGN_PROTOCOL, DESIGN_V2, DESIGN_V3)
+DESIGN_V4 = 'design-repair-routing/v4'
+FIELD_BOUND_PROTOCOLS = (DESIGN_V2, DESIGN_V3, DESIGN_V4)
+FIELD_DIRECTORY_PROTOCOLS = (DESIGN_V3, DESIGN_V4)
+DESIGN_PROTOCOLS = (DESIGN_PROTOCOL, DESIGN_V2, DESIGN_V3, DESIGN_V4)
 PROTOCOLS = (PROTOCOL, *DESIGN_PROTOCOLS)
+ROUTING_PROTOCOLS = PROTOCOLS
 CONFIRMATION_PROTOCOL = 'external-limit-confirmation/v1'
 ACTIONS = (
     'plan_local',
@@ -158,7 +162,7 @@ def _validate_blocker(value, packet, criteria, nonpass, item):
             or any(not _valid_ref(ref, packet) for ref in refs)):
         return None
     rubric = item.get('rubric') if isinstance(item, dict) else None
-    if action == 'upstream_change' and not rubric:
+    if action == 'upstream_change' and not rubric and packet.get('review_routing_protocol') != DESIGN_V4:
         return None
     if rubric and rubric.get('responsible_version') != version['version_id']:
         return None
@@ -203,7 +207,7 @@ def required_routes(output, packet):
     return {
         criterion for criterion, item in output.get('items', {}).items()
         if isinstance(item, dict) and item.get('verdict') != 'pass'
-        and (protocol != DESIGN_V3 or blocking_finding(
+        and (protocol not in FIELD_DIRECTORY_PROTOCOLS or blocking_finding(
             packet['target']['kind'], criterion, item.get('verdict'),
             packet.get('review_policy_version', LEGACY_POLICY), packet, finding=item))
     }
@@ -257,7 +261,7 @@ def normalize_review_output(output, packet):
     supplied = supplied if isinstance(supplied, list) else []
     accepted = []
     for value in supplied:
-        if packet.get('review_routing_protocol') == DESIGN_V3:
+        if packet.get('review_routing_protocol') in FIELD_DIRECTORY_PROTOCOLS:
             value = bind_route_fields(value, packet)
         item = output['items'].get(value.get('criterion')) if isinstance(value, dict) else None
         if not isinstance(item, dict):
@@ -272,7 +276,7 @@ def normalize_review_output(output, packet):
         from ..domain.contracts import FrameworkError
         specs = routing_reference_specs(output, packet) if packet.get('review_routing_protocol') == DESIGN_V2 else []
         raise FrameworkError('review_output_invalid', 'Every blocking design finding needs a valid evidence-bound route',
-            classification='review-reference-completion/v1' if packet.get('review_routing_protocol') in {DESIGN_V2, DESIGN_V3} else 'review_contract',
+            classification='review-reference-completion/v1' if packet.get('review_routing_protocol') in FIELD_BOUND_PROTOCOLS else 'review_contract',
             diagnostics={'uncovered_criteria': sorted(nonpass - covered), 'routing_reference_gaps': specs})
     for criterion in sorted(nonpass - covered):
         item = output['items'][criterion]

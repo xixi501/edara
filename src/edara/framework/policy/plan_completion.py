@@ -388,8 +388,8 @@ def completeness(conn, version_id):
     if any(not plan.get(k) for k in required) or not chain['proposal']['payload'].get('method'):
         return {'complete':False, 'reason':'missing_plan_section'}
     qualifications = {k:service.eligibility(v['version_id']) for k,v in chain.items()}
-    from ..research.design_oversight import EXPLORATORY, novelty_review, protocol
-    exploratory = protocol(conn) == EXPLORATORY
+    from ..research.design_oversight import is_exploratory, novelty_review, protocol
+    exploratory = is_exploratory(protocol(conn))
     plan_qualification = qualifications['experiment_plan']
     if (exploratory or final_review_required(conn)) and not plan_qualification.get('review_completed'):
         return {'complete':False, 'reason':'final_plan_review_required'}

@@ -171,7 +171,7 @@ def case_config(case, config, *, mode):
         'startup_contract_version': startup_contract,
         'scope_guidance_version': None if startup_contract == STARTUP_CONTRACT else config.get('scope_guidance_version','scope-calibration/v3'),
         'policy_guidance_version':config.get('policy_guidance_version','goal-context/v5'),
-        'rubric_policy':config.get('rubric_policy','stage-rubrics/v6'),
+        'rubric_policy':config.get('rubric_policy','stage-rubrics/v9'),
         'authorization_scope': 'research_plan',
         'research_tree': {'protocol': 'priority-dfs/v1', 'completion_target': (config.get('research_tree') or {}).get('completion_target', 'plan_reviewed')},
         'evidence_search_policy': 'idea-first-evidence/v3', 'author_review_routing': 'author-review/v1'}

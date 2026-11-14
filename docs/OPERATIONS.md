@@ -2,7 +2,7 @@
 
 ## 分阶段整改验证
 
-后续真实验证冻结 research-design/v2、bounded-design/v2、minimal-scope-audit/v2 和最终独立 Review。依次核查开题、首份有效 Idea Review、首个 Method 和最终 Plan Review。开题检查原始用户约束及最小主问题，Method 检查关键验证是否由实际预测决定。所有继续沿原身份使用原生控制。首次启动和每次检查点恢复都运行同一个观察器，每分钟保存快照，并在该段退出时保存最终快照。资金边界使用既有 $7 总额、$2.50 收尾预留和 $1.50 内含控制上限，启动前另行授权并核实账户和绝对截止。原始结果与回放结果分别保留。
+后续真实验证中，`ideabench_run` 与 `aiib` 入口默认将 `rubric_policy` 设为 `stage-rubrics/v9`（支持显式指定 `v1..v8`），并显式冻结既有的 `bounded-design/v2`、`minimal-scope-audit/v2` 与最终独立 Review；若启用下一代设计监督与路由闭环，则显式冻结 `research-design/v3`（自动联动 `design-repair-routing/v4`）。依次核查开题、首份有效 Idea Review、首个 Method 和最终 Plan Review；单审稿人模式下校验 `require_cross_family` 与 `author_model_family` 跨家族隔离。开题检查原始用户约束及最小主问题，Method 检查关键验证是否由实际预测决定。所有继续沿原身份使用原生控制。首次启动和每次检查点恢复都运行同一个观察器，每分钟保存快照，并在该段退出时保存最终快照。资金边界使用既有 $7 总额、$2.50 收尾预留和 $1.50 内含控制上限，启动前另行授权并核实账户和绝对截止。原始结果与回放结果分别保留。
 
 ## Design oversight engineering closeout (2026-11-13)
 
@@ -255,6 +255,8 @@ Idea-level 外部导入使用 `edara-bench ideabench-import-external --case CASE
 原补证任务在筛选、读取或提取之间暂停后，普通 resume 继续原查询和付费结果。候选尚未审核时，自己的查询进度改变 `search_obligations` 不再使任务过期；仍核对原目标、查询、引用内容、候选版本、必要要求与研究路径。新增独立审核或科学资格变化需要重新观察，不能借续跑跳过。
 
 候选审核查询按 `candidate-evidence/v2` 无损去重：所有结果仍在逐平台记录中，顶层没有 `works` 不代表没有结果。已有 v1 审核请求继续原样回放；检查投影时可按逐平台顺序展开结果并重建引用目录，与原完整材料逐字段核对。此变化不释放费用、重置次数或改变科学 Gate。
+
+启用 `research-design/v3` 或 `stage-rubrics/v9`（`ideabench_run`/`aiib` 默认启用 `stage-rubrics/v9`，显式 `v1..v8` 仍保持原样）时，包级投影切换为 `candidate-evidence/v3`（`source_library` + `source_ref`、去 `transport_receipts`、280 字摘要压缩）；Policy `atom_research_memory` 对已关闭 need 只保留 `read_count`/`card_refs`/`omitted`，`selection_packet` 过滤已关闭 `atom_history` inspect offer，避免重演过时上下文。
 
 原始纯模型请求的无答案容量拒绝也进入现有输出恢复入口。预览以 `capacity_recovery` 显示剩余原槽位、下一输出上限、预计费用和原未知费用占用；普通 resume 会继续原消费者和审核步骤。历史请求、原配置与审核结论不改写，不裁剪冻结材料。该恢复只适用于完整上下文拒绝，不适用于认证错误、不明确的发送状态、已返回科学答案或外部写操作。
 

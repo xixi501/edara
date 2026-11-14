@@ -66,7 +66,8 @@ def _reference_error(code, message, *, path, allowed, actual):
 def validate_author_payload(kind, value, packet):
     """Validate the draft and references against the actual delegated material."""
     from .author_contract import validate_idea_evidence, IDEA_AUTHOR_CONTRACT
-    if packet.get('design_oversight_protocol') in {'research-design/v1', 'research-design/v2'} and value.get('needs_policy'):
+    from ..research.design_oversight import is_oversight
+    if is_oversight(packet.get('design_oversight_protocol')) and value.get('needs_policy'):
         from ..research.design_oversight import handoff
         return handoff(value, packet)
     if kind=='experiment_plan' and value.get('keep_plan') is True:

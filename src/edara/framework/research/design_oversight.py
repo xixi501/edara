@@ -4,8 +4,18 @@ from ..domain.contracts import FrameworkError
 
 PROTOCOL = "research-design/v1"
 EXPLORATORY = "research-design/v2"
-PROTOCOLS = (PROTOCOL, EXPLORATORY)
+CONDITIONAL = "research-design/v3"
+PROTOCOLS = (PROTOCOL, EXPLORATORY, CONDITIONAL)
+EXPLORATORY_PROTOCOLS = (EXPLORATORY, CONDITIONAL)
 NOVELTY_CRITERION = "contribution_novelty"
+
+
+def is_oversight(value):
+    return value in PROTOCOLS
+
+
+def is_exploratory(value):
+    return value in EXPLORATORY_PROTOCOLS
 
 
 def protocol(conn):
@@ -16,18 +26,20 @@ def protocol(conn):
     return (mandate.get("idea_portfolio") or {}).get("oversight_protocol")
 
 
-
 def routing_protocol(conn):
     from ..policy.science import PolicyScienceService
     mandate = PolicyScienceService(conn).mandate() or {}
-    if (mandate.get('idea_portfolio') or {}).get('oversight_protocol') == EXPLORATORY:
+    oversight = (mandate.get('idea_portfolio') or {}).get('oversight_protocol')
+    if oversight == CONDITIONAL:
+        return 'design-repair-routing/v4'
+    if oversight == EXPLORATORY:
         return 'design-repair-routing/v3'
     supervised = (mandate.get('idea_portfolio') or {}).get('supervision_protocol') in {'bounded-design/v1', 'bounded-design/v2'}
     return 'design-repair-routing/v2' if supervised else 'design-repair-routing/v1'
 
 
 def enabled(conn):
-    return protocol(conn) in PROTOCOLS
+    return is_oversight(protocol(conn))
 
 
 def novelty_review(assessment):

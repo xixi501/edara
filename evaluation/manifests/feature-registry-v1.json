@@ -42553,10 +42553,10 @@
       "stages": [
         "cross-stage"
       ],
-      "problem": "Generated scope expansion, unavailable author inputs and strategy-local progress windows prevented bounded design advancement. r30 exposed a second scope problem: generated validation suggestions became mandatory before the candidate claim existed.",
-      "expected_behavior": "Explicit research-design/v1 freezes stage-aware feedback, author handoffs, stable issue progress and an evidence-bound contrast before Method. Historical runs remain unchanged. r22 exposed unvalidated scope expansion and liveness/recovery gaps. Follow-up bounded-design/v1 is opt-in. The research-design/v2 successor stages contract recovery and bounded exploratory advancement before checkpointed real validation. In bounded-design/v2 a new draft awaits independent Review; completed Reviews recover omitted problem references from the exact reviewed revision and its saved feedback bindings. The opt-in minimal-scope-audit/v2 keeps the primary question and directly sourced user objectives in scope, archives Planner validation suggestions, and relies on existing stage rubrics to check the selected candidate's actual design.",
+      "problem": "Generated scope expansion, unavailable author inputs and strategy-local progress windows prevented bounded design advancement. r30 exposed a second scope problem: generated validation suggestions became mandatory before the candidate claim existed, and later audits showed over-blocking on non-core Idea criteria, missing upstream_change routing without rubric, bulky evidence packets and missing cross-family enforcement on single-reviewer configs.",
+      "expected_behavior": "Explicit research-design/v1 freezes stage-aware feedback, author handoffs, stable issue progress and an evidence-bound contrast before Method. Historical runs remain unchanged. r22 exposed unvalidated scope expansion and liveness/recovery gaps. Follow-up bounded-design/v1 is opt-in. The research-design/v2 successor stages contract recovery and bounded exploratory advancement before checkpointed real validation. In bounded-design/v2 a new draft awaits independent Review; completed Reviews recover omitted problem references from the exact reviewed revision and its saved feedback bindings. The opt-in minimal-scope-audit/v2 keeps the primary question and directly sourced user objectives in scope, archives Planner validation suggestions, and relies on existing stage rubrics to check the selected candidate's actual design. Benchmark entrypoints (ideabench_run and aiib) default rubric_policy to stage-rubrics/v9 (automatically activating candidate-evidence/v3) while preserving rubrics.PROTOCOL baseline round initialization and explicit v1..v8 configs; research-design/v3 and design-repair-routing/v4 remain explicit opt-in. Together they enforce cross-family single-reviewer selection, lock core stage criteria to current while conditionally carrying non-core future items and light Idea partial source limitations into carried_limits, allow rubric-free upstream_change routes, compact bulky candidate evidence payloads and closed atom research memory, and scope independent_output_work to open evidence needs.",
       "non_goals": [
-        "No paid run, historical run mutation, global default switch, second draft store or scientific auto-approval."
+        "No paid run, historical run mutation, rubrics.PROTOCOL baseline round switch, second draft store or scientific auto-approval."
       ],
       "authoritative_docs": [
         "docs/ARCHITECTURE.md",
@@ -42712,7 +42712,14 @@
           "tests/framework/test_dispatch_deadline.py",
           "tests/framework/test_policy_offers.py",
           "src/edara/framework/topic/scope_audit.py",
-          "tests/framework/test_scope_audit.py"
+          "tests/framework/test_scope_audit.py",
+          "src/edara/framework/design/stage_rubrics_v9.py",
+          "src/edara/framework/p2/state.py",
+          "src/edara/framework/policy/candidate_evidence.py",
+          "src/edara/framework/research/policy.py",
+          "src/edara/framework/research/rubrics.py",
+          "src/edara/framework/ui/research_api.py",
+          "tests/framework/test_stage_rubrics_v9.py"
         ]
       },
       "acceptance": {
@@ -42763,7 +42770,20 @@
           "tests/framework/test_scope_audit.py::test_native_startup_revises_an_optional_required_duty",
           "tests/framework/test_scope_audit.py::test_invalid_audit_cannot_approve_by_field_completeness",
           "tests/framework/test_scope_audit.py::test_scope_audit_wire_is_opt_in",
-          "tests/framework/test_scope_audit.py::test_claim_bound_startup_projects_only_required_work"
+          "tests/framework/test_scope_audit.py::test_claim_bound_startup_projects_only_required_work",
+          "tests/framework/test_stage_rubrics_v9.py::test_select_reviewers_prefers_cross_family_over_same_family",
+          "tests/framework/test_stage_rubrics_v9.py::test_build_reviewers_selects_cross_family_and_enforces_v3_independence",
+          "tests/framework/test_stage_rubrics_v9.py::test_review_policy_validates_cross_family_requirement",
+          "tests/framework/test_stage_rubrics_v9.py::test_v9_preserves_older_prompts_and_activates_conditional_carry_guidance",
+          "tests/framework/test_stage_rubrics_v9.py::test_v9_locks_core_criteria_and_allows_non_core_future_carry",
+          "tests/framework/test_stage_rubrics_v9.py::test_light_idea_source_partial_applicability_and_counterevidence_carry_under_v3",
+          "tests/framework/test_stage_rubrics_v9.py::test_design_v4_allows_upstream_change_on_non_rubric_criteria_and_skips_carried_source_routes",
+          "tests/framework/test_stage_rubrics_v9.py::test_recovery_original_request_compacts_bulky_candidate_queries_only_for_v3_or_v4",
+          "tests/framework/test_stage_rubrics_v9.py::test_candidate_evidence_v3_compacts_works_and_dedupes_source_library",
+          "tests/framework/test_stage_rubrics_v9.py::test_atom_research_memory_compacts_closed_needs_while_preserving_open_needs",
+          "tests/framework/test_stage_rubrics_v9.py::test_selection_packet_hides_closed_atom_history_offers_and_tightens_stale_hits",
+          "tests/framework/test_stage_rubrics_v9.py::test_entrypoint_case_config_defaults_rubric_policy_to_v9",
+          "tests/framework/test_stage_rubrics_v9.py::test_research_design_v3_downstream_wiring"
         ],
         "historical_backtest": {
           "applicable": false,

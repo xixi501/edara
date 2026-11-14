@@ -147,13 +147,29 @@ def visible_offers(frozen, observation):
             if isinstance(identities, (list, tuple)):
                 current_ids.update(identity for identity in identities if isinstance(identity, str))
         break
+    from .observation_projection import _need_closed
+    open_atom_history_ids = set()
+    for need in observation.get("atom_evidence_needs", []):
+        if _need_closed(need) or need.get("history_format") != "atom-evidence-history/v2":
+            continue
+        for record in need.get("history", []):
+            if record.get("job_id"):
+                open_atom_history_ids.add(record["job_id"])
+            result = record.get("result") or {}
+            for query in (result.get("search") or {}).get("query_results", []):
+                identity = query.get("job_id") or query.get("search_job_id")
+                if identity:
+                    open_atom_history_ids.add(identity)
+            for card in result.get("cards", []):
+                if card.get("evidence_id"):
+                    open_atom_history_ids.add(card["evidence_id"])
     selected = []
     for offer in frozen:
         target = offer.target_version or offer.parameters.get("identity") or offer.parameters.get("hit_id") or offer.parameters.get("document_sha256")
         section_ids = set(offer.parameters.get("section_ids", []))
         if offer.action == "inspect":
             visible = bool(offer.parameters.get("collection") or target in current_ids and not section_ids
-                           or offer.operation == "atom_history")
+                           or (offer.operation == "atom_history" and target in open_atom_history_ids))
             visible |= (offer.operation == "source" and target in hits or
                         offer.operation == "evidence" and target in evidence or
                         offer.operation == "search_results" and target in searches or
@@ -181,7 +197,10 @@ def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_V
         raise FrameworkError("output_contract_missing", "Unsupported Policy packet projection")
     from .observation_projection import compact_decision_observation
     selected = visible_offers(frozen, observation)
-    catalog = frozen[0].catalog if frozen else {}
+    catalog = {}
+    for offer in frozen:
+        for key, item in offer.catalog.items():
+            catalog.setdefault(key, item)
     needed = {key for key, item in catalog.items() if item.get("kind") in {"problem", "evidence", "version", "rq", "search", "search_group"}}
     needed.update(ref for entry in catalog.values() for ref in entry.get('returned_source_refs', []))
     if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:

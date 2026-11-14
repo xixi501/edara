@@ -10,6 +10,7 @@ from ..design.stage_rubrics_v5 import SPEC as TIMED_SPEC, QUESTIONS as TIMED_QUE
 from ..design.stage_rubrics_v6 import SPEC as INTEGRITY_SPEC, QUESTIONS as INTEGRITY_QUESTIONS, projection as integrity_projection
 from ..design.stage_rubrics_v7 import SPEC as RECOVERY_SPEC, QUESTIONS as RECOVERY_QUESTIONS, projection as recovery_projection
 from ..design.stage_rubrics_v8 import SPEC as IDEA_SCOPE_SPEC, QUESTIONS as IDEA_SCOPE_QUESTIONS, projection as idea_scope_projection
+from ..design.stage_rubrics_v9 import CORE_CRITERIA_BY_STAGE, SPEC as CONDITIONAL_CARRY_SPEC, QUESTIONS as CONDITIONAL_CARRY_QUESTIONS, projection as conditional_carry_projection
 from ..domain.contracts import FrameworkError
 from .models import TRANSITIONS
 from .store import digest, has_table
@@ -22,7 +23,13 @@ TIMED_PROTOCOL = 'stage-rubrics/v5'
 INTEGRITY_PROTOCOL = 'stage-rubrics/v6'
 RECOVERY_PROTOCOL = 'stage-rubrics/v7'
 IDEA_SCOPE_PROTOCOL = 'stage-rubrics/v8'
-STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL)
+CONDITIONAL_CARRY_PROTOCOL = 'stage-rubrics/v9'
+STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
+CALIBRATED_PROTOCOLS = (CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
+EXPLAINED_PROTOCOLS = (EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
+TIMED_PROTOCOLS = (TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
+INTEGRITY_PROTOCOLS = (INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
+RECOVERY_PROTOCOLS = (RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
 PROTOCOLS = (LEGACY_PROTOCOL, *STAGED_PROTOCOLS)
 PREFIX = 'rubric:'
 STAGES = {'idea', 'method', 'proposal', 'experiment_plan'}
@@ -187,19 +194,38 @@ complete output and disclosed limitations never automatically make an artifact e
 """
 
 
+def _spec_pair(protocol):
+    return {
+        PROTOCOL: (STAGE_SPEC, QUESTIONS),
+        CALIBRATED_PROTOCOL: (CALIBRATED_SPEC, CALIBRATED_QUESTIONS),
+        EXPLAINED_PROTOCOL: (EXPLAINED_SPEC, EXPLAINED_QUESTIONS),
+        TIMED_PROTOCOL: (TIMED_SPEC, TIMED_QUESTIONS),
+        INTEGRITY_PROTOCOL: (INTEGRITY_SPEC, INTEGRITY_QUESTIONS),
+        RECOVERY_PROTOCOL: (RECOVERY_SPEC, RECOVERY_QUESTIONS),
+        IDEA_SCOPE_PROTOCOL: (IDEA_SCOPE_SPEC, IDEA_SCOPE_QUESTIONS),
+        CONDITIONAL_CARRY_PROTOCOL: (CONDITIONAL_CARRY_SPEC, CONDITIONAL_CARRY_QUESTIONS),
+    }[protocol]
+
+
+CONDITIONAL_CARRY_SYSTEM = """
+When canonical_rubrics.protocol=stage-rubrics/v9, core criteria for the current stage
+(canonical_rubrics.spec.stage_policy.core_criterion_ids[stage]) are mandatory current gates:
+keep applicability=current on them. Non-core rubric criteria may use applicability=future with
+level=pending, verdict=partial or insufficient, concrete required_changes, a strictly later
+transition in required_by (or plan_to_execution with preparation/execution for experiment_plan),
+and verification_stage in design|preparation|execution when the obligation can be resolved in a
+later stage; the system records them automatically in carried_limits. Never use future on core
+gates, on pass findings, or on misaligned findings.
+"""
+
+
 def descriptor(protocol=PROTOCOL):
     if protocol == LEGACY_PROTOCOL:
         return {'protocol': protocol, 'spec_version': SPEC['schema_version'],
                 'spec_sha256': digest(SPEC), 'criterion_ids': list(IDS)}
     if protocol not in STAGED_PROTOCOLS:
         raise FrameworkError('rubric_policy_invalid', 'Unknown stage rubric protocol')
-    spec, questions = {PROTOCOL: (STAGE_SPEC, QUESTIONS),
-        CALIBRATED_PROTOCOL: (CALIBRATED_SPEC, CALIBRATED_QUESTIONS),
-        EXPLAINED_PROTOCOL: (EXPLAINED_SPEC, EXPLAINED_QUESTIONS),
-        TIMED_PROTOCOL: (TIMED_SPEC, TIMED_QUESTIONS),
-        INTEGRITY_PROTOCOL: (INTEGRITY_SPEC, INTEGRITY_QUESTIONS),
-        RECOVERY_PROTOCOL: (RECOVERY_SPEC, RECOVERY_QUESTIONS),
-        IDEA_SCOPE_PROTOCOL: (IDEA_SCOPE_SPEC, IDEA_SCOPE_QUESTIONS)}[protocol]
+    spec, questions = _spec_pair(protocol)
     return {'protocol': protocol, 'spec_version': spec['schema_version'],
             'spec_sha256': digest(spec),
             'library_criterion_ids': [item['criterion_id'] for item in spec['criteria']],
@@ -210,28 +236,40 @@ def staged(packet):
     return (packet.get('canonical_rubrics') or {}).get('protocol') in STAGED_PROTOCOLS
 
 
+def supports_future(packet, criterion=None):
+    """Return whether explicit future carry (`applicability='future'`) is allowed."""
+    value = packet.get('canonical_rubrics') or {}
+    if not staged(packet):
+        return True
+    if value.get('protocol') != CONDITIONAL_CARRY_PROTOCOL:
+        return False
+    if criterion is None:
+        return True
+    stage = value.get('stage') or (packet.get('target') or {}).get('kind')
+    return criterion.removeprefix(PREFIX) not in CORE_CRITERIA_BY_STAGE.get(stage, ())
+
+
 def criteria_for(packet, criteria):
     """Remove duplicated broad scores, preserving user duties and source checklists."""
     return [key for key in criteria if not staged(packet) or key not in MERGED_CRITERIA]
 
 
 def _content(protocol, stage):
+    projections = {
+        PROTOCOL: (QUESTIONS, projection),
+        CALIBRATED_PROTOCOL: (CALIBRATED_QUESTIONS, calibrated_projection),
+        EXPLAINED_PROTOCOL: (EXPLAINED_QUESTIONS, explained_projection),
+        TIMED_PROTOCOL: (TIMED_QUESTIONS, timed_projection),
+        INTEGRITY_PROTOCOL: (INTEGRITY_QUESTIONS, integrity_projection),
+        RECOVERY_PROTOCOL: (RECOVERY_QUESTIONS, recovery_projection),
+        IDEA_SCOPE_PROTOCOL: (IDEA_SCOPE_QUESTIONS, idea_scope_projection),
+        CONDITIONAL_CARRY_PROTOCOL: (CONDITIONAL_CARRY_QUESTIONS, conditional_carry_projection),
+    }
     if protocol == LEGACY_PROTOCOL:
         return {'spec': deepcopy(SPEC)} if stage in STAGES else None
-    if protocol == PROTOCOL and stage in QUESTIONS:
-        return {'spec': projection(stage), 'criterion_ids': list(QUESTIONS[stage])}
-    if protocol == CALIBRATED_PROTOCOL and stage in CALIBRATED_QUESTIONS:
-        return {'spec': calibrated_projection(stage), 'criterion_ids': list(CALIBRATED_QUESTIONS[stage])}
-    if protocol == EXPLAINED_PROTOCOL and stage in EXPLAINED_QUESTIONS:
-        return {'spec': explained_projection(stage), 'criterion_ids': list(EXPLAINED_QUESTIONS[stage])}
-    if protocol == TIMED_PROTOCOL and stage in TIMED_QUESTIONS:
-        return {'spec': timed_projection(stage), 'criterion_ids': list(TIMED_QUESTIONS[stage])}
-    if protocol == INTEGRITY_PROTOCOL and stage in INTEGRITY_QUESTIONS:
-        return {'spec': integrity_projection(stage), 'criterion_ids': list(INTEGRITY_QUESTIONS[stage])}
-    if protocol == RECOVERY_PROTOCOL and stage in RECOVERY_QUESTIONS:
-        return {'spec': recovery_projection(stage), 'criterion_ids': list(RECOVERY_QUESTIONS[stage])}
-    if protocol == IDEA_SCOPE_PROTOCOL and stage in IDEA_SCOPE_QUESTIONS:
-        return {'spec': idea_scope_projection(stage), 'criterion_ids': list(IDEA_SCOPE_QUESTIONS[stage])}
+    entry = projections.get(protocol)
+    if entry and stage in entry[0]:
+        return {'spec': entry[1](stage), 'criterion_ids': list(entry[0][stage])}
     return None
 
 
@@ -306,21 +344,43 @@ def validate_packet(packet):
         raise FrameworkError('rubric_policy_unbound', 'The unchanged assigned rubric duties and exact stage must be bound')
 
 
-def properties(packet):
+def properties(packet, criterion=None):
     value = packet['canonical_rubrics']
     nullable = lambda values: {'anyOf': [{'enum': values}, {'type': 'null'}]}
-    fields = {'level': {'enum': SPEC['rating_policy']['levels'] if staged(packet) else LEVELS},
-        'applicability': {'enum': ['current'] if staged(packet) else ['current','future','not_applicable']},
+    is_staged = staged(packet)
+    future_ok = supports_future(packet, criterion)
+    order = list(TRANSITIONS.values())
+    current = TRANSITIONS[value['stage']]
+    later = order[order.index(current) + 1:]
+    if not is_staged:
+        levels = LEVELS
+        applicabilities = ['current', 'future', 'not_applicable']
+        due_values = order
+        stage_values = ['design', 'preparation', 'execution']
+    elif future_ok:
+        levels = [*SPEC['rating_policy']['levels'], 'pending']
+        applicabilities = ['current', 'future']
+        due_values = [current, *later] if value['stage'] == 'experiment_plan' else [current, *later]
+        stage_values = ['design', 'preparation', 'execution']
+    else:
+        levels = SPEC['rating_policy']['levels']
+        applicabilities = ['current']
+        due_values = [current]
+        stage_values = ['design']
+    fields = {
+        'level': {'enum': levels},
+        'applicability': {'enum': applicabilities},
         'responsible_version': {'enum': [v['version_id'] for v in value['responsibility_versions']]},
-        'required_by': nullable([TRANSITIONS[value['stage']]] if staged(packet) else list(TRANSITIONS.values())),
-        'verification_stage': nullable(['design'] if staged(packet) else ['design','preparation','execution'])}
-    return {'type':'object', 'properties':fields, 'required':list(fields), 'additionalProperties':False}
+        'required_by': nullable(due_values),
+        'verification_stage': nullable(stage_values),
+    }
+    return {'type': 'object', 'properties': fields, 'required': list(fields), 'additionalProperties': False}
 
 
-def validate_finding(item, packet):
+def validate_finding(item, packet, *, criterion=None):
     from .reviews import _valid_ref
     value = item.get('rubric')
-    if not isinstance(value, dict) or set(value) != set(properties(packet)['properties']):
+    if not isinstance(value, dict) or set(value) != set(properties(packet, criterion=criterion)['properties']):
         raise FrameworkError('review_output_invalid', 'Each canonical rubric needs its complete stage judgment')
     version = value['responsible_version']
     versions = [packet['target'], *packet.get('upstream', [])]
@@ -338,7 +398,8 @@ def validate_finding(item, packet):
         raise error
     applicability, level = value['applicability'], value['level']
     if staged(packet) and applicability != 'current':
-        raise FrameworkError('review_output_invalid', 'An assigned current rubric cannot be deferred or marked inapplicable')
+        if applicability != 'future' or not supports_future(packet, criterion):
+            raise FrameworkError('review_output_invalid', 'An assigned current rubric cannot be deferred or marked inapplicable')
     passed = item['verdict'] == 'pass'
     current = TRANSITIONS[packet['target']['kind']]
     order = list(TRANSITIONS.values())
@@ -352,7 +413,9 @@ def validate_finding(item, packet):
         due = value['required_by']
         ready = (packet['target']['kind'] == 'experiment_plan' and due == current
                  and value['verification_stage'] in {'preparation','execution'})
-        valid = (level == 'pending' and item['verdict'] == 'insufficient' and bool(item['required_changes'])
+        cond_carry = (packet.get('canonical_rubrics') or {}).get('protocol') == CONDITIONAL_CARRY_PROTOCOL
+        allowed_verdicts = {'partial', 'insufficient'} if cond_carry else {'insufficient'}
+        valid = (level == 'pending' and item['verdict'] in allowed_verdicts and bool(item['required_changes'])
                  and due in order and (order.index(due) > order.index(current) or ready)
                  and value['verification_stage'] in {'design','preparation','execution'})
     elif applicability == 'not_applicable':

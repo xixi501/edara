@@ -26,8 +26,8 @@ from ..topic.models import CONSTRAINT_POLICY, DESIGN_TARGETS, TopicConstraint, p
 from .models import (CANONICALIZATION_VERSION, POLICY_VERSION, TRANSITIONS,
                      ExecutionContext, PromotionRequest, ReviewRequest, VersionRequest)
 from .store import canonical, digest, ensure_schema, has_table, transaction
-from .policy import LIGHT_POLICY, active_policy, is_light, stage_policy
-from .design_oversight import enabled as design_oversight_enabled, routing_protocol
+from .policy import LIGHT_POLICY, active_policy, is_light, select_reviewers, stage_policy
+from .design_oversight import CONDITIONAL as CONDITIONAL_OVERSIGHT, enabled as design_oversight_enabled, protocol as oversight_protocol, routing_protocol
 
 STAGES = ("idea", "method", "proposal")
 EXTRA_CRITERIA = {"idea": "falsifiability", "method": "identifiability", "proposal": "fidelity",
@@ -653,8 +653,8 @@ class ResearchService:
         from ..topic.scope_audit import CLAIM_BOUND_PROTOCOL
         claim_bound = topic.get('scope_audit_protocol') == CLAIM_BOUND_PROTOCOL
         criteria = ["grounding", "alignment", "constraints", "consistency", EXTRA_CRITERIA[version["kind"]]]
-        from .design_oversight import EXPLORATORY, NOVELTY_CRITERION, protocol
-        if protocol(self.conn) == EXPLORATORY and version['kind'] in {'method', 'experiment_plan'}:
+        from .design_oversight import is_exploratory, NOVELTY_CRITERION, protocol
+        if is_exploratory(protocol(self.conn)) and version['kind'] in {'method', 'experiment_plan'}:
             criteria.append(NOVELTY_CRITERION)
         criteria.extend("rq:" + identity for identity in required)
         criteria.extend("validation:" + identity for identity in required_validation)
@@ -698,7 +698,7 @@ class ResearchService:
                 **({'review_routing_protocol': routing_protocol(self.conn)}
                    if design_oversight_enabled(self.conn)
                    and (version['kind'] in {'idea', 'method', 'proposal'}
-                        or routing_protocol(self.conn) in {'design-repair-routing/v2', 'design-repair-routing/v3'}) else {}),
+                        or routing_protocol(self.conn) in {'design-repair-routing/v2', 'design-repair-routing/v3', 'design-repair-routing/v4'}) else {}),
                 **({"review_output_requirements": review_duties,
                     "review_reference_sets": review_reference_sets(self.conn, version, review_duties)} if review_duties else {})}
         if version['kind']=='experiment_plan' and version['payload'].get('design_contract')=='plan-design/v2':
@@ -730,9 +730,11 @@ class ResearchService:
                 result["core_assessment_ids"] = version["provenance"]["core_assessment_ids"]
                 from ..policy.topic_core import author_context
                 result["topic_core_context"] = author_context(self.conn, version=version)
-        from .rubrics import packet as rubric_packet, PREFIX, criteria_for, active as active_rubrics, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL
-        calibration = (active_rubrics(self.conn) or {}).get('protocol') in {RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL}
-        if (active_rubrics(self.conn) or {}).get('protocol') in {INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL}:
+        from .rubrics import (packet as rubric_packet, PREFIX, criteria_for, active as active_rubrics,
+                             INTEGRITY_PROTOCOLS, RECOVERY_PROTOCOLS)
+        active_rubric_proto = (active_rubrics(self.conn) or {}).get('protocol')
+        calibration = active_rubric_proto in RECOVERY_PROTOCOLS
+        if active_rubric_proto in INTEGRITY_PROTOCOLS:
             from .review_ancestry import requirement_ancestors
             ancestors, unprojected = requirement_ancestors(version, self.get_version,
                 include_definitions=calibration and version['kind'] in {'proposal','experiment_plan'})
@@ -833,15 +835,38 @@ class ResearchService:
                 "topic_contract_version": packet["topic"]["version_id"], "packet_hash": digest(packet), "policy_version": version,
                 **({key: packet[key] for key in ("round_id", "core_set_id", "core_assessment_ids") if key in packet} if packet.get("round_id") else {})}
 
-    def review_policy(self, version_id, *, reviewers, arbiter=None):
+    def review_policy(self, version_id, *, reviewers, arbiter=None,
+                      author_model_family=None, require_cross_family=None):
         packet = self.review_packet(version_id)
         version = self.get_version(version_id)
         strategy = stage_policy(version["kind"], active_policy(self.conn))
+        if author_model_family is None:
+            author_model_family = ((version.get("provenance") or {}).get("author_profile") or {}).get("model_family")
+        if require_cross_family is None:
+            require_cross_family = bool(
+                oversight_protocol(self.conn) == CONDITIONAL_OVERSIGHT
+                and self._workspace_live()
+                and author_model_family
+            )
+        pool = list(reviewers or [])
         if is_light(strategy["policy_version"]):
-            reviewers, arbiter = list(reviewers)[:strategy["required_reviewers"]], None
+            reviewers = select_reviewers(
+                pool, strategy["required_reviewers"],
+                author_family=author_model_family,
+                require_cross_family=bool(require_cross_family) and len(pool) >= strategy["required_reviewers"],
+            )
+            arbiter = None
+        elif require_cross_family and len(pool) >= strategy["required_reviewers"]:
+            reviewers = select_reviewers(
+                pool, strategy["required_reviewers"],
+                author_family=author_model_family,
+                require_cross_family=True,
+            )
         return {"required_criteria": packet["required_criteria"], "reviewers": reviewers, "arbiter": arbiter,
                 "author_id": version["provenance"]["execution_context"]["actor"],
                 "carried_limits": packet["carried_limits"], "policy_version": strategy["policy_version"],
+                **({"author_model_family": author_model_family} if author_model_family else {}),
+                **({"require_cross_family": True} if require_cross_family else {}),
                 **({'review_purpose': packet['review_purpose']} if packet.get('review_purpose') else {}),
                 **({'review_change_protocol':packet['change_context']['protocol']} if packet.get('change_context') else {}),
                 **({'review_routing_protocol':packet['review_routing_protocol']} if packet.get('review_routing_protocol') else {}),
@@ -889,13 +914,19 @@ class ResearchService:
                 require_version(self.conn, request.version_id)
             if not version["evidence"]:
                 raise FrameworkError("evidence_missing", "No admitted scientific motivation was supplied")
-            expected_policy = self.review_policy(request.version_id, reviewers=policy.get("reviewers", []), arbiter=policy.get("arbiter"))
+            expected_policy = self.review_policy(
+                request.version_id,
+                reviewers=policy.get("reviewers", []),
+                arbiter=policy.get("arbiter"),
+                author_model_family=policy.get("author_model_family"),
+                require_cross_family=policy.get("require_cross_family"),
+            )
             if is_light(expected_policy["policy_version"]):
                 from .policy_transition import pending_original
                 original = pending_original(self, version)
                 if original:
                     raise FrameworkError("review_recovery_required", "Reuse the original paid review and policy assessment receipt: " + original["bundle_id"])
-            for key in ("required_criteria", "author_id", "carried_limits", "policy_version", "review_purpose", "rubric_protocol"):
+            for key in ("required_criteria", "author_id", "carried_limits", "policy_version", "review_purpose", "rubric_protocol", "author_model_family", "require_cross_family"):
                 if key in policy and policy[key] != expected_policy.get(key):
                     raise FrameworkError("review_policy_mismatch", f"Caller changed required {key}")
             frozen = {**expected_policy, "mode": request.mode, "budget_microusd": request.budget_microusd,
@@ -1015,8 +1046,8 @@ class ResearchService:
             return result
         assessment = evaluate_bundle(self.conn, bundle["bundle_id"])
         result = self._qualify_assessment(result, bundle, assessment, delivery_due)
-        from .design_oversight import EXPLORATORY, novelty_review, protocol
-        if protocol(self.conn) == EXPLORATORY and version['kind'] in {'method', 'experiment_plan'}:
+        from .design_oversight import is_exploratory, novelty_review, protocol
+        if is_exploratory(protocol(self.conn)) and version['kind'] in {'method', 'experiment_plan'}:
             result['novelty_status'] = novelty_review(assessment)
         if result.get("review_completed"):
             evidence_ids = self._post_review_evidence(version, bundle)
@@ -1138,8 +1169,8 @@ class ResearchService:
             eligibility = self.eligibility(version["version_id"])
             if eligibility["qualification"] != "eligible":
                 raise FrameworkError("candidate_ineligible", canonical(eligibility))
-            from .design_oversight import EXPLORATORY, protocol, require_contrast
-            if protocol(self.conn) == EXPLORATORY:
+            from .design_oversight import is_exploratory, protocol, require_contrast
+            if is_exploratory(protocol(self.conn)):
                 require_contrast(self, version["version_id"])
             if eligibility["review_bundle_id"] != request.review_bundle_id or eligibility["binding_fingerprint"] != request.binding_fingerprint:
                 raise FrameworkError("stale_snapshot", "The qualifying review bundle changed")

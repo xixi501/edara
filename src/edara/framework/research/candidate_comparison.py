@@ -26,7 +26,7 @@ class CandidateComparisonConfig(Contract):
     initial_candidates: Literal[2] = 2
     max_candidates: Literal[3] = 3
     repair_limit_per_lineage: Literal[1, 2] = 2
-    oversight_protocol: Literal["research-design/v1", "research-design/v2"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    oversight_protocol: Literal["research-design/v1", "research-design/v2", "research-design/v3"] | None = Field(default=None, exclude_if=lambda v: v is None)
     supervision_protocol: Literal["bounded-design/v1", "bounded-design/v2"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
@@ -100,11 +100,11 @@ are not sufficient. Use unconfirmed if this explanation cannot be supported; do 
 
 
 def system(packet):
-    from .design_oversight import EXPLORATORY
-    if packet.get('oversight_protocol') != EXPLORATORY:
+    from .design_oversight import is_exploratory
+    if not is_exploratory(packet.get('oversight_protocol')):
         return SYSTEM
-    return SYSTEM + """
-For research-design/v2, contrast_basis is required for contrast_supported. For an unconfirmed
+    return SYSTEM + f"""
+For {packet['oversight_protocol']}, contrast_basis is required for contrast_supported. For an unconfirmed
 candidate, also give a contrast_basis and contribution_refs if you can identify a specific
 difference worth investigating. State what the supplied work actually covers, the distinctive
 prediction or test and why it matters. Put remaining uncertainty in boundary. An unconfirmed
@@ -276,7 +276,6 @@ def recorded_calls(conn, job_id):
 
 def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) -> dict | None:
     from .design_oversight import novelty_search_count
-    from .design_oversight import EXPLORATORY
     config = config_from_mandate(mandate)
     if config is None:
         return None
@@ -304,13 +303,15 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         # related-work evidence that justified creating the third candidate.
         duplicate_ids.update(expansion['receipt']['candidate_version_ids'])
     can_expand = len(rows) == config.initial_candidates and expansion is not None
+    from .design_oversight import is_exploratory
+    exploratory = is_exploratory(config.oversight_protocol)
     eligible = [identity for identity in priority
                 if next(row for row in rows if row["version_id"] == identity)["qualification"] == "eligible"
                 and identity not in duplicate_ids
                 and (not config.oversight_protocol or result and any(
                     aliases[p["candidate_ref"]] == identity and (
                         p["novelty_status"] == "contrast_supported" or (
-                            config.oversight_protocol == EXPLORATORY and p["novelty_status"] == "unconfirmed"
+                            exploratory and p["novelty_status"] == "unconfirmed"
                             and p.get("contrast_basis") and p["contribution_refs"]))
                     for p in result["priority"]))]
     if config.oversight_protocol:
@@ -322,11 +323,11 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         row = next(item for item in rows if item["version_id"] == identity)
         if identity in duplicate_ids:
             continue
-        if (config.oversight_protocol and config.oversight_protocol != EXPLORATORY and row['novelty_status'] != 'contrast_supported'
+        if (config.oversight_protocol and not exploratory and row['novelty_status'] != 'contrast_supported'
                 and row['repairs_used'] >= row['repair_limit']
                 and novelty_search_count(conn, row['lineage_id']) >= 2):
             continue
-        if row["qualification"] == "eligible" and (config.oversight_protocol != EXPLORATORY or identity in eligible):
+        if row["qualification"] == "eligible" and (not exploratory or identity in eligible):
             unresolved = identity
             break
         if not row["review_completed"] or row["repairs_used"] < row["repair_limit"]:
@@ -422,9 +423,11 @@ def validate_output(packet: dict, raw: dict) -> ComparisonOutput:
                                  if item.get("evidence_id")}
         for card in packet["candidates"]
     }
+    from .design_oversight import is_exploratory, is_oversight
+    oversight = is_oversight(packet.get('oversight_protocol'))
+    exploratory = is_exploratory(packet.get('oversight_protocol'))
     for item in output.priority:
-        if (packet.get('oversight_protocol') in {'research-design/v1', 'research-design/v2'}
-                and item.novelty_status == 'contrast_supported' and item.contrast_basis is None):
+        if (oversight and item.novelty_status == 'contrast_supported' and item.contrast_basis is None):
             raise FrameworkError('candidate_contrast_basis_required', 'A supported difference needs prior coverage, new prediction/test, research value and boundary')
         if not set(item.evidence_refs) <= set(evidence_by_alias[item.candidate_ref]):
             raise FrameworkError("candidate_comparison_reference_invalid", "Priority cites evidence outside that candidate's frozen packet")
@@ -433,8 +436,7 @@ def validate_output(packet: dict, raw: dict) -> ComparisonOutput:
                        ("mechanism", "prediction", "falsifier") if card.get("payload", {}).get(field)}
         if not set(item.contribution_refs) <= substantive:
             raise FrameworkError("candidate_comparison_reference_invalid", "Contribution references must bind substantive candidate fields")
-        if (packet.get('oversight_protocol') == 'research-design/v2' and item.contrast_basis
-                and not item.contribution_refs):
+        if (exploratory and item.contrast_basis and not item.contribution_refs):
             raise FrameworkError('candidate_contrast_basis_required', 'A proposed difference must locate the actual candidate fields')
         if item.novelty_status != "unconfirmed" and (
                 not item.contribution_refs or not item.evidence_refs
@@ -472,13 +474,14 @@ def output_schema(packet):
     if len(set(aliases)) != len(aliases):
         raise FrameworkError("output_contract_input_invalid", "Comparison candidate aliases must be unique")
     schema = ComparisonOutput.model_json_schema()
-    if packet.get('oversight_protocol') not in {'research-design/v1', 'research-design/v2'}:
+    from .design_oversight import is_oversight
+    if not is_oversight(packet.get('oversight_protocol')):
         schema['$defs']['Priority']['properties'].pop('contrast_basis', None)
         schema['$defs'].pop('ContrastBasis', None)
     priority = schema["$defs"]["Priority"]
     priority["properties"]["candidate_ref"] = {"enum": aliases}
     priority["allOf"] = []
-    if packet.get('oversight_protocol') in {'research-design/v1', 'research-design/v2'}:
+    if is_oversight(packet.get('oversight_protocol')):
         priority['allOf'].append({
             'if':{'properties':{'novelty_status':{'const':'contrast_supported'}},'required':['novelty_status']},
             'then':{'required':['contrast_basis'], 'properties':{'contrast_basis':{'$ref':'#/$defs/ContrastBasis'}}}})

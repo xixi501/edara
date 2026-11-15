@@ -172,10 +172,18 @@ class PolicyModel:
             visible = json.loads(saved["user"])
         else:
             from .guidance import CALIBRATION_VERSION, RESPONSIBILITY_VERSION
-            from .selection_packet import PACKET_VERSION, REVISION_PACKET_VERSION
-            visible = selection_packet(frozen, observation, repair_error,
-                version=REVISION_PACKET_VERSION if self.guidance_version in {
-                    CALIBRATION_VERSION, RESPONSIBILITY_VERSION} else PACKET_VERSION)
+            from .selection_packet import CACHE_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION
+            portfolio_cfg = (observation.get("mandate") or {}).get("idea_portfolio") or {}
+            use_cache_packet = (
+                portfolio_cfg.get("supervision_protocol") == "bounded-design/v2"
+                or portfolio_cfg.get("oversight_protocol") == "research-design/v3"
+            )
+            packet_ver = (
+                CACHE_PACKET_VERSION if use_cache_packet else
+                REVISION_PACKET_VERSION if self.guidance_version in {
+                    CALIBRATION_VERSION, RESPONSIBILITY_VERSION} else PACKET_VERSION
+            )
+            visible = selection_packet(frozen, observation, repair_error, version=packet_ver)
         offered_ids = {item["offer_id"] for item in visible["offers"] if item["enabled"]}
 
         def validate(payload):
@@ -190,8 +198,13 @@ class PolicyModel:
         if saved:
             return complete_validated(self.client, saved["system"], saved["user"], job_id=job_id or "policy",
                                       kind="policy_selection", validator=validate)
-        user = json.dumps(visible,
-                          ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        from .selection_packet import CACHE_PACKET_VERSION
+        user = json.dumps(
+            visible,
+            ensure_ascii=False,
+            sort_keys=(visible.get("packet_version") != CACHE_PACKET_VERSION),
+            separators=(",", ":"),
+        )
         return complete_validated(self.client,
             system_prompt(observation, self.guidance_version),
             user, job_id=job_id or "policy", kind="policy_selection", validator=validate)

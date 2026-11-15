@@ -13,6 +13,16 @@ FEEDBACK_PACKET_VERSION = "policy-selection-packet/v3"
 CURRENT_TASK_PACKET_VERSION = "policy-selection-packet/v4"
 PACKET_VERSION = "policy-selection-packet/v5"
 REVISION_PACKET_VERSION = "policy-selection-packet/v6"
+CACHE_PACKET_VERSION = "policy-selection-packet/v7"
+ALL_PACKET_VERSIONS = {
+    LEGACY_PACKET_VERSION,
+    SHARED_PACKET_VERSION,
+    FEEDBACK_PACKET_VERSION,
+    CURRENT_TASK_PACKET_VERSION,
+    PACKET_VERSION,
+    REVISION_PACKET_VERSION,
+    CACHE_PACKET_VERSION,
+}
 PAGE_SIZE = 12
 
 
@@ -22,7 +32,7 @@ def task_schema(packet, offer):
         if not isinstance(offer.get("task_schema"), dict):
             raise FrameworkError("output_contract_missing", "Historical offer has no inline task schema")
         return offer["task_schema"]
-    if packet["packet_version"] not in {LEGACY_PACKET_VERSION, SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
+    if packet["packet_version"] not in ALL_PACKET_VERSIONS:
         raise FrameworkError("output_contract_missing", "Unsupported saved Policy packet projection")
     reference = offer.get("task_schema_ref")
     schema = packet.get("task_schemas", {}).get(reference)
@@ -42,7 +52,7 @@ def contains_offer(packet, expected):
         restored = {key: value for key, value in offer.items() if key != "task_schema_ref"}
         restored["task_schema"] = task_schema(packet, offer)
         projected = dict(expected)
-        if packet.get("packet_version") in {SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
+        if packet.get("packet_version") in ALL_PACKET_VERSIONS - {LEGACY_PACKET_VERSION}:
             projected["task_schema"] = _visible_schema(expected["task_schema"], expected,
                                                         set(packet.get("references", {})))
         return restored == projected
@@ -93,7 +103,7 @@ def _page_ids(view, name, items, key):
     return {item[key] for item in items[:PAGE_SIZE] if item.get(key)}
 
 
-def visible_offers(frozen, observation):
+def visible_offers(frozen, observation, *, include_card_history=True):
     """Keep decision actions and exact displayed material pages, not all history."""
     pages = observation.get("pagination", {})
     opened = [(page["inspected_order"], name) for name, page in pages.items() if "inspected_order" in page]
@@ -160,9 +170,10 @@ def visible_offers(frozen, observation):
                 identity = query.get("job_id") or query.get("search_job_id")
                 if identity:
                     open_atom_history_ids.add(identity)
-            for card in result.get("cards", []):
-                if card.get("evidence_id"):
-                    open_atom_history_ids.add(card["evidence_id"])
+            if include_card_history:
+                for card in result.get("cards", []):
+                    if card.get("evidence_id"):
+                        open_atom_history_ids.add(card["evidence_id"])
     selected = []
     for offer in frozen:
         target = offer.target_version or offer.parameters.get("identity") or offer.parameters.get("hit_id") or offer.parameters.get("document_sha256")
@@ -186,28 +197,85 @@ def visible_offers(frozen, observation):
     return selected
 
 
+_TOP_ORDER = ("packet_version", "observation", "references", "task_schemas", "offers", "menu", "repair_error")
+_STATIC_SEMI_OBS_ORDER = (
+    "schema_version", "offer_protocol", "offer_contract_version", "review_policy_version",
+    "completion_target", "decision_projection_protocol", "evidence_body_access",
+    "research_scope", "round_id", "task_constraint_protocol",
+    "upstream_reopen_protocol", "author_review_routing",
+    "preparation_responsibility", "preparation_guidance", "preparation_task_runtime",
+    "recovery_guidance", "coverage_scope", "coverage_unavailable",
+    "literature_preferences", "mandate", "search_directions", "revision_context",
+    "staged_documents", "source_states", "section_directory", "evidence",
+    "topic_core", "atom_evidence_needs", "evidence_assessments", "rq_evidence",
+    "research",
+    "literature_hits", "search_history",
+    "problems", "requests", "responses", "author_handoffs", "author_handoff_guidance",
+    "families", "strategy_windows", "candidates", "idea_portfolio",
+    "run_requirements", "search_obligations", "research_tree", "pagination",
+)
+_VOLATILE_OBS_ORDER = (
+    "core_evidence_budget", "research_round", "search_limits", "atom_evidence_limits", "atom_evidence_targets",
+    "plan_repair_routing", "budget", "search_availability",
+    "active_candidate_artifact_ids", "research_blockers",
+    "runtime", "technical_pending", "source_pending", "output_pending",
+    "recent_steps", "outcomes", "latest_inspection", "current_task", "focus",
+    "research_goals", "historical_context", "historical_pending",
+    "plan_reopen_candidates", "selection_explanations", "model_projection",
+)
+
+
+def _canonicalize(value):
+    if isinstance(value, dict):
+        return {k: _canonicalize(value[k]) for k in sorted(value)}
+    if isinstance(value, list):
+        return [_canonicalize(item) for item in value]
+    return value
+
+
+def order_selection_packet_for_cache(packet):
+    """Order packet keys static-first for KV prefix cache reuse while sorting inner maps deterministically."""
+    canonical = _canonicalize(packet)
+    obs = canonical.get("observation")
+    if isinstance(obs, dict):
+        research = obs.get("research")
+        if isinstance(research, dict):
+            r_order = ("topic_contract", "review_policy_version", "selection_revision", "current_selection", "artifacts")
+            r_first = [k for k in r_order if k in research]
+            r_rest = sorted(k for k in research if k not in set(r_first))
+            obs["research"] = {k: research[k] for k in [*r_first, *r_rest]}
+        first = [k for k in _STATIC_SEMI_OBS_ORDER if k in obs]
+        last = [k for k in _VOLATILE_OBS_ORDER if k in obs]
+        last_set, first_set = set(last), set(first)
+        middle = sorted(k for k in obs if k not in first_set and k not in last_set)
+        canonical["observation"] = {k: obs[k] for k in [*first, *middle, *last]}
+    top_first = [k for k in _TOP_ORDER if k in canonical]
+    top_rest = sorted(k for k in canonical if k not in set(top_first))
+    return {k: canonical[k] for k in [*top_first, *top_rest]}
+
+
 def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_VERSION,
                      author_handoff_protocol=AUTHOR_HANDOFF_PROTOCOL, user_response_protocol=USER_RESPONSE_PROTOCOL):
-    if version != REVISION_PACKET_VERSION and 'revision_context' in observation:
+    if version not in {REVISION_PACKET_VERSION, CACHE_PACKET_VERSION} and 'revision_context' in observation:
         # Even a projection's source hash must remain identical for old wires.
         observation = {key: value for key, value in observation.items() if key != 'revision_context'}
     if version == LEGACY_PACKET_VERSION:
         return _legacy_selection_packet(frozen, observation, repair_error)
-    if version not in {SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
+    if version not in ALL_PACKET_VERSIONS - {LEGACY_PACKET_VERSION}:
         raise FrameworkError("output_contract_missing", "Unsupported Policy packet projection")
-    from .observation_projection import compact_decision_observation
-    selected = visible_offers(frozen, observation)
+    from .observation_projection import compact_bounded_decision_v2, compact_decision_observation
+    selected = visible_offers(frozen, observation, include_card_history=(version != CACHE_PACKET_VERSION))
     catalog = {}
     for offer in frozen:
         for key, item in offer.catalog.items():
             catalog.setdefault(key, item)
     needed = {key for key, item in catalog.items() if item.get("kind") in {"problem", "evidence", "version", "rq", "search", "search_group"}}
     needed.update(ref for entry in catalog.values() for ref in entry.get('returned_source_refs', []))
-    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
+    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
         needed.update(key for key, item in catalog.items() if item.get('kind') == 'design_trigger')
-    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
+    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
         from .review_feedback import current_packet
-        if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
+        if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
             from .current_state import wire_view
             current_view = wire_view(observation)
         else:
@@ -226,37 +294,40 @@ def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_V
         reference = "schema-" + digest(schema)
         schemas[reference] = schema
         offers.append({**public, "task_schema_ref": reference})
-    projected = compact_decision_observation(observation, atom_summary=version in {PACKET_VERSION, REVISION_PACKET_VERSION},
+    projected = compact_decision_observation(observation, atom_summary=version in {PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION},
                                             author_handoff_protocol=author_handoff_protocol,
                                             user_response_protocol=user_response_protocol)
-    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
+    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
         projected.update(current)
         if isinstance(projected.get('science'), dict):
             projected['science'].update(current_packet(projected['science'].get('problems', [])))
-    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
+    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
         # Compact legacy history first, then remove every stale narrative route.
         for key in ('current_task','projection','plan_reopen_candidates','qualified_reopen_protocol','historical_context','historical_pending'):
             if key in observation: projected[key] = observation[key]
         projected = wire_view(projected)
-    if version == REVISION_PACKET_VERSION:
+    if version in {REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
         from copy import deepcopy
         projected["revision_context"] = deepcopy(observation.get("revision_context", {"protocol": "revision-context/v1", "attempts": [], "complete_history": False}))
     from .supervision import enabled as supervised
-    if supervised(observation):
+    if supervised(observation) or version == CACHE_PACKET_VERSION:
         # Decision navigation keeps claims and identities. Exact quotations and
         # payloads remain in the frozen observation and native item inspections.
-        projected['decision_projection_protocol'] = 'bounded-decision/v1'
+        projected['decision_projection_protocol'] = 'bounded-decision/v2' if version == CACHE_PACKET_VERSION else 'bounded-decision/v1'
         projected['evidence'] = [{key: value for key, value in item.items()
             if key in {'evidence_id', 'claim', 'kind', 'paper_id', 'section_id', 'status'}} |
             {'detail_ref': {'action': 'inspect', 'target': item['evidence_id']}}
             for item in projected.get('evidence', [])]
         projected['evidence_body_access'] = 'Evidence entries are claim indexes. Inspect exact evidence for quotes and payloads before judging support.'
-    return {"packet_version": version, "offers": offers, "task_schemas": schemas,
-            "references": references, "observation": projected,
-            "menu": {"total_offers": len(frozen), "visible_offers": len(selected),
-                     "omitted_offers": len(frozen) - len(selected),
-                     "material_access": "Use the advertised directory pages to reveal exact actions; omitted entries remain stored."},
-            "repair_error": repair_error}
+        if version == CACHE_PACKET_VERSION:
+            projected = compact_bounded_decision_v2(projected)
+    packet = {"packet_version": version, "offers": offers, "task_schemas": schemas,
+              "references": references, "observation": projected,
+              "menu": {"total_offers": len(frozen), "visible_offers": len(selected),
+                       "omitted_offers": len(frozen) - len(selected),
+                       "material_access": "Use the advertised directory pages to reveal exact actions; omitted entries remain stored."},
+              "repair_error": repair_error}
+    return order_selection_packet_for_cache(packet) if version == CACHE_PACKET_VERSION else packet
 
 
 def verify_saved_selection(saved, frozen, observation, repair_error=None):
@@ -295,7 +366,7 @@ def verify_saved_selection(saved, frozen, observation, repair_error=None):
         expected = {"offers": [item.public() for item in frozen],
                     "references": {key: {k: v for k, v in value.items() if k != "id"} for key, value in catalog.items()},
                     "observation": observation, "repair_error": repair_error}
-    elif packet["packet_version"] in {LEGACY_PACKET_VERSION, SHARED_PACKET_VERSION, FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION}:
+    elif packet["packet_version"] in ALL_PACKET_VERSIONS:
         expected = selection_packet(frozen, observation, repair_error, version=packet["packet_version"],
             author_handoff_protocol=packet.get('observation', {}).get('model_projection', {}).get('author_handoff_protocol'),
             user_response_protocol=packet.get('observation', {}).get('model_projection', {}).get('user_response_protocol'))

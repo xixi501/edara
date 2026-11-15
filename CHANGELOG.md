@@ -1,5 +1,10 @@
 # 变更记录
 
+## 2026-11-15：Policy 上下文压缩 / KV 前缀对齐与 Comparator 全局语料可见性
+
+- 新增 opt-in `policy-selection-packet/v7` 与 `bounded-decision/v2`（由 `bounded-design/v2` 或 `research-design/v3` 触发）：压缩已推进/已评审 artifact payload、限制非矛盾/非核心 `atom_evidence_needs` 卡片正文、收敛冗余 `atom_history` card offers，并将静态/半静态字段前置排序（`order_selection_packet_for_cache`）以提高连续 step 的 KV prefix cache 命中率；保留 `v1..v6`、`bounded-decision/v1` 与历史回放字节不变。
+- `research/candidate_comparison.py` 在 `build_packet` 中新增 `corpus_evidence`（仅纳入当前 round 许可、非 `p2_excluded_papers`、状态为 `admitted` 且已复核为 `accepted`/`accepted_with_limits`、未被候选正文直接引用的主题语料），并在 `system` / `validate_output` / `output_schema` / `validate_correction` 中开放对语料 `evidence_id` 与跨候选相关工作的引用校验，同时保留无 `corpus_evidence` 历史回执 `recompute` 行为不变。
+
 - Add opt-in research-design/v1: stage-scoped requirements, cross-stage repair feedback, missing-input author handoffs, stable issue progress and evidence-bound Method advancement. Historical protocols retained; no paid validation claimed.
 
 ## 2026-11-12：显式 candidate-comparison/v2

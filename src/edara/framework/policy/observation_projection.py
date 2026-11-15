@@ -840,6 +840,301 @@ def atom_need_summary(need):
     return result
 
 
+def _trunc(text, limit=240):
+    if not isinstance(text, str) or len(text) <= limit:
+        return text
+    return text[:limit - 3] + "..."
+
+
+def _compact_v2_cards(cards, *, compact_after_core=False):
+    accepted_critical, supporting, skipped_ids = [], [], []
+    for card in cards:
+        if not isinstance(card, dict):
+            continue
+        verdict = card.get("review_verdict")
+        relation = card.get("actual_relation")
+        # Only retain verbose text for scientifically admitted/accepted cards;
+        # rejected or unreviewed items keep only their IDs/detail_refs.
+        if verdict in {"rejected", "insufficient", "not_reviewed"}:
+            if card.get("evidence_id"):
+                skipped_ids.append(card["evidence_id"])
+            continue
+        is_critical = relation not in {None, "supports"}
+        entry = _fields(card, ("evidence_id", "paper_id", "actual_relation", "review_verdict", "scientific_acceptance", "detail_ref"))
+        if not compact_after_core or is_critical:
+            if card.get("limitations"):
+                entry["limitations"] = [_trunc(str(x), 90) for x in list(card["limitations"])[:1]]
+            if card.get("reason"):
+                entry["reason"] = _trunc(card["reason"], 100)
+        (accepted_critical if is_critical else supporting).append(entry)
+    support_cap = 2 if compact_after_core else 6
+    kept = [*accepted_critical, *supporting[:support_cap]]
+    omitted_ids = [*(c["evidence_id"] for c in supporting[support_cap:] if c.get("evidence_id")), *skipped_ids]
+    return kept, omitted_ids, len(omitted_ids)
+
+
+def _compact_v2_read(item):
+    if not isinstance(item, dict):
+        return item
+    out = _fields(item, ("status", "paper_id", "source_ref", "hit_id", "scientific_acceptance", "error", "code"))
+    if item.get("reason"):
+        out["reason"] = _trunc(item["reason"], 160)
+    if isinstance(item.get("evidence"), list):
+        out["evidence_count"] = len(item["evidence"])
+    elif isinstance(item.get("evidence_ids"), list):
+        out["evidence_count"] = len(item["evidence_ids"])
+    return out
+
+
+def compact_bounded_decision_v2(projected):
+    """Apply bounded-decision/v2 wire compression while retaining IDs, blockers, and detail_refs."""
+    result = projected
+    research = result.get("research") or {}
+    contract = research.get("topic_contract")
+    if isinstance(contract, dict) and isinstance(contract.get("payload"), dict):
+        payload = contract["payload"]
+        if isinstance(payload.get("requirement_basis_inputs"), (dict, list)):
+            payload["requirement_basis_inputs"] = {
+                "count": len(payload["requirement_basis_inputs"]),
+                "omitted": "Inspect topic_contract version for full requirement_basis_inputs",
+            }
+        if isinstance(payload.get("requirement_basis"), (dict, list)):
+            rb = payload["requirement_basis"]
+            if len(json.dumps(rb, ensure_ascii=False)) > 1000:
+                payload["requirement_basis"] = {
+                    "count": len(rb),
+                    "keys": sorted(rb)[:12] if isinstance(rb, dict) else None,
+                    "omitted": "Inspect topic_contract version for full requirement_basis",
+                }
+        if isinstance(payload.get("constraint_records"), list):
+            compact_constraints = []
+            for rec in payload["constraint_records"]:
+                if not isinstance(rec, dict):
+                    compact_constraints.append(_trunc(rec, 140) if isinstance(rec, str) else rec)
+                    continue
+                item = _fields(rec, ("constraint_id", "kind", "scope", "title", "rq_ids", "status"))
+                if rec.get("summary"):
+                    item["summary"] = _trunc(rec["summary"], 140)
+                elif rec.get("text"):
+                    item["text"] = _trunc(rec["text"], 140)
+                compact_constraints.append(item)
+            payload["constraint_records"] = compact_constraints
+
+    has_downstream = any(
+        isinstance(a, dict) and a.get("kind") in {"method", "proposal", "experiment_plan"}
+        for a in research.get("artifacts", [])
+    )
+    depended_versions = {
+        dep.get("version_id")
+        for a in research.get("artifacts", []) if isinstance(a, dict)
+        for dep in a.get("dependencies", []) if isinstance(dep, dict) and dep.get("version_id")
+    }
+    payload_meta_keys = (
+        "title", "operator", "gap_id", "mechanism_ids", "rq_ids", "mandate_version",
+        "proposal_version_id", "method_version_id", "design_contract", "plan_family", "status",
+    )
+    payload_preview_keys = ("hypothesis", "research_hypothesis", "mechanism", "prediction", "falsifier", "summary", "objective")
+    for artifact in research.get("artifacts", []):
+        if not isinstance(artifact, dict):
+            continue
+        elig = artifact.get("eligibility")
+        is_advanced_eligible = (
+            isinstance(elig, dict)
+            and elig.get("qualification") == "eligible"
+            and artifact.get("version_id") in depended_versions
+        )
+        if isinstance(elig, dict) and isinstance(elig.get("search_obligations"), dict):
+            so = elig["search_obligations"]
+            paths = so.get("dependency_paths")
+            if isinstance(paths, list) and len(paths) > 1:
+                so["dependency_paths"] = {
+                    "count": len(paths),
+                    "omitted": "Inspect version detail_ref for full dependency_paths",
+                }
+            atoms = so.get("atoms")
+            if isinstance(atoms, dict):
+                for key in ("completed_atom_ids", "pending_atom_ids"):
+                    vals = atoms.get(key)
+                    if isinstance(vals, list) and len(vals) > 4:
+                        atoms[key + "_count"] = len(vals)
+                        atoms[key] = vals[:4]
+        if is_advanced_eligible and isinstance(elig, dict):
+            elig.pop("search_obligations", None)
+            elig.pop("requirement_applicability", None)
+            adv = elig.get("advisory_findings")
+            if isinstance(adv, list) and len(adv) > 1:
+                elig["advisory_findings_count"] = len(adv)
+                elig["advisory_findings"] = [_trunc(x, 100) if isinstance(x, str) else x for x in adv[:1]]
+            for req_key in ("open_requirements", "carried_limits"):
+                reqs_val = elig.get(req_key)
+                if isinstance(reqs_val, list) and reqs_val:
+                    elig[req_key + "_count"] = len(reqs_val)
+                    elig[req_key] = [r.get("requirement_id") if isinstance(r, dict) else r for r in reqs_val]
+        elif isinstance(elig, dict):
+            adv = elig.get("advisory_findings")
+            if isinstance(adv, list) and len(adv) > 2:
+                elig["advisory_findings_count"] = len(adv)
+                elig["advisory_findings"] = [_trunc(x, 120) if isinstance(x, str) else x for x in adv[:2]]
+            for req_key in ("open_requirements", "carried_limits"):
+                reqs_val = elig.get(req_key)
+                if isinstance(reqs_val, list) and len(reqs_val) > (2 if is_advanced_eligible else 4):
+                    elig[req_key + "_count"] = len(reqs_val)
+                    elig[req_key] = [
+                        _fields(r, ("requirement_id", "status", "severity", "required_by")) |
+                        ({"summary": _trunc(r["summary"], 100)} if isinstance(r.get("summary"), str) else {})
+                        if isinstance(r, dict) else r
+                        for r in reqs_val[:(2 if is_advanced_eligible else 4)]
+                    ]
+        if isinstance(artifact.get("requirements"), list):
+            if is_advanced_eligible and len(artifact["requirements"]) > 2:
+                open_items = [r.get("requirement_id") for r in artifact["requirements"]
+                              if isinstance(r, dict) and r.get("status") not in {"satisfied", "met", "closed"}]
+                artifact["requirements"] = {
+                    "count": len(artifact["requirements"]),
+                    "open_requirement_ids": open_items,
+                    "omitted": "Advanced eligible ancestor requirements; inspect detail_ref",
+                }
+            else:
+                artifact["requirements"] = [
+                    _fields(req, ("requirement_id", "kind", "status", "severity", "required_by", "source_ref")) |
+                    ({k: _trunc(req[k], 120) for k in ("summary", "text", "description") if isinstance(req.get(k), str)})
+                    if isinstance(req, dict) else req
+                    for req in artifact["requirements"]
+                ]
+        apayload = artifact.get("payload")
+        if isinstance(apayload, dict):
+            compact_payload = _fields(apayload, payload_meta_keys)
+            for key in payload_preview_keys:
+                if isinstance(apayload.get(key), str):
+                    compact_payload[key] = _trunc(apayload[key], 220)
+            omitted_keys = sorted(k for k in apayload if k not in compact_payload)
+            if omitted_keys:
+                compact_payload["payload_projection"] = "compact-summary/v1"
+                compact_payload["omitted_keys"] = omitted_keys
+                compact_payload["omitted"] = "Inspect detail_ref for full artifact payload"
+            artifact["payload"] = compact_payload
+
+    has_artifacts = bool(research.get("artifacts"))
+    compact_after_core = bool((result.get("topic_core") or {}).get("usable_for_idea") or has_artifacts)
+    for need in result.get("atom_evidence_needs", []):
+        if not isinstance(need, dict):
+            continue
+        for entry in need.get("history", []):
+            if not isinstance(entry, dict):
+                continue
+            container = entry.get("result") if isinstance(entry.get("result"), dict) else entry
+            if isinstance(container.get("reads"), list) and (len(container["reads"]) > 4 or container.get("new_fact_count", 0) > 0):
+                container["read_count"] = len(container["reads"])
+                container["reads"] = [_compact_v2_read(item) for item in container["reads"]]
+            if isinstance(container.get("cards"), list) and container["cards"]:
+                kept, omitted_ids, omitted_count = _compact_v2_cards(container["cards"], compact_after_core=compact_after_core)
+                container["cards"] = kept
+                if omitted_count:
+                    container["omitted_card_count"] = omitted_count
+                    container["omitted_card_ids"] = omitted_ids
+                    container["cards_omitted"] = "Inspect job or evidence detail_ref for full cards"
+            if isinstance(container.get("query_directory"), list) and len(container["query_directory"]) > 6:
+                qdir = container["query_directory"]
+                container["query_directory_count"] = len(qdir)
+                container["query_directory"] = [*qdir[:3], *qdir[-3:]]
+
+    so = result.get("search_obligations")
+    if isinstance(so, dict):
+        paths = so.get("dependency_paths")
+        if isinstance(paths, list) and len(paths) > 3:
+            so["dependency_paths"] = {
+                "count": len(paths),
+                "omitted": "Inspect artifacts or version detail_refs for full dependency_paths",
+            }
+        ab = so.get("author_basis")
+        if isinstance(ab, dict):
+            if isinstance(ab.get("dependency_paths"), list) and len(ab["dependency_paths"]) > 3:
+                ab["dependency_paths"] = {"count": len(ab["dependency_paths"])}
+            ev_list = ab.get("evidence")
+            if isinstance(ev_list, list) and len(ev_list) > 8:
+                unready = [e for e in ev_list if isinstance(e, dict) and not e.get("ready")]
+                ab["evidence_count"] = len(ev_list)
+                ab["evidence"] = unready[:8]
+                if not unready:
+                    ab["evidence_omitted"] = "All listed evidence items are ready in ready_evidence_ids"
+        ts = so.get("topic_search")
+        if isinstance(ts, dict) and isinstance(ts.get("searches"), list) and len(ts["searches"]) > 6:
+            ts["search_count"] = len(ts["searches"])
+            ts["searches"] = [
+                {**_fields(s, ("job_id", "status", "hit_count", "work_count", "partial")),
+                 **({"query": _trunc(s["query"], 80)} if isinstance(s.get("query"), str) else {})}
+                for s in ts["searches"][:6] if isinstance(s, dict)
+            ]
+
+    tree = result.get("research_tree")
+    if isinstance(tree, dict):
+        for branch in tree.get("branches", []):
+            if isinstance(branch, dict):
+                if isinstance(branch.get("qualifications"), dict):
+                    branch["qualifications"] = {
+                        vid: _fields(qual, ("qualification", "review_completed", "novelty_status", "blocking_reasons", "required_actions"))
+                        for vid, qual in branch["qualifications"].items()
+                    }
+                if isinstance(branch.get("evidence_refs"), list) and len(branch["evidence_refs"]) > 6:
+                    branch["evidence_ref_count"] = len(branch["evidence_refs"])
+                    branch["evidence_refs"] = branch["evidence_refs"][:6]
+        events = tree.get("events")
+        if isinstance(events, list) and len(events) > 6:
+            tree["events_total_count"] = len(events)
+            tree["events"] = [events[0], *events[-5:]]
+
+    if isinstance(result.get("strategy_windows"), list) and len(result["strategy_windows"]) > 4:
+        windows = result["strategy_windows"]
+        active_or_recent = windows[-3:]
+        active_ids = {w.get("window_id") for w in active_or_recent if isinstance(w, dict)}
+        result["strategy_windows"] = [
+            _fields(w, ("window_id", "family_id", "status", "closed", "closure_reason"))
+            if isinstance(w, dict) and w.get("closed") and w.get("window_id") not in active_ids
+            else w
+            for w in windows
+        ]
+
+    rr = result.get("run_requirements")
+    if isinstance(rr, dict) and isinstance(rr.get("searches"), list) and len(rr["searches"]) > 5:
+        rr["search_count"] = len(rr["searches"])
+        rr["searches"] = [
+            _fields(s, ("job_id", "status", "hit_count", "work_count", "partial")) |
+            ({"query": _trunc(s["query"], 80)} if isinstance(s.get("query"), str) else {})
+            for s in rr["searches"][:5] if isinstance(s, dict)
+        ]
+
+    portfolio = result.get("idea_portfolio")
+    if isinstance(portfolio, dict):
+        if isinstance(portfolio.get("candidates"), list):
+            portfolio["candidates"] = [
+                _fields(c, ("version_id", "artifact_id", "lineage_id", "qualification",
+                            "review_completed", "novelty_status", "repairs_used", "repair_limit"))
+                for c in portfolio["candidates"]
+            ]
+        comp = portfolio.get("comparison")
+        if has_downstream and portfolio.get("selected_candidate_valid") and isinstance(comp, dict):
+            compact_comp = _fields(comp, ("protocol", "confidence"))
+            if isinstance(comp.get("priority"), list):
+                p_list = []
+                for p in comp["priority"]:
+                    if not isinstance(p, dict):
+                        continue
+                    item = _fields(p, ("candidate_ref", "novelty_status", "evidence_refs", "contribution_refs"))
+                    if p.get("rationale"):
+                        item["rationale"] = _trunc(p["rationale"], 180)
+                    p_list.append(item)
+                compact_comp["priority"] = p_list
+            if isinstance(comp.get("pairings"), list):
+                compact_comp["pairings"] = [
+                    {**_fields(pair, ("left_ref", "right_ref", "relation", "left_work_refs", "right_work_refs")),
+                     **({"reason": _trunc(pair["reason"], 160)} if pair.get("reason") else {})}
+                    for pair in comp["pairings"] if isinstance(pair, dict)
+                ]
+            compact_comp["omitted"] = "Downstream candidate selected; full comparison retained in comparison receipt"
+            portfolio["comparison"] = compact_comp
+    return result
+
+
 def atom_history_refs(view):
     """Only the new observation format advertises these stored read targets.
 

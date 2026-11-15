@@ -268,3 +268,81 @@ def test_comparison_optional_problem_refs_use_exact_catalog(action):
             input_contract=INPUT_CONTRACT, frozen_schema=schema)
     assert invalid.value.diagnostics['correctable'] is True
     assert any('problem_refs' in f['field_path'] for f in invalid.value.diagnostics['failures'])
+
+
+def test_comparison_packet_exposes_admitted_corpus_evidence_and_allows_corpus_citations(research):
+    from edara.framework.execution.store import transaction
+    db, service, _ = research
+    cands = candidates(research)
+    with transaction(db.conn):
+        db.conn.execute(
+            "INSERT INTO papers(paper_id, title, source_path, raw_sha256, raw_path, mode, status, created_at) "
+            "VALUES(?, ?, ?, ?, ?, 'fake', 'processed', '2026-01-01T00:00:00Z')",
+            ("paper-corpus-prior", "Prior Bridge Benchmark", "/tmp/prior.pdf", "a" * 64, "/tmp/prior.txt"),
+        )
+        db.conn.execute(
+            "INSERT INTO sections(section_id, paper_id, ordinal, title, text, text_sha256, selected, atomized, created_at) "
+            "VALUES(?, ?, 1, 'Results', 'Prior bridge result text', ?, 1, 1, '2026-01-01T00:00:00Z')",
+            ("sec-corpus-prior", "paper-corpus-prior", "b" * 64),
+        )
+        db.conn.execute(
+            "INSERT INTO evidence(evidence_id, paper_id, section_id, kind, claim, payload, quote, status, review_status, created_at) "
+            "VALUES(?, ?, ?, 'atom', ?, ?, ?, 'admitted', 'accepted_with_limits', '2026-01-01T00:00:00Z')",
+            ("ev-corpus-dup", "paper-corpus-prior", "sec-corpus-prior",
+             "Exact prior bridge already measured resolution shifts.",
+             '{"conditions":["benchmark-1"],"limitations":["small sample"]}',
+             "Quoted prior bridge result."),
+        )
+        db.conn.execute(
+            "INSERT INTO evidence(evidence_id, paper_id, section_id, kind, claim, payload, quote, status, review_status, created_at) "
+            "VALUES(?, ?, ?, 'atom', ?, '{}', 'Rejected noise.', 'rejected', 'rejected', '2026-01-01T00:00:00Z')",
+            ("ev-corpus-rejected", "paper-corpus-prior", "sec-corpus-prior", "Noise claim."),
+        )
+        db.conn.execute(
+            "INSERT INTO papers(paper_id, title, source_path, raw_sha256, raw_path, mode, status, created_at) "
+            "VALUES('paper-excluded', 'Excluded Paper', '/tmp/ex.pdf', ?, '/tmp/ex.txt', 'fake', 'processed', '2026-01-01T00:00:00Z')",
+            ("c" * 64,),
+        )
+        db.conn.execute(
+            "INSERT INTO sections(section_id, paper_id, ordinal, title, text, text_sha256, selected, atomized, created_at) "
+            "VALUES('sec-excluded', 'paper-excluded', 1, 'Intro', 'Excluded', ?, 1, 1, '2026-01-01T00:00:00Z')",
+            ("d" * 64,),
+        )
+        db.conn.execute(
+            "INSERT INTO evidence(evidence_id, paper_id, section_id, kind, claim, payload, quote, status, review_status, created_at) "
+            "VALUES('ev-excluded', 'paper-excluded', 'sec-excluded', 'atom', 'Should be excluded', '{}', 'Excluded.', 'admitted', 'accepted', '2026-01-01T00:00:00Z')"
+        )
+        db.conn.execute(
+            "INSERT OR REPLACE INTO p2_excluded_papers(paper_id, reason, created_at) "
+            "VALUES('paper-excluded', 'quarantined', '2026-01-01T00:00:00Z')"
+        )
+
+    packet = comparison.build_packet(service, cands)
+    corpus_ids = {item["evidence_id"] for item in packet["corpus_evidence"]}
+    cited_ids = {e["evidence_id"] for card in packet["candidates"] for e in card["evidence"]}
+    assert "ev-corpus-dup" in corpus_ids
+    assert "ev-corpus-rejected" not in corpus_ids
+    assert "ev-excluded" not in corpus_ids
+    assert not (corpus_ids & cited_ids)
+    assert "corpus_evidence" in comparison.system(packet)
+
+    schema = comparison.output_schema(packet)
+    # Schema allows ev-corpus-dup in both priority.evidence_refs and pairings.*_work_refs
+    raw = comparison.fixture_unknown_output(packet)
+    raw["confidence"] = "supported"
+    for item in raw["priority"]:
+        item["novelty_status"] = "duplicate"
+        item["evidence_refs"] = ["ev-corpus-dup"]
+        item["contribution_refs"] = [f"candidate:{item['candidate_ref']}/payload/mechanism"]
+    raw["pairings"][0].update(relation="duplicate", left_work_refs=["ev-corpus-dup"], right_work_refs=["ev-corpus-dup"],
+                               reason="Both ideas repeat the uncited prior corpus benchmark.")
+    import jsonschema
+    jsonschema.validate(raw, schema)
+    validated = comparison.validate_output(packet, raw)
+    assert validated.pairings[0].left_work_refs == ("ev-corpus-dup",)
+    comparison.validate_correction(packet, raw, deepcopy(raw))
+
+    legacy_packet = deepcopy(packet)
+    legacy_packet.pop("corpus_evidence")
+    with pytest.raises(FrameworkError, match="outside that candidate's frozen packet"):
+        comparison.validate_output(legacy_packet, raw)

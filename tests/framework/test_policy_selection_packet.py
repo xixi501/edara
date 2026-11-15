@@ -506,3 +506,116 @@ def test_recent_paper_inspection_exposes_unread_section_admission_offers():
     assert ("section-2",) in inspect_sections
     assert ("section-2",) in admit_sections
     assert ("section-1",) not in admit_sections
+
+
+def test_bounded_v2_cache_packet_compacts_orders_static_prefix_and_replays(db, monkeypatch):
+    from edara.framework.policy.selection_packet import (
+        CACHE_PACKET_VERSION, verify_saved_selection, verify_selected_packet,
+    )
+
+    observation = _view(sections=2)
+    observation["mandate"]["idea_portfolio"] = {
+        "protocol": "candidate-comparison/v2",
+        "oversight_protocol": "research-design/v3",
+        "supervision_protocol": "bounded-design/v2",
+    }
+    observation["research"]["topic_contract"] = {
+        "version_id": "contract-fixture",
+        "payload": {
+            "topic": "Fixed topic text",
+            "requirement_basis_inputs": {"item-" + str(i): "input " * 20 for i in range(10)},
+            "constraint_records": [{"constraint_id": "c-1", "summary": "Short constraint", "extra": "verbose " * 30}],
+        },
+    }
+    observation["research"]["artifacts"] = [
+        {
+            "artifact_id": "idea-1",
+            "version_id": "idea-v1",
+            "revision_number": 1,
+            "kind": "idea",
+            "payload": {"title": "Idea 1", "mechanism": "M " * 200, "huge_table": ["x" * 100 for _ in range(10)]},
+            "dependencies": [],
+            "eligibility": {
+                "qualification": "eligible",
+                "search_obligations": {"protocol": "p", "completed": True, "dependency_paths": [["idea-v1"], ["a"], ["b"], ["c"]]},
+                "advisory_findings": ["adv-1", "adv-2", "adv-3"],
+            },
+            "requirements": [{"requirement_id": f"req-{i}", "status": "satisfied", "summary": "s " * 60} for i in range(4)],
+        },
+        {
+            "artifact_id": "method-1",
+            "version_id": "method-v1",
+            "revision_number": 1,
+            "kind": "method",
+            "payload": {"title": "Method 1", "mechanism": "Core method", "steps": ["step " * 100 for _ in range(5)]},
+            "dependencies": [{"version_id": "idea-v1", "kind": "idea"}],
+            "eligibility": {"qualification": "undetermined"},
+            "requirements": [],
+        },
+    ]
+    observation["atom_evidence_needs"] = [
+        {
+            "need_id": "need-1",
+            "target": {"atom_id": "ev-0"},
+            "history_format": "atom-evidence-history/v2",
+            "history": [
+                {
+                    "job_id": "atom-job-1",
+                    "ordinal": 1,
+                    "status": "done",
+                    "result": {
+                        "new_fact_count": 3,
+                        "search": {"query_results": [{"job_id": "q-job-1", "query": "test"}]},
+                        "reads": [{"status": "done", "paper_id": "p-1", "evidence": ["x"] * 20} for _ in range(5)],
+                        "cards": [
+                            {"evidence_id": "ev-contra", "actual_relation": "contradicts", "review_verdict": "accepted", "reason": "Contradiction"},
+                            {"evidence_id": "ev-rej", "actual_relation": "supports", "review_verdict": "rejected", "reason": "Rejected noise"},
+                            *[{"evidence_id": f"ev-sup-{i}", "actual_relation": "supports", "review_verdict": "accepted", "reason": "S " * 60} for i in range(8)],
+                        ],
+                    },
+                }
+            ],
+        }
+    ]
+    observation["atom_evidence_limits"] = {"usage": {"rounds": 1}}
+    before = deepcopy(observation)
+
+    frozen = offers_from_view(observation)
+    card_offer = next((o for o in frozen if o.action == "inspect" and o.operation == "atom_history" and o.parameters.get("identity") == "ev-sup-0"), None)
+    assert card_offer is not None
+    job_offer = next((o for o in frozen if o.action == "inspect" and o.operation == "atom_history" and o.parameters.get("identity") == "atom-job-1"), None)
+    assert job_offer is not None
+    selected = _selected(visible_offers(frozen, observation))
+    sent = _http_transport(monkeypatch, selected)
+    client = LiveModelClient(db, _profile(), budget_microusd=100_000)
+    with execution_scope(db, kind="offline-policy-v7", budget_microusd=100_000):
+        _job(db, "policy-v7")
+        PolicyModel(client).select([item.model_dump(mode="json") for item in frozen], observation, job_id="policy-v7")
+    user_wire = sent[0]["messages"][-1]["content"]
+    delivered = json.loads(user_wire)
+    assert delivered["packet_version"] == CACHE_PACKET_VERSION
+    assert delivered["observation"]["decision_projection_protocol"] == "bounded-decision/v2"
+    assert not any(o["offer_id"] == card_offer.offer_id for o in delivered["offers"])
+    assert any(o["offer_id"] == job_offer.offer_id for o in delivered["offers"])
+    assert list(delivered.keys())[:2] == ["packet_version", "observation"]
+    obs_keys = list(delivered["observation"].keys())
+    assert obs_keys.index("mandate") < obs_keys.index("research") < obs_keys.index("atom_evidence_limits") < obs_keys.index("budget")
+    cards = delivered["observation"]["atom_evidence_needs"][0]["history"][0]["result"]["cards"]
+    assert any(c["evidence_id"] == "ev-contra" for c in cards)
+    assert all(c["evidence_id"] != "ev-rej" for c in cards)
+    assert delivered["observation"]["research"]["artifacts"][0]["payload"]["omitted_keys"] == ["huge_table"]
+    assert contract_for_call("policy_selection", user_wire).wire_version == "selection-catalog/v1"
+    saved = {"user": user_wire, "output_contract": contract_for_call("policy_selection", user_wire).model_dump(mode="json", by_alias=True)}
+    assert verify_saved_selection(saved, frozen, observation)
+    chosen_offer = next(item for item in frozen if item.enabled and item.action == "inspect")
+    assert verify_selected_packet(saved, chosen_offer.model_dump(mode="json"), observation) == chosen_offer
+
+    # Mutating volatile budget/atom_evidence_limits preserves static byte prefix through mandate/research
+    obs2 = deepcopy(observation)
+    obs2["budget"]["remaining_microusd"] = 42_000
+    obs2["atom_evidence_limits"]["usage"]["rounds"] = 2
+    pkt2 = selection_packet(frozen, obs2, version=CACHE_PACKET_VERSION)
+    wire2 = json.dumps(pkt2, ensure_ascii=False, sort_keys=False, separators=(",", ":"))
+    cut = user_wire.index('"atom_evidence_limits"')
+    assert user_wire[:cut] == wire2[:cut]
+    assert observation == before

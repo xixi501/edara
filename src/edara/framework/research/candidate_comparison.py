@@ -101,9 +101,17 @@ are not sufficient. Use unconfirmed if this explanation cannot be supported; do 
 
 def system(packet):
     from .design_oversight import is_exploratory
+    base = SYSTEM
+    if packet.get("corpus_evidence"):
+        base += """
+Additional admitted, reviewed evidence from the topic corpus is supplied in corpus_evidence (beyond what each
+candidate cited directly). Audit every candidate against both its own card evidence and corpus_evidence (as well
+as other candidates' evidence) for omitted counterevidence, limiting conditions, or uncited prior-work overlap,
+and cite matching evidence_id values in priority[].evidence_refs and pairings[].left_work_refs/right_work_refs.
+"""
     if not is_exploratory(packet.get('oversight_protocol')):
-        return SYSTEM
-    return SYSTEM + f"""
+        return base
+    return base + f"""
 For {packet['oversight_protocol']}, contrast_basis is required for contrast_supported. For an unconfirmed
 candidate, also give a contrast_basis and contribution_refs if you can identify a specific
 difference worth investigating. State what the supplied work actually covers, the distinctive
@@ -368,18 +376,76 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
     }
 
 
+def _corpus_evidence(research, cited_ids, allowed):
+    from ..domain.review_packet import _filter_artifact
+    from ..policy import research_rounds
+
+    conn = getattr(research, "conn", None)
+    if conn is None or not has_table(conn, "evidence") or not has_table(conn, "papers"):
+        return []
+    excluded = set()
+    if has_table(conn, "p2_excluded_papers"):
+        excluded = {row["paper_id"] for row in conn.execute("SELECT paper_id FROM p2_excluded_papers")}
+    rows = conn.execute(
+        "SELECT e.evidence_id, e.paper_id, p.title AS paper_title, e.kind, e.claim, e.payload, e.quote "
+        "FROM evidence e JOIN papers p ON p.paper_id = e.paper_id "
+        "WHERE e.status='admitted' AND e.review_status IN ('accepted', 'accepted_with_limits') "
+        "ORDER BY e.evidence_id"
+    ).fetchall()
+    items = []
+    for row in rows:
+        identity = row["evidence_id"]
+        if identity in cited_ids or row["paper_id"] in excluded:
+            continue
+        if not research_rounds.allows_evidence(conn, identity):
+            continue
+        raw_payload = row["payload"]
+        payload = json.loads(raw_payload) if isinstance(raw_payload, str) and raw_payload.lstrip().startswith("{") else {}
+        quote = row["quote"] or ""
+        if len(quote) > 320:
+            quote = quote[:317] + "..."
+        items.append(_filter_artifact({
+            "evidence_id": identity,
+            "paper_id": row["paper_id"],
+            "paper_title": row["paper_title"],
+            "kind": row["kind"],
+            "claim": row["claim"],
+            "quote": quote,
+            "conditions": payload.get("conditions", []) if isinstance(payload, dict) else [],
+            "limitations": payload.get("limitations", []) if isinstance(payload, dict) else [],
+        }, allowed))
+    return items
+
+
+def _packet_evidence_map(packet):
+    """Map evidence_id to paper_id across all supplied cards and corpus index."""
+    mapping = {}
+    for card in packet.get("candidates", []):
+        for item in card.get("evidence", []):
+            identity = item.get("evidence_id")
+            if identity:
+                mapping[identity] = item.get("paper_id")
+    for item in packet.get("corpus_evidence", []):
+        identity = item.get("evidence_id")
+        if identity and identity not in mapping:
+            mapping[identity] = item.get("paper_id")
+    return mapping
+
+
 def build_packet(research, candidates):
     if len(candidates) not in (2, 3):
         raise FrameworkError("candidate_comparison_incomplete", "Comparison requires two or three current Idea versions")
     from ..domain.review_packet import _filter_artifact
     contract = research.current_contract()
     allowed = set(contract["payload"]["scope_rq_ids"])
-    aliases, cards = {}, []
+    aliases, cards, cited_ids = {}, [], set()
     for index, version in enumerate(candidates):
         alias = chr(ord("A") + index)
         aliases[alias] = version["version_id"]
         evidence = []
         for item in version.get("evidence", []):
+            if item.get("evidence_id"):
+                cited_ids.add(item["evidence_id"])
             evidence.append({
                 "evidence_id": item.get("evidence_id"),
                 "paper_id": item.get("paper_id"),
@@ -397,6 +463,7 @@ def build_packet(research, candidates):
                   "scope_rq_ids": sorted(allowed),
                   "questions": [q for q in contract["payload"].get("questions", []) if q["rq_id"] in allowed]},
         "candidates": cards,
+        "corpus_evidence": _corpus_evidence(research, cited_ids, allowed),
         "candidate_mapping": aliases,
     }
     from .design_oversight import protocol
@@ -418,6 +485,8 @@ def validate_output(packet: dict, raw: dict) -> ComparisonOutput:
     found = {(item.left_ref, item.right_ref) for item in output.pairings}
     if found != expected or len(output.pairings) != len(expected):
         raise FrameworkError("candidate_comparison_output_invalid", "Every candidate pair must have one bound comparison")
+    has_corpus = "corpus_evidence" in packet
+    packet_evidence = _packet_evidence_map(packet) if has_corpus else {}
     evidence_by_alias = {
         card["candidate_ref"]: {item["evidence_id"]: item.get("paper_id") for item in card.get("evidence", [])
                                  if item.get("evidence_id")}
@@ -429,7 +498,8 @@ def validate_output(packet: dict, raw: dict) -> ComparisonOutput:
     for item in output.priority:
         if (oversight and item.novelty_status == 'contrast_supported' and item.contrast_basis is None):
             raise FrameworkError('candidate_contrast_basis_required', 'A supported difference needs prior coverage, new prediction/test, research value and boundary')
-        if not set(item.evidence_refs) <= set(evidence_by_alias[item.candidate_ref]):
+        allowed_evidence = {**packet_evidence, **evidence_by_alias[item.candidate_ref]} if has_corpus else evidence_by_alias[item.candidate_ref]
+        if not set(item.evidence_refs) <= set(allowed_evidence):
             raise FrameworkError("candidate_comparison_reference_invalid", "Priority cites evidence outside that candidate's frozen packet")
         card = next(card for card in packet["candidates"] if card["candidate_ref"] == item.candidate_ref)
         substantive = {f"candidate:{item.candidate_ref}/payload/{field}" for field in
@@ -440,16 +510,18 @@ def validate_output(packet: dict, raw: dict) -> ComparisonOutput:
             raise FrameworkError('candidate_contrast_basis_required', 'A proposed difference must locate the actual candidate fields')
         if item.novelty_status != "unconfirmed" and (
                 not item.contribution_refs or not item.evidence_refs
-                or any(not evidence_by_alias[item.candidate_ref][ref] for ref in item.evidence_refs)):
+                or any(not allowed_evidence[ref] for ref in item.evidence_refs)):
             raise FrameworkError("candidate_comparison_duplicate_unsupported", "A novelty judgment needs cited related work and substantive candidate fields")
     for item in output.pairings:
-        if not set(item.left_work_refs) <= set(evidence_by_alias[item.left_ref]):
+        left_allowed = {**packet_evidence, **evidence_by_alias[item.left_ref]} if has_corpus else evidence_by_alias[item.left_ref]
+        right_allowed = {**packet_evidence, **evidence_by_alias[item.right_ref]} if has_corpus else evidence_by_alias[item.right_ref]
+        if not set(item.left_work_refs) <= set(left_allowed):
             raise FrameworkError("candidate_comparison_reference_invalid", "Left related-work citations are not bound to that candidate")
-        if not set(item.right_work_refs) <= set(evidence_by_alias[item.right_ref]):
+        if not set(item.right_work_refs) <= set(right_allowed):
             raise FrameworkError("candidate_comparison_reference_invalid", "Right related-work citations are not bound to that candidate")
         if item.relation == "duplicate":
-            left_papers = {evidence_by_alias[item.left_ref][ref] for ref in item.left_work_refs}
-            right_papers = {evidence_by_alias[item.right_ref][ref] for ref in item.right_work_refs}
+            left_papers = {left_allowed[ref] for ref in item.left_work_refs}
+            right_papers = {right_allowed[ref] for ref in item.right_work_refs}
             if None in left_papers or not (left_papers & right_papers):
                 raise FrameworkError(
                     "candidate_comparison_duplicate_unsupported",
@@ -485,11 +557,15 @@ def output_schema(packet):
         priority['allOf'].append({
             'if':{'properties':{'novelty_status':{'const':'contrast_supported'}},'required':['novelty_status']},
             'then':{'required':['contrast_basis'], 'properties':{'contrast_basis':{'$ref':'#/$defs/ContrastBasis'}}}})
+    has_corpus = "corpus_evidence" in packet
+    packet_map = _packet_evidence_map(packet) if has_corpus else {}
+    shared_refs = sorted(packet_map)
+    shared_work = sorted(identity for identity, paper_id in packet_map.items() if paper_id)
     evidence = {}
     for card in cards:
         alias = card["candidate_ref"]
-        refs = sorted({e["evidence_id"] for e in card.get("evidence", []) if e.get("evidence_id")})
-        work = sorted({e["evidence_id"] for e in card.get("evidence", []) if e.get("evidence_id") and e.get("paper_id")})
+        refs = shared_refs if has_corpus else sorted({e["evidence_id"] for e in card.get("evidence", []) if e.get("evidence_id")})
+        work = shared_work if has_corpus else sorted({e["evidence_id"] for e in card.get("evidence", []) if e.get("evidence_id") and e.get("paper_id")})
         evidence[alias] = work
         fields = [f"candidate:{alias}/payload/{field}" for field in ("mechanism", "prediction", "falsifier")
                   if card.get("payload", {}).get(field)]
@@ -548,6 +624,8 @@ def validate_correction(packet, original, corrected):
     if corrected['confidence'] != expected_confidence:
         raise FrameworkError('output_correction_scope', 'Format correction changed comparison confidence')
     cards = {c['candidate_ref']: c for c in packet['candidates']}
+    has_corpus = 'corpus_evidence' in packet
+    packet_ids = set(_packet_evidence_map(packet)) if has_corpus else set()
     for section, keys, judgment, allowed, fallback, prose in (
         ('priority', ('candidate_ref',), 'novelty_status', {'unconfirmed', 'duplicate', 'contrast_supported'}, 'unconfirmed', 'rationale'),
         ('pairings', ('left_ref', 'right_ref'), 'relation', {'duplicate', 'variant', 'related', 'distinct', 'unknown'}, 'unknown', 'reason'),
@@ -576,7 +654,7 @@ def validate_correction(packet, original, corrected):
                 alias = item['candidate_ref'] if section == 'priority' else item['left_ref' if field.startswith('left') else 'right_ref']
                 valid = ({f'candidate:{alias}/payload/{name}' for name in ('mechanism', 'prediction', 'falsifier')
                           if cards[alias].get('payload', {}).get(name)} if field == 'contribution_refs' else
-                         {e['evidence_id'] for e in cards[alias].get('evidence', []) if e.get('evidence_id')})
+                         (packet_ids if has_corpus else {e['evidence_id'] for e in cards[alias].get('evidence', []) if e.get('evidence_id')}))
                 old = previous.get(field)
                 if isinstance(old, list) and all(isinstance(ref, str) and ref in valid for ref in old) and old != item.get(field, []):
                     raise FrameworkError('output_correction_scope', 'Format correction changed valid scientific references')

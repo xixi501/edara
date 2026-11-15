@@ -1,19 +1,21 @@
 # 贡献与维护
 
-先按任务阅读 [入口](README.md)、[代理规则](AGENTS.md) 和对应权威文档。已确认的新方案应同步替换冲突的旧规则和测试断言；历史记录保留其版本与适用范围。
+修改本仓库前请阅读 [README](README.md)、[AGENTS](AGENTS.md) 与 [ARCHITECTURE](docs/ARCHITECTURE.md)。已确认的新方案应同步更新对应权威文档及测试断言；历史设计或已退休规范通过 Git 历史保留，不在活动文档目录长期堆叠重复交接记录。
 
-跨阶段契约、存储、恢复、科学 Gate 或公开行为变化先登记唯一 Feature Registry，记录问题、行为、依赖、验收和回退。普通修复无需另设功能 ID。保持最小必要改动，科学拒绝不通过改写状态或删除有效验证来解决。
+## 验证与运行边界
 
-pytest 通过 `python tools/test_runner.py run -- ...` 执行，默认使用 fake provider 和固定 fixture。恢复变更需检查拒绝、损坏、中断、重复调用与费用；先定点验证，再按影响范围回归。只有安装入口、依赖或打包变化时额外验证安装。
+- 所有 `pytest` 必须通过受控工作区入口执行：
+  ```bash
+  python tools/test_runner.py run -- ...
+  ```
+  直接调用系统 `pytest` 会被根目录 `conftest.py`（`tools/pytest_workspace_guard.py`）拦截。默认测试使用 fake provider、离线 HTTP 夹具与独立临时 SQLite，不触发真实付费 API 调用。
+- 涉及恢复、控制流或费用账本的改动，需覆盖拒绝分支、格式纠错、中断恢复、`outcome_unknown` 隔离及微美元计费一致性。
+- 若修改了安装入口（`pyproject.toml`、`MANIFEST.in`、`package-data` 或依赖声明），需同步验证包元数据与引用路径完整性；例如 `evaluation/manifests/p24-external-skill-sources-v1.json` 直接被 `pyproject.toml` 与 `MANIFEST.in` 作为许可清单引用，不得删除。
 
-`docs/docset.json` 定义职责。稳定行为更新现有文档，临时状态与原始报告保存在仓库外；不重复创建 plan/design/status。区分全量、定点补跑、跳过、真实调用与科学有效性。
+## 文档治理与发布约定
 
-保留 MIT 与第三方来源。不得提交凭据、本机绝对路径、模型、缓存、原始研究材料或真实 run。只在明确授权下 push/merge；发布前检查目标仓库和拟发布内容，不改写历史。
-
-## Git 工作流与可恢复性
-
-`main` 用于完整项目检查点，日常开发沿用明确的工作分支；提交前检查暂存区并运行与改动相关的离线测试。当前工程检查点不等于科研验收完成，Feature 的历史状态与原验证证据不因提交而改写。
-
-`.gitattributes` 对 Python 和 `evaluation/` 保留原字节，防止 Git 换行转换改变源码身份、文件摘要或历史基线。不要在整理提交时批量改写换行。
-
-完整登记校验需要历史 Git 对象；请使用完整 clone，并保留 `archive/registry-*` 历史依赖标签。`evaluation/baselines/` 的归档是验证所需的源码输入快照，不是真实运行数据；不要因为它是 ZIP 就删除。`output/`、数据库、凭据、日志和原始材料留在仓库外或忽略目录。
+- `docs/docset.json` 定义仓库维护的权威文档集合与职责边界。稳定架构、运维规范或评测协议变化时应更新既有文档，避免新建零散的阶段性报告、会议稿或状态日记。
+- 仓库只追踪经过审核的源码、测试、依赖锁与必要清单；数据库（`*.db` / `*.sqlite*`）、真实运行输出、凭证（`credentials*.json` / `.env.*`）、模型权重、缓存、PDF 原文及本地临时报告均留在仓库外（`output/`、`runs/` 等已在 `.gitignore` 中排除）。
+- `.gitattributes` 为 Python 源码与 `evaluation/` 保留原始行尾字节，避免换行转换破坏内容摘要与基线校验；整理文档或代码时不得批量重格式化无关文件的换行符。
+- 历史功能注册表与旧基线归档保存在 Git 历史及 `archive/registry-*`、`archive/pre-legacy-retirement-20261020` 标签中；`evaluation/manifests/migration-origin-v1.json` 保留供 `evaluation/feature_registry.py` 引用。
+- `main` 作为稳定检查点，重大清理、远端分支删除或历史标签调整前需确认目标与回滚路径，禁止在共享分支使用 `git push --force` 或改写已发布历史。

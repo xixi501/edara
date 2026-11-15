@@ -4,8 +4,7 @@
       "change_kind": "user_entry_installation_and_public_capability",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "src/edara/framework"
       ],
       "document": "README.md",
       "stable_scope": [
@@ -18,8 +17,7 @@
       "change_kind": "architecture_stage_dataflow_and_artifact_contract",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "src/edara/framework"
       ],
       "document": "docs/ARCHITECTURE.md",
       "stable_scope": [
@@ -32,8 +30,7 @@
       "change_kind": "future_agent_evolution_plan",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "src/edara/framework"
       ],
       "document": "docs/plan.md",
       "stable_scope": [
@@ -46,8 +43,7 @@
       "change_kind": "configuration_operation_recovery_and_audit",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "src/edara/framework"
       ],
       "document": "docs/OPERATIONS.md",
       "stable_scope": [
@@ -62,7 +58,7 @@
       "code_signals": [
         "pyproject.toml",
         "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "evaluation"
       ],
       "document": "evaluation/README.md",
       "stable_scope": [
@@ -75,8 +71,7 @@
       "change_kind": "contribution_maintenance_and_release_process",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "MANIFEST.in"
       ],
       "document": "CONTRIBUTING.md",
       "stable_scope": [
@@ -88,9 +83,8 @@
     {
       "change_kind": "coding_agent_workflow_and_safety_rule",
       "code_signals": [
-        "pyproject.toml",
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "AGENTS.md",
+        "conftest.py"
       ],
       "document": "AGENTS.md",
       "stable_scope": [
@@ -103,8 +97,7 @@
       "change_kind": "security_boundary_support_and_reporting",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "src/edara/framework"
       ],
       "document": "SECURITY.md",
       "stable_scope": [
@@ -117,8 +110,7 @@
       "change_kind": "accepted_public_behavior_change",
       "code_signals": [
         "pyproject.toml",
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "src/edara/framework"
       ],
       "document": "CHANGELOG.md",
       "stable_scope": [
@@ -130,68 +122,37 @@
     {
       "change_kind": "community_conduct_and_enforcement",
       "code_signals": [
-        "pyproject.toml",
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "CODE_OF_CONDUCT.md"
       ],
       "document": "CODE_OF_CONDUCT.md",
       "stable_scope": [
-        "community behavior",
-        "enforcement and reporting"
+        "community expectations",
+        "enforcement path"
       ]
     },
     {
-      "change_kind": "project_context_and_decision_record",
+      "change_kind": "context_and_decision_record",
       "code_signals": [
         "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json",
         "docs/plan.md"
       ],
       "document": "docs/CONTEXT.md",
       "stable_scope": [
-        "key files",
-        "architecture summary",
-        "decision records",
-        "invariants",
-        "glossary"
+        "architecture decisions",
+        "system invariants",
+        "archive pointers"
       ]
     },
     {
       "change_kind": "phase_task_checklist",
       "code_signals": [
         "src/edara/framework",
-        "docs/plan.md",
-        "evaluation/manifests/feature-registry-v1.json"
+        "docs/plan.md"
       ],
       "document": "docs/TASKS.md",
       "stable_scope": [
-        "phase checklist",
-        "acceptance",
-        "evidence paths"
-      ]
-    },
-    {
-      "change_kind": "historical_run_snapshot",
-      "code_signals": [
-        "evaluation/manifests/p333-stage6-live-pilot-v1.json"
-      ],
-      "document": "docs/HANDOFF-2026-10-20.md",
-      "stable_scope": [
-        "pre-P0 snapshot",
-        "historical evidence"
-      ]
-    },
-    {
-      "change_kind": "historical_document_index",
-      "code_signals": [
-        "evaluation/manifests/test-catalog-v1.json",
-        "evaluation/manifests/feature-registry-v1.json"
-      ],
-      "document": "docs/history/README.md",
-      "stable_scope": [
-        "historical documents",
-        "manifest index",
-        "current-versus-historical boundary"
+        "active milestones",
+        "remaining work"
       ]
     }
   ],
@@ -199,7 +160,7 @@
     {
       "authoritative_sources": [
         "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "pyproject.toml"
       ],
       "kind": "manual_document",
       "lifecycle": "active",
@@ -210,8 +171,7 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "src/edara/framework"
       ],
       "kind": "manual_document",
       "lifecycle": "active",
@@ -223,11 +183,11 @@
     {
       "authoritative_sources": [
         "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "docs/ARCHITECTURE.md"
       ],
       "kind": "manual_document",
       "lifecycle": "active",
-      "owner_role": "project_maintainer",
+      "owner_role": "architecture_owners",
       "path": "docs/plan.md",
       "replacement_paths": [],
       "role": "future_agent_evolution_plan"
@@ -235,45 +195,31 @@
     {
       "authoritative_sources": [
         "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
-      ],
-      "kind": "frozen_specification",
-      "lifecycle": "historical",
-      "owner_role": "project_maintainer",
-      "path": "plan222.md",
-      "replacement_paths": [
-        "docs/plan.md"
-      ],
-      "role": "rubrics_v1_historical_source"
-    },
-    {
-      "authoritative_sources": [
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "tools"
       ],
       "kind": "manual_document",
       "lifecycle": "active",
-      "owner_role": "runtime_operations_owner",
+      "owner_role": "operations_owners",
       "path": "docs/OPERATIONS.md",
       "replacement_paths": [],
       "role": "operation_recovery_and_audit"
     },
     {
       "authoritative_sources": [
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "src/edara/framework/bench",
+        "evaluation"
       ],
       "kind": "manual_document",
       "lifecycle": "active",
-      "owner_role": "evaluation_owner",
+      "owner_role": "evaluation_owners",
       "path": "evaluation/README.md",
       "replacement_paths": [],
       "role": "evaluation_protocol"
     },
     {
       "authoritative_sources": [
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "pyproject.toml",
+        "MANIFEST.in"
       ],
       "kind": "manual_document",
       "lifecycle": "active",
@@ -285,7 +231,7 @@
     {
       "authoritative_sources": [
         "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "conftest.py"
       ],
       "kind": "manual_document",
       "lifecycle": "active",
@@ -296,8 +242,7 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "src/edara/framework"
       ],
       "kind": "manual_document",
       "lifecycle": "active",
@@ -308,8 +253,7 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "src/edara/framework"
       ],
       "kind": "manual_document",
       "lifecycle": "active",
@@ -320,8 +264,7 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "CODE_OF_CONDUCT.md"
       ],
       "kind": "manual_document",
       "lifecycle": "active",
@@ -332,8 +275,7 @@
     },
     {
       "authoritative_sources": [
-        "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json"
+        "CONTRIBUTING.md"
       ],
       "kind": "collaboration_template",
       "lifecycle": "active",
@@ -345,7 +287,6 @@
     {
       "authoritative_sources": [
         "src/edara/framework",
-        "evaluation/manifests/feature-registry-v1.json",
         "docs/plan.md"
       ],
       "kind": "manual_document",
@@ -358,8 +299,7 @@
     {
       "authoritative_sources": [
         "src/edara/framework",
-        "docs/plan.md",
-        "evaluation/manifests/feature-registry-v1.json"
+        "docs/plan.md"
       ],
       "kind": "manual_document",
       "lifecycle": "active",
@@ -367,38 +307,10 @@
       "path": "docs/TASKS.md",
       "replacement_paths": [],
       "role": "phase_task_checklist"
-    },
-    {
-      "authoritative_sources": [
-        "evaluation/manifests/p333-stage6-live-pilot-v1.json"
-      ],
-      "kind": "manual_document",
-      "lifecycle": "historical",
-      "owner_role": "project_maintainer",
-      "path": "docs/HANDOFF-2026-10-20.md",
-      "replacement_paths": [
-        "docs/handoffs/phase0.md"
-      ],
-      "role": "historical_run_snapshot"
-    },
-    {
-      "authoritative_sources": [
-        "evaluation/manifests/test-catalog-v1.json",
-        "evaluation/manifests/feature-registry-v1.json"
-      ],
-      "kind": "manual_document",
-      "lifecycle": "historical",
-      "owner_role": "project_maintainer",
-      "path": "docs/history/README.md",
-      "replacement_paths": [
-        "docs/plan.md",
-        "docs/CONTEXT.md"
-      ],
-      "role": "historical_document_index"
     }
   ],
   "policies": {
-    "historical_markdown": "internal_archive_catalog",
+    "historical_markdown": "git_history_and_tags",
     "manual_markdown_set": "closed",
     "new_manual_document": "maintainer_exception_after_docset_review",
     "stable_design_decision": "update_existing_authority_in_same_change",
@@ -407,5 +319,5 @@
   },
   "runtime_markdown_assets": [],
   "schema_version": "edara.public-docset/v2",
-  "target_manual_document_count": 16
+  "target_manual_document_count": 13
 }

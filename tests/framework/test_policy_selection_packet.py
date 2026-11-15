@@ -479,3 +479,30 @@ def test_atom_evidence_batch_scoped_catalog_verifies_and_rejects_unfiltered_cata
     with pytest.raises(FrameworkError) as failure:
         verify_selected_packet(forged_saved, forged.model_dump(mode="json"), observation)
     assert failure.value.code == "operation_identity_conflict"
+
+
+def test_recent_paper_inspection_exposes_unread_section_admission_offers():
+    observation = _view(sections=3)
+    observation["pagination"] = {
+        "literature_hits": {"item_ids": [], "inspected_order": 0, "limit": 12},
+        "sources": {"item_ids": ["paper-fixture"], "limit": 12},
+        "sections": {"item_ids": ["section-0"], "limit": 1},
+    }
+    observation["recent_steps"] = [
+        {
+            "step_id": "inspect-paper",
+            "action": "inspect",
+            "status": "done",
+            "result_json": json.dumps({
+                "paper_id": "paper-fixture",
+                "sections": [{"section_id": "section-2", "atomized": 0}],
+            }),
+        }
+    ]
+    frozen = offers_from_view(observation)
+    visible = visible_offers(frozen, observation)
+    admit_sections = {tuple(o.parameters.get("section_ids", ())) for o in visible if o.operation == "read_sections"}
+    inspect_sections = {tuple(o.parameters.get("section_ids", ())) for o in visible if o.operation == "section"}
+    assert ("section-2",) in inspect_sections
+    assert ("section-2",) in admit_sections
+    assert ("section-1",) not in admit_sections

@@ -775,25 +775,86 @@ def _material_observation_basis(view):
         'uploads', 'assessments', 'experimental_inputs', 'active_path_revision')})
 
 
+def _non_evidence_research_basis(view):
+    research = view.get('research') or {}
+    if 'artifacts' not in research:
+        return research.get('snapshot_token')
+    artifacts = []
+    for artifact in research.get('artifacts', []):
+        eligibility = dict(artifact.get('eligibility') or {})
+        if 'advisory_findings' in eligibility:
+            eligibility['advisory_findings'] = [
+                item for item in eligibility['advisory_findings']
+                if item.get('code') != 'post_review_evidence_available'
+            ]
+        artifacts.append((artifact.get('version_id'), eligibility))
+    return digest({
+        'contract': (research.get('topic_contract') or {}).get('version_id'),
+        'selection': research.get('current_selection'),
+        'review_policy_version': research.get('review_policy_version'),
+        **({'review_rubrics': research['review_rubrics']} if research.get('review_rubrics') else {}),
+        'selection_revision': research.get('selection_revision'),
+        'artifacts': artifacts,
+    })
+
+
+def _non_evidence_observation_basis(view):
+    from .research_observation import scientific_binding
+    binding = scientific_binding(view)
+    return digest({'research': _non_evidence_research_basis(view), **{
+        key: binding.get(key) for key in ('mandate', 'assessments', 'experimental_inputs', 'active_path_revision')}})
+
+
+def _evidence_wait_unchanged(original, view, packet):
+    if _material_observation_basis(original) == _material_observation_basis(view):
+        return True
+    if _non_evidence_observation_basis(original) != _non_evidence_observation_basis(view):
+        return False
+    basis = (view.get('search_obligations') or {}).get('author_basis') or {}
+    if basis.get('protocol') != 'author-basis/v1':
+        return False
+    supplied = {item.get('evidence_id') for item in packet.get('evidence', []) if item.get('evidence_id')}
+    if any(original.get('evidence_bindings', {}).get(identity) != view.get('evidence_bindings', {}).get(identity)
+           for identity in supplied):
+        return False
+    return not (set(basis.get('ready_evidence_ids', [])) - supplied)
+
+
 def author_material_waits(conn, view):
     """Disable unchanged current-head revisions using existing saved observations."""
     current = {v['version_id'] for v in view.get('research', {}).get('artifacts', [])}
     basis = _material_observation_basis(view)
-    waits = {}
+    non_evidence_basis = _non_evidence_observation_basis(view)
+    waits, cleared = {}, {}
     for step, result, packet in _evidence_handoff_packets(conn):
         identity = result['version_id']
         if identity not in current or not step.get('observation_json'):
             continue
         original = json.loads(step['observation_json'])
-        if _material_observation_basis(original) != basis:
-            continue
-        waits[identity] = {'version_id': identity, 'step_id': step['step_id'],
-            'handoff': result['handoff'], 'material_fingerprint': author_material_fingerprint(packet),
-            'observation_basis_sha256': basis}
-    return {'protocol': MATERIAL_WAIT_PROTOCOL, 'items': list(waits.values()),
+        if _evidence_wait_unchanged(original, view, packet):
+            cleared.pop(identity, None)
+            waits[identity] = {'version_id': identity, 'step_id': step['step_id'],
+                'handoff': result['handoff'], 'material_fingerprint': author_material_fingerprint(packet),
+                'observation_basis_sha256': basis}
+        else:
+            waits.pop(identity, None)
+            cleared[identity] = {
+                'version_id': identity,
+                'step_id': step['step_id'],
+                'material_fingerprint': author_material_fingerprint(packet),
+                'supplied_evidence_ids': sorted({item.get('evidence_id') for item in packet.get('evidence', [])
+                                                 if item.get('evidence_id')}),
+                'problem_ids': sorted({item.get('problem_id') for item in packet.get('problems', [])
+                                       if item.get('problem_id')}),
+                'non_evidence_unchanged': _non_evidence_observation_basis(original) == non_evidence_basis,
+            }
+    result = {'protocol': MATERIAL_WAIT_PROTOCOL, 'items': list(waits.values()),
         'guidance': 'A saved evidence_needed handoff requires actual new inputs or a changed upstream design. '
             'Rephrasing the same author task cannot supply material. Use existing evidence actions or a recorded '
             'basis to revise upstream research; request a user decision when authorization or research scope requires it.'}
+    if cleared:
+        result['cleared_by_version'] = cleared
+    return result
 
 
 def reject_repeated_author(conn, packet, job):
@@ -806,9 +867,13 @@ def reject_repeated_author(conn, packet, job):
     for step, result, previous in _evidence_handoff_packets(conn):
         if (packet.get('base_version_id') == result['version_id']
                 and author_material_fingerprint(previous) == material):
+            prev_ids = sorted({item.get('evidence_id') for item in previous.get('evidence', [])
+                               if item.get('evidence_id')})
             raise FrameworkError('revision_no_progress',
                 'The author already requested missing evidence for these unchanged inputs (' + step['step_id'] +
-                '). Rewording the task cannot resolve the saved handoff: ' + result['handoff']['reason'])
+                '; supplied evidence_ids=[' + ', '.join(prev_ids) + ']). If new sources were admitted, cite '
+                'new evidence_refs in the author task; rewording alone cannot resolve the saved handoff: '
+                + result['handoff']['reason'])
     for stored in rows(conn, "SELECT result_json FROM policy_steps WHERE action='author_artifact' AND status IN ('done','done_recovered')"):
         result = json.loads(stored["result_json"] or "{}")
         if result.get("author_work_fingerprint") == key and result.get("author_result") == "unchanged":

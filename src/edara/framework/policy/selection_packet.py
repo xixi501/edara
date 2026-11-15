@@ -176,7 +176,7 @@ def visible_offers(frozen, observation):
                         offer.operation == "upload" or bool(section_ids & (sections | current_ids)))
         elif offer.action == "admit_evidence":
             visible = (offer.operation == "read_upload" or target in hits or target in current_ids or
-                       bool(section_ids & sections) or "recover_original_source_operation" in offer.blocking_reasons)
+                       bool(section_ids & (sections | current_ids)) or "recover_original_source_operation" in offer.blocking_reasons)
         elif offer.action == "conclude" and offer.parameters.get("scope", {}).get("level") == "route":
             visible = offer.parameters["scope"].get("strategy_window_id") in routes
         else:

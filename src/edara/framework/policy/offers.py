@@ -368,6 +368,34 @@ def offers_from_view(view):
             catalog_override=catalog_override, permitted_evidence=permitted,
             scoped_evidence=permitted is not None,
         )
+        if action == 'author_artifact' and not closing_task and op in {'revise', 'fork'} and target:
+            waits = view.get('author_material_waits') or {}
+            prior = (waits.get('cleared_by_version') or {}).get(target)
+            if (prior and prior.get('non_evidence_unchanged')
+                    and not (params or {}).get('reopen_contract')
+                    and not (params or {}).get('source_recovery')):
+                supplied = set(prior.get('supplied_evidence_ids', ()))
+                ev_entries = [(alias, entry['id']) for alias, entry in action_catalog.items()
+                              if entry.get('kind') == 'evidence']
+                new_ev = sorted((alias, eid) for alias, eid in ev_entries if eid not in supplied)
+                old_ev = sorted((alias, eid) for alias, eid in ev_entries if eid in supplied)
+                if new_ev:
+                    new_aliases = [alias for alias, _ in new_ev]
+                    old_aliases = [alias for alias, _ in old_ev]
+                    params = {
+                        **(params or {}),
+                        'prior_evidence_handoff': {
+                            'step_id': prior['step_id'],
+                            'supplied_evidence_ids': prior['supplied_evidence_ids'],
+                            'problem_ids': prior.get('problem_ids', []),
+                            'new_evidence_ids': sorted(eid for _, eid in new_ev),
+                        },
+                    }
+                    summary += (
+                        f" (prior evidence_needed handoff {prior['step_id']} already supplied "
+                        f"[{', '.join(old_aliases)}]; select at least one new evidence ref from "
+                        f"[{', '.join(new_aliases[:24])}] to supply the newly admitted material)"
+                    )
         schema = task_schema(action, op, kind, target, action_catalog, input_contract=input_contract, disposition_contract=disposition_contract)
         repairs = (params or {}).get('source_recovery', {}).get('dependency_repairs', [])
         if action == 'author_artifact' and kind == 'idea' and any(p['owner_kind'] == 'gap' for p in repairs):
@@ -894,6 +922,20 @@ def compile_selection(offer, selection):
         readiness = params['author_basis']
         if readiness['blocking_reasons'] or not set(basis) <= set(readiness['ready_evidence_ids']):
             raise FrameworkError('invalid_policy_selection', 'Select only references whose source-atom search obligations are ready')
+    prior_handoff = params.get('prior_evidence_handoff')
+    if (offer.action == 'author_artifact' and prior_handoff and offer.artifact_kind != 'idea'
+            and not params.get('reopen_contract') and not params.get('source_recovery')):
+        supplied = set(prior_handoff.get('supplied_evidence_ids', ()))
+        new_ids = set(prior_handoff.get('new_evidence_ids', ()))
+        if new_ids and set(basis) <= supplied:
+            new_aliases = sorted(alias for alias, entry in offer.catalog.items()
+                                 if entry.get('kind') == 'evidence' and entry.get('id') in new_ids)
+            old_aliases = sorted(alias for alias, entry in offer.catalog.items()
+                                 if entry.get('kind') == 'evidence' and entry.get('id') in supplied)
+            task_binding('evidence_refs',
+                         {'include_at_least_one_new_evidence_ref_from': new_aliases, 'already_supplied_refs': old_aliases},
+                         list(task.get('evidence_refs', ())),
+                         'This version already returned evidence_needed with the supplied evidence refs; include at least one newly admitted evidence ref so the author receives new material')
     if offer.action == 'seek_evidence':
         if offer.operation == 'atom_evidence_batch':
             from .atom_evidence import make_target

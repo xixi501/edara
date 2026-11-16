@@ -189,3 +189,86 @@ def test_novelty_search_obeys_the_shared_topic_query_budget(research, remaining)
     novelty=next(o for o in offers_from_view(observation) if o.operation=='novelty_search')
     assert ('topic_search_query_limit' in novelty.blocking_reasons) == (remaining == 0)
     assert novelty.parameters['query_contract']['max_queries'] == remaining
+
+
+def _scoped_batch_view(research, atom_ids, *, completed_ids=(), blocked_ids=(), available_microusd=600_000):
+    from edara.framework.p1a.db import now
+    from edara.framework.policy import research_scope
+    from edara.framework.policy.atom_evidence import atom_binding, limits
+    db, _, _ = research
+    stamp = now()
+    with db.transaction() as conn:
+        for atom_id in atom_ids:
+            if not conn.execute('SELECT 1 FROM evidence WHERE evidence_id=?', (atom_id,)).fetchone():
+                conn.execute(
+                    'INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) '
+                    'VALUES(?,?,?,?,?,?,?,?,?,?)',
+                    (atom_id, 'p', 's', 'atom', f'Claim for {atom_id}.', '{}',
+                     f'Quote for {atom_id}.', 'admitted', 'accepted_with_limits', stamp),
+                )
+    observation = view(research)
+    atom_limits = limits()
+    observation.update(
+        task_constraint_protocol='mainline-task/v3',
+        research_scope=research_scope.focused(),
+        atom_evidence_targets=[atom_binding(db.conn, atom_id) for atom_id in atom_ids],
+        atom_evidence_limits=atom_limits,
+        atom_evidence_needs=[],
+        core_evidence_budget={
+            'stage': {'queries': 0},
+            'search_allowed': {atom_id: atom_id not in blocked_ids for atom_id in atom_ids},
+            'usage': {
+                atom_id: {
+                    'queries': atom_limits['max_queries'] if atom_id in blocked_ids else (1 if atom_id in completed_ids else 0),
+                    'rounds': 0,
+                    'evaluations': 1 if atom_id in completed_ids else 0,
+                    'latest_verdict': 'sufficient' if atom_id in completed_ids else None,
+                }
+                for atom_id in atom_ids
+            },
+        },
+        search_obligations={
+            'atoms': {
+                'targets': [
+                    {'atom_id': atom_id, 'completed': atom_id in completed_ids}
+                    for atom_id in atom_ids
+                ]
+            }
+        },
+        budget={**observation.get('budget', {}), 'limit_microusd': 1_500_000, 'available_microusd': available_microusd},
+    )
+    return observation
+
+
+def test_atom_evidence_batch_prioritizes_single_pending_obligation_under_budget_cap(research):
+    observation = _scoped_batch_view(
+        research, ('e1', 'e2', 'e3'), completed_ids={'e1', 'e2'}, available_microusd=600_000
+    )
+    batch = next(o for o in offers_from_view(observation) if o.operation == 'atom_evidence_batch')
+    assert batch.enabled
+    assert [t['atom_id'] for t in batch.parameters['targets']] == ['e3']
+    assert {item['id'] for item in batch.catalog.values()} == {'e3'}
+    member_schema = batch.task_schema['$defs']['AtomEvidenceBatchMember']
+    target_ref_enum = member_schema['properties']['target_ref']['enum']
+    assert [batch.catalog[ref]['id'] for ref in target_ref_enum] == ['e3']
+
+
+def test_atom_evidence_batch_prioritizes_multiple_pending_obligations_ahead_of_completed(research):
+    observation = _scoped_batch_view(
+        research, ('e1', 'e2', 'e3', 'e4'), completed_ids={'e1', 'e2'}, available_microusd=900_000
+    )
+    batch = next(o for o in offers_from_view(observation) if o.operation == 'atom_evidence_batch')
+    assert batch.enabled
+    assert [t['atom_id'] for t in batch.parameters['targets']] == ['e3', 'e4']
+    assert {item['id'] for item in batch.catalog.values()} == {'e3', 'e4'}
+
+
+def test_atom_evidence_batch_keeps_blocked_pending_obligation_excluded(research):
+    observation = _scoped_batch_view(
+        research, ('e1', 'e2', 'e3'), completed_ids={'e1'}, blocked_ids={'e2'}, available_microusd=600_000
+    )
+    batch = next(o for o in offers_from_view(observation) if o.operation == 'atom_evidence_batch')
+    assert batch.enabled
+    offered_ids = [t['atom_id'] for t in batch.parameters['targets']]
+    assert offered_ids == ['e3']
+    assert 'e2' not in {item['id'] for item in batch.catalog.values()}

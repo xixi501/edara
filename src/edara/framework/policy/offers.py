@@ -564,6 +564,14 @@ def offers_from_view(view):
                     blocked=tuple(([need['stop_reason']] if need['stop_reason'] else []) + list(search_blocked)),
                     summary='Continue the original '+need['target']['requested_need']+' need: '+target['proposition'])
     if scoped and batch_targets:
+        # Prioritize incomplete mandatory dependency atoms before truncating to
+        # the spendable batch cap so closing loops are never starved by already-
+        # completed atoms ahead of them in view order.
+        obligations = (view.get('search_obligations') or {}).get('atoms') or {}
+        pending_ids = {item['atom_id'] for item in obligations.get('targets', [])
+                       if not item.get('completed')}
+        if pending_ids:
+            batch_targets.sort(key=lambda item: item['atom_id'] not in pending_ids)
         # A single batch quote must fit the spendable part of the current
         # balance. Keep at least one target; the remaining atoms stay in the
         # observation and can be offered again after the next receipt.

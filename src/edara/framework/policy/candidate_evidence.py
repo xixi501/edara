@@ -175,7 +175,7 @@ def _use_compact_protocol(conn):
     if design_oversight.protocol(conn) == design_oversight.CONDITIONAL:
         return True
     active = rubrics.active(conn)
-    return bool(active and active.get('protocol') == rubrics.CONDITIONAL_CARRY_PROTOCOL)
+    return bool(active and active.get('protocol') in rubrics.CONDITIONAL_CARRY_PROTOCOLS)
 
 
 def _compact_work(work):

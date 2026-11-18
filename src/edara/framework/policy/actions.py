@@ -997,7 +997,7 @@ class ResearchActions:
             packet["experimental_materials"] = author_materials(self, decision, kind)
         packet["output_schema"] = schema.model_json_schema()
         from ..research.rubrics import (author_packet, STAGED_PROTOCOLS, EXPLAINED_PROTOCOLS,
-                                         INTEGRITY_PROTOCOLS, RECOVERY_PROTOCOLS)
+                                         INTEGRITY_PROTOCOLS, RECOVERY_PROTOCOLS, PREFLIGHT_PROTOCOL)
         rubric = author_packet(self.db.conn, kind)
         if rubric:
             packet['authoring_rubrics'] = rubric
@@ -1030,6 +1030,17 @@ class ResearchActions:
                     {'payload':_filter_artifact(v['payload'], allowed)} for v in [*parents, *ancestors]]
                 packet['design_comparison'] = comparison({'version_id':decision.get('target_version'),
                     'payload':packet.get('target')}, packet['upstream'], allowed, target_ref='packet:/target')
+            if rubric['protocol'] == PREFLIGHT_PROTOCOL and packet.get('target') is not None:
+                from ..research.preflight import audit_artifact_payload
+                packet['preflight_diagnostics'] = audit_artifact_payload(
+                    kind,
+                    packet['target'],
+                    topic=packet.get('topic'),
+                    evidence=packet.get('evidence') or (),
+                    materials=packet.get('materials') or (),
+                    upstream=packet.get('upstream') or (),
+                    requirements=packet.get('plan_requirements') or (),
+                )
         if (decision.get('parameters') or {}).get('reopen_basis'):
             from .reopening import source_for_basis
             packet['reopen_source'] = source_for_basis(self.db.conn, decision['parameters']['reopen_basis'],

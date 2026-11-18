@@ -40,9 +40,9 @@ SETS = {"evidence_ids", "mechanism_ids", "rq_ids", "required_evidence", "baselin
 # later evidence searches cannot retroactively invalidate a completed Review.
 INTRINSIC_REVIEW_FIELDS = (
     "target", "topic", "evidence", "materials", "upstream", "requirements",
-    "carried_limits", "canonical_rubrics", "review_purpose", "review_routing_protocol",
-    "review_output_requirements", "review_reference_sets", "round_id", "core_set_id",
-    "core_assessment_ids",
+    "carried_limits", "canonical_rubrics", "preflight_audit", "review_purpose",
+    "review_routing_protocol", "review_output_requirements", "review_reference_sets",
+    "round_id", "core_set_id", "core_assessment_ids",
 )
 
 
@@ -731,7 +731,7 @@ class ResearchService:
                 from ..policy.topic_core import author_context
                 result["topic_core_context"] = author_context(self.conn, version=version)
         from .rubrics import (packet as rubric_packet, PREFIX, criteria_for, active as active_rubrics,
-                             INTEGRITY_PROTOCOLS, RECOVERY_PROTOCOLS)
+                             INTEGRITY_PROTOCOLS, RECOVERY_PROTOCOLS, PREFLIGHT_PROTOCOL)
         active_rubric_proto = (active_rubrics(self.conn) or {}).get('protocol')
         calibration = active_rubric_proto in RECOVERY_PROTOCOLS
         if active_rubric_proto in INTEGRITY_PROTOCOLS:
@@ -756,6 +756,9 @@ class ResearchService:
             result['canonical_rubrics'] = rubric
             result['required_criteria'] = criteria_for(result, result['required_criteria'])
             result['required_criteria'].extend(PREFIX + key for key in rubric['criterion_ids'])
+        if active_rubric_proto == PREFLIGHT_PROTOCOL:
+            from .preflight import audit_review_packet
+            result['preflight_audit'] = audit_review_packet(result)
         selected = stage_policy(version["kind"], policy_version or active_policy(self.conn))
         if is_light(selected["policy_version"]):
             result["review_policy_version"] = selected["policy_version"]

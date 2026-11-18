@@ -11,6 +11,7 @@ from ..design.stage_rubrics_v6 import SPEC as INTEGRITY_SPEC, QUESTIONS as INTEG
 from ..design.stage_rubrics_v7 import SPEC as RECOVERY_SPEC, QUESTIONS as RECOVERY_QUESTIONS, projection as recovery_projection
 from ..design.stage_rubrics_v8 import SPEC as IDEA_SCOPE_SPEC, QUESTIONS as IDEA_SCOPE_QUESTIONS, projection as idea_scope_projection
 from ..design.stage_rubrics_v9 import CORE_CRITERIA_BY_STAGE, SPEC as CONDITIONAL_CARRY_SPEC, QUESTIONS as CONDITIONAL_CARRY_QUESTIONS, projection as conditional_carry_projection
+from ..design.stage_rubrics_v10 import CORE_CRITERIA_BY_STAGE as PREFLIGHT_CORE_CRITERIA, SPEC as PREFLIGHT_SPEC, QUESTIONS as PREFLIGHT_QUESTIONS, projection as preflight_projection
 from ..domain.contracts import FrameworkError
 from .models import TRANSITIONS
 from .store import digest, has_table
@@ -24,12 +25,14 @@ INTEGRITY_PROTOCOL = 'stage-rubrics/v6'
 RECOVERY_PROTOCOL = 'stage-rubrics/v7'
 IDEA_SCOPE_PROTOCOL = 'stage-rubrics/v8'
 CONDITIONAL_CARRY_PROTOCOL = 'stage-rubrics/v9'
-STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
-CALIBRATED_PROTOCOLS = (CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
-EXPLAINED_PROTOCOLS = (EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
-TIMED_PROTOCOLS = (TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
-INTEGRITY_PROTOCOLS = (INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
-RECOVERY_PROTOCOLS = (RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL)
+PREFLIGHT_PROTOCOL = 'stage-rubrics/v10'
+CONDITIONAL_CARRY_PROTOCOLS = (CONDITIONAL_CARRY_PROTOCOL, PREFLIGHT_PROTOCOL)
+STAGED_PROTOCOLS = (PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL, PREFLIGHT_PROTOCOL)
+CALIBRATED_PROTOCOLS = (CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL, PREFLIGHT_PROTOCOL)
+EXPLAINED_PROTOCOLS = (EXPLAINED_PROTOCOL, TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL, PREFLIGHT_PROTOCOL)
+TIMED_PROTOCOLS = (TIMED_PROTOCOL, INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL, PREFLIGHT_PROTOCOL)
+INTEGRITY_PROTOCOLS = (INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL, PREFLIGHT_PROTOCOL)
+RECOVERY_PROTOCOLS = (RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL, CONDITIONAL_CARRY_PROTOCOL, PREFLIGHT_PROTOCOL)
 PROTOCOLS = (LEGACY_PROTOCOL, *STAGED_PROTOCOLS)
 PREFIX = 'rubric:'
 STAGES = {'idea', 'method', 'proposal', 'experiment_plan'}
@@ -204,18 +207,28 @@ def _spec_pair(protocol):
         RECOVERY_PROTOCOL: (RECOVERY_SPEC, RECOVERY_QUESTIONS),
         IDEA_SCOPE_PROTOCOL: (IDEA_SCOPE_SPEC, IDEA_SCOPE_QUESTIONS),
         CONDITIONAL_CARRY_PROTOCOL: (CONDITIONAL_CARRY_SPEC, CONDITIONAL_CARRY_QUESTIONS),
+        PREFLIGHT_PROTOCOL: (PREFLIGHT_SPEC, PREFLIGHT_QUESTIONS),
     }[protocol]
 
 
 CONDITIONAL_CARRY_SYSTEM = """
-When canonical_rubrics.protocol=stage-rubrics/v9, core criteria for the current stage
-(canonical_rubrics.spec.stage_policy.core_criterion_ids[stage]) are mandatory current gates:
-keep applicability=current on them. Non-core rubric criteria may use applicability=future with
-level=pending, verdict=partial or insufficient, concrete required_changes, a strictly later
+When canonical_rubrics.protocol is stage-rubrics/v9 or stage-rubrics/v10, core criteria for the
+current stage (canonical_rubrics.spec.stage_policy.core_criterion_ids[stage]) are mandatory current
+gates: keep applicability=current on them. Non-core rubric criteria may use applicability=future
+with level=pending, verdict=partial or insufficient, concrete required_changes, a strictly later
 transition in required_by (or plan_to_execution with preparation/execution for experiment_plan),
 and verification_stage in design|preparation|execution when the obligation can be resolved in a
 later stage; the system records them automatically in carried_limits. Never use future on core
 gates, on pass findings, or on misaligned findings.
+"""
+
+PREFLIGHT_SYSTEM = """
+When canonical_rubrics.protocol=stage-rubrics/v10 and packet.preflight_audit is supplied, verify
+every reported entry in unverified_entities, consistency_issues, and confound_gaps against the
+exact projected artifact and admitted evidence. preflight_audit supplies machine-checked clues,
+not final verdicts: confirm whether an unverified entity lacks admitted provenance or explicit
+hedging, whether threshold/falsifier rules conflict, and whether ExperimentPlan alternative_explanations
+map into discriminating conditions, protocol steps, or analysis metrics under rubric:att-02.
 """
 
 
@@ -241,12 +254,14 @@ def supports_future(packet, criterion=None):
     value = packet.get('canonical_rubrics') or {}
     if not staged(packet):
         return True
-    if value.get('protocol') != CONDITIONAL_CARRY_PROTOCOL:
+    protocol = value.get('protocol')
+    if protocol not in CONDITIONAL_CARRY_PROTOCOLS:
         return False
     if criterion is None:
         return True
     stage = value.get('stage') or (packet.get('target') or {}).get('kind')
-    return criterion.removeprefix(PREFIX) not in CORE_CRITERIA_BY_STAGE.get(stage, ())
+    core = PREFLIGHT_CORE_CRITERIA if protocol == PREFLIGHT_PROTOCOL else CORE_CRITERIA_BY_STAGE
+    return criterion.removeprefix(PREFIX) not in core.get(stage, ())
 
 
 def criteria_for(packet, criteria):
@@ -264,6 +279,7 @@ def _content(protocol, stage):
         RECOVERY_PROTOCOL: (RECOVERY_QUESTIONS, recovery_projection),
         IDEA_SCOPE_PROTOCOL: (IDEA_SCOPE_QUESTIONS, idea_scope_projection),
         CONDITIONAL_CARRY_PROTOCOL: (CONDITIONAL_CARRY_QUESTIONS, conditional_carry_projection),
+        PREFLIGHT_PROTOCOL: (PREFLIGHT_QUESTIONS, preflight_projection),
     }
     if protocol == LEGACY_PROTOCOL:
         return {'spec': deepcopy(SPEC)} if stage in STAGES else None
@@ -413,7 +429,7 @@ def validate_finding(item, packet, *, criterion=None):
         due = value['required_by']
         ready = (packet['target']['kind'] == 'experiment_plan' and due == current
                  and value['verification_stage'] in {'preparation','execution'})
-        cond_carry = (packet.get('canonical_rubrics') or {}).get('protocol') == CONDITIONAL_CARRY_PROTOCOL
+        cond_carry = (packet.get('canonical_rubrics') or {}).get('protocol') in CONDITIONAL_CARRY_PROTOCOLS
         allowed_verdicts = {'partial', 'insufficient'} if cond_carry else {'insufficient'}
         valid = (level == 'pending' and item['verdict'] in allowed_verdicts and bool(item['required_changes'])
                  and due in order and (order.index(due) > order.index(current) or ready)

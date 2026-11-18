@@ -6,6 +6,7 @@
 - [x] **KV 前缀缓存对齐与全局语料可见性（2026-11-15）**：实现 `policy-selection-packet/v7`（`order_selection_packet_for_cache` / `bounded-decision/v2`）压缩冗余上下文与历史卡片，并在 `research/candidate_comparison.py` 注入未被候选直接引用的 `corpus_evidence`。
 - [x] **单题闭环验证（r40，2026-11-15）**：KDD IdeaBench 冻结公开课题 `ib-f86a56859279460a3c012c51` 在无人工干预下经 62 步产出 3 个 Idea、1 个 Method、1 个 Proposal 与 1 个通过独立评审的 Experiment Plan，到达 `plan_delivered`（结算 `$0.885508`）。
 - [x] **仓库与工作区整理**：精简过时历史文档、无效 `tools/framework_*` 脚本、过期单步 manifests，并统一归档与分支对齐。
+- [x] **外挂实证能力主仓库分阶段接入（2026-11-19）**：保持 `v1..v9` 历史契约不可变，接入 opt-in `stage-rubrics/v10` + `preflight-audit/v1`（外部未入库实体扫描、跨字段一致性与 `ExperimentPlan` `att-02` 同源对照覆盖）、`design-preservation/v1`（多字段修订核心锚点与回归保护），以及 `bench/decomposed_eval.py`（`decomposed-pairwise-eval/v1` 5 维位置去偏对比评估）。
 
 ## 当前活跃待办
 

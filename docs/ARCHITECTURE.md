@@ -52,10 +52,11 @@ E-DARA 是一个以**可审计事实、隔离独立评审与可控执行账本**
   - **全局语料可见性**：`build_packet` 除冻结候选卡片与直接引用外，还会将当前轮次已准入、非排除且尚未被候选直接引用的主题语料注入 `corpus_evidence`，使 Comparator 能核查候选是否与语料库既有工作实质重复。
 - **`idea-portfolio/v1`（`research/idea_portfolio.py`）**：支持三方向组合并行搜索与确定性收敛规则（`bottleneck-then-novelty/v1`），围绕 `NOVELTY_FIELDS`（`problem_reframing`, `mechanism_distinctiveness`, `nearest_work_contrast`, `grounded_information_gain`）与 `ACTIONABILITY_FIELDS`（`decisive_test`, `metric`, `dependency_path`, `falsifier`）计算确定性 frontier 与 `Trusted Yield@3`。
 - **`research-design/v3` 与 `design-repair-routing/v4`（`research/design_oversight.py`, `research/repair_routing.py`）**：监督跨阶段缺陷责任归属，将 Review 阻塞项精确路由为 `user_scope`、`upstream_change`、`plan_local`、`evidence_search` 或 `external_limit`。仅当存在明确字段与依据指向的 `upstream_change` 时才允许按 `qualified-research-reopen/v1` 重开上游已通过版本；对于仅受外部资源限制且已完成检索、作者确认不变的情况，支持按 `plan_delivered` 收尾同时严格标明非经验性实证资格。
+- **确定性 Preflight 与修订结构保护（`research/preflight.py`, `research/review_changes.py`）**：在 `stage-rubrics/v10` / `design-preservation/v1` opt-in 下提供领域无关的未入库外部实体扫描（`unverified_entities`）、跨字段数值阈值与退化证伪一致性检查（`consistency_issues`）、`alternative_explanations` 同源对照覆盖检查（`confound_gaps`），以及修订锚点保留校验和耦合字段组建议（`coupled_revision_fields`）。
 
 ### L4：独立评审、阶段 Rubric 与仲裁（`edara.framework.design`, `research/reviews.py`）
 
-- **`stage-rubrics/v9`（`design/stage_rubrics_v9.py` 继承自 `rubrics_data.py` 与 `v2..v8`）**：分阶段冻结评分准则（基础准则 `grounding`, `alignment`, `constraints`, `consistency`，以及阶段特定准则 `falsifiability` [Idea]、`identifiability` [Method]、`fidelity` [Proposal]、`experimental_design` 等）。`v9` 锁定各阶段核心 Gate 门禁，同时允许对满足条件约束的非核心设计条目进行显式 `carried_limits` 继承至下游复核。
+- **`stage-rubrics/v9` 与 opt-in `stage-rubrics/v10`（`design/stage_rubrics_v9.py`, `stage_rubrics_v10.py`）**：分阶段冻结评分准则（基础准则 `grounding`, `alignment`, `constraints`, `consistency`，以及阶段特定准则 `falsifiability`、`identifiability`、`fidelity`、`experimental_design` 等）。`v9` 锁定各阶段核心 Gate 门禁并支持非核心项 `carried_limits`；`v10` 保持 `v1..v9` 不可变，显式启用时为 `experiment_plan` 锁定 `att-02`（替代解释鉴别）并将 `preflight_audit` 注入 `ReviewPacket`。
 - **隔离评审与仲裁（`research/reviews.py`）**：通过 `ReviewPacket` 仅向 Reviewer 暴露当前版本与合法上游范围，隔离历史投票、费用与生成者身份；支持单评（Idea/Method 轻策略）与三评加 `Arbiter` 裁决（Proposal/Experiment Plan），确保独立评判与条件追溯（`research-validation/v1`）。
 
 ### L5：执行控制、预算账本、实验准备与 UI（`policy`, `execution`, `experiments`, `ui`）
@@ -84,14 +85,14 @@ src/edara/
     ├── p3/            # 早期 Proposal 结构模型 (共享层)
     ├── p4a/ p4b/      # 阶段实验验证与多课题基线对比辅助 (共享层)
     ├── flow/          # 端到端阶段串联入口
-    ├── design/        # stage_rubrics (v2..v9) 与核心评价规范 (L4)
-    ├── research/      # 版本树、Review、Candidate Comparison、Idea Portfolio、Design Oversight、Repair Routing (L3/L4)
+    ├── design/        # stage_rubrics (v2..v10) 与核心评价规范 (L4)
+    ├── research/      # 版本树、Review、Preflight、Candidate Comparison、Idea Portfolio、Design Oversight、Repair Routing (L3/L4)
     ├── domain/        # Pydantic 数据契约、错误码、输出/评审模式定义
     ├── policy/        # PolicyLoop、Offers 投影、Selection Packet (v1..v7)、恢复与 CLI (L5)
     ├── execution/     # RuntimeService、操作账本、control-cost、语法与格式纠错、Batch 调度 (L5)
     ├── providers/     # Live / Single-Action / Capacity HTTP 传输适配
     ├── experiments/   # 受控实验准备、资源绑定、SSH/Docker 执行桥接
-    ├── bench/         # AI Idea Bench (aiib) 与 KDD IdeaBench (ideabench) 适配器与评估指标
+    ├── bench/         # AI Idea Bench (aiib)、KDD IdeaBench (ideabench) 与分解 Pairwise 评估 (decomposed_eval)
     └── ui/            # FastAPI Workbench 服务端与工作区只读/操作接口
 ```
 

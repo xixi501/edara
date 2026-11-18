@@ -129,6 +129,23 @@ def validate_author_payload(kind, value, packet):
         if set(payload["rq_ids"]) != set(selected):
             raise _reference_error("invalid_scope", "Plan must cover exactly its delegated question subset",
                 path="rq_ids", allowed=selected, actual=payload["rq_ids"])
+    from ..research.rubrics import PREFLIGHT_PROTOCOL
+    preserve_active = (
+        packet.get("design_preservation_protocol") == "design-preservation/v1"
+        or (packet.get("authoring_rubrics") or {}).get("protocol") == PREFLIGHT_PROTOCOL
+    )
+    if packet.get("target") is not None and preserve_active:
+        from ..research.review_changes import check_design_preservation
+        preservation = check_design_preservation(kind, packet["target"], payload)
+        if not preservation["preserved"]:
+            detail = (preservation["removed_anchors"] + preservation["introduced_regressions"])[0]
+            raise _reference_error(
+                "design_preservation_violated",
+                detail["reason"],
+                path=detail.get("field") or kind,
+                allowed=["preserve_existing_anchors_without_new_regressions"],
+                actual=preservation,
+            )
     return payload
 
 

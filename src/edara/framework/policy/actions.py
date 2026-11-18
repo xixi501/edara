@@ -1032,6 +1032,7 @@ class ResearchActions:
                     'payload':packet.get('target')}, packet['upstream'], allowed, target_ref='packet:/target')
             if rubric['protocol'] == PREFLIGHT_PROTOCOL and packet.get('target') is not None:
                 from ..research.preflight import audit_artifact_payload
+                from ..research.review_changes import PRESERVATION_PROTOCOL, recommended_revision_fields
                 packet['preflight_diagnostics'] = audit_artifact_payload(
                     kind,
                     packet['target'],
@@ -1041,6 +1042,10 @@ class ResearchActions:
                     upstream=packet.get('upstream') or (),
                     requirements=packet.get('plan_requirements') or (),
                 )
+                packet['design_preservation_protocol'] = PRESERVATION_PROTOCOL
+                coupled = recommended_revision_fields(kind, packet.get('problems') or (), packet['preflight_diagnostics'])
+                if coupled:
+                    packet['coupled_revision_fields'] = coupled
         if (decision.get('parameters') or {}).get('reopen_basis'):
             from .reopening import source_for_basis
             packet['reopen_source'] = source_for_basis(self.db.conn, decision['parameters']['reopen_basis'],

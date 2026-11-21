@@ -198,7 +198,7 @@ def external_limits_basis(conn, execution_id):
     from . import research_tree as tree
     from .search_obligations import projection as search_projection
     from ..research.repair_routing import current_summary, external_confirmation
-    from ..execution.retained_liabilities import unresolved
+    from ..execution.retained_liabilities import unresolved, validated_operation_ids
     from ..execution.service import RuntimeService
     from .user_wait import requests
 
@@ -224,11 +224,11 @@ def external_limits_basis(conn, execution_id):
     runtime = RuntimeService(conn)
     execution = runtime.get_execution(execution_id)
     budget = (execution or {}).get('budget') or runtime.budget()
-    if (budget.get('unknown_hold_microusd') or budget.get('outstanding_hold_microusd')
-            or budget.get('blocked')):
+    covered = validated_operation_ids(conn, (execution or {}).get('config') or {})
+    if budget.get('blocked') or budget.get('inflight_hold_microusd'):
         raise FrameworkError('plan_delivery_liability_open',
-                             'Unknown, hold or blocked budget cannot authorize delivery')
-    if unresolved(conn, include_not_sent=True):
+                             'Inflight or blocked budget cannot authorize delivery')
+    if unresolved(conn, covered=covered, include_not_sent=True):
         raise FrameworkError('plan_delivery_liability_open',
                              'Unresolved retained billing liability cannot authorize delivery')
     if any(not request.get('answered') for request in requests(conn, execution_id)):

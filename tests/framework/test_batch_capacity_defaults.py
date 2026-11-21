@@ -59,6 +59,8 @@ def test_distinct_accounts_do_not_merge_on_endpoint_or_credential_name_alone():
     assert len(result['accounts']) == 3
     assert all(row['capacity'] == 1 for row in result['accounts'])
     assert result['unresolved'] == []
+    assert all(row['capacity'] == 3 for row in defaults_for_configs(
+        {'review_model_configs':profiles,'experiment':compute()}, default_account_capacity=3)['accounts'])
 
 
 def test_explicit_compute_devices_match_gate_identities_and_ssh_user_aliases():

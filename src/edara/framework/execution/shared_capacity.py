@@ -40,13 +40,15 @@ def engine_identity(config):
     raise FrameworkError('shared_resource_unbound', 'Shared compute needs its explicit engine endpoint')
 
 
-def defaults_for_configs(configs):
+def defaults_for_configs(configs, *, default_account_capacity: int = 1):
     """Pure preview of conservative capacities from explicit execution profiles.
 
     A profile reference is not a profile body: callers must resolve references
     through their existing profile API. This function performs no discovery,
     credential read, registry access or modification of a saved manifest.
     """
+    if type(default_account_capacity) is not int or default_account_capacity < 1:
+        raise FrameworkError('shared_capacity_invalid', 'Default account capacity must be a positive integer')
     import re
     groups, resources, unresolved = [], {}, []
 
@@ -169,7 +171,7 @@ def defaults_for_configs(configs):
         names = sorted(group['names'])
         for endpoint, credential in sorted(group['routes']):
             accounts.append({'account_id': names[0], 'base_url': endpoint, 'credential_env': credential,
-                             'capacity': 1, 'aliases': names[1:]})
+                             'capacity': default_account_capacity, 'aliases': names[1:]})
     return {'accounts': accounts, 'resources': [resources[key] for key in sorted(resources)], 'unresolved': unresolved}
 
 

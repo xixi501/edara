@@ -238,3 +238,20 @@ def test_scoped_pointer_fast_path_retains_exact_reference_domain():
         assert not _valid_ref(ref,packet)
     assert not _valid_ref('ev-known',packet,evidence_ids=set())
     assert _valid_ref('packet:/target/payload/zero',packet,evidence_ids=set())
+
+
+def test_source_check_allows_packet_context_evidence_when_required_atom_is_cited():
+    packet, _, contract, value = case()
+    # Citing both the required supporting atom and another admitted packet atom succeeds.
+    value['items']['source:ev-1:semantics']['evidence_ids'] = ['ev-1', 'ev-2']
+    assert decode_output(value, contract)['payload'] == value
+    assert reviews._validate_output(value, packet['required_criteria'], packet, arbiter=False) == value
+    # Non-pass finding may also cite contextual counterevidence in the same packet.
+    value['items']['source:ev-1:semantics'].update(
+        verdict='partial',
+        evidence_ids=['ev-2'],
+        required_changes=['Reconcile ev-1 scope with ev-2 boundary.'],
+    )
+    assert decode_output(value, contract)['payload'] == value
+    assert reviews._validate_output(value, packet['required_criteria'], packet, arbiter=False) == value
+

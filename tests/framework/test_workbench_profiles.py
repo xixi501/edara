@@ -195,10 +195,13 @@ def test_profile_validation_rejects_embedded_url_credentials_without_echo(tmp_pa
     assert not (tmp_path / ".workbench").exists()
 
 
-def test_ui_cli_requires_an_explicit_workspace_or_data_root():
+def test_ui_cli_defaults_to_local_workspaces_or_accepts_explicit_flags(tmp_path, monkeypatch):
     from edara.framework.ui.cli import main, _parser
-    with pytest.raises(SystemExit) as missing:
-        main([])
-    assert missing.value.code == 2
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("EDARA_DATA_ROOT", raising=False)
+    captured = {}
+    monkeypatch.setattr("uvicorn.run", lambda app, host, port, log_level: captured.update(data_root=app.state.data_root))
+    assert main([]) == 0
+    assert captured["data_root"] == (tmp_path / "workspaces").resolve()
     assert _parser().parse_args(["--data-root", "explicit-root"]).workspace is None
     assert _parser().parse_args(["--workspace", "existing-topic"]).data_root is None

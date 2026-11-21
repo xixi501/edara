@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -34,7 +35,8 @@ def main(argv=None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     if not args.workspace and args.data_root is None:
-        parser.error("Specify --data-root or at least one --workspace")
+        args.data_root = Path(os.environ.get("EDARA_DATA_ROOT") or (Path.cwd() / "workspaces"))
+        args.data_root.mkdir(parents=True, exist_ok=True)
     try:
         import uvicorn
     except Exception:

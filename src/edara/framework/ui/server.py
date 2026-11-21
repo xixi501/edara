@@ -1,15 +1,18 @@
 """Local workspace views and explicit research commands."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
 import sqlite3
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -98,6 +101,42 @@ class Workspace:
         self.path = path.resolve()
         self.db_path = self.path / "research.db"
         self.run_id = _run_id(self.path)
+        self._summary_cache: tuple[tuple, dict] | None = None
+        self._state_cache: dict[tuple, dict] = {}
+        self._reader_cache: tuple[tuple, dict] | None = None
+        self._last_active_running: bool = False
+
+    def db_fingerprint(self, conn: sqlite3.Connection | None = None) -> tuple:
+        if not self.db_path.exists():
+            return (0, 0, b"", 0, 0, b"")
+        st = self.db_path.stat()
+        try:
+            with open(self.db_path, "rb") as f:
+                f.seek(24)
+                db_hdr = f.read(20)
+        except OSError:
+            db_hdr = b""
+        wal = self.db_path.with_name(self.db_path.name + "-wal")
+        wst = wal.stat() if wal.exists() else None
+        shm = self.db_path.with_name(self.db_path.name + "-shm")
+        shm_hdr = b""
+        if shm.exists():
+            try:
+                with open(shm, "rb") as sf:
+                    shm_hdr = sf.read(48)
+            except OSError:
+                shm_hdr = b""
+        return (
+            st.st_mtime_ns,
+            st.st_size,
+            db_hdr,
+            wst.st_mtime_ns if wst else 0,
+            wst.st_size if wst else 0,
+            shm_hdr,
+        )
+
+    def _cached_active_running(self) -> bool:
+        return self._last_active_running
 
     def connect(self) -> sqlite3.Connection:
         if not self.db_path.exists():
@@ -112,6 +151,7 @@ class Workspace:
         conn = sqlite3.connect(self.db_path, timeout=10)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=10000")
+        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
 
     def actions(self) -> list[dict]:
@@ -224,6 +264,9 @@ class Workspace:
         from ..execution.read_scope import read_scope
         conn = self.connect()
         try:
+            fp = self.db_fingerprint(conn) if not conn.in_transaction else None
+            if fp is not None and self._summary_cache and self._summary_cache[0] == fp:
+                return copy.deepcopy(self._summary_cache[1])
             with read_scope(conn):
                 proposal = self.proposal(conn)
                 review = self.review(conn, (proposal or {}).get("proposal_id"))
@@ -252,17 +295,19 @@ class Workspace:
                     values = [a["eligibility"]["qualification"] for a in research["artifacts"] if a["kind"] == kind]
                     stage_states[kind] = ("eligible" if "eligible" in values else values[-1] if values else "legacy_unbound")
                 effective = qualification["qualification"]
-                return {"run_id": self.run_id, "label": self.path.name, "workspace": str(self.path),
-                        "topic": (proposal or {}).get("title") or self.path.name,
-                        "proposal_status": (proposal or {}).get("status") if effective == "eligible" else effective if proposal else None,
-                        "proposal_id": (proposal or {}).get("proposal_id"),
-                        "review_verdict": (review or {}).get("verdict") if effective == "eligible" else None,
-                        "historical_review_verdict": (review or {}).get("verdict"),
-                        "research_qualification": qualification, "research_stage_states": stage_states,
-                        "counts": counts, "cost_microusd": costs["total"], "cost_by_phase": costs["by_phase"],
-                        "cost_breakdown": costs["breakdown"],
-                        "p4b_reports": int(p4b["n"]) if p4b else 0,
-                        "hash": (proposal or {}).get("content_sha256")}
+                result = {"run_id": self.run_id, "label": self.path.name, "workspace": str(self.path),
+                          "topic": (proposal or {}).get("title") or self.path.name,
+                          "proposal_status": (proposal or {}).get("status") if effective == "eligible" else effective if proposal else None,
+                          "proposal_id": (proposal or {}).get("proposal_id"),
+                          "review_verdict": (review or {}).get("verdict") if effective == "eligible" else None,
+                          "historical_review_verdict": (review or {}).get("verdict"),
+                          "research_qualification": qualification, "research_stage_states": stage_states,
+                          "counts": counts, "cost_microusd": costs["total"], "cost_by_phase": costs["by_phase"],
+                          "cost_breakdown": costs["breakdown"],
+                          "p4b_reports": int(p4b["n"]) if p4b else 0,
+                          "hash": (proposal or {}).get("content_sha256")}
+                self._summary_cache = (fp, copy.deepcopy(result))
+                return result
         finally:
             conn.close()
 
@@ -602,7 +647,8 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
         mounted.extend(p for p in sorted(topic_root.iterdir()) if p.is_dir()
                        and (p / "topic.json").is_file() and (p / "research.db").is_file())
     registry = {w.run_id: w for w in (Workspace(p) for p in dict.fromkeys(mounted))}
-    app = FastAPI(title="E-DARA Research Workbench", version="0.1.0")
+    app = FastAPI(title="E-DARA Research Workbench", version="0.2.0")
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
     @app.middleware("http")
     async def selected_read_round(request, call_next):
         from .research_api import read_round_selector
@@ -891,6 +937,8 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     register_resource_routes(app, get, profile_store=app.state.profile_store, resume_worker=resume_worker)
     from .batch_api import register_batch_routes
     register_batch_routes(app, get, lambda run, params: policy_start_inputs(run, PolicyStartRequest.model_validate(params)))
+    from .reader_and_quickstart import register_reader_and_quickstart_routes
+    register_reader_and_quickstart_routes(app, registry, get)
 
     if STATIC.exists():
         app.mount("/static", StaticFiles(directory=STATIC), name="static")

@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+
+_INIT_LOCK = threading.Lock()
+_INITIALIZED_DBS: set[tuple[str, int]] = set()
 
 
 SCHEMA = """
@@ -159,10 +163,21 @@ class Database:
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.execute("PRAGMA busy_timeout=30000")
         self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
         if initialize:
-            self.conn.executescript(SCHEMA)
-            self._migrate()
-            self.conn.commit()
+            resolved = self.path.resolve()
+            st = resolved.stat() if resolved.exists() else None
+            sig = (str(resolved), st.st_ino) if st and st.st_size > 4096 else None
+            with _INIT_LOCK:
+                already = sig is not None and sig in _INITIALIZED_DBS
+            if not already:
+                self.conn.executescript(SCHEMA)
+                self._migrate()
+                self.conn.commit()
+                st2 = resolved.stat() if resolved.exists() else None
+                if st2 and st2.st_size > 4096:
+                    with _INIT_LOCK:
+                        _INITIALIZED_DBS.add((str(resolved), st2.st_ino))
 
     def _migrate(self):
         for table, columns in MIGRATIONS.items():

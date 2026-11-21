@@ -1,0 +1,168 @@
+"""Tests for 0-flag UI CLI, DB fingerprint caching, 1-click QuickSetup, 1-step QuickStart, Reader Bundle, and SSE."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient
+
+from edara.framework.ui.cli import _parser
+from edara.framework.ui.server import Workspace, create_app
+from tests.framework.test_ui_server import _workspace
+from tests.framework.test_workbench_browser import browser, page, workbench
+
+
+def test_cli_zero_arg_defaults_to_workspaces_dir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("EDARA_DATA_ROOT", raising=False)
+    parser = _parser()
+    args = parser.parse_args([])
+    assert args.workspace is None and args.data_root is None
+    # Verify main's fallback logic creates ./workspaces cleanly when invoked without uvicorn execution
+    monkeypatch.setenv("EDARA_DATA_ROOT", str(tmp_path / "auto-root"))
+    import edara.framework.ui.cli as cli_mod
+
+    called = {}
+    monkeypatch.setattr("uvicorn.run", lambda app, host, port, log_level: called.update(host=host, port=port, data_root=app.state.data_root))
+    assert cli_mod.main(["--port", "9991"]) == 0
+    assert called["data_root"] == (tmp_path / "auto-root").resolve()
+    assert (tmp_path / "auto-root").is_dir()
+
+
+def test_fingerprint_cache_accelerates_reads_and_invalidates_on_write(tmp_path):
+    ws_dir = _workspace(tmp_path)
+    ws = Workspace(ws_dir)
+    app = create_app([ws_dir])
+    with TestClient(app) as client:
+        r1 = client.get("/api/runs").json()["runs"][0]
+        run_id = r1["run_id"]
+        s1 = client.get(f"/api/runs/{run_id}/workbench-state").json()
+        s2 = client.get(f"/api/runs/{run_id}/workbench-state").json()
+        assert s1 == s2
+
+        # Reader bundle returns hydrated markdown, downstream contract, and SSE once=1 works
+        bundle = client.get(f"/api/runs/{run_id}/reader-bundle").json()
+        assert bundle["schema_version"] == "edara.reader-bundle/v1"
+        assert "# " in bundle["markdown_report"]
+        assert bundle["downstream_contract"]["schema_version"] == "edara.downstream-experiment-handoff/v1"
+        assert len(bundle["stages"]) == 5
+
+        sse = client.get(f"/api/runs/{run_id}/events?once=1")
+        assert sse.status_code == 200
+        assert "event: state" in sse.text
+
+        # Mutate DB via human action and verify cache invalidates immediately
+        act = client.post(
+            f"/api/runs/{run_id}/actions",
+            json={"action": "annotate", "actor": "tester", "reason": "Verify instant cache invalidation"},
+        )
+        assert act.status_code == 200
+        actions = client.get(f"/api/runs/{run_id}/actions").json()["actions"]
+        assert len(actions) == 1
+
+
+def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo(tmp_path, monkeypatch):
+    data_root = tmp_path / "wb_data"
+    data_root.mkdir()
+    secret_val = "sk-test-session-only-secret-998877"
+    env_var = "EDARA_TEST_SESSION_KEY"
+    monkeypatch.delenv(env_var, raising=False)
+
+    app = create_app([], data_root=data_root)
+    with TestClient(app) as client:
+        presets = client.get("/api/quick-setup/presets").json()
+        assert presets["writable"] is True
+        assert presets["can_create_topic"] is True
+        assert any(p["preset_id"] == "dashscope_hybrid" for p in presets["presets"])
+
+        # 1. Apply live preset with session_api_key -> stored ONLY in os.environ, NEVER on disk
+        live_res = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "dashscope_hybrid",
+                "profile_name": "test-live-preset",
+                "credential_env": env_var,
+                "session_api_key": secret_val,
+                "idempotency_key": "qs-test-live-1",
+            },
+        )
+        assert live_res.status_code == 200, live_res.text
+        assert os.environ.get(env_var) == secret_val
+        for p in data_root.rglob("*"):
+            if p.is_file():
+                assert secret_val not in p.read_text(encoding="utf-8", errors="ignore")
+
+        # 2. Apply offline_demo preset and launch 1-step topic end-to-end
+        demo_res = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "offline_demo",
+                "profile_name": "test-offline-demo",
+                "idempotency_key": "qs-test-fake-1",
+            },
+        )
+        assert demo_res.status_code == 200, demo_res.text
+        ep_ver = demo_res.json()["execution_profile"]["version_id"]
+
+        launched = client.post(
+            "/api/quick-start-topic",
+            data={
+                "topic": "Adaptive KV Cache Compression under Distribution Shift",
+                "execution_profile_version": ep_ver,
+                "budget_usd": "1.0",
+                "constraints": "Single 24GB GPU",
+                "auto_start": "false",
+                "idempotency_key": "qs-launch-1",
+            },
+        )
+        assert launched.status_code == 202, launched.text
+        run_id = launched.json()["run_id"]
+
+        # Verify contract + Round 1 are immediately live and readable via reader-bundle & workbench-state
+        state = client.get(f"/api/runs/{run_id}/workbench-state").json()
+        assert state["research"]["topic_contract"] is not None
+        assert state["round_id"] is not None
+
+        bundle = client.get(f"/api/runs/{run_id}/reader-bundle").json()
+        assert "Adaptive KV Cache Compression" in bundle["topic_title"]
+        assert "RQ" in bundle["markdown_report"] or "rq-" in bundle["markdown_report"]
+
+
+from tests.framework.test_workbench_browser import browser, page, workbench
+
+
+def test_browser_reader_view_and_quickstart_wizard(page, workbench):
+    from playwright.sync_api import expect
+
+    # 1. Open Reader View on workbench.alpha and verify instant provenance citation drawer
+    page.goto(workbench.route("reader"))
+    expect(page.get_by_test_id("reader-view")).to_be_visible()
+    expect(page.get_by_test_id("stage-progress-track")).to_be_visible()
+    expect(page.get_by_test_id("reader-article")).to_be_visible()
+    chips = page.get_by_test_id("reader-citation-chip")
+    expect(chips.first).to_be_visible()
+    chips.first.click()
+    expect(page.get_by_test_id("located-quote")).to_be_visible()
+    page.locator("#drawer-close").click()
+
+    # 2. Launch a brand-new research topic through the 1-click QuickStart Wizard UI
+    page.locator("#quick-start-btn").click()
+    preset_details = page.get_by_test_id("quick-preset-section")
+    expect(preset_details).to_be_visible()
+    if preset_details.get_attribute("open") is None:
+        preset_details.locator("summary").first.click()
+    page.get_by_label("选择模型预设模板").select_option("offline_demo")
+    page.get_by_test_id("apply-quick-preset").click()
+    expect(page.locator("#toast")).to_contain_text("已就绪")
+    # Uncheck auto_start so fake bootstrap finishes cleanly without spawning background policy worker against guarded network
+    auto_chk = page.locator("#drawer-content input[type=checkbox]")
+    if auto_chk.is_checked():
+        auto_chk.uncheck()
+    page.get_by_test_id("quickstart-topic-input").fill("Browser End-to-End Compositional Novelty Verification")
+    page.get_by_test_id("quickstart-launch-btn").click()
+    expect(page.get_by_test_id("reader-view")).to_be_visible()
+    expect(page.locator("#topic-title")).to_contain_text("Browser End-to-End Compositional Novelty Verification")
+

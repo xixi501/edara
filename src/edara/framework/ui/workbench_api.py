@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
+import time
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
@@ -431,15 +433,32 @@ def register_workbench_routes(app, get_workspace):
 
     @app.get(prefix + "/workbench-state")
     def state(run_id: str, view: Literal['current', 'full'] = 'current'):
-        with _read_service(get_workspace(run_id)) as service:
+        from .research_api import read_round_selector
+        workspace = get_workspace(run_id)
+        rev_cfg = _review_configured(app) if view == 'full' else False
+        selected_round = read_round_selector.get()
+        fp = workspace.db_fingerprint()
+        ttl_bucket = int(time.monotonic() / 0.8) if workspace._cached_active_running() else 0
+        cache_key = (view, selected_round, repr(rev_cfg), ttl_bucket)
+        cached_map = getattr(workspace, "_state_cache", None)
+        if fp[1] > 0 and cached_map is not None and cache_key in cached_map and cached_map[cache_key][0] == fp:
+            return copy.deepcopy(cached_map[cache_key][1])
+        with _read_service(workspace) as service:
+            fp = workspace.db_fingerprint(service.conn)
             project = full_workbench_snapshot if view == 'full' else workbench_snapshot
-            value = project(service.conn, review_configured=_review_configured(app) if view == 'full' else False)
+            value = project(service.conn, review_configured=rev_cfg)
             from .current import round_metadata
             value = {**value, **round_metadata(service.conn)}
             if value['historical']:
                 value['ui_actions'] = []
                 value['runtime'] = {**value['runtime'], 'executions':[{**item, 'available_actions':[],
                     'runtime_available_actions':[]} for item in value['runtime']['executions']]}
+            execs = (value.get("runtime") or {}).get("executions") or []
+            workspace._last_active_running = any(e.get("status") in ("running", "queued", "draining") for e in execs)
+            if cached_map is not None:
+                if len(cached_map) > 12:
+                    cached_map.clear()
+                cached_map[cache_key] = (fp, copy.deepcopy(value))
             return value
 
     @app.get(prefix + '/rounds')

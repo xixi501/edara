@@ -1,37 +1,43 @@
-# E-DARA 架构决策与上下文备忘
+# E-DARA 架构决策记录（ADRs & Context）
 
-本文件沉淀 E-DARA 长期有效的关键架构决策（ADR）、系统不变量以及历史档案追溯路径。
+本文件记录支撑 E-DARA 长期演进的核心架构决策（Architecture Decision Records）、系统不变量与 Git 历史档案索引。
 
 ---
 
-## 1. 核心架构决策记录（ADRs）
+## 1. 核心架构决策（ADRs）
 
-### ADR-001：科学判断、比较排序与流程控制严格分离
-- **决策**：生成作者（Author）、独立审稿（Reviewer/Arbiter）、候选比较（Comparator）与策略控制器（Policy）绝不复用同一上下文状态，也不互相越权。
-- **原因**：单模型自生成自评价极易发生循环自证与格式妥协；Comparator 仅用于“信息优先排序”与重复识别，R1 `research` 服务的独立 Review 才是晋升唯一权威；Policy 则负责预算、搜索义务和恢复决策。
+### ADR-001：生成、比较、评审与调度四权分立
+- **决策**：生成作者（Author）、候选比较器（Comparator）、独立审稿人/仲裁员（Reviewer/Arbiter）与策略控制器（Policy）各自拥有独立上下文投影，互不越权。
+- **依据**：单一上下文既写方案又自评极易陷入循环自证；Comparator 负责近邻重复排查与优先级排序，唯有视角隔离的独立 Review 拥有授予阶段科学资格（`eligible`）的权限。
 
-### ADR-002：不可变制品与微美元精确账本先于一切外部调用
-- **决策**：任何制品、评审投票与候选比较结果一经落库不可就地篡改；所有外部请求在发起前创建 `operation` 账本记录并预占预算。
-- **原因**：一旦运行长达数十步且涉及多模型并发，任何可静默覆写的历史状态都会破坏可复现性，导致费用漂移或“用新文本冒充旧评审通过”。
+### ADR-002：不可变制品谱系与先记账后调用账本
+- **决策**：制品版本、评审选票、原始响应与费用记录一旦写入 SQLite 即不可覆盖；所有外部 API 调用发起前必须创建 `operation` 记录并冻结预算预占。
+- **依据**：长程多智能体运行中，任何就地覆写都会破坏科研可复现性与费用可核查性。
 
-### ADR-003：从强制三路 Portfolio 收敛为按需扩展的 `candidate-comparison/v2`
-- **决策**：将早期强制三路全生成+全审完再统一排序的 `idea-portfolio/v1` 保留为显式可选模式，并引入更轻量的 `candidate-comparison/v2`。默认先生成 2 个实质不同方向，先做对比再顺序评审；只有 2 个候选均相对既有工作被判定有据重复时，才开放第 3 个方向。
-- **原因**：避免前期盲目消耗大量高思考 token 去精修注定重复或低质的候选，同时保留了多方向探索与防同质化的护栏。
+### ADR-003：按需扩展的多方向比较（`candidate-comparison/v2`）
+- **决策**：保留全量三路并行 `idea-portfolio/v1` 作为可选模式，默认采用轻量级 `candidate-comparison/v2`——先生成 2 个实质区分方向做对比评审，仅当两者均与既有文献重复时才开放第 3 个方向。
+- **依据**：兼顾多方向探索广度与早期 Token 预算效率。
 
-### ADR-004：引入全局未引语料（`corpus_evidence`）与 KV 前缀对齐（`v7`）
-- **决策**：在 `candidate_comparison.build_packet` 注入“当前轮已准入且未被候选正文引用”的主题语料；同时推出 `policy-selection-packet/v7` 对已晋升历史摘要进行结构压缩并将半静态内容前置排列。
-- **原因**：既防止候选作者通过“不引用最相近论文”来躲避比较器的重复判定，又显著降低了数十步长程运行中因上下文不断膨胀造成的 Token 成本与长等待风险。
+### ADR-004：全局未引语料注入（`corpus_evidence`）与 KV 前缀对齐（`v7`）
+- **决策**：在比较包中自动注入当前轮次已准入但未被候选直接引用的主题语料；同时通过 `policy-selection-packet/v7` 压缩已晋升历史卡片并固定静态前缀顺序。
+- **依据**：堵死靠“故意不引最相近论文”逃避重复检查的漏洞，并大幅提升长程多步调用的 KV Cache 命中率。
 
 ### ADR-005：确定性格式修复与科学修订解耦
-- **决策**：区分 JSON 语法/字段引用层面的技术错误与真实科学缺陷。前者通过绑定 `raw_id` 的确定性修复或有界纠错挽回，不计入科学修订次数；后者由 `design-repair-routing/v4` 精确指派回局部修改或重开最近责任祖先。
+- **决策**：将 JSON 语法/字段引用错误交由绑定原 `raw_id` 的确定性修复或有界单次格式纠错处理，不消耗科学修订轮次；真正的科学逻辑与证据缺陷由 `design-repair-routing/v4` 精确路由至局部修订或上游重开。
+
+### ADR-006：SQLite 指纹校验缓存与人类优先阅读视图（`edara-ui`）
+- **决策**：工作台读取层采用 SQLite 文件头与 `-wal`/`-shm` 元组（辅以连接内 `PRAGMA data_version`）作为零查询缓存指纹，前端采用 Stale-While-Revalidate 瞬时切页，并提供单次聚合水合的 `edara.reader-bundle/v1` 阅读视图。
+- **依据**：在不引入外部缓存组件、且保证命令行/后台线程外部写库毫秒级即时可见的前提下，彻底消除多表统计查询导致的界面点击卡顿，并让科研人员直接阅读排版清晰的方案与原文引文。
+
+### ADR-007：通过版本化 JSON 契约解耦下游自动实验执行器
+- **决策**：通过 `edara.downstream-experiment-handoff/v1` 与 `edara.downstream-result-feedback/v1` 对接外部实验执行系统，回传结果经哈希核验后登记为 `PolicyScienceService` 审计响应以解锁 `qualified-research-reopen/v1`，同时强制保留 `empirically_validated: false` 直至独立验证完成。
+- **依据**：实现“构思设计系统”与“代码实验系统”的跨仓库松耦合协同，同时严守不伪造实证资格的科学边界。
 
 ---
 
 ## 2. 历史演进与 Git 归档索引
 
-本仓库早期曾经历从传统 `ScienceRepository` 迁移至五层 Framework、P0–P4b 分阶段验证以及 2026-10 至 2026-11 的百余项 X 系列工程加固（X1–X165）。为保持工作区简洁清晰，这些阶段性的日记式交接文件、单步快照 manifest、会议稿和周报已于 2026-11-15 从当前活动工作树清理。
+本仓库早期从传统原型迁移至模块化五层框架，并完成了百余项恢复、账本与评审加固。为保持主干仓库整洁，早期过程性交接笔记与单步快照已从 `HEAD` 工作树移除，全部完整保留在 Git 历史与归档标签中：
 
-所有历史源码、旧文档和基线审计证据均可通过 Git 历史与标签完整检索（无需保留在 HEAD 目录中）：
-- **早期 `ScienceRepository` 退休前快照**：标签 `archive/pre-legacy-retirement-20261020`（`git show archive/pre-legacy-retirement-20261020:<path>`）。
-- **早期功能基线标签组**：`archive/registry-*` 系列标签及 `2026-11-15` 清理前的提交历史（例如 `5e14ae883a`）。
-- **离线诊断留存（服务器外部目录）**：最新端到端单题成功探针 `idea-portfolio-probe-ib-f86-20261115-r40` 及冻结数据集仍保存在服务器工作区外部目录，详见服务器 `WORKSPACE_MAP.md`。
+- **早期原型退休前快照**：Git 标签 `archive/pre-legacy-retirement-20261020`（可通过 `git show archive/pre-legacy-retirement-20261020:<path>` 查阅）。
+- **历史功能基线快照**：`archive/registry-*` 系列 Git 标签与 `evaluation/manifests/migration-origin-v1.json`。

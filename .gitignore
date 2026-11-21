@@ -23,8 +23,10 @@ maintenance/
 *.bin
 *.safetensors
 
-# Local research exports, credentials and SQLite state stay outside Git.
+# Local research exports, workbench state, credentials and SQLite state stay outside Git.
 /output/
+/workspaces/
+/.workbench/
 .env.*
 !.env.example
 credentials*.json

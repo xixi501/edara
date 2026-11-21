@@ -67,7 +67,10 @@ E-DARA 是一个以**可审计事实、隔离独立评审与可控执行账本**
 - **执行权威、成本账本与恢复（`execution/service.py`, `execution/operations.py`, `execution/control_cost.py`, `execution/correction.py`）**：
   - 所有远程/本地动作先记账后派发；以 `microusd` 精确核算已耗、未决预占与 `control-cost/v1` 控制类开销上限。
   - 输出契约失败时通过 `output-correction/*` 与 `json_syntax.py` 执行有界、绑定原 `raw` 响应的确定性或单次纠错恢复；传输或租约中断保留 `operation_id` 以便安全续接。
-- **实验准备与 Workbench（`experiments/`, `ui/`）**：支持通过 `Research` / `Execution` 权威桥接资源预检、环境准备与实验 Plan 执行绑定（默认课题停在 Proposal 或 Experiment Plan 审查，需显式授权才开放实验执行）；`edara-ui` 提供多工作区只读状态检查、预算视图与显式运维触发。
+- **实验准备、下游联调契约与交互式 Workbench（`experiments/`, `ui/`）**：
+  - 支持通过 `Research` / `Execution` 权威桥接资源预检、环境准备与实验 Plan 执行绑定（默认课题停在 Proposal 或 Experiment Plan 审查，需显式授权才开放实验执行）。
+  - 提供解耦的下游实验系统联调适配器（`experiments/downstream_handoff.py`）：将合格/最新研究设计导出为 `edara.downstream-experiment-handoff/v1` JSON，并将外部实验结果回传（`edara.downstream-result-feedback/v1`）经 `PolicyScienceService` 记录为不可篡改的 `qualified-research-reopen/v1` 触发源（不伪造实证通过资格）。
+  - `edara-ui` 提供基于 SQLite 文件头/WAL-SHM 指纹缓存的极速工作台、一键模型装配与开题向导、SSE 实时进度流及人类可读的 **Reader View（成果阅读器）**。
 
 ---
 

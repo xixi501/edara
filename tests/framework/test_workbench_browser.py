@@ -406,7 +406,7 @@ def test_control_receipt_drains_before_pause_and_unknown_has_no_resend(page, wor
         page.get_by_role("button", name="刷新当前状态").click()
         expect(card).to_contain_text("已暂停")
         expect(card.get_by_test_id("control-resume")).to_be_disabled()
-        expect(page.get_by_test_id("page-content")).to_contain_text("结果未知，不能重发")
+        expect(page.get_by_test_id("page-content")).to_contain_text("结果未知，费用预留保留")
         assert page.get_by_role("button", name=re.compile("重发|重新发送")).count() == 0
         _screen(page, tmp_path, "unknown-operation")
         db = Database(workbench.alpha["path"] / "research.db")

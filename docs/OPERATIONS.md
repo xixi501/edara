@@ -89,12 +89,24 @@
 
 ---
 
-## 5. 本地研究工作台（Workbench UI）与单步剖析
+## 5. 本地研究工作台（Workbench UI）、下游实验联调与单步剖析
 
-- **启动本地 Workbench UI**：
+- **零参数启动交互式 Workbench UI**：
   ```bash
-  edara-ui --workspace /path/to/run_dir --host 127.0.0.1 --port 8765
+  edara-ui                                        # 默认使用 EDARA_DATA_ROOT 或 ./workspaces
+  edara-ui --data-root /path/to/data --port 8765  # 挂载多课题根目录（支持向导新建与一键启动）
+  edara-ui --workspace /path/to/run_dir           # 挂载单个已有课题工作区
   ```
-  或使用 `--data-root` 挂载多个课题根目录。UI 对工作区执行只读摘要视图与显式命令按钮调度，不会绕过 `RuntimeService` 自动触发后台付费调用。
+  - 工作台提供一键模型预设装配（`/api/quick-setup/apply`，临时会话密钥仅驻留进程内存不落盘）、一键开题与首轮启动向导（`/api/quick-start-topic`）、5 阶段人类可读成果阅读器（`#/reader` / `/api/runs/{run_id}/reader-bundle`）及 `/api/events/{run_id}` SSE 实时状态流。
+  - 所有读取走 SQLite 文件头 + WAL/SHM 指纹缓存校验（外部连接写入立即失效），写操作均经 `RuntimeService` 生成幂等回执。
+- **下游实验系统解耦联调（`edara-policy downstream-*`）**：
+  ```bash
+  # 1. 导出当前合格/最新 ExperimentPlan 或 Proposal 供下游实验执行器消费
+  edara-policy downstream-export --workspace /path/to/run_dir --output handoff.json
+
+  # 2. 回传下游实验结果反馈，解锁 qualified-research-reopen/v1 修订闭环
+  edara-policy downstream-feedback --workspace /path/to/run_dir \
+      --feedback-file feedback.json --idempotency-key fb-001
+  ```
 - **Policy 单步性能剖析（不发真实网络请求）**：
   使用 `tools/framework_profile_step.py` 针对已保存 SQLite 副本做 cProfile 剖析或耗时对比，原数据库以只读方式挂载，不删除任何科研记录或触发真实模型 API。

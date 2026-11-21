@@ -339,7 +339,7 @@ def _annotate_current_feedback(view):
 def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
              protocol="research/offers-v2", search_limits=None, search_sources=None,
              execution_id=None, include_action_menu=True, include_search_audit=True,
-             research_scope=None):
+             research_scope=None, offline_policy_unconfigured: bool = False):
     from .science import PolicyScienceService
     owns = not conn.in_transaction
     if owns:
@@ -600,6 +600,8 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
                 "detail_template": "inspect exact stored identity or an advertised collection cursor; registered source sections accept paper_id and section_ids"}
         if core_signature is not None:
             view['topic_core_material_signature'] = core_signature
+        if offline_policy_unconfigured:
+            view['offline_policy_unconfigured'] = True
         view = research_rounds.project_observation(conn, view)
         from .source_reading import public_source_waits, scope_source_requests
         view['source_access_waits'] = public_source_waits(conn)

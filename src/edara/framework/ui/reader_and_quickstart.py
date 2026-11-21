@@ -124,6 +124,13 @@ class QuickSetupApplyRequest(BaseModel):
     idempotency_key: str = Field(default_factory=lambda: "qs-" + uuid.uuid4().hex[:16], min_length=1, max_length=200)
 
 
+class DownstreamFeedbackHTTPRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    feedback: dict[str, Any]
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    actor: str = Field(default="downstream-experiment", min_length=1, max_length=120)
+
+
 def _str_or_join(val: Any) -> str:
     if val is None:
         return ""
@@ -496,12 +503,6 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             except FrameworkError as error:
                 raise _http_error(error) from error
 
-    class DownstreamFeedbackHTTPRequest(BaseModel):
-        model_config = ConfigDict(extra="forbid")
-        feedback: dict[str, Any]
-        idempotency_key: str = Field(min_length=1, max_length=200)
-        actor: str = Field(default="downstream-experiment", min_length=1, max_length=120)
-
     @app.post("/api/runs/{run_id}/downstream-feedback")
     def downstream_feedback_post(run_id: str, req: DownstreamFeedbackHTTPRequest):
         workspace = get_workspace(run_id)
@@ -517,7 +518,8 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             runtime.initialize()
             round_id = research_rounds.active_id(db.conn)
             cmd = {
-                "kind": "downstream_result_feedback",
+                "kind": "research_response",
+                "subkind": "downstream_result_feedback",
                 "target_version_id": req.feedback.get("target_version_id"),
                 "handoff_sha256": req.feedback.get("handoff_sha256"),
             }
@@ -531,7 +533,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             )
             if exec_rec["status"] in TERMINAL and exec_rec.get("result"):
                 return exec_rec["result"]
-            with execution_scope(db, kind="downstream_result_feedback", execution_id=exec_rec["execution_id"]):
+            with execution_scope(db, kind="research_response", execution_id=exec_rec["execution_id"]):
                 res = ingest_downstream_feedback(db.conn, req.feedback, idempotency_key=req.idempotency_key, actor=req.actor)
                 runtime.finish(exec_rec["execution_id"], result=res)
                 return res

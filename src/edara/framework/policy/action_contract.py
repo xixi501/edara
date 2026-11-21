@@ -722,7 +722,7 @@ def binding_errors(action, kind, operation, target, parents, view):
         from .search_obligations import source_revision
         if any(source_revision(view, p['version_id']) for p in view.get('pending_author_reviews', [])):
             errors.append('candidate_source_revision_available')
-        elif not plan_scope and _independent_science_available(view):
+        elif not plan_scope and not view.get('offline_policy_unconfigured') and _independent_science_available(view):
             errors.append('independent_work_remaining')
     if action == 'conclude' and operation == 'preparation_ready':
         if not preparation_scope or not any(p.get('plan_version_id') == target for p in view.get('experiments', {}).get('preparations', [])):

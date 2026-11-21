@@ -173,7 +173,8 @@ class PolicyLoop:
                             skip_optional=bool(self.config.get("skip_optional", False)),
                             research_protocol=self.research_protocol, protocol=self.config.get("policy_protocol"),
                             search_limits=self.config.get("search_limits"), search_sources=self.config.get("supplement_source"),
-                            research_scope=self.config.get("research_scope"))
+                            research_scope=self.config.get("research_scope"),
+                            offline_policy_unconfigured=(type(self.policy_model).__name__ == "StopPolicy"))
         step_id = "pstep-" + uuid.uuid4().hex[:16]
         self.db.execute("INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,attempt,observation_sha256,"
                         "observation_json,action,decision_json,status,cost_microusd,created_at) VALUES(?,?,?,?,0,?,?,'decide','{}','deciding',0,?)",
@@ -515,7 +516,8 @@ reservation. These checks cannot authorize unknown retries or new spending.
         from .research_observation import snapshot
         return snapshot(self.db.conn, budget_microusd=self._budget()["limit_microusd"], protocol=self.config.get("policy_protocol"),
                         search_limits=self.config.get("search_limits"), search_sources=self.config.get("supplement_source"),
-                        research_scope=self.config.get("research_scope"))
+                        research_scope=self.config.get("research_scope"),
+                        offline_policy_unconfigured=(type(self.policy_model).__name__ == "StopPolicy"))
 
     def _committed_action(self, step):
         """Recover a local commit receipt before testing the inputs it already changed."""

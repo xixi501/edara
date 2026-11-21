@@ -22,6 +22,15 @@ def _parser():
     deliver.add_argument('--workspace', type=Path, required=True)
     deliver.add_argument('--output', type=Path, required=True)
     deliver.add_argument('--run', help='Exact Policy run ID; otherwise the selected active round')
+    ds_exp = c.add_parser('downstream-export', help='Export qualified/latest research design as decoupled downstream experiment JSON')
+    ds_exp.add_argument('--workspace', type=Path, required=True)
+    ds_exp.add_argument('--output', type=Path, required=True)
+    ds_exp.add_argument('--target-version', default=None)
+    ds_fb = c.add_parser('downstream-feedback', help='Ingest downstream experiment result feedback as an audited R1/R2 reopen trigger')
+    ds_fb.add_argument('--workspace', type=Path, required=True)
+    ds_fb.add_argument('--feedback-file', type=Path, required=True)
+    ds_fb.add_argument('--idempotency-key', required=True)
+    ds_fb.add_argument('--actor', default='downstream-experiment')
     for name in ('research-round-preview', 'research-round-start'):
         command = c.add_parser(name)
         command.add_argument('--workspace', type=Path, required=True)
@@ -549,6 +558,16 @@ def main(argv=None) -> int:
                 runtime.close()
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
             return 0 if result["status"] in {"done", "dry_run", "checkpoint", "design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready", "inconclusive"} else 1
+        if args.command == "downstream-export":
+            from ..experiments.downstream_handoff import export_handoff
+            res = export_handoff(args.workspace, args.output, target_version_id=args.target_version)
+            print(json.dumps(res, ensure_ascii=False, indent=2, default=str))
+            return 0
+        if args.command == "downstream-feedback":
+            from ..experiments.downstream_handoff import ingest_feedback_cli
+            res = ingest_feedback_cli(args.workspace, args.feedback_file, idempotency_key=args.idempotency_key, actor=args.actor)
+            print(json.dumps(res, ensure_ascii=False, indent=2, default=str))
+            return 0
         raise FrameworkError("invalid_command", "Unknown command")
     except FrameworkError as error:
         print(json.dumps({"error": {"code": error.code, "message": str(error)}}, ensure_ascii=False),

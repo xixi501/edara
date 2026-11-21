@@ -28,19 +28,46 @@ pip install -e ".[pdf]"
 pip install -e ".[ui]"
 ```
 
-## 常用入口
+## 快速体验与交互式研究工作台（`edara-ui`）
+
+安装核心与工作台依赖后，零参数即可启动本地交互式研究工作台（默认创建并挂载 `./workspaces`，或读取环境变量 `EDARA_DATA_ROOT`）：
+
+```bash
+pip install -e ".[dev,framework,ui]"
+edara-ui
+# 浏览器打开 http://127.0.0.1:8765
+```
+
+工作台核心特性：
+- **一键模型通道装配与一键开题**：支持阿里云百炼 DashScope、通用 OpenAI 兼容网关及零费用离线演示预设（临时会话 API Key 仅驻留当前进程内存，绝不落盘），自动串联 `bootstrap -> round 1 -> policy` 全链路并保留完整 R1/R2 审计回执。
+- **毫秒级响应与实时流**：基于 SQLite 文件头/WAL-SHM 指纹校验缓存、GZip 压缩、前端 Stale-While-Revalidate 瞬时切页与 `/api/events/{run_id}` SSE 实时状态推送。
+- **人类可读成果阅读器（Reader View）**：提供 5 阶段可视化进度轨道、排版清晰的分阶段提案与实验计划正文、`0ms` 原文引文溯源抽屉，以及一键导出 Markdown 报告与下游实验系统联调 JSON 契约（`edara.downstream-experiment-handoff/v1`）。
+
+## 常用 CLI 入口
 
 - **离线测试（必须经由 `tools/test_runner.py`）**：
   ```bash
   python tools/test_runner.py run -- tests/framework/ -q
   ```
-- **Benchmark 与实验适配器**：`edara-bench`（支持 `aiib-*` 与 `ideabench-*` 子命令）
-- **Policy 运行、恢复与只读导出**：`edara-policy`（`deliver`、`research-round-preview`、`technical-recover`、`plan-authorization-preview` 等）
-- **全流程 / 分阶段 CLI**：`edara-flow`、`edara-scout`、`edara-p1a`、`edara-p1b`、`edara-p2`、`edara-p3`、`edara-p4a`、`edara-p4b`
-- **本地研究工作台（只读查看与运维操作）**：
+- **本地研究工作台**：
   ```bash
-  edara-ui --workspace /path/to/run_dir --port 8765
+  edara-ui                                        # 默认读写 ./workspaces（或 EDARA_DATA_ROOT）
+  edara-ui --data-root /path/to/data --port 8765  # 挂载多课题根目录
+  edara-ui --workspace /path/to/run_dir           # 挂载单个已有课题工作区
   ```
+- **Policy 运行、恢复与下游实验联调**：`edara-policy`
+  - 只读交付与恢复：`deliver`、`research-round-preview`、`technical-recover`、`plan-authorization-preview`
+  - 下游 AutoResearch 实验系统解耦联调（`Idea -> Experiment -> Result Feedback -> Reopen`）：
+    ```bash
+    edara-policy downstream-export --workspace /path/to/run_dir --output handoff.json
+    edara-policy downstream-feedback --workspace /path/to/run_dir --feedback-file feedback.json --idempotency-key fb-001
+    ```
+- **Benchmark 与实验适配器**：`edara-bench`（支持 `aiib-*`、`ideabench-*` 及 `decomposed_eval` 评估协议）
+- **全流程 / 分阶段 CLI**：`edara-flow`、`edara-scout`、`edara-p1a`、`edara-p1b`、`edara-p2`、`edara-p3`、`edara-p4a`、`edara-p4b`
+
+## 配套开源项目
+
+- **[`edara-external-eval`](https://github.com/xixi501/edara-external-eval)**：从 E-DARA L3/L4 提炼出的零侵入 **可信与组合新颖性外挂治理中间件（Trustworthy & Novelty Middleware）**，提供 `govern_proposal()` Python API 与 `edara-mvp govern` CLI，可即插即用挂载于任意科研生成智能体之后。
 
 ## 文档导航
 

@@ -127,10 +127,32 @@ def _rejected_shape(conn, origin, number):
     return True
 
 
+def _prior_schema_pair_without_reference_attempt(conn, origin):
+    facts = rows(conn, "SELECT status,result_json FROM execution_processing WHERE operation_id=? "
+        "AND processor_version IN ('output-correction/v1:1', 'output-correction/v1:2')",
+        (origin['operation_id'],))
+    if len(facts) < 2:
+        return False
+    return (any(fact['status'] == 'valid' for fact in facts)
+            and all(json.loads(fact['result_json'] or '{}').get('protocol') != PROTOCOL for fact in facts))
+
+
+def _prior_rejected_schema(conn, origin, prior_number, basis):
+    if _rejected_shape(conn, origin, prior_number):
+        return True
+    saved = row(conn, 'SELECT status,result_json FROM execution_processing WHERE operation_id=? AND processor_version=?',
+                (origin['operation_id'], f'output-correction/v1:{prior_number}'))
+    if not saved or saved['status'] != 'invalid':
+        return False
+    fact = json.loads(saved['result_json'] or '{}')
+    return fact.get('protocol') != PROTOCOL and (basis[2].get('correction_number') or 0) > prior_number
+
+
 def _limit(conn, origin):
-    # Two schema requests can be rejected before producing any correction.
-    # One final citation-only child may then consume the original captured vote.
-    return 3 if all(_rejected_shape(conn, origin, number) for number in (1, 2)) else 2
+    # Two schema requests can run (capacity rejections or failed-then-valid schema repair)
+    # before reference completion has used any slot; allow one bounded citation-only child.
+    return 3 if (all(_rejected_shape(conn, origin, number) for number in (1, 2))
+                 or _prior_schema_pair_without_reference_attempt(conn, origin)) else 2
 
 
 def _capacity(conn, origin, number):
@@ -305,7 +327,7 @@ def validate_request(conn, job_id, request):
         if fact.get('protocol') == PROTOCOL:
             if prior['status'] != 'invalid':
                 raise FrameworkError('output_correction_unbound', 'Completed citations cannot be resampled')
-        elif basis[2].get('correction_number') != prior_number and not _rejected_shape(conn, origin, prior_number):
+        elif basis[2].get('correction_number') != prior_number and not _prior_rejected_schema(conn, origin, prior_number, basis):
             raise FrameworkError('output_correction_unbound', 'Prior correction is not the captured source of these findings')
     slot = RuntimeService(conn)._command(f'output-correction:{origin_id}:{number}', {
         'origin_operation_id': origin_id, 'request_hash': origin['request_hash'],

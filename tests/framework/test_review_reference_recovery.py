@@ -266,3 +266,27 @@ def test_two_judgment_free_capacity_rejections_allow_one_reduced_citation_child(
         _profile_authorized(db.conn, config, profile.model_copy(update={'max_output_tokens': 1025}), child['request'])
     after = [dict(r) for r in db.fetchall('SELECT * FROM execution_processing WHERE operation_id=?', (origin,))]
     assert all(r in after for r in failures)
+
+
+def test_two_schema_attempts_before_reference_gap_allow_one_bounded_citation_child(env):
+    db, client, responses, sent, _ = env
+    db.execute("UPDATE jobs SET payload=? WHERE job_id='origin'", (canonical({'reviewer_id': 'reviewer'}),))
+    db.conn.commit()
+    user, contract, output = task()
+    initial = deepcopy(output)
+    del initial['carried_limits']
+    bad_schema_repair = {'repairs': [{'field': '/carried_limits', 'operation': 'set', 'value': 'not-a-list'}]}
+    good_schema_repair = {'repairs': [{'field': '/carried_limits', 'operation': 'set', 'value': []}]}
+    responses.extend([initial, bad_schema_repair, good_schema_repair])
+    assert client.complete_json('review', user, job_id='origin', kind='research_reviewer', output_contract=contract) == output
+    origin = client.last_call_id
+    preview = correction_preview(db.conn, origin)
+    assert preview['recovery_kind'] == PROTOCOL
+    assert preview['attempt_limit'] == 3 and preview['remaining_attempts'] == 1
+    responses.append(addition())
+    completed = correct(client, origin, job_id='origin')
+    expected = deepcopy(output); expected['items']['scope']['artifact_refs'].append(OWN)
+    assert completed == expected
+    assert len(sent) == 4
+    assert consumed_output_receipt(db.conn, origin)['result'] == completed
+    assert correct(client, origin, job_id='origin') == completed and len(sent) == 4

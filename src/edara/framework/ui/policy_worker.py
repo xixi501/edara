@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 import threading
 import time
@@ -14,6 +15,20 @@ from ..execution.service import RuntimeService, TERMINAL
 from ..p1a.db import Database
 from ..policy.loop import PolicyLoop
 from ..policy.runtime import build, freeze_runtime_config
+
+
+def merge_parser_defaults(config: dict, defaults: dict | None) -> dict:
+    """Fill missing parser_config/p2_parser_config from UI policy_defaults (dict or JSON path)."""
+    if not defaults:
+        return config
+    merged = dict(config)
+    for key in ("parser_config", "p2_parser_config"):
+        if merged.get(key) is not None or not defaults.get(key):
+            continue
+        val = defaults[key]
+        raw = dict(val) if isinstance(val, dict) else json.loads(Path(val).read_text(encoding="utf-8"))
+        merged[key] = raw.get("parser_config", raw) if isinstance(raw, dict) else raw
+    return merged
 
 
 def research_role_requirements(scope):

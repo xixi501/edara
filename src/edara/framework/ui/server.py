@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from .policy_worker import PolicyWorkerManager
+from .policy_worker import PolicyWorkerManager, merge_parser_defaults
 from .execution_api import (ControlCommand, register_execution_routes, resume_worker,
                             http_execution_view, require_http_resume)
 from ..domain.contracts import FrameworkError
@@ -800,6 +800,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
             config = (app.state.profile_store.resolve_execution(request.execution_profile_version, purpose="policy")
                       if request.execution_profile_version else dict(app.state.policy_defaults))
             config = {key: value for key, value in config.items() if key not in {"max_steps", "auto_continue"}}
+            config = merge_parser_defaults(config, getattr(app.state, "policy_defaults", None))
             if request.execution_profile_version and config.get("mode") != request.mode:
                 raise FrameworkError("profile_mode_mismatch", "The execution mode must match its selected profile")
             from .policy_worker import validate_research_preparation

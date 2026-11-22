@@ -22,6 +22,7 @@ from ..domain.contracts import FrameworkError
 from ..execution.read_scope import scoped_read
 from ..execution.store import digest, has_table, row, rows
 from ..research.service import ResearchService
+from .policy_worker import merge_parser_defaults
 from .research_api import _http_error, _read_service, read_round_selector
 
 STAGE_ORDER = ("idea", "method", "proposal", "experiment_plan")
@@ -589,7 +590,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             exec_payload = {
                 "mode": "fake",
                 "roles": {},
-                "settings": {"supplement_source": "openalex", "min_papers": 3, "max_papers": 10},
+                "settings": {"supplement_source": "arxiv", "min_papers": 3, "max_papers": 10},
                 "evidence_search_policy": "idea-first-evidence/v3",
                 "authorization_scope": "research_plan",
                 "research_tree": {"protocol": "priority-dfs/v1", "completion_target": req.completion_target},
@@ -722,7 +723,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         exec_payload = {
             "mode": "live",
             "roles": roles_map,
-            "settings": {"supplement_source": "openalex", "min_papers": 3, "max_papers": 10},
+            "settings": {"supplement_source": "arxiv", "min_papers": 3, "max_papers": 10},
             "evidence_search_policy": "idea-first-evidence/v3",
             "authorization_scope": "research_plan",
             "research_tree": {"protocol": "priority-dfs/v1", "completion_target": req.completion_target},
@@ -909,6 +910,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
 
                 if auto_start and round_id:
                     start_cfg = {k: v for k, v in resolved_cfg.items() if k not in {"max_steps", "auto_continue"}}
+                    start_cfg = merge_parser_defaults(start_cfg, getattr(app.state, "policy_defaults", None))
                     start_cfg.update({
                         "mode": mode,
                         "execute": True,

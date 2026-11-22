@@ -131,6 +131,22 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         assert "RQ" in bundle["markdown_report"] or "rq-" in bundle["markdown_report"]
 
 
+def test_merge_parser_defaults_loads_json_file_without_clobbering_explicit(tmp_path):
+    import json
+    from edara.framework.ui.policy_worker import merge_parser_defaults
+
+    parser_file = tmp_path / "parser.json"
+    parser_spec = {"python": "/usr/bin/python3", "resources": "/opt/docling", "resources_sha256": "abc123", "timeout": 600}
+    parser_file.write_text(json.dumps({"parser_config": parser_spec}), encoding="utf-8")
+
+    merged = merge_parser_defaults(
+        {"mode": "live", "p2_parser_config": {"custom": True}},
+        {"parser_config": str(parser_file), "p2_parser_config": str(parser_file)},
+    )
+    assert merged["parser_config"] == parser_spec
+    assert merged["p2_parser_config"] == {"custom": True}
+
+
 from tests.framework.test_workbench_browser import browser, page, workbench
 
 

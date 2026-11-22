@@ -4,7 +4,7 @@
   <img src="https://img.shields.io/badge/python-3.10%2B-245fce?style=flat-square" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/architecture-5--Layer%20Closed--Loop-257452?style=flat-square" alt="5-Layer Closed-Loop">
   <img src="https://img.shields.io/badge/workbench-FastAPI%20%2B%20Instant%20UI-1d4aa4?style=flat-square" alt="Interactive Workbench">
-  <img src="https://img.shields.io/badge/license-Apache--2.0%20%2F%20See%20LICENSE-5e6c82?style=flat-square" alt="License">
+  <img src="https://img.shields.io/badge/license-MIT-5e6c82?style=flat-square" alt="MIT License">
 </p>
 
 **E-DARA**（`e-dara-autoresearch`）是一个**证据受限、独立评审驱动、全链路可追溯的科研设计智能体框架**。

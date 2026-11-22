@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "codex/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-verify:
+    name: Framework Unit Tests & Registry Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install package and offline test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --no-build-isolation -e ".[dev,framework,ui]"
+
+      - name: Check repository hygiene (no plaintext secrets or workspace leaks)
+        run: |
+          ! grep -rnE "sk-[A-Za-z0-9]{20,}|/workspace/edara" src/ docs/ evaluation/ tools/ README.md CONTRIBUTING.md SECURITY.md
+
+      - name: Verify Feature Registry & docset.json invariants
+        run: |
+          python tools/test_runner.py run -- tests/framework/test_feature_registry.py -q
+
+      - name: Run offline framework & workbench unit suites
+        run: |
+          python tools/test_runner.py run -- tests/ \
+            --ignore-glob="*browser*.py" \
+            --ignore=tests/framework/test_workbench_loading.py \
+            --ignore=tests/framework/test_workbench_quickstart_and_reader.py \
+            -q
+
+      - name: Run non-browser workbench API & quickstart tests
+        run: |
+          python tools/test_runner.py run -- \
+            tests/framework/test_workbench_quickstart_and_reader.py \
+            -k "not browser_smoke" -q

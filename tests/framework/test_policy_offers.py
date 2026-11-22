@@ -276,8 +276,10 @@ def test_atom_evidence_batch_keeps_blocked_pending_obligation_excluded(research)
     assert 'e2' not in {item['id'] for item in batch.catalog.values()}
 
 
-def test_idea_first_evidence_gates_atom_batch_until_topic_search_completes(research):
+def test_idea_first_evidence_gates_atom_batch_until_topic_search_and_candidate_exist(research):
     observation = _scoped_batch_view(research, ('e1', 'e2'), available_microusd=900_000)
+    observation['research'] = {**observation.get('research', {}), 'artifacts': []}
+    observation['candidates'] = []
     observation['search_obligations'] = {
         'protocol': 'idea-first-evidence/v3',
         'topic_search': {'completed': False, 'status': 'topic_search_required'},
@@ -292,6 +294,12 @@ def test_idea_first_evidence_gates_atom_batch_until_topic_search_completes(resea
     assert 'topic_search_required' in batch_offer.blocking_reasons
 
     observation['search_obligations']['topic_search'] = {'completed': True, 'status': 'searched_with_results'}
+    offers_after_search = offers_from_view(observation)
+    batch_before_candidate = next(o for o in offers_after_search if o.operation == 'atom_evidence_batch')
+    assert not batch_before_candidate.enabled
+    assert 'candidate_draft_required' in batch_before_candidate.blocking_reasons
+
+    observation['candidates'] = [{'version_id': 'idea-v1'}]
     offers_after = offers_from_view(observation)
     batch_after = next(o for o in offers_after if o.operation == 'atom_evidence_batch')
     assert batch_after.enabled

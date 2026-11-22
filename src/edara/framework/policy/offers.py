@@ -521,9 +521,12 @@ def offers_from_view(view):
                 summary='Inspect nearest work and establish a substantive contribution contrast for '+candidate['version_id'])
     search_obl = view.get('search_obligations') or {}
     topic_search_pending = (search_obl.get('topic_search') or {}).get('status') == 'topic_search_required'
-    idea_first_topic_gate = ('topic_search_required',) if (
-        topic_search_pending and search_obl.get('protocol') == 'idea-first-evidence/v3'
-    ) else ()
+    has_candidate = bool((view.get('research') or {}).get('artifacts') or view.get('candidates'))
+    idea_first_topic_gate = (
+        (('topic_search_required',) if topic_search_pending else (('candidate_draft_required',) if not has_candidate else ()))
+        if search_obl.get('protocol') == 'idea-first-evidence/v3'
+        else ()
+    )
     add('seek_evidence', op='search',
         summary=('Complete the required Topic-level literature search to unblock author_artifact (clears topic_search_required; atom_evidence cannot substitute)'
                  if topic_search_pending else 'Search for evidence relevant to selected research problems'),

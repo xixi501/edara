@@ -644,7 +644,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             model_name = (req.custom_primary_model if idx == 0 else req.custom_reviewer_model) or m_spec["model"]
             family = m_spec["model_family"] if idx > 0 or not req.custom_primary_model else f"primary-{idx}"
             params = (
-                {"max_tokens": 8192, "temperature": 0, "thinking": {"type": "disabled"}}
+                {"max_tokens": 16384, "temperature": 0, "thinking": {"type": "disabled"}}
                 if req.preset_id == "dashscope_hybrid"
                 else {}
             )
@@ -660,28 +660,6 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
 
         primary_v = saved_model_versions[0]
         rev_v = saved_model_versions[1] if len(saved_model_versions) > 1 else primary_v
-        policy_v = primary_v
-        if req.preset_id == "dashscope_hybrid":
-            primary_spec = preset["models"][0]
-            pol_id = f"{primary_spec['slug']}-policy"
-            pol_model = req.custom_primary_model or primary_spec["model"]
-            pol_family = primary_spec["model_family"] if not req.custom_primary_model else "primary-0"
-            pol_payload = _build_model_payload(
-                pol_id,
-                primary_spec,
-                pol_model,
-                pol_family,
-                {"max_tokens": 8192, "temperature": 0, "thinking": {"type": "enabled"}},
-            )
-            prev_pol = existing_models.get(pol_id)
-            res_pol = store.save_model(
-                pol_id,
-                pol_payload,
-                expected_version=(prev_pol or {}).get("version_id"),
-                idempotency_key=f"{req.idempotency_key}:m:policy",
-            )
-            policy_v = res_pol["version_id"]
-
         last_spec = preset["models"][-1]
         rev3_id = f"{last_spec['slug']}-slot3"
         prev_r3 = existing_models.get(rev3_id)
@@ -691,7 +669,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             req.custom_reviewer_model or last_spec["model"],
             last_spec["model_family"] + "-ind",
             (
-                {"max_tokens": 8192, "temperature": 0.1, "thinking": {"type": "disabled"}}
+                {"max_tokens": 16384, "temperature": 0.1, "thinking": {"type": "disabled"}}
                 if req.preset_id == "dashscope_hybrid"
                 else {"temperature": 0.1}
             ),
@@ -717,7 +695,6 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             "experiment_plan_model_config",
         )
         roles_map: dict[str, Any] = {r: (rev_v if "critic" in r or "audit" in r or "reviewer" in r else primary_v) for r in role_names}
-        roles_map["policy_model_config"] = policy_v
         roles_map["review_model_configs"] = [rev_v, primary_v, res_r3["version_id"]]
 
         exec_payload = {

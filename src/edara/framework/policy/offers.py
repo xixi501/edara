@@ -519,7 +519,14 @@ def offers_from_view(view):
                 'novelty_version_id':candidate['version_id'], 'novelty_lineage_id':candidate['lineage_id']},
                 blocked=search_blocked + (() if available else ('novelty_search_exhausted',)),
                 summary='Inspect nearest work and establish a substantive contribution contrast for '+candidate['version_id'])
-    add('seek_evidence', op='search', summary='Search for evidence relevant to selected research problems',
+    search_obl = view.get('search_obligations') or {}
+    topic_search_pending = (search_obl.get('topic_search') or {}).get('status') == 'topic_search_required'
+    idea_first_topic_gate = ('topic_search_required',) if (
+        topic_search_pending and search_obl.get('protocol') == 'idea-first-evidence/v3'
+    ) else ()
+    add('seek_evidence', op='search',
+        summary=('Complete the required Topic-level literature search to unblock author_artifact (clears topic_search_required; atom_evidence cannot substitute)'
+                 if topic_search_pending else 'Search for evidence relevant to selected research problems'),
         blocked=search_blocked)
     scoped = view.get('research_scope') is not None
     search_allowed = (view.get('core_evidence_budget') or {}).get('search_allowed', {})
@@ -556,12 +563,12 @@ def offers_from_view(view):
         elif remaining_needs and search_ready:
             add('seek_evidence', op='atom_evidence', params={'identity': target['atom_id'],
                 'atom_binding': target, 'atom_evidence_limits': view['atom_evidence_limits'], 'available_needs': remaining_needs},
-                blocked=search_blocked,
+                blocked=search_blocked + idea_first_topic_gate,
                 summary='Supplement this exact atom with independently reviewed evidence: '+target['proposition'])
         for need in existing:
             if search_ready and not scoped:
                 add('seek_evidence', op='atom_evidence', params={'identity': target['atom_id'], 'evidence_target': need['target']},
-                    blocked=tuple(([need['stop_reason']] if need['stop_reason'] else []) + list(search_blocked)),
+                    blocked=tuple(([need['stop_reason']] if need['stop_reason'] else []) + list(search_blocked) + list(idea_first_topic_gate)),
                     summary='Continue the original '+need['target']['requested_need']+' need: '+target['proposition'])
     if scoped and batch_targets:
         # Prioritize incomplete mandatory dependency atoms before truncating to
@@ -586,7 +593,7 @@ def offers_from_view(view):
                              if item.get('id') in keep}
         add('seek_evidence', op='atom_evidence_batch',
             params={'targets':batch_targets},
-            blocked=search_blocked,
+            blocked=search_blocked + idea_first_topic_gate,
             summary=('Advance up to three independent core evidence chains (at most one member per distinct target_ref) in one bounded batch'
                      + (f' (budget-capped to {len(batch_targets)})' if capped else '')),
             catalog_override=batch_aliases)

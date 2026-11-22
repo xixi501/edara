@@ -248,6 +248,7 @@ def test_atom_evidence_batch_prioritizes_single_pending_obligation_under_budget_
     assert batch.enabled
     assert [t['atom_id'] for t in batch.parameters['targets']] == ['e3']
     assert {item['id'] for item in batch.catalog.values()} == {'e3'}
+    assert batch.task_schema['properties']['members']['maxItems'] == 1
     member_schema = batch.task_schema['$defs']['AtomEvidenceBatchMember']
     target_ref_enum = member_schema['properties']['target_ref']['enum']
     assert [batch.catalog[ref]['id'] for ref in target_ref_enum] == ['e3']
@@ -261,6 +262,7 @@ def test_atom_evidence_batch_prioritizes_multiple_pending_obligations_ahead_of_c
     assert batch.enabled
     assert [t['atom_id'] for t in batch.parameters['targets']] == ['e3', 'e4']
     assert {item['id'] for item in batch.catalog.values()} == {'e3', 'e4'}
+    assert batch.task_schema['properties']['members']['maxItems'] == 2
 
 
 def test_atom_evidence_batch_keeps_blocked_pending_obligation_excluded(research):

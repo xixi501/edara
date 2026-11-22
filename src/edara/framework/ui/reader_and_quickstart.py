@@ -603,42 +603,51 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             )
             return {"status": "ok", "mode": "fake", "execution_profile": saved_exec}
 
-        saved_model_versions: list[str] = []
-        for idx, m_spec in enumerate(preset["models"]):
-            p_id = m_spec["slug"]
-            base_url = (req.custom_base_url or m_spec["base_url"]).strip()
-            model_name = (
-                (req.custom_primary_model if idx == 0 else req.custom_reviewer_model) or m_spec["model"]
-            ).strip()
-            m_payload = {
-                "profile_id": p_id,
-                "account_id": m_spec["account_id"],
-                "rate_group": m_spec["rate_group"],
+        def _build_model_payload(
+            profile_id: str,
+            spec: dict[str, Any],
+            model_name: str,
+            family: str,
+            parameters: dict[str, Any],
+        ) -> dict[str, Any]:
+            base_url = (req.custom_base_url or spec["base_url"]).strip()
+            return {
+                "profile_id": profile_id,
+                "account_id": spec["account_id"],
+                "rate_group": spec["rate_group"],
                 "base_url": base_url,
-                "model": model_name,
+                "model": model_name.strip(),
                 "credential_env": cred_env,
-                "model_family": m_spec["model_family"] if idx > 0 or not req.custom_primary_model else f"primary-{idx}",
-                "context_window": m_spec["context_window"],
-                "max_output_tokens": m_spec["max_output_tokens"],
+                "model_family": family,
+                "context_window": spec["context_window"],
+                "max_output_tokens": spec["max_output_tokens"],
                 "context_margin": 4096,
                 "capability_source": "workbench-preset/v1",
                 "capability_verified": True,
                 "capability_basis": "endpoint",
                 "pricing": {
                     "version": "preset-2026-11",
-                    "input_microusd_per_million": m_spec["input_microusd"],
-                    "output_microusd_per_million": m_spec["output_microusd"],
-                    "cached_input_microusd_per_million": m_spec["input_microusd"] // 2,
+                    "input_microusd_per_million": spec["input_microusd"],
+                    "output_microusd_per_million": spec["output_microusd"],
+                    "cached_input_microusd_per_million": spec["input_microusd"] // 2,
                     "source_url": base_url,
                     "checked_on": "2026-11-22",
                     "verified": True,
                 },
-                "parameters": (
-                    {"max_tokens": 8192, "temperature": 0, "thinking": {"type": "disabled"}}
-                    if req.preset_id == "dashscope_hybrid"
-                    else {}
-                ),
+                "parameters": parameters,
             }
+
+        saved_model_versions: list[str] = []
+        for idx, m_spec in enumerate(preset["models"]):
+            p_id = m_spec["slug"]
+            model_name = (req.custom_primary_model if idx == 0 else req.custom_reviewer_model) or m_spec["model"]
+            family = m_spec["model_family"] if idx > 0 or not req.custom_primary_model else f"primary-{idx}"
+            params = (
+                {"max_tokens": 8192, "temperature": 0, "thinking": {"type": "disabled"}}
+                if req.preset_id == "dashscope_hybrid"
+                else {}
+            )
+            m_payload = _build_model_payload(p_id, m_spec, model_name, family, params)
             prev_m = existing_models.get(p_id)
             res_m = store.save_model(
                 p_id,
@@ -650,37 +659,42 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
 
         primary_v = saved_model_versions[0]
         rev_v = saved_model_versions[1] if len(saved_model_versions) > 1 else primary_v
-        rev3_id = f"{preset['models'][-1]['slug']}-slot3"
+        policy_v = primary_v
+        if req.preset_id == "dashscope_hybrid":
+            primary_spec = preset["models"][0]
+            pol_id = f"{primary_spec['slug']}-policy"
+            pol_model = req.custom_primary_model or primary_spec["model"]
+            pol_family = primary_spec["model_family"] if not req.custom_primary_model else "primary-0"
+            pol_payload = _build_model_payload(
+                pol_id,
+                primary_spec,
+                pol_model,
+                pol_family,
+                {"max_tokens": 8192, "temperature": 0, "thinking": {"type": "enabled"}},
+            )
+            prev_pol = existing_models.get(pol_id)
+            res_pol = store.save_model(
+                pol_id,
+                pol_payload,
+                expected_version=(prev_pol or {}).get("version_id"),
+                idempotency_key=f"{req.idempotency_key}:m:policy",
+            )
+            policy_v = res_pol["version_id"]
+
+        last_spec = preset["models"][-1]
+        rev3_id = f"{last_spec['slug']}-slot3"
         prev_r3 = existing_models.get(rev3_id)
-        r3_payload = {
-            "profile_id": rev3_id,
-            "account_id": preset["models"][-1]["account_id"],
-            "rate_group": preset["models"][-1]["rate_group"],
-            "base_url": (req.custom_base_url or preset["models"][-1]["base_url"]).strip(),
-            "model": (req.custom_reviewer_model or preset["models"][-1]["model"]).strip(),
-            "credential_env": cred_env,
-            "model_family": preset["models"][-1]["model_family"] + "-ind",
-            "context_window": preset["models"][-1]["context_window"],
-            "max_output_tokens": preset["models"][-1]["max_output_tokens"],
-            "context_margin": 4096,
-            "capability_source": "workbench-preset/v1",
-            "capability_verified": True,
-            "capability_basis": "endpoint",
-            "pricing": {
-                "version": "preset-2026-11",
-                "input_microusd_per_million": preset["models"][-1]["input_microusd"],
-                "output_microusd_per_million": preset["models"][-1]["output_microusd"],
-                "cached_input_microusd_per_million": preset["models"][-1]["input_microusd"] // 2,
-                "source_url": (req.custom_base_url or preset["models"][-1]["base_url"]).strip(),
-                "checked_on": "2026-11-22",
-                "verified": True,
-            },
-            "parameters": (
+        r3_payload = _build_model_payload(
+            rev3_id,
+            last_spec,
+            req.custom_reviewer_model or last_spec["model"],
+            last_spec["model_family"] + "-ind",
+            (
                 {"max_tokens": 8192, "temperature": 0.1, "thinking": {"type": "disabled"}}
                 if req.preset_id == "dashscope_hybrid"
                 else {"temperature": 0.1}
             ),
-        }
+        )
         res_r3 = store.save_model(
             rev3_id,
             r3_payload,
@@ -702,6 +716,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             "experiment_plan_model_config",
         )
         roles_map: dict[str, Any] = {r: (rev_v if "critic" in r or "audit" in r or "reviewer" in r else primary_v) for r in role_names}
+        roles_map["policy_model_config"] = policy_v
         roles_map["review_model_configs"] = [rev_v, primary_v, res_r3["version_id"]]
 
         exec_payload = {
@@ -903,7 +918,8 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         "policy_protocol": "research/offers-v2",
                         "policy_guidance_version": "goal-context/v5",
                         "author_review_routing": "author-review/v1",
-                        "rubric_policy": "stage-rubrics/v2",
+                        "rubric_policy": "stage-rubrics/v9" if mode == "live" else "stage-rubrics/v2",
+                        "supplement_admission_mode": "live" if mode == "live" else "fake",
                         "evidence_search_policy": ev_policy,
                         "require_supplementary_search": True,
                     })

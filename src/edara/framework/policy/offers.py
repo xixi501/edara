@@ -439,7 +439,7 @@ def offers_from_view(view):
                         bounds = need_query_contract(configured_target, state)
                     params['query_contract'] = bounds
             if op == 'atom_evidence_batch':
-                schema['properties']['members']['maxItems'] = 3
+                schema['properties']['members']['maxItems'] = min(3, max(1, len((params or {}).get('targets') or ())))
                 member = schema['$defs']['AtomEvidenceBatchMember']
                 for configured in params.get('targets', []):
                     query_bounds = configured.get('query_contract')
@@ -587,7 +587,7 @@ def offers_from_view(view):
         add('seek_evidence', op='atom_evidence_batch',
             params={'targets':batch_targets},
             blocked=search_blocked,
-            summary=('Advance up to three independent core evidence chains in one bounded batch'
+            summary=('Advance up to three independent core evidence chains (at most one member per distinct target_ref) in one bounded batch'
                      + (f' (budget-capped to {len(batch_targets)})' if capped else '')),
             catalog_override=batch_aliases)
     for query in view.get('run_requirements', {}).get('searches', []):

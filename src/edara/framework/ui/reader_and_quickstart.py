@@ -48,8 +48,8 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
                 "account_id": "dashscope-main",
                 "rate_group": "dashscope",
-                "context_window": 131072,
-                "max_output_tokens": 8192,
+                "context_window": 524288,
+                "max_output_tokens": 16384,
                 "input_microusd": 300_000,
                 "output_microusd": 1_200_000,
             },
@@ -60,10 +60,10 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
                 "account_id": "dashscope-main",
                 "rate_group": "dashscope",
-                "context_window": 131072,
-                "max_output_tokens": 8192,
-                "input_microusd": 200_000,
-                "output_microusd": 800_000,
+                "context_window": 524288,
+                "max_output_tokens": 16384,
+                "input_microusd": 300_000,
+                "output_microusd": 1_200_000,
             },
         ],
     },
@@ -633,7 +633,11 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     "checked_on": "2026-11-22",
                     "verified": True,
                 },
-                "parameters": {},
+                "parameters": (
+                    {"max_tokens": 8192, "temperature": 0, "thinking": {"type": "disabled"}}
+                    if req.preset_id == "dashscope_hybrid"
+                    else {}
+                ),
             }
             prev_m = existing_models.get(p_id)
             res_m = store.save_model(
@@ -671,7 +675,11 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 "checked_on": "2026-11-22",
                 "verified": True,
             },
-            "parameters": {"temperature": 0.1},
+            "parameters": (
+                {"max_tokens": 8192, "temperature": 0.1, "thinking": {"type": "disabled"}}
+                if req.preset_id == "dashscope_hybrid"
+                else {"temperature": 0.1}
+            ),
         }
         res_r3 = store.save_model(
             rev3_id,
@@ -893,6 +901,9 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         "allow_new_version": False,
                         "round_id": round_id,
                         "policy_protocol": "research/offers-v2",
+                        "policy_guidance_version": "goal-context/v5",
+                        "author_review_routing": "author-review/v1",
+                        "rubric_policy": "stage-rubrics/v2",
                         "evidence_search_policy": ev_policy,
                         "require_supplementary_search": True,
                     })

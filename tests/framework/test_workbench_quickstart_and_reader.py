@@ -95,27 +95,50 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
             if p.is_file():
                 assert secret_val not in p.read_text(encoding="utf-8", errors="ignore")
 
-        # Verify resolved live preset separates policy low-thinking from author roles, enforces json_object,
+        # Verify resolved live preset applies Option A role-tiered thinking (low routing/p2, medium deep authoring &
+        # 3-seat review with 32768 output ceiling, disabled fast admission), enforces json_object,
         # keeps all evaluation & 3-seat review roles independent from author family, and defaults multi-source search
         live_ep_ver = live_res.json()["execution_profile"]["version_id"]
         resolved_ds = app.state.profile_store.resolve_execution(live_ep_ver, purpose="policy")
         assert resolved_ds["supplement_source"] == "openalex,crossref"
-        assert resolved_ds["policy_model_config"]["parameters"]["thinking"] == {"type": "enabled"}
-        assert resolved_ds["policy_model_config"]["parameters"]["reasoning_effort"] == "low"
-        assert resolved_ds["p2_model_config"]["parameters"]["thinking"] == {"type": "disabled"}
+        for low_key in ("policy_model_config", "topic_model_config", "p2_model_config"):
+            assert resolved_ds[low_key]["parameters"]["thinking"] == {"type": "enabled"}, low_key
+            assert resolved_ds[low_key]["parameters"]["reasoning_effort"] == "low", low_key
+            assert resolved_ds[low_key]["parameters"]["max_tokens"] == 24576, low_key
+            assert resolved_ds[low_key]["max_output_tokens"] == 32768, low_key
+            assert resolved_ds[low_key]["reasoning_in_output"] is True, low_key
+        for deep_key in ("p3_editor_model_config", "experiment_plan_model_config"):
+            assert resolved_ds[deep_key]["parameters"]["thinking"] == {"type": "enabled"}, deep_key
+            assert resolved_ds[deep_key]["parameters"]["reasoning_effort"] == "medium", deep_key
+            assert resolved_ds[deep_key]["parameters"]["max_tokens"] == 32768, deep_key
+            assert resolved_ds[deep_key]["reasoning_in_output"] is True, deep_key
+        for fast_key in ("supplement_admission_model_config", "p4b_generator_model_config"):
+            assert resolved_ds[fast_key]["parameters"]["thinking"] == {"type": "disabled"}, fast_key
+            assert resolved_ds[fast_key].get("reasoning_in_output") is None, fast_key
         assert resolved_ds["policy_model_config"]["structured_output"]["mode"] == "json_object"
         author_fam = resolved_ds["p2_model_config"]["model_family"]
-        for eval_key in ("audit_model_config", "coverage_model_config", "p2_critic_model_config",
-                         "p3_reviewer_model_config", "p4b_judge_model_config", "review_arbiter_model_config"):
+        for eval_key in ("audit_model_config", "p2_critic_model_config", "p3_reviewer_model_config", "p4b_judge_model_config"):
             assert resolved_ds[eval_key]["model_family"] != author_fam, eval_key
+            assert resolved_ds[eval_key]["parameters"]["reasoning_effort"] == "low", eval_key
+            assert resolved_ds[eval_key]["parameters"]["max_tokens"] == 16384, eval_key
             assert resolved_ds[eval_key]["structured_output"]["mode"] == "json_object", eval_key
+        for deep_eval_key in ("coverage_model_config", "review_arbiter_model_config"):
+            assert resolved_ds[deep_eval_key]["model_family"] != author_fam, deep_eval_key
+            assert resolved_ds[deep_eval_key]["parameters"]["reasoning_effort"] == "medium", deep_eval_key
+            assert resolved_ds[deep_eval_key]["parameters"]["max_tokens"] == 32768, deep_eval_key
+            assert resolved_ds[deep_eval_key]["structured_output"]["mode"] == "json_object", deep_eval_key
         assert len(resolved_ds["review_model_configs"]) == 3
         for seat in resolved_ds["review_model_configs"]:
             assert seat["model_family"] != author_fam
             assert seat["context_window"] >= 991808
+            assert seat["parameters"]["reasoning_effort"] == "medium"
+            assert seat["parameters"]["max_tokens"] == 32768
+            assert seat["reasoning_in_output"] is True
             assert seat["structured_output"]["mode"] == "json_object"
 
         # 1b. Verify hybrid_3family preset builds 3 genuinely distinct 1M-context Flash review families [glm, qwen, minimax]
+        # with role-tiered thinking (medium + 32768 for deep authoring/review/arbiter/coverage, low for routing/p2/audit,
+        # disabled for mechanical supplement admission)
         monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-test-ds-only")
         monkeypatch.setenv("AUTODL_API_KEY", "sk-test-autodl-only")
         h3_res = client.post(
@@ -132,12 +155,26 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         )
         assert [s["model_family"] for s in resolved_h3["review_model_configs"]] == ["glm", "qwen", "minimax"]
         assert all(s["context_window"] >= 991808 for s in resolved_h3["review_model_configs"])
+        assert all(s["parameters"]["reasoning_effort"] == "medium" for s in resolved_h3["review_model_configs"])
+        assert all(s["parameters"]["max_tokens"] == 32768 for s in resolved_h3["review_model_configs"])
+        assert all(s["reasoning_in_output"] is True for s in resolved_h3["review_model_configs"])
+        assert resolved_h3["review_model_configs"][1]["parameters"]["thinking"] == {"type": "enabled"}
         assert resolved_h3["review_model_configs"][2]["model"] == "MiniMax-M3.1-Flash"
         assert resolved_h3["review_model_configs"][2]["credential_env"] == "AUTODL_API_KEY"
-        assert resolved_h3["review_model_configs"][2]["reasoning_in_output"] is True
-        assert resolved_h3["review_model_configs"][2]["parameters"].get("reasoning_effort") == "low"
         assert "thinking" not in resolved_h3["review_model_configs"][2]["parameters"]
+        assert resolved_h3["p3_editor_model_config"]["parameters"]["reasoning_effort"] == "medium"
+        assert resolved_h3["p3_editor_model_config"]["parameters"]["max_tokens"] == 32768
+        assert resolved_h3["experiment_plan_model_config"]["parameters"]["reasoning_effort"] == "medium"
+        assert resolved_h3["experiment_plan_model_config"]["parameters"]["max_tokens"] == 32768
+        assert resolved_h3["p2_model_config"]["parameters"]["reasoning_effort"] == "low"
+        assert resolved_h3["p2_model_config"]["parameters"]["max_tokens"] == 24576
+        assert resolved_h3["supplement_admission_model_config"]["parameters"]["thinking"] == {"type": "disabled"}
         assert resolved_h3["audit_model_config"]["credential_env"] == "AUTODL_API_KEY"
+        assert resolved_h3["audit_model_config"]["parameters"]["reasoning_effort"] == "low"
+        assert resolved_h3["review_arbiter_model_config"]["parameters"]["reasoning_effort"] == "medium"
+        assert resolved_h3["review_arbiter_model_config"]["parameters"]["max_tokens"] == 32768
+        assert resolved_h3["coverage_model_config"]["parameters"]["reasoning_effort"] == "medium"
+        assert resolved_h3["coverage_model_config"]["parameters"]["max_tokens"] == 32768
         assert resolved_h3["p2_model_config"]["credential_env"] == "DASHSCOPE_API_KEY"
 
         # 2. Apply offline_demo preset and launch 1-step topic end-to-end

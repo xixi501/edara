@@ -51,16 +51,22 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "account_id": "dashscope-main",
                 "rate_group": "dashscope",
                 "context_window": 1048576,
-                "max_output_tokens": 16384,
+                "max_output_tokens": 32768,
                 "input_microusd": 300_000,
                 "output_microusd": 1_200_000,
-                "policy_parameters": {
-                    "max_tokens": 16384,
+                "parameters": {
+                    "max_tokens": 24576,
                     "reasoning_effort": "low",
                     "temperature": 0,
                     "thinking": {"type": "enabled"},
                 },
-                "parameters": {
+                "deep_parameters": {
+                    "max_tokens": 32768,
+                    "reasoning_effort": "medium",
+                    "temperature": 0,
+                    "thinking": {"type": "enabled"},
+                },
+                "fast_parameters": {
                     "max_tokens": 16384,
                     "temperature": 0,
                     "thinking": {"type": "disabled"},
@@ -84,6 +90,12 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                     "temperature": 1,
                     "thinking": {"clear_thinking": False, "type": "enabled"},
                 },
+                "deep_parameters": {
+                    "max_tokens": 32768,
+                    "reasoning_effort": "medium",
+                    "temperature": 1,
+                    "thinking": {"clear_thinking": False, "type": "enabled"},
+                },
             },
             {
                 "slug": "qs-hybrid-dashscope-qwen",
@@ -94,13 +106,14 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "account_id": "dashscope-main",
                 "rate_group": "dashscope",
                 "context_window": 991808,
-                "max_output_tokens": 16384,
+                "max_output_tokens": 32768,
                 "input_microusd": 300_000,
                 "output_microusd": 1_200_000,
                 "parameters": {
-                    "max_tokens": 16384,
+                    "max_tokens": 32768,
+                    "reasoning_effort": "medium",
                     "temperature": 0,
-                    "thinking": {"type": "disabled"},
+                    "thinking": {"type": "enabled"},
                 },
             },
             {
@@ -117,9 +130,9 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "output_microusd": 600_000,
                 "cached_input_microusd": 15_000,
                 "parameters": {
-                    "max_tokens": 16384,
+                    "max_tokens": 32768,
                     "temperature": 1.0,
-                    "reasoning_effort": "low",
+                    "reasoning_effort": "medium",
                 },
             },
         ],
@@ -139,16 +152,22 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "account_id": "dashscope-main",
                 "rate_group": "dashscope",
                 "context_window": 1048576,
-                "max_output_tokens": 16384,
+                "max_output_tokens": 32768,
                 "input_microusd": 300_000,
                 "output_microusd": 1_200_000,
-                "policy_parameters": {
-                    "max_tokens": 16384,
+                "parameters": {
+                    "max_tokens": 24576,
                     "reasoning_effort": "low",
                     "temperature": 0,
                     "thinking": {"type": "enabled"},
                 },
-                "parameters": {
+                "deep_parameters": {
+                    "max_tokens": 32768,
+                    "reasoning_effort": "medium",
+                    "temperature": 0,
+                    "thinking": {"type": "enabled"},
+                },
+                "fast_parameters": {
                     "max_tokens": 16384,
                     "temperature": 0,
                     "thinking": {"type": "disabled"},
@@ -162,13 +181,20 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "account_id": "dashscope-main",
                 "rate_group": "dashscope",
                 "context_window": 991808,
-                "max_output_tokens": 16384,
+                "max_output_tokens": 32768,
                 "input_microusd": 300_000,
                 "output_microusd": 1_200_000,
                 "parameters": {
                     "max_tokens": 16384,
+                    "reasoning_effort": "low",
                     "temperature": 0,
-                    "thinking": {"type": "disabled"},
+                    "thinking": {"type": "enabled"},
+                },
+                "deep_parameters": {
+                    "max_tokens": 32768,
+                    "reasoning_effort": "medium",
+                    "temperature": 0,
+                    "thinking": {"type": "enabled"},
                 },
             },
         ],
@@ -755,7 +781,9 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             return payload
 
         saved_model_versions: list[str] = []
+        saved_deep_versions: list[str | None] = []
         policy_version: str | None = None
+        fast_author_version: str | None = None
         for idx, m_spec in enumerate(preset["models"]):
             p_id = m_spec["slug"]
             model_name = (
@@ -773,6 +801,23 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 idempotency_key=f"{req.idempotency_key}:m:{idx}",
             )
             saved_model_versions.append(res_m["version_id"])
+
+            deep_ver: str | None = None
+            if m_spec.get("deep_parameters"):
+                deep_id = f"{p_id}-deep"
+                deep_payload = _build_model_payload(
+                    deep_id, m_spec, model_name, family, dict(m_spec["deep_parameters"])
+                )
+                prev_deep = existing_models.get(deep_id)
+                res_deep = store.save_model(
+                    deep_id,
+                    deep_payload,
+                    expected_version=(prev_deep or {}).get("version_id"),
+                    idempotency_key=f"{req.idempotency_key}:m:{idx}:deep",
+                )
+                deep_ver = res_deep["version_id"]
+            saved_deep_versions.append(deep_ver)
+
             if idx == 0 and m_spec.get("policy_parameters"):
                 pol_id = f"{p_id}-policy"
                 pol_payload = _build_model_payload(
@@ -786,23 +831,45 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     idempotency_key=f"{req.idempotency_key}:m:policy",
                 )
                 policy_version = res_pol["version_id"]
+            if idx == 0 and m_spec.get("fast_parameters"):
+                fast_id = f"{p_id}-fast"
+                fast_payload = _build_model_payload(
+                    fast_id, m_spec, model_name, family, dict(m_spec["fast_parameters"])
+                )
+                prev_fast = existing_models.get(fast_id)
+                res_fast = store.save_model(
+                    fast_id,
+                    fast_payload,
+                    expected_version=(prev_fast or {}).get("version_id"),
+                    idempotency_key=f"{req.idempotency_key}:m:fast",
+                )
+                fast_author_version = res_fast["version_id"]
 
         primary_v = saved_model_versions[0]
+        primary_deep_v = saved_deep_versions[0] or primary_v
+        primary_fast_v = fast_author_version or primary_v
         policy_v = policy_version or primary_v
-        reviewer_versions = saved_model_versions[1:] or [primary_v]
-        rev_v = reviewer_versions[0]
-        if len(reviewer_versions) >= 3:
-            panel_versions = reviewer_versions[:3]
+
+        reviewer_base_versions = saved_model_versions[1:] or [primary_v]
+        reviewer_deep_versions = [
+            (saved_deep_versions[i + 1] or v) for i, v in enumerate(saved_model_versions[1:])
+        ] or [primary_deep_v]
+        rev_v = reviewer_base_versions[0]
+        rev_deep_v = reviewer_deep_versions[0]
+
+        if len(reviewer_deep_versions) >= 3:
+            panel_versions = reviewer_deep_versions[:3]
         else:
             last_spec = preset["models"][-1]
+            rev_panel_params = dict(last_spec.get("deep_parameters") or last_spec.get("parameters") or {})
             rev3_id = f"{last_spec['slug']}-slot3"
             prev_r3 = existing_models.get(rev3_id)
-            slot3_params = dict(last_spec.get("parameters") or {})
+            slot3_params = dict(rev_panel_params)
             slot3_params["temperature"] = 0.1 if slot3_params.get("temperature", 0) == 0 else slot3_params["temperature"]
             r3_payload = _build_model_payload(
                 rev3_id,
                 last_spec,
-                (req.custom_reviewer_model if len(reviewer_versions) == 1 else None) or last_spec["model"],
+                (req.custom_reviewer_model if len(reviewer_deep_versions) == 1 else None) or last_spec["model"],
                 last_spec["model_family"] + "-ind",
                 slot3_params,
             )
@@ -812,8 +879,8 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 expected_version=(prev_r3 or {}).get("version_id"),
                 idempotency_key=f"{req.idempotency_key}:m:slot3",
             )
-            if len(reviewer_versions) == 2:
-                panel_versions = [reviewer_versions[0], reviewer_versions[1], res_r3["version_id"]]
+            if len(reviewer_deep_versions) == 2:
+                panel_versions = [reviewer_deep_versions[0], reviewer_deep_versions[1], res_r3["version_id"]]
             else:
                 rev2_id = f"{last_spec['slug']}-slot2"
                 prev_r2 = existing_models.get(rev2_id)
@@ -822,7 +889,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     last_spec,
                     req.custom_reviewer_model or last_spec["model"],
                     last_spec["model_family"] + "-rev2",
-                    dict(last_spec.get("parameters") or {}),
+                    dict(rev_panel_params),
                 )
                 res_r2 = store.save_model(
                     rev2_id,
@@ -830,29 +897,41 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     expected_version=(prev_r2 or {}).get("version_id"),
                     idempotency_key=f"{req.idempotency_key}:m:slot2",
                 )
-                panel_versions = [rev_v, res_r2["version_id"], res_r3["version_id"]]
+                panel_versions = [rev_deep_v, res_r2["version_id"], res_r3["version_id"]]
 
-        eval_roles = {
+        routine_eval_roles = {
             "audit_model_config",
-            "coverage_model_config",
             "p2_critic_model_config",
             "p3_reviewer_model_config",
             "p4b_judge_model_config",
+        }
+        deep_eval_roles = {
+            "coverage_model_config",
             "review_arbiter_model_config",
         }
-        author_roles = {
+        low_author_roles = {
             "topic_model_config",
             "p2_model_config",
+        }
+        deep_author_roles = {
             "p3_editor_model_config",
-            "p4b_generator_model_config",
-            "supplement_admission_model_config",
             "experiment_plan_model_config",
         }
+        fast_author_roles = {
+            "supplement_admission_model_config",
+            "p4b_generator_model_config",
+        }
         roles_map: dict[str, Any] = {"policy_model_config": policy_v}
-        for r in author_roles:
+        for r in low_author_roles:
             roles_map[r] = primary_v
-        for r in eval_roles:
+        for r in deep_author_roles:
+            roles_map[r] = primary_deep_v
+        for r in fast_author_roles:
+            roles_map[r] = primary_fast_v
+        for r in routine_eval_roles:
             roles_map[r] = rev_v
+        for r in deep_eval_roles:
+            roles_map[r] = rev_deep_v
         roles_map["review_model_configs"] = panel_versions
 
         exec_payload = {

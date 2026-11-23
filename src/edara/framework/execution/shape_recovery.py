@@ -237,10 +237,13 @@ def eligible(contract):
 def _empty_final(conn, operation):
     """Prove absence of final content; never interpret a reasoning field."""
     from .operations import OperationService
-    captured = OperationService(conn).captured_response(operation['operation_id'])
+    try:
+        captured = OperationService(conn).captured_empty_response(operation['operation_id'])
+    except FrameworkError:
+        return None
     failed = operation.get('original_processing')
     if (operation['request'].get('response_mode') == 'text/v1'
-            or captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled'
+            or captured['finish_reason'] not in {'stop', '', None} or captured['billing_status'] != 'settled'
             or captured['content'].strip() or not failed or failed['status'] != 'invalid'
             or failed['raw_id'] != captured['raw_id']
             or failed['error_code'] not in {'invalid_model_output', 'model_json_shape'}):
@@ -273,12 +276,12 @@ def _origin(conn, operation_id, *, preview=False):
     contract = OutputContract.model_validate(operation['request']['output_contract'])
     if not eligible(contract):
         raise OutputIssue('This role uses its existing bounded correction policy')
-    captured = operations.captured_response(operation_id)
-    if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':
-        raise OutputIssue('Schema completion requires a complete settled response')
     missing = empty_review_proof(conn, operation_id)
     if missing:
         return operation, contract, missing, {}
+    captured = operations.captured_response(operation_id)
+    if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':
+        raise OutputIssue('Schema completion requires a complete settled response')
     try:
         proof = operations.saved_result(operation_id)
     except FrameworkError as error:
@@ -643,7 +646,7 @@ def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
         if accepted is not None or not strict_equal(expected_fact, fact) or item['error_code'] is not None or item['error'] is not None:
             raise FrameworkError('output_correction_receipt_conflict', 'Schema repair has conflicting accepted outputs')
         accepted = {**child_receipt, 'result': decoded,
-            'raw_result': operations.captured_response(operation_id)['content'] if proof.get('missing_final_content') else proof['result'],
+            'raw_result': operations.captured_empty_response(operation_id)['content'] if proof.get('missing_final_content') else proof['result'],
             'origin_operation_id': operation_id, 'correction_operation_id': child['operation_id'],
             'correction_number': number, 'correction_receipt_id': item['processing_id'],
             'semantic_validation_required': True, 'metadata': {'schema_recovery': protocol,

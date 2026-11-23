@@ -92,7 +92,7 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 },
                 "deep_parameters": {
                     "max_tokens": 32768,
-                    "reasoning_effort": "medium",
+                    "reasoning_effort": "low",
                     "temperature": 1,
                     "thinking": {"clear_thinking": False, "type": "enabled"},
                 },

@@ -191,13 +191,19 @@ class LiveModelClient:
                 from ..execution.shape_recovery import empty_review_proof
                 if not empty_review_proof(self.db.conn, operation_id):
                     raise error  # Nonempty ambiguous JSON retains its existing recovery.
-                self.last_raw_result = operations.captured_response(operation_id)['content']
+                self.last_raw_result = operations.captured_empty_response(operation_id)['content']
             contract = OutputContract.model_validate(operations.get(operation_id)['request']['output_contract'])
             if not eligible(contract):
                 raise
             result = correct(self, operation_id, job_id=job_id, error=error)
             return self._consume(result, job_id=job_id, kind=kind)
         except FrameworkError as error:
+            if error.code == 'operation_receipt_invalid' and kind != 'output_correction':
+                from ..execution.shape_recovery import empty_review_proof
+                if empty_review_proof(self.db.conn, operation_id):
+                    self.last_raw_result = operations.captured_empty_response(operation_id)['content']
+                    result = correct(self, operation_id, job_id=job_id, error=error)
+                    return self._consume(result, job_id=job_id, kind=kind)
             if error.code != 'model_context_exceeded' or kind == 'output_correction':
                 raise
             from ..execution.correction import captured_capacity_failure

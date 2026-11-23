@@ -80,6 +80,28 @@ def test_empty_review_completes_original_checks_and_replays_without_charge(db, m
             operations.verify_receipt(identity, 'origin', {'system': 'changed'})
 
 
+@pytest.mark.parametrize('finish', ['', None])
+def test_aborted_empty_finish_reason_recovers_via_empty_review_protocol(db, monkeypatch, finish):
+    request, contract, negative, sent = transport(monkeypatch, content='', finish=finish)
+    with execution_scope(db, kind='fixture', budget_microusd=200_000):
+        review_job(db, 'origin')
+        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+        result = complete(client, request, contract)
+        assert result == negative and len(sent) == 2
+        identity = client.last_call_id
+        operations = OperationService(db.conn)
+        assert operations.get(identity)['original_processing']['status'] == 'invalid'
+        assert operations.get(identity)['original_processing']['error_code'] == 'invalid_model_output'
+        assert operations.captured_empty_response(identity)['finish_reason'] == finish
+        receipt = consumed_output_receipt(db.conn, identity)
+        assert receipt['raw_result'] == ''
+        assert receipt['metadata']['schema_recovery'] == shape.EMPTY_REVIEW_PROTOCOL
+        assert operations.verify_receipt(identity, 'origin', {k: request[k] for k in ('system', 'user')})['result'] == negative
+        money = RuntimeService(db.conn).budget()
+        assert client.resume_operation(identity, job_id='origin') == result
+        assert RuntimeService(db.conn).budget() == money and len(sent) == 2
+
+
 @pytest.mark.parametrize('original_empty', [False, True])
 def test_two_empty_children_exhaust_shared_slots_without_resending(db, monkeypatch, original_empty):
     original = opinion()

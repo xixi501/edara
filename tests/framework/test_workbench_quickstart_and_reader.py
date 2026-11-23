@@ -155,7 +155,7 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         )
         assert [s["model_family"] for s in resolved_h3["review_model_configs"]] == ["glm", "qwen", "minimax"]
         assert all(s["context_window"] >= 991808 for s in resolved_h3["review_model_configs"])
-        assert all(s["parameters"]["reasoning_effort"] == "medium" for s in resolved_h3["review_model_configs"])
+        assert [s["parameters"]["reasoning_effort"] for s in resolved_h3["review_model_configs"]] == ["low", "medium", "medium"]
         assert all(s["parameters"]["max_tokens"] == 32768 for s in resolved_h3["review_model_configs"])
         assert all(s["reasoning_in_output"] is True for s in resolved_h3["review_model_configs"])
         assert resolved_h3["review_model_configs"][1]["parameters"]["thinking"] == {"type": "enabled"}
@@ -171,9 +171,9 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         assert resolved_h3["supplement_admission_model_config"]["parameters"]["thinking"] == {"type": "disabled"}
         assert resolved_h3["audit_model_config"]["credential_env"] == "AUTODL_API_KEY"
         assert resolved_h3["audit_model_config"]["parameters"]["reasoning_effort"] == "low"
-        assert resolved_h3["review_arbiter_model_config"]["parameters"]["reasoning_effort"] == "medium"
+        assert resolved_h3["review_arbiter_model_config"]["parameters"]["reasoning_effort"] == "low"
         assert resolved_h3["review_arbiter_model_config"]["parameters"]["max_tokens"] == 32768
-        assert resolved_h3["coverage_model_config"]["parameters"]["reasoning_effort"] == "medium"
+        assert resolved_h3["coverage_model_config"]["parameters"]["reasoning_effort"] == "low"
         assert resolved_h3["coverage_model_config"]["parameters"]["max_tokens"] == 32768
         assert resolved_h3["p2_model_config"]["credential_env"] == "DASHSCOPE_API_KEY"
 

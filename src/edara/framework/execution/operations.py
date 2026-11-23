@@ -662,6 +662,14 @@ class OperationService:
     @memoized_read
     def captured_response(self, operation_id, request=None):
         """Read and verify original complete provider text, before JSON interpretation."""
+        return self._captured_response(operation_id, request=request, allow_aborted_empty=False)
+
+    @memoized_read
+    def captured_empty_response(self, operation_id, request=None):
+        """Read and verify a settled response whose final content is empty, including aborted empty finish_reason."""
+        return self._captured_response(operation_id, request=request, allow_aborted_empty=True)
+
+    def _captured_response(self, operation_id, request=None, *, allow_aborted_empty=False):
         operation = self._operation(operation_id)
         if operation["profile"].get("effect_type"):
             raise FrameworkError("operation_receipt_invalid", "A non-model effect is not a saved model result")
@@ -702,26 +710,50 @@ class OperationService:
                 raise ValueError("Model, wire or captured response projection differs")
             verify_output_wire(profile, prepared, operation["request"])
             verify_prepared_call(profile, prepared, messages=wire_messages(operation["request"]), tools=[])
-            parsed = parse_response(raw_response, prepared=prepared, tools=[], operation_id=operation_id)
+            try:
+                parsed = parse_response(raw_response, prepared=prepared, tools=[], operation_id=operation_id)
+                parsed_content = parsed.content
+                parsed_model = parsed.response_metadata.get("model", "")
+                parsed_finish = parsed.response_metadata.get("finish_reason")
+            except FrameworkError as parse_error:
+                if (not allow_aborted_empty or parse_error.code != "invalid_model_output"
+                        or not 200 <= raw_response.status_code < 300):
+                    raise
+                raw_body = json.loads(base64.b64decode(raw_response.body_base64, validate=True).decode("utf-8"))
+                choices = raw_body.get("choices")
+                if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+                    raise
+                choice = choices[0]
+                finish = choice.get("finish_reason")
+                message = choice.get("message")
+                content = message.get("content") if isinstance(message, dict) else None
+                if (finish not in {"", None} or not isinstance(message, dict)
+                        or message.get("role") != "assistant"
+                        or not isinstance(content, str) or content.strip()
+                        or message.get("tool_calls")):
+                    raise
+                parsed_content = content
+                parsed_model = raw_body.get("model", "")
+                parsed_finish = finish
             allowed_models = [profile.model]
             if operation['request'].get('response_mode') == 'text/v1':
                 allowed_models += list(profile.text_response_model_aliases or ())
-            if str(parsed.response_metadata.get("model", "")).casefold() not in {m.casefold() for m in allowed_models}:
+            if str(parsed_model).casefold() not in {m.casefold() for m in allowed_models}:
                 raise ValueError("Captured provider model differs from the frozen identity")
-            if not isinstance(parsed.content, str):
+            if not isinstance(parsed_content, str):
                 raise ValueError("Captured content is not a completed string" if operation['request'].get('response_mode') == 'text/v1' else "Captured content is not a completed JSON string")
         except (ValueError, TypeError, KeyError, FrameworkError) as error:
             raise FrameworkError("operation_receipt_invalid", "Saved result proof failed: " + str(error)) from error
         return {"operation_id": operation_id, "call_id": operation_id, "raw_id": raw_record["raw_id"],
-                "raw_hash": raw_record["raw_hash"], "content": parsed.content,
-                "finish_reason": parsed.response_metadata.get("finish_reason"), "transport_status": "response_captured",
+                "raw_hash": raw_record["raw_hash"], "content": parsed_content,
+                "finish_reason": parsed_finish, "transport_status": "response_captured",
                 "billing_status": attempt["billing_status"],
                 "job_id": operation["job_id"], "origin_job_id": operation["job_id"],
                 "origin_execution_id": operation["execution_id"], "request_hash": operation["request_hash"],
                 "profile_hash": digest(operation["profile"]), "config_hash": execution["config_sha256"],
                 "model": profile.model, "model_family": profile.model_family,
                 "continuation_id": None,
-                **({'response_model': parsed.response_metadata.get('model')} if operation['request'].get('response_mode') == 'text/v1' else {})}
+                **({'response_model': parsed_model} if operation['request'].get('response_mode') == 'text/v1' else {})}
 
     def preview_json_recovery(self, operation_id, request=None):
         """Read-only proof using syntax first, then original field shape if needed."""

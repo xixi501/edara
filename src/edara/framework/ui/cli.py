@@ -23,7 +23,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--review-model-config", dest="review_model_configs", type=Path, action="append",
                    help="Frozen reviewer profile; light Idea/Method use the first slot, Proposal requires three slots")
     p.add_argument("--review-arbiter-model-config", type=Path)
-    p.add_argument("--supplement-source", default="openalex")
+    p.add_argument("--supplement-source", default="openalex,crossref")
     p.add_argument("--supplement-admission-mode", choices=("fake", "live"), default="fake")
     p.add_argument("--supplement-admission-model-config", type=Path)
     p.add_argument("--min-papers", type=int, default=3)

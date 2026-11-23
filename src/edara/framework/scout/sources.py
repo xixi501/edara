@@ -72,6 +72,25 @@ def _title(value):
     return value
 
 
+def _normalize_work_url(url: str) -> str:
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    try:
+        parts = urllib.parse.urlsplit(raw)
+    except ValueError:
+        return raw
+    host = (parts.hostname or "").lower()
+    scheme = parts.scheme.lower()
+    if scheme in {"http", "https"} and host in {"doi.org", "dx.doi.org"}:
+        return urllib.parse.urlunsplit(("https", "doi.org", parts.path, parts.query, ""))
+    if scheme == "http" and host in {"arxiv.org", "www.arxiv.org", "export.arxiv.org"}:
+        return urllib.parse.urlunsplit(("https", parts.netloc, parts.path, parts.query, ""))
+    if scheme in {"http", "https"} and parts.fragment:
+        return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, parts.query, ""))
+    return raw
+
+
 class _MetadataClient:
     def __init__(self, *, timeout: float = 30, opener=None):
         self.timeout, self.opener = timeout, opener
@@ -120,7 +139,7 @@ class SemanticScholarClient(_MetadataClient):
                 url = "https://arxiv.org/abs/" + arxiv
             works.append(WorkItem(source=self.source, external_id=str(item.get("paperId") or title),
                                   title=title, authors=authors, year=str(years) if years else "",
-                                  url=url, abstract=str(item.get("abstract") or "")))
+                                  url=_normalize_work_url(url), abstract=str(item.get("abstract") or "")))
         return works
 
 
@@ -154,7 +173,7 @@ class OpenAlexClient(_MetadataClient):
             works.append(WorkItem(source=self.source, external_id=str(item.get("id") or title),
                                   title=title, authors=authors,
                                   year=str(item.get("publication_year") or ""),
-                                  url=str(url),
+                                  url=_normalize_work_url(url),
                                   abstract=self._abstract(item.get("abstract_inverted_index"))))
         return works
 
@@ -181,7 +200,7 @@ class CrossrefClient(_MetadataClient):
             works.append(WorkItem(source=self.source, external_id=str(item.get("DOI") or title),
                                   title=title, authors=authors,
                                   year=str((item.get("issued", {}).get("date-parts") or [[""]])[0][0]),
-                                  url=str(item.get("URL") or ""), abstract=" ".join(abstract.split())))
+                                  url=_normalize_work_url(item.get("URL") or ""), abstract=" ".join(abstract.split())))
         return works
 
 

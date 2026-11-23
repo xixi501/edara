@@ -95,6 +95,46 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
             if p.is_file():
                 assert secret_val not in p.read_text(encoding="utf-8", errors="ignore")
 
+        # Verify resolved live preset separates policy low-thinking from author roles, enforces json_object,
+        # keeps all evaluation & 3-seat review roles independent from author family, and defaults multi-source search
+        live_ep_ver = live_res.json()["execution_profile"]["version_id"]
+        resolved_ds = app.state.profile_store.resolve_execution(live_ep_ver, purpose="policy")
+        assert resolved_ds["supplement_source"] == "openalex,crossref"
+        assert resolved_ds["policy_model_config"]["parameters"]["thinking"] == {"type": "enabled"}
+        assert resolved_ds["policy_model_config"]["parameters"]["reasoning_effort"] == "low"
+        assert resolved_ds["p2_model_config"]["parameters"]["thinking"] == {"type": "disabled"}
+        assert resolved_ds["policy_model_config"]["structured_output"]["mode"] == "json_object"
+        author_fam = resolved_ds["p2_model_config"]["model_family"]
+        for eval_key in ("audit_model_config", "coverage_model_config", "p2_critic_model_config",
+                         "p3_reviewer_model_config", "p4b_judge_model_config", "review_arbiter_model_config"):
+            assert resolved_ds[eval_key]["model_family"] != author_fam, eval_key
+            assert resolved_ds[eval_key]["structured_output"]["mode"] == "json_object", eval_key
+        assert len(resolved_ds["review_model_configs"]) == 3
+        for seat in resolved_ds["review_model_configs"]:
+            assert seat["model_family"] != author_fam
+            assert seat["context_window"] >= 991808
+            assert seat["structured_output"]["mode"] == "json_object"
+
+        # 1b. Verify hybrid_3family preset builds 3 genuinely distinct 1M-context review families [glm, qwen, kimi]
+        monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-test-ds-only")
+        monkeypatch.setenv("AUTODL_API_KEY", "sk-test-autodl-only")
+        h3_res = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "hybrid_3family",
+                "profile_name": "test-hybrid-3family",
+                "idempotency_key": "qs-test-h3-1",
+            },
+        )
+        assert h3_res.status_code == 200, h3_res.text
+        resolved_h3 = app.state.profile_store.resolve_execution(
+            h3_res.json()["execution_profile"]["version_id"], purpose="policy"
+        )
+        assert [s["model_family"] for s in resolved_h3["review_model_configs"]] == ["glm", "qwen", "kimi"]
+        assert all(s["context_window"] >= 991808 for s in resolved_h3["review_model_configs"])
+        assert resolved_h3["audit_model_config"]["credential_env"] == "AUTODL_API_KEY"
+        assert resolved_h3["p2_model_config"]["credential_env"] == "DASHSCOPE_API_KEY"
+
         # 2. Apply offline_demo preset and launch 1-step topic end-to-end
         demo_res = client.post(
             "/api/quick-setup/apply",

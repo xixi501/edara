@@ -522,8 +522,33 @@ def offers_from_view(view):
     search_obl = view.get('search_obligations') or {}
     topic_search_pending = (search_obl.get('topic_search') or {}).get('status') == 'topic_search_required'
     has_candidate = bool((view.get('research') or {}).get('artifacts') or view.get('candidates'))
+    pending_atom_obl = any(
+        not item.get('completed')
+        for item in (search_obl.get('atoms') or {}).get('targets', [])
+    )
+    active_id = tree.get('active_branch_id')
+    branches = tree.get('branches') or ()
+    active_branch = next((b for b in branches if b.get('branch_id') == active_id), None) if active_id else None
+    child_needs_focus = bool(
+        active_branch
+        and active_branch.get('current_version_ids')
+        and all(
+            (active_branch.get('qualifications') or {}).get(vid, {}).get('qualification') == 'eligible'
+            for vid in active_branch['current_version_ids']
+        )
+        and any(
+            b.get('parent_id') == active_id and b.get('state') in {'unexplored', 'invalidated'}
+            for b in branches
+        )
+    )
+    needs_path_activation = bool(
+        tree and branches and (not active_id or child_needs_focus)
+        and not pending_atom_obl
+    )
     idea_first_topic_gate = (
-        (('topic_search_required',) if topic_search_pending else (('candidate_draft_required',) if not has_candidate else ()))
+        (('topic_search_required',) if topic_search_pending
+         else (('candidate_draft_required',) if not has_candidate
+               else (('activate_research_path_required',) if needs_path_activation else ())))
         if search_obl.get('protocol') == 'idea-first-evidence/v3'
         else ()
     )
@@ -581,6 +606,13 @@ def offers_from_view(view):
         pending_ids = {item['atom_id'] for item in obligations.get('targets', [])
                        if not item.get('completed')}
         if pending_ids:
+            if search_obl.get('protocol') == 'idea-first-evidence/v3':
+                pending_only = [item for item in batch_targets if item['atom_id'] in pending_ids]
+                if pending_only:
+                    batch_targets = pending_only
+                    keep_pending = {item['atom_id'] for item in batch_targets}
+                    batch_aliases = {alias: item for alias, item in batch_aliases.items()
+                                     if item.get('id') in keep_pending}
             batch_targets.sort(key=lambda item: item['atom_id'] not in pending_ids)
         # A single batch quote must fit the spendable part of the current
         # balance. Keep at least one target; the remaining atoms stay in the
@@ -672,7 +704,9 @@ def offers_from_view(view):
         if tree and kind in ({'method', 'experiment_plan'} if portfolio else {'idea', 'method', 'experiment_plan'}):
             add('focus_candidate', op='activate_path', target=target,
                 params={'tree_operation': 'activate_path'},
-                summary='Choose this research route and record priority: '+item['artifact_id'])
+                summary=('Activate this research path (clears research_tree_inactive_path so '
+                         'review_version, revise, fork and downstream stages become enabled): '
+                         + item['artifact_id']))
             if target in tree.get('active_version_ids', []) and any(
                     b['branch_id'] == tree['active_branch_id'] and target in b['current_version_ids']
                     for b in tree['branches']):

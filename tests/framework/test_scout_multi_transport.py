@@ -14,7 +14,7 @@ from edara.framework.policy.dispatch import Dispatcher
 from edara.framework.policy.model import PolicyModel
 from edara.framework.policy.run_requirements import completion
 from edara.framework.policy.science import PolicyScienceService
-from edara.framework.scout.sources import SemanticScholarClient, OpenAlexClient, CrossrefClient, MultiSearchClient
+from edara.framework.scout.sources import SemanticScholarClient, OpenAlexClient, CrossrefClient, MultiSearchClient, _normalize_work_url
 from tests.framework.policy_test_control import ControlledPolicyLoop as PolicyLoop
 from tests.framework.test_execution_operations import _raw
 from tests.framework.test_p1a_live_ledger import _profile
@@ -69,6 +69,14 @@ def test_json_sources_record_real_response_and_reset_receipts(client_type, paylo
     if client_type is CrossrefClient:
         # A DOI stays a metadata link; this client does not invent a readable PDF.
         assert works[0].url == "https://doi.org/10.fixture/a"
+
+
+def test_metadata_url_normalization_canonicalizes_http_doi_arxiv_and_fragments():
+    assert _normalize_work_url("http://dx.doi.org/10.1145/3651890.3672274#sec1") == "https://doi.org/10.1145/3651890.3672274"
+    assert _normalize_work_url("http://doi.org/10.52202/079017-4443") == "https://doi.org/10.52202/079017-4443"
+    assert _normalize_work_url("http://arxiv.org/pdf/2410.15704#page=2") == "https://arxiv.org/pdf/2410.15704"
+    assert _normalize_work_url("https://proceedings.iclr.cc/paper.pdf#page=1") == "https://proceedings.iclr.cc/paper.pdf"
+    assert _normalize_work_url("http://unverified.example.org/paper.pdf") == "http://unverified.example.org/paper.pdf"
 
 
 @pytest.mark.parametrize("client_type", [SemanticScholarClient, OpenAlexClient, CrossrefClient])

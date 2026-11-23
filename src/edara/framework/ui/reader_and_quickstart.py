@@ -36,9 +36,97 @@ STAGE_LABELS = {
 
 QUICK_PRESETS: tuple[dict[str, Any], ...] = (
     {
+        "preset_id": "hybrid_3family",
+        "title": "阿里云百炼 + AutoDL 真·三异构跨家族（DeepSeek + GLM + Qwen + Kimi）",
+        "description": "使用 DASHSCOPE_API_KEY 与 AUTODL_API_KEY：DeepSeek-v4.1 作者/策略 + AutoDL GLM-5.3 审计/仲裁 + [GLM, Qwen3.8, Kimi-K3] 百万上下文三异构评审团。",
+        "mode": "live",
+        "credential_env": "DASHSCOPE_API_KEY",
+        "models": [
+            {
+                "slug": "qs-hybrid-deepseek",
+                "model": "deepseek-v4.1-flash-1017",
+                "model_family": "deepseek",
+                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "credential_env": "DASHSCOPE_API_KEY",
+                "account_id": "dashscope-main",
+                "rate_group": "dashscope",
+                "context_window": 1048576,
+                "max_output_tokens": 16384,
+                "input_microusd": 300_000,
+                "output_microusd": 1_200_000,
+                "policy_parameters": {
+                    "max_tokens": 16384,
+                    "reasoning_effort": "low",
+                    "temperature": 0,
+                    "thinking": {"type": "enabled"},
+                },
+                "parameters": {
+                    "max_tokens": 16384,
+                    "temperature": 0,
+                    "thinking": {"type": "disabled"},
+                },
+            },
+            {
+                "slug": "qs-hybrid-autodl-glm",
+                "model": "GLM-5.3-flash",
+                "model_family": "glm",
+                "base_url": "https://www.autodl.art/api/v1",
+                "credential_env": "AUTODL_API_KEY",
+                "account_id": "autodl-glm",
+                "rate_group": "default",
+                "context_window": 1000000,
+                "max_output_tokens": 131072,
+                "input_microusd": 118_961,
+                "output_microusd": 416_364,
+                "parameters": {
+                    "max_tokens": 16384,
+                    "reasoning_effort": "low",
+                    "temperature": 1,
+                    "thinking": {"clear_thinking": False, "type": "enabled"},
+                },
+            },
+            {
+                "slug": "qs-hybrid-dashscope-qwen",
+                "model": "qwen3.8-flash",
+                "model_family": "qwen",
+                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "credential_env": "DASHSCOPE_API_KEY",
+                "account_id": "dashscope-main",
+                "rate_group": "dashscope",
+                "context_window": 991808,
+                "max_output_tokens": 16384,
+                "input_microusd": 300_000,
+                "output_microusd": 1_200_000,
+                "parameters": {
+                    "max_tokens": 16384,
+                    "temperature": 0,
+                    "thinking": {"type": "disabled"},
+                },
+            },
+            {
+                "slug": "qs-hybrid-dashscope-kimi",
+                "model": "kimi-k3",
+                "model_family": "kimi",
+                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "credential_env": "DASHSCOPE_API_KEY",
+                "account_id": "dashscope-main",
+                "rate_group": "dashscope",
+                "context_window": 1048576,
+                "max_output_tokens": 16384,
+                "input_microusd": 600_000,
+                "output_microusd": 2_400_000,
+                "parameters": {
+                    "max_tokens": 16384,
+                    "temperature": 0,
+                    "thinking": {"type": "disabled"},
+                },
+            },
+        ],
+    },
+    {
         "preset_id": "dashscope_hybrid",
-        "title": "阿里云百炼 DashScope 推荐组合（DeepSeek-v4.1 + Qwen3.8）",
-        "description": "使用 DASHSCOPE_API_KEY 一键装配作者与跨家族三评委（兼顾速度、成本与独立评审要求）。",
+        "title": "阿里云百炼 DashScope 单 Key 组合（DeepSeek-v4.1 + Qwen3.8 + Kimi-K3）",
+        "description": "仅用单个 DASHSCOPE_API_KEY 一键装配作者与跨家族百万上下文评审团（兼顾速度、成本与独立评审要求）。",
         "mode": "live",
         "credential_env": "DASHSCOPE_API_KEY",
         "models": [
@@ -53,6 +141,17 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "max_output_tokens": 16384,
                 "input_microusd": 300_000,
                 "output_microusd": 1_200_000,
+                "policy_parameters": {
+                    "max_tokens": 16384,
+                    "reasoning_effort": "low",
+                    "temperature": 0,
+                    "thinking": {"type": "enabled"},
+                },
+                "parameters": {
+                    "max_tokens": 16384,
+                    "temperature": 0,
+                    "thinking": {"type": "disabled"},
+                },
             },
             {
                 "slug": "qs-dashscope-qwen",
@@ -65,6 +164,28 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "max_output_tokens": 16384,
                 "input_microusd": 300_000,
                 "output_microusd": 1_200_000,
+                "parameters": {
+                    "max_tokens": 16384,
+                    "temperature": 0,
+                    "thinking": {"type": "disabled"},
+                },
+            },
+            {
+                "slug": "qs-dashscope-kimi",
+                "model": "kimi-k3",
+                "model_family": "kimi",
+                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "account_id": "dashscope-main",
+                "rate_group": "dashscope",
+                "context_window": 1048576,
+                "max_output_tokens": 16384,
+                "input_microusd": 600_000,
+                "output_microusd": 2_400_000,
+                "parameters": {
+                    "max_tokens": 16384,
+                    "temperature": 0,
+                    "thinking": {"type": "disabled"},
+                },
             },
         ],
     },
@@ -612,18 +733,20 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             parameters: dict[str, Any],
         ) -> dict[str, Any]:
             base_url = (req.custom_base_url or spec["base_url"]).strip()
-            return {
+            model_cred_env = (req.credential_env.strip() if req.credential_env and req.credential_env.strip() else (spec.get("credential_env") or cred_env))
+            thinking_enabled = (parameters.get("thinking") or {}).get("type") == "enabled"
+            payload: dict[str, Any] = {
                 "profile_id": profile_id,
                 "account_id": spec["account_id"],
                 "rate_group": spec["rate_group"],
                 "base_url": base_url,
                 "model": model_name.strip(),
-                "credential_env": cred_env,
+                "credential_env": model_cred_env,
                 "model_family": family,
                 "context_window": spec["context_window"],
                 "max_output_tokens": spec["max_output_tokens"],
                 "context_margin": 4096,
-                "capability_source": "workbench-preset/v1",
+                "capability_source": "workbench-preset/v2",
                 "capability_verified": True,
                 "capability_basis": "endpoint",
                 "pricing": {
@@ -632,22 +755,31 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     "output_microusd_per_million": spec["output_microusd"],
                     "cached_input_microusd_per_million": spec["input_microusd"] // 2,
                     "source_url": base_url,
-                    "checked_on": "2026-11-22",
+                    "checked_on": "2026-11-23",
                     "verified": True,
                 },
-                "parameters": parameters,
+                "parameters": dict(parameters),
+                "structured_output": {
+                    "mode": "json_object",
+                    "endpoint": base_url.rstrip("/") + "/chat/completions",
+                    "evidence": "workbench-preset/v2",
+                    "verified": True,
+                },
             }
+            if thinking_enabled:
+                payload["reasoning_in_output"] = True
+            return payload
 
         saved_model_versions: list[str] = []
+        policy_version: str | None = None
         for idx, m_spec in enumerate(preset["models"]):
             p_id = m_spec["slug"]
-            model_name = (req.custom_primary_model if idx == 0 else req.custom_reviewer_model) or m_spec["model"]
-            family = m_spec["model_family"] if idx > 0 or not req.custom_primary_model else f"primary-{idx}"
-            params = (
-                {"max_tokens": 16384, "temperature": 0, "thinking": {"type": "disabled"}}
-                if req.preset_id == "dashscope_hybrid"
-                else {}
+            model_name = (
+                (req.custom_primary_model if idx == 0 else (req.custom_reviewer_model if idx == 1 else None))
+                or m_spec["model"]
             )
+            family = m_spec["model_family"] if idx > 0 or not req.custom_primary_model else f"primary-{idx}"
+            params = dict(m_spec.get("parameters") or {})
             m_payload = _build_model_payload(p_id, m_spec, model_name, family, params)
             prev_m = existing_models.get(p_id)
             res_m = store.save_model(
@@ -657,50 +789,92 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 idempotency_key=f"{req.idempotency_key}:m:{idx}",
             )
             saved_model_versions.append(res_m["version_id"])
+            if idx == 0 and m_spec.get("policy_parameters"):
+                pol_id = f"{p_id}-policy"
+                pol_payload = _build_model_payload(
+                    pol_id, m_spec, model_name, family, dict(m_spec["policy_parameters"])
+                )
+                prev_pol = existing_models.get(pol_id)
+                res_pol = store.save_model(
+                    pol_id,
+                    pol_payload,
+                    expected_version=(prev_pol or {}).get("version_id"),
+                    idempotency_key=f"{req.idempotency_key}:m:policy",
+                )
+                policy_version = res_pol["version_id"]
 
         primary_v = saved_model_versions[0]
-        rev_v = saved_model_versions[1] if len(saved_model_versions) > 1 else primary_v
-        last_spec = preset["models"][-1]
-        rev3_id = f"{last_spec['slug']}-slot3"
-        prev_r3 = existing_models.get(rev3_id)
-        r3_payload = _build_model_payload(
-            rev3_id,
-            last_spec,
-            req.custom_reviewer_model or last_spec["model"],
-            last_spec["model_family"] + "-ind",
-            (
-                {"max_tokens": 16384, "temperature": 0.1, "thinking": {"type": "disabled"}}
-                if req.preset_id == "dashscope_hybrid"
-                else {"temperature": 0.1}
-            ),
-        )
-        res_r3 = store.save_model(
-            rev3_id,
-            r3_payload,
-            expected_version=(prev_r3 or {}).get("version_id"),
-            idempotency_key=f"{req.idempotency_key}:m:slot3",
-        )
+        policy_v = policy_version or primary_v
+        reviewer_versions = saved_model_versions[1:] or [primary_v]
+        rev_v = reviewer_versions[0]
+        if len(reviewer_versions) >= 3:
+            panel_versions = reviewer_versions[:3]
+        else:
+            last_spec = preset["models"][-1]
+            rev3_id = f"{last_spec['slug']}-slot3"
+            prev_r3 = existing_models.get(rev3_id)
+            slot3_params = dict(last_spec.get("parameters") or {})
+            slot3_params["temperature"] = 0.1 if slot3_params.get("temperature", 0) == 0 else slot3_params["temperature"]
+            r3_payload = _build_model_payload(
+                rev3_id,
+                last_spec,
+                (req.custom_reviewer_model if len(reviewer_versions) == 1 else None) or last_spec["model"],
+                last_spec["model_family"] + "-ind",
+                slot3_params,
+            )
+            res_r3 = store.save_model(
+                rev3_id,
+                r3_payload,
+                expected_version=(prev_r3 or {}).get("version_id"),
+                idempotency_key=f"{req.idempotency_key}:m:slot3",
+            )
+            if len(reviewer_versions) == 2:
+                panel_versions = [reviewer_versions[0], reviewer_versions[1], res_r3["version_id"]]
+            else:
+                rev2_id = f"{last_spec['slug']}-slot2"
+                prev_r2 = existing_models.get(rev2_id)
+                r2_payload = _build_model_payload(
+                    rev2_id,
+                    last_spec,
+                    req.custom_reviewer_model or last_spec["model"],
+                    last_spec["model_family"] + "-rev2",
+                    dict(last_spec.get("parameters") or {}),
+                )
+                res_r2 = store.save_model(
+                    rev2_id,
+                    r2_payload,
+                    expected_version=(prev_r2 or {}).get("version_id"),
+                    idempotency_key=f"{req.idempotency_key}:m:slot2",
+                )
+                panel_versions = [rev_v, res_r2["version_id"], res_r3["version_id"]]
 
-        role_names = (
-            "policy_model_config",
+        eval_roles = {
             "audit_model_config",
+            "coverage_model_config",
+            "p2_critic_model_config",
+            "p3_reviewer_model_config",
+            "p4b_judge_model_config",
+            "review_arbiter_model_config",
+        }
+        author_roles = {
             "topic_model_config",
             "p2_model_config",
-            "p2_critic_model_config",
             "p3_editor_model_config",
-            "p3_reviewer_model_config",
+            "p4b_generator_model_config",
             "supplement_admission_model_config",
-            "coverage_model_config",
-            "review_arbiter_model_config",
             "experiment_plan_model_config",
-        )
-        roles_map: dict[str, Any] = {r: (rev_v if "critic" in r or "audit" in r or "reviewer" in r else primary_v) for r in role_names}
-        roles_map["review_model_configs"] = [rev_v, primary_v, res_r3["version_id"]]
+        }
+        roles_map: dict[str, Any] = {"policy_model_config": policy_v}
+        for r in author_roles:
+            roles_map[r] = primary_v
+        for r in eval_roles:
+            roles_map[r] = rev_v
+        roles_map["review_model_configs"] = panel_versions
 
         exec_payload = {
             "mode": "live",
             "roles": roles_map,
-            "settings": {"supplement_source": "arxiv", "min_papers": 3, "max_papers": 10},
+            "settings": {"supplement_source": "openalex,crossref", "min_papers": 3, "max_papers": 10},
             "evidence_search_policy": "idea-first-evidence/v3",
             "authorization_scope": "research_plan",
             "research_tree": {"protocol": "priority-dfs/v1", "completion_target": req.completion_target},

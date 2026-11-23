@@ -303,3 +303,105 @@ def test_idea_first_evidence_gates_atom_batch_until_topic_search_and_candidate_e
     offers_after = offers_from_view(observation)
     batch_after = next(o for o in offers_after if o.operation == 'atom_evidence_batch')
     assert batch_after.enabled
+
+
+def test_idea_first_evidence_gates_atom_batch_for_inactive_tree_once_obligations_clear(research):
+    observation = _scoped_batch_view(research, ('e1', 'e2'), available_microusd=900_000)
+    candidate_version = {
+        'version_id': 'idea-v1',
+        'artifact_id': 'research-idea-1',
+        'kind': 'idea',
+        'dependencies': [],
+    }
+    observation['research'] = {**observation.get('research', {}), 'artifacts': [candidate_version]}
+    observation['candidates'] = [{'version_id': 'idea-v1'}]
+    observation['research_tree'] = {
+        'enabled': True,
+        'protocol': 'priority-dfs/v1',
+        'completion_target': 'plan_reviewed',
+        'status': 'selecting',
+        'active_branch_id': None,
+        'active_path_revision': 0,
+        'active_version_ids': [],
+        'branches': [{
+            'branch_id': 'branch-1',
+            'artifact_id': 'research-idea-1',
+            'kind': 'idea',
+            'parent_id': None,
+            'state': 'unexplored',
+            'current_version_ids': ['idea-v1'],
+            'route_version_ids': ['idea-v1'],
+            'qualifications': {'idea-v1': {'qualification': 'undetermined'}},
+            'parent_qualifications': {},
+        }],
+    }
+    observation['search_obligations'] = {
+        'protocol': 'idea-first-evidence/v3',
+        'topic_search': {'completed': True, 'status': 'searched_with_results'},
+        'atoms': {'targets': [{'atom_id': 'e1', 'completed': False}]},
+    }
+    offers_pending_atom = offers_from_view(observation)
+    batch_pending_atom = next(o for o in offers_pending_atom if o.operation == 'atom_evidence_batch')
+    assert batch_pending_atom.enabled
+    # Strict pending-dependency scoping: unrelated background atom e2 is excluded while e1 is pending
+    assert [t['atom_id'] for t in batch_pending_atom.parameters['targets']] == ['e1']
+
+    observation['search_obligations']['atoms'] = {'targets': [{'atom_id': 'e1', 'completed': True}]}
+    offers_needs_focus = offers_from_view(observation)
+    batch_needs_focus = next(o for o in offers_needs_focus if o.operation == 'atom_evidence_batch')
+    focus_offer = next(
+        o for o in offers_needs_focus
+        if o.action == 'focus_candidate' and o.operation == 'activate_path'
+    )
+    assert not batch_needs_focus.enabled
+    assert 'activate_research_path_required' in batch_needs_focus.blocking_reasons
+    assert 'research_tree_inactive_path' in focus_offer.summary
+
+    # Child branch fork/rewind while active parent is already eligible also gates until focus_candidate
+    method_version = {
+        'version_id': 'method-v1',
+        'artifact_id': 'research-method-1',
+        'kind': 'method',
+        'dependencies': [{'version_id': 'idea-v1'}],
+    }
+    observation['research'] = {**observation['research'], 'artifacts': [candidate_version, method_version]}
+    observation['research_tree'] = {
+        **observation['research_tree'],
+        'status': 'active',
+        'active_branch_id': 'branch-1',
+        'active_path_revision': 1,
+        'active_version_ids': ['idea-v1'],
+        'branches': [
+            {
+                **observation['research_tree']['branches'][0],
+                'state': 'active',
+                'qualifications': {'idea-v1': {'qualification': 'eligible'}},
+            },
+            {
+                'branch_id': 'branch-method-1',
+                'artifact_id': 'research-method-1',
+                'kind': 'method',
+                'parent_id': 'branch-1',
+                'state': 'unexplored',
+                'current_version_ids': ['method-v1'],
+                'route_version_ids': ['method-v1'],
+                'qualifications': {'method-v1': {'qualification': 'undetermined'}},
+                'parent_qualifications': {'idea-v1': 'eligible'},
+            },
+        ],
+    }
+    offers_child_unfocused = offers_from_view(observation)
+    batch_child_unfocused = next(o for o in offers_child_unfocused if o.operation == 'atom_evidence_batch')
+    assert not batch_child_unfocused.enabled
+    assert 'activate_research_path_required' in batch_child_unfocused.blocking_reasons
+
+    # Once active leaf branch is selected (undetermined), follow-up atom_evidence_batch is re-enabled
+    observation['research_tree'] = {
+        **observation['research_tree'],
+        'active_branch_id': 'branch-method-1',
+        'active_path_revision': 2,
+        'active_version_ids': ['idea-v1', 'method-v1'],
+    }
+    offers_active = offers_from_view(observation)
+    batch_active = next(o for o in offers_active if o.operation == 'atom_evidence_batch')
+    assert batch_active.enabled

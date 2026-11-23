@@ -15,8 +15,14 @@ from ..execution.read_scope import scoped_read
 LEGACY_PROTOCOL = 'candidate-evidence/v1'
 PROTOCOL = 'candidate-evidence/v2'
 COMPACT_PROTOCOL = 'candidate-evidence/v3'
+COMPACT_V4_PROTOCOL = 'candidate-evidence/v4'
+COMPACT_PROTOCOLS = frozenset({COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL})
 DIMENSIONS = ('semantics', 'units_conditions', 'applicability', 'counterevidence')
 ABSTRACT_LIMIT = 280
+_FACT_SCIENTIFIC_FIELDS = (
+    'edge_id', 'evidence_id', 'actual_relation', 'conditions',
+    'limitations', 'reason', 'independence', 'paper_id', 'quote',
+)
 SYSTEM = """
 The candidate_evidence checklist is system-derived from the entire actual source
 dependency closure, including gap, mechanism and upstream versions. Cover each
@@ -167,7 +173,23 @@ def packet(conn, version):
     material = {'protocol': LEGACY_PROTOCOL, 'dependencies': entries, 'checklist': checks,
                 'closure_sha256': digest(targets), 'scientific_acceptance': False}
     projected = _query_projection(conn, version.get('version_id'), material)
-    return _compact_projection(projected) if _use_compact_protocol(conn) else projected
+    if not _use_compact_protocol(conn):
+        return projected
+    compact_v3 = _compact_projection(projected)
+    if _has_frozen_protocol(conn, version.get('version_id'), COMPACT_PROTOCOL, compact_v3):
+        return compact_v3
+    return _compact_v4_projection(compact_v3)
+
+
+def _has_frozen_protocol(conn, version_id, protocol, expected):
+    if not version_id or not has_table(conn, 'research_review_bundles'):
+        return False
+    for saved in rows(conn, "SELECT json_extract(packet_json,'$.candidate_evidence') AS material "
+            "FROM research_review_bundles WHERE json_extract(binding_json,'$.version_id')=? "
+            "AND json_extract(policy_json,'$.candidate_evidence_protocol')=?", (version_id, protocol)):
+        if json.loads(saved['material']) == expected:
+            return True
+    return False
 
 
 def _use_compact_protocol(conn):
@@ -226,6 +248,115 @@ def _compact_projection(result):
             'exploration': {**entry['exploration'], 'queries': queries},
         })
     return {**result, 'protocol': COMPACT_PROTOCOL, 'source_library': source_library, 'dependencies': dependencies}
+
+
+def _compact_v4_projection(result):
+    """Lossless v4 compaction on top of candidate-evidence/v3.
+
+    Deduplicates repeated search works into work_library, strips nested provider
+    transport_receipts, summarizes pre-boundary excluded identity hash lists by
+    excluded_count, projects facts that verbatim-duplicate assessments to
+    assessment_ref (preserving fact_ref, edge_id and evidence_id), omits quotes
+    already verbatim in source_library, and compacts repeated acquisition_failure
+    evidence_target payloads matching entry['target'].
+    """
+    from copy import deepcopy
+    from ..execution.store import canonical
+    if result.get('protocol') != COMPACT_PROTOCOL:
+        return result
+    out = deepcopy(result)
+    src_lib = out.get('source_library') or {}
+    work_lib: dict[str, dict] = {}
+    work_keys: dict[str, str] = {}
+
+    def ref_work(work):
+        if not isinstance(work, dict):
+            return work
+        key = canonical(work)
+        wid = work_keys.get(key)
+        if wid is None:
+            wid = f'w{len(work_keys) + 1}'
+            work_keys[key] = wid
+            work_lib[wid] = work
+        return {'work_ref': wid}
+
+    for entry in out.get('dependencies', []):
+        exploration = entry.get('exploration') or {}
+        new_queries = []
+        for query in exploration.get('queries') or []:
+            if not isinstance(query, dict):
+                new_queries.append(query)
+                continue
+            q2 = {k: v for k, v in query.items() if k != 'transport_receipts'}
+            for list_key in ('works', 'deferred_works'):
+                if isinstance(q2.get(list_key), list):
+                    q2[list_key] = [ref_work(item) for item in q2[list_key]]
+            if isinstance(q2.get('source_results'), list):
+                parts = []
+                for part in q2['source_results']:
+                    if not isinstance(part, dict):
+                        parts.append(part)
+                        continue
+                    part2 = {k: v for k, v in part.items() if k != 'transport_receipts'}
+                    if isinstance(part2.get('works'), list):
+                        part2['works'] = [ref_work(item) for item in part2['works']]
+                    if isinstance(part2.get('boundary_exclusions'), list):
+                        bexs = []
+                        for bx in part2['boundary_exclusions']:
+                            if isinstance(bx, dict) and isinstance(bx.get('identity_hashes'), list):
+                                bx2 = {k: v for k, v in bx.items() if k != 'identity_hashes'}
+                                bx2['excluded_count'] = len(bx['identity_hashes'])
+                                bexs.append(bx2)
+                            else:
+                                bexs.append(bx)
+                        part2['boundary_exclusions'] = bexs
+                    parts.append(part2)
+                q2['source_results'] = parts
+            new_queries.append(q2)
+        exploration['queries'] = new_queries
+
+        assessments = exploration.get('assessments') or []
+        assess_index: dict[str, str] = {}
+        for item in assessments:
+            if isinstance(item, dict) and item.get('assessment_ref'):
+                sig = canonical({k: item.get(k) for k in _FACT_SCIENTIFIC_FIELDS})
+                assess_index.setdefault(sig, item['assessment_ref'])
+        new_facts = []
+        for fact in exploration.get('facts') or []:
+            if isinstance(fact, dict) and fact.get('fact_ref'):
+                sig = canonical({k: fact.get(k) for k in _FACT_SCIENTIFIC_FIELDS})
+                aref = assess_index.get(sig)
+                if aref:
+                    proj = {'fact_ref': fact['fact_ref'], 'assessment_ref': aref}
+                    if fact.get('edge_id') is not None:
+                        proj['edge_id'] = fact['edge_id']
+                    if fact.get('evidence_id') is not None:
+                        proj['evidence_id'] = fact['evidence_id']
+                    new_facts.append(proj)
+                    continue
+            new_facts.append(fact)
+        exploration['facts'] = new_facts
+
+        for group in ('assessments', 'facts'):
+            for item in exploration.get(group) or []:
+                if isinstance(item, dict) and 'quote' in item and isinstance(item.get('evidence_id'), str):
+                    src = src_lib.get(item['evidence_id'])
+                    if isinstance(src, dict) and src.get('quote') == item['quote']:
+                        item.pop('quote', None)
+
+        dep_target = entry.get('target')
+        if isinstance(dep_target, dict) and dep_target.get('atom_id'):
+            for lim in exploration.get('limitations') or []:
+                if isinstance(lim, dict):
+                    af = lim.get('acquisition_failure')
+                    if isinstance(af, dict) and isinstance(af.get('outcome'), dict):
+                        if af['outcome'].get('evidence_target') == dep_target:
+                            af['outcome']['evidence_target'] = {'target_ref': dep_target['atom_id']}
+
+    out['protocol'] = COMPACT_V4_PROTOCOL
+    if work_lib:
+        out['work_library'] = work_lib
+    return out
 
 
 def _query_projection(conn, version_id, material):

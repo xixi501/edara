@@ -165,7 +165,8 @@ def choose(loop, step, observation):
         if bundle and any(a['status'] in {'unavailable','invalid_output'} for a in bundle['attempts']):
             raise FrameworkError('author_review_waiting',
                 'The original Review needs bounded technical recovery before scheduling its next action')
-    offer = next((o for o in offers_from_view(observation) if o.action == "review_version" and o.target_version == target["version_id"]), None)
+    offers = offers_from_view(observation)
+    offer = next((o for o in offers if o.action == "review_version" and o.target_version == target["version_id"]), None)
     if offer is None or not offer.enabled:
         from .search_obligations import GATE_CODES
         # program_obligation_* is a menu-ordering reason, not a scientific gate.
@@ -176,12 +177,20 @@ def choose(loop, step, observation):
         qualification_gate = {
             item.get("code") for item in target["qualification"].get("blocking_reasons", [])
             if isinstance(item, dict)} & GATE_CODES
+        has_recovery_route = any(
+            o.enabled and (
+                (o.action == "author_artifact" and o.target_version == target["version_id"])
+                or (o.action == "seek_evidence" and (o.parameters or {}).get("operation") in {"atom_evidence", "atom_evidence_batch"})
+            )
+            for o in offers
+        )
         if not bundle_id and offer and (
                 (gate and gate <= GATE_CODES)
-                or blocking == {"task_isolated_after_recovery"}):
+                or (blocking == {"task_isolated_after_recovery"} and has_recovery_route)):
             # A previously failed Review may be task-isolated while the draft
-            # still has mandatory searches or needs a revision. Yield to
-            # Policy's search/revision route instead of failing the loop.
+            # still has mandatory searches or a valid revision route. Yield to
+            # Policy only when such a recovery route exists; otherwise surface
+            # the isolated failure cleanly instead of wandering into unrelated steps.
             return None
         raise FrameworkError("author_review_waiting", "Saved draft awaits its original Review: " +
             ", ".join(sorted(blocking) or ["review_action_unavailable"]))

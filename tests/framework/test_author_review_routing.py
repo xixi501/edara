@@ -275,3 +275,46 @@ def test_failed_original_review_does_not_spin_program_scheduling(research,failur
         assert blocked.value.code=='author_review_waiting'
     assert before==[tuple(r) for r in db.conn.execute('SELECT * FROM research_review_attempts')]
     assert db.fetchone('SELECT COUNT(*) n FROM calls')['n']==calls
+
+
+def test_isolated_review_without_recovery_route_stops_instead_of_wandering(research, monkeypatch):
+    from edara.framework.policy import author_review
+    from edara.framework.policy.research_observation import snapshot
+
+    db, svc, contract, science, _ = _science(research)
+    enable(svc)
+    version = svc.create_version(idea_request(contract))
+    science.sync_families()
+    saved_author(db, version)
+    loop = SimpleNamespace(db=db, config={}, run_id='test-run', _budget=lambda: {'available_microusd': 1000000})
+    obs = snapshot(db.conn, budget_microusd=1000000)
+
+    def _offer(action, *, enabled, target_version=None, blocking=(), params=None):
+        return SimpleNamespace(
+            offer_id=f'o-{action}-{enabled}', action=action, enabled=enabled,
+            blocking_reasons=tuple(blocking), target_version=target_version,
+            parameters=params or {}, budget_microusd=1000, summary='test',
+        )
+
+    # Without an enabled revision or atom_evidence offer, an isolated review must fail-stop cleanly.
+    monkeypatch.setattr(
+        'edara.framework.policy.offers.offers_from_view',
+        lambda _v: [
+            _offer('review_version', enabled=False, target_version=version['version_id'], blocking=('task_isolated_after_recovery',)),
+            _offer('inspect', enabled=True),
+            _offer('admit_evidence', enabled=True),
+        ],
+    )
+    with pytest.raises(FrameworkError, match='task_isolated_after_recovery') as blocked:
+        author_review.choose(loop, {'step_id': 'step-isolated'}, obs)
+    assert blocked.value.code == 'author_review_waiting'
+
+    # With an enabled atom_evidence recovery route, choose() yields to Policy cleanly.
+    monkeypatch.setattr(
+        'edara.framework.policy.offers.offers_from_view',
+        lambda _v: [
+            _offer('review_version', enabled=False, target_version=version['version_id'], blocking=('task_isolated_after_recovery',)),
+            _offer('seek_evidence', enabled=True, params={'operation': 'atom_evidence_batch'}),
+        ],
+    )
+    assert author_review.choose(loop, {'step_id': 'step-isolated'}, obs) is None

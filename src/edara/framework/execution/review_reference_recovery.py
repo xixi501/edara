@@ -35,6 +35,18 @@ def missing_reference(item, packet):
     return prefix if not any(r.startswith(prefix) for r in refs) else None
 
 
+def _inline_refs(node, root, seen=frozenset()):
+    from .output_diagnostics import _resolved
+    if isinstance(node, dict):
+        if '$ref' in node and node['$ref'] not in seen:
+            ref = node['$ref']
+            return _inline_refs(_resolved(node, root), root, seen | {ref})
+        return {k: _inline_refs(v, root, seen) for k, v in node.items() if k != '$defs'}
+    if isinstance(node, list):
+        return [_inline_refs(v, root, seen) for v in node]
+    return deepcopy(node)
+
+
 def specification(request, value):
     contract = OutputContract.model_validate(request['output_contract'])
     if contract.role != 'research_reviewer' or contract.correction_policy:
@@ -42,13 +54,18 @@ def specification(request, value):
     decode_output(value, contract)  # Other structural defects retain their original path.
     packet = json.loads(request['user'])['packet']
     from ..research.reviews import _valid_ref
-    properties = contract.output_schema['properties']['items']['properties']
+    from .output_diagnostics import _resolved
+    root = contract.output_schema
+    properties = _resolved(root['properties']['items'], root)['properties']
     result = []
     for criterion, item in sorted(value.get('items', {}).items()):
         prefix = missing_reference(item, packet)
         if prefix is None:
             continue
-        allowed = properties[criterion]['properties']['artifact_refs']['items'].get('enum', [])
+        crit_schema = _resolved(properties[criterion], root)
+        ref_field = _resolved(crit_schema['properties']['artifact_refs'], root)
+        ref_items = _resolved(ref_field['items'], root)
+        allowed = ref_items.get('enum', [])
         allowed = sorted(r for r in allowed if isinstance(r, str) and r.startswith(prefix) and _valid_ref(r, packet))
         if not allowed:
             raise OutputIssue('No frozen responsible-version citation can complete this finding')
@@ -70,8 +87,10 @@ def specification(request, value):
         covered = {route['criterion'] for route in routes if isinstance(route, dict)
             and _validate_blocker(route, packet, criteria, nonpass, value['items'].get(route.get('criterion')))}
         covered.update(routes[spec['route_index']]['criterion'] for spec in result if 'route_index' in spec)
+        routing_schema = _resolved(root['properties']['repair_routing'], root)
+        blockers_schema = _resolved(routing_schema['properties']['blockers'], root)
         for criterion in sorted(nonpass - covered):
-            schema = json.loads(json.dumps(contract.output_schema['properties']['repair_routing']['properties']['blockers']['items']))
+            schema = _inline_refs(blockers_schema['items'], root)
             schema['properties']['criterion'] = {'const': criterion}
             responsible = (value['items'][criterion].get('rubric') or {}).get('responsible_version')
             if responsible:
@@ -83,6 +102,7 @@ def specification(request, value):
 
 def _basis(conn, operation_id):
     from .operations import OperationService
+    from .output_diagnostics import _resolved
     from .shape_recovery import receipt as shape_receipt
     from .output import processed_receipt
     operations = OperationService(conn)
@@ -92,11 +112,12 @@ def _basis(conn, operation_id):
     contract = OutputContract.model_validate(origin['request']['output_contract'])
     if contract.role != 'research_reviewer' or contract.correction_policy:
         return None
-    items = contract.output_schema.get('properties', {}).get('items', {}).get('properties', {})
+    root = contract.output_schema
+    items = _resolved(root.get('properties', {}).get('items', {}), root).get('properties', {})
     from ..research.repair_routing import FIELD_DIRECTORY_PROTOCOLS
     packet = json.loads(origin['request']['user'])['packet']
     if (packet.get('review_routing_protocol') not in FIELD_DIRECTORY_PROTOCOLS
-            and not any('rubric' in item.get('properties', {}) for item in items.values())):
+            and not any('rubric' in _resolved(item, root).get('properties', {}) for item in items.values())):
         return None
     captured = operations.captured_response(operation_id)
     if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':
@@ -209,8 +230,10 @@ def _recovery_original_request(request):
     cand_ev = pkt.get('candidate_evidence')
     from ..research.repair_routing import DESIGN_V4
     if not (pkt.get('review_routing_protocol') == DESIGN_V4
-            or isinstance(cand_ev, dict) and cand_ev.get('protocol') == 'candidate-evidence/v3'):
+            or isinstance(cand_ev, dict) and cand_ev.get('protocol') in {'candidate-evidence/v3', 'candidate-evidence/v4'}):
         return {k: request[k] for k in ('system', 'user')}
+    if isinstance(cand_ev, dict) and 'work_library' in cand_ev:
+        cand_ev['work_library_count'] = len(cand_ev.pop('work_library') or {})
     if isinstance(cand_ev, dict) and isinstance(cand_ev.get('dependencies'), list):
         for dep in cand_ev['dependencies']:
             exploration = dep.get('exploration') if isinstance(dep, dict) else None

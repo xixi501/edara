@@ -463,6 +463,101 @@ def test_candidate_evidence_v3_compacts_works_and_dedupes_source_library():
     assert q["deferred_works"][0]["abstract_compacted"] is True
 
 
+def test_candidate_evidence_v4_compacts_losslessly_and_preserves_evidence_ids():
+    from edara.framework.policy.candidate_evidence import COMPACT_V4_PROTOCOL, _compact_v4_projection
+    shared_src = {"evidence_id": "e1", "claim": "Claim 1", "quote": "Exact verbatim quote 1"}
+    shared_work = {"title": "Shared Paper", "abstract": "A" * 400, "url": "https://arxiv.org/abs/2401.00001"}
+    target = {"atom_id": "e1", "atom_sha256": "sha1"}
+    assess = {
+        "assessment_ref": "assessment-1", "edge_id": "xe-1", "evidence_id": "e1",
+        "actual_relation": "supports", "conditions": ["long context"], "limitations": ["small N"],
+        "reason": "Direct match", "independence": "not_established", "paper_id": "p1",
+        "quote": "Exact verbatim quote 1",
+    }
+    fact_dup = {**assess, "fact_ref": "fact-1"}
+    fact_dup.pop("assessment_ref")
+    v2 = {
+        "protocol": EVIDENCE_V2_PROTOCOL,
+        "dependencies": [{
+            "target": deepcopy(target),
+            "source": deepcopy(shared_src),
+            "source_check_reuse": None,
+            "related_records": [{"relation_id": "rel1", "evidence_id": "e1", "source": deepcopy(shared_src)}],
+            "allowed_evidence_ids": ["e1"],
+            "exploration": {
+                "assessments": [deepcopy(assess)],
+                "facts": [deepcopy(fact_dup)],
+                "limitations": [{"acquisition_failure": {"outcome": {"error_code": "resource_url_invalid", "evidence_target": deepcopy(target)}}}],
+                "queries": [{
+                    "job_id": "q1", "status": "done",
+                    "transport_receipts": [{"raw": "top"}],
+                    "deferred_works": [deepcopy(shared_work)],
+                    "source_results": [{
+                        "source": "openalex", "status": "done",
+                        "transport_receipts": [{"raw": "nested"}],
+                        "boundary_exclusions": [{"reason": "after_cutoff", "identity_hashes": ["h1", "h2", "h3"]}],
+                        "works": [deepcopy(shared_work)],
+                    }],
+                }],
+            },
+        }],
+        "checklist": [{"criterion": "source:e1:applicability", "atom_id": "e1", "dimension": "applicability", "allowed_evidence_ids": ["e1"]}],
+        "closure_sha256": "abc",
+        "scientific_acceptance": False,
+    }
+    v3 = _compact_projection(v2)
+    v4 = _compact_v4_projection(v3)
+    assert v4["protocol"] == COMPACT_V4_PROTOCOL
+    assert _evidence_ids(v4) == _evidence_ids(v3) == {"e1"}
+    assert len(v4["work_library"]) == 1
+    q = v4["dependencies"][0]["exploration"]["queries"][0]
+    sr = q["source_results"][0]
+    assert "transport_receipts" not in sr
+    assert sr["boundary_exclusions"] == [{"reason": "after_cutoff", "excluded_count": 3}]
+    assert sr["works"] == [{"work_ref": "w1"}] and q["deferred_works"] == [{"work_ref": "w1"}]
+    assert v4["dependencies"][0]["exploration"]["facts"] == [
+        {"fact_ref": "fact-1", "assessment_ref": "assessment-1", "edge_id": "xe-1", "evidence_id": "e1"}
+    ]
+    assert "quote" not in v4["dependencies"][0]["exploration"]["assessments"][0]
+    assert v4["dependencies"][0]["exploration"]["limitations"][0]["acquisition_failure"]["outcome"]["evidence_target"] == {"target_ref": "e1"}
+
+
+def test_review_schema_defs_hoisting_preserves_validation_and_reference_recovery():
+    from edara.framework.execution.output_catalog import _hoist_repeated_schema_defs
+    from edara.framework.execution.output_contract import OutputContract, decode_output
+    from edara.framework.execution.review_reference_recovery import _inline_refs
+    big_enum = [f"packet:/target/payload/field_{i}" for i in range(40)]
+    item_schema = {
+        "type": "object", "additionalProperties": False,
+        "properties": {
+            "verdict": {"enum": ["pass", "partial", "insufficient", "misaligned"]},
+            "reason": {"type": "string", "minLength": 1},
+            "evidence_ids": {"type": "array", "items": {"type": "string", "enum": big_enum}},
+            "artifact_refs": {"type": "array", "items": {"type": "string", "enum": big_enum}},
+            "required_changes": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["verdict", "reason", "evidence_ids", "artifact_refs", "required_changes"],
+    }
+    raw_schema = {
+        "type": "object", "additionalProperties": False,
+        "properties": {"items": {"type": "object", "additionalProperties": False,
+                                 "properties": {f"c{i}": deepcopy(item_schema) for i in range(12)},
+                                 "required": [f"c{i}" for i in range(12)]}},
+        "required": ["items"],
+    }
+    hoisted = _hoist_repeated_schema_defs(raw_schema)
+    assert "$defs" in hoisted
+    assert len(json.dumps(hoisted)) < len(json.dumps(raw_schema)) * 0.25
+    contract = OutputContract(role="research_reviewer", schema=hoisted, semantic_validator="research_reviewer/v2")
+    valid_payload = {"items": {f"c{i}": {"verdict": "pass", "reason": "ok", "evidence_ids": [big_enum[0]],
+                                         "artifact_refs": [big_enum[1]], "required_changes": []} for i in range(12)}}
+    decoded = decode_output(valid_payload, contract)
+    assert decoded["payload"] == valid_payload
+    inlined = _inline_refs(contract.output_schema["properties"]["items"]["properties"]["c0"], contract.output_schema)
+    assert "$ref" not in json.dumps(inlined)
+    assert inlined["properties"]["artifact_refs"]["items"]["enum"] == big_enum
+
+
 def test_atom_research_memory_compacts_closed_needs_while_preserving_open_needs():
     open_need = history_fixture(50)
     open_need["need_id"] = "need-open"

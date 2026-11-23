@@ -316,8 +316,85 @@ def _review(packet, arbiter, *, field_references=True):
             "protocol": {"const": material["review_routing_protocol"]},
             "blockers": {"type": "array", "items": blocker},
         })
-    return _object(properties, ["items", *(['repair_routing']
-        if routing_proto in DESIGN_PROTOCOLS and not arbiter else [])])
+    return _hoist_repeated_schema_defs(_object(properties, ["items", *(['repair_routing']
+        if routing_proto in DESIGN_PROTOCOLS and not arbiter else [])]))
+
+
+def _hoist_repeated_schema_defs(schema: dict) -> dict:
+    """Hoist repeated enum subschemas and identical criterion item schemas into $defs.
+
+    Preserves exact Draft 2020-12 JSON Schema validation semantics while avoiding
+    O(criteria * references) inline enum duplication in wire prompts.
+    """
+    from .store import canonical
+    root = deepcopy(schema)
+    defs = dict(root.get("$defs") or {})
+
+    enum_counts: dict[str, int] = {}
+
+    def count_enums(node):
+        if isinstance(node, dict):
+            if "enum" in node and len(canonical(node)) >= 120:
+                encoded = canonical(node)
+                enum_counts[encoded] = enum_counts.get(encoded, 0) + 1
+            for key, child in node.items():
+                if key != "$defs":
+                    count_enums(child)
+        elif isinstance(node, list):
+            for child in node:
+                count_enums(child)
+
+    count_enums(root)
+    enum_map: dict[str, str] = {}
+    for idx, (encoded, count) in enumerate(
+        sorted(enum_counts.items(), key=lambda pair: (-(pair[1] - 1) * len(pair[0]), pair[0]))
+    ):
+        if count >= 2:
+            name = f"enum_{idx}"
+            while name in defs:
+                name += "_"
+            defs[name] = json.loads(encoded)
+            enum_map[encoded] = name
+
+    def replace_enums(node):
+        if isinstance(node, dict):
+            encoded = canonical(node)
+            if encoded in enum_map:
+                return {"$ref": f"#/$defs/{enum_map[encoded]}"}
+            return {key: (child if key == "$defs" else replace_enums(child)) for key, child in node.items()}
+        if isinstance(node, list):
+            return [replace_enums(child) for child in node]
+        return node
+
+    if enum_map:
+        root = replace_enums(root)
+
+    item_props = (root.get("properties") or {}).get("items", {}).get("properties")
+    if isinstance(item_props, dict):
+        item_counts: dict[str, int] = {}
+        for child in item_props.values():
+            encoded = canonical(child)
+            if len(encoded) >= 200:
+                item_counts[encoded] = item_counts.get(encoded, 0) + 1
+        item_map: dict[str, str] = {}
+        for idx, (encoded, count) in enumerate(
+            sorted(item_counts.items(), key=lambda pair: (-(pair[1] - 1) * len(pair[0]), pair[0]))
+        ):
+            if count >= 2:
+                name = f"criterion_{idx}"
+                while name in defs:
+                    name += "_"
+                defs[name] = json.loads(encoded)
+                item_map[encoded] = name
+        if item_map:
+            for key, child in list(item_props.items()):
+                encoded = canonical(child)
+                if encoded in item_map:
+                    item_props[key] = {"$ref": f"#/$defs/{item_map[encoded]}"}
+
+    if defs:
+        root["$defs"] = defs
+    return root
 
 
 def _alignment(kind, packet):

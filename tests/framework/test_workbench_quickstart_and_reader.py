@@ -115,7 +115,7 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
             assert seat["context_window"] >= 991808
             assert seat["structured_output"]["mode"] == "json_object"
 
-        # 1b. Verify hybrid_3family preset builds 3 genuinely distinct 1M-context review families [glm, qwen, kimi]
+        # 1b. Verify hybrid_3family preset builds 3 genuinely distinct 1M-context Flash review families [glm, qwen, minimax]
         monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-test-ds-only")
         monkeypatch.setenv("AUTODL_API_KEY", "sk-test-autodl-only")
         h3_res = client.post(
@@ -130,8 +130,13 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         resolved_h3 = app.state.profile_store.resolve_execution(
             h3_res.json()["execution_profile"]["version_id"], purpose="policy"
         )
-        assert [s["model_family"] for s in resolved_h3["review_model_configs"]] == ["glm", "qwen", "kimi"]
+        assert [s["model_family"] for s in resolved_h3["review_model_configs"]] == ["glm", "qwen", "minimax"]
         assert all(s["context_window"] >= 991808 for s in resolved_h3["review_model_configs"])
+        assert resolved_h3["review_model_configs"][2]["model"] == "MiniMax-M3.1-Flash"
+        assert resolved_h3["review_model_configs"][2]["credential_env"] == "AUTODL_API_KEY"
+        assert resolved_h3["review_model_configs"][2]["reasoning_in_output"] is True
+        assert resolved_h3["review_model_configs"][2]["parameters"].get("reasoning_effort") == "low"
+        assert "thinking" not in resolved_h3["review_model_configs"][2]["parameters"]
         assert resolved_h3["audit_model_config"]["credential_env"] == "AUTODL_API_KEY"
         assert resolved_h3["p2_model_config"]["credential_env"] == "DASHSCOPE_API_KEY"
 

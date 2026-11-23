@@ -37,8 +37,8 @@ STAGE_LABELS = {
 QUICK_PRESETS: tuple[dict[str, Any], ...] = (
     {
         "preset_id": "hybrid_3family",
-        "title": "阿里云百炼 + AutoDL 真·三异构跨家族（DeepSeek + GLM + Qwen + Kimi）",
-        "description": "使用 DASHSCOPE_API_KEY 与 AUTODL_API_KEY：DeepSeek-v4.1 作者/策略 + AutoDL GLM-5.3 审计/仲裁 + [GLM, Qwen3.8, Kimi-K3] 百万上下文三异构评审团。",
+        "title": "阿里云百炼 + AutoDL 真·三异构跨家族（DeepSeek + GLM + Qwen + MiniMax）",
+        "description": "使用 DASHSCOPE_API_KEY 与 AUTODL_API_KEY：DeepSeek-v4.1 作者/策略 + AutoDL GLM-5.3 审计/仲裁 + [GLM, Qwen3.8, MiniMax-M3.1-Flash] 百万上下文低成本三异构评审团。",
         "mode": "live",
         "credential_env": "DASHSCOPE_API_KEY",
         "models": [
@@ -104,29 +104,30 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 },
             },
             {
-                "slug": "qs-hybrid-dashscope-kimi",
-                "model": "kimi-k3",
-                "model_family": "kimi",
-                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-                "credential_env": "DASHSCOPE_API_KEY",
-                "account_id": "dashscope-main",
-                "rate_group": "dashscope",
-                "context_window": 1048576,
-                "max_output_tokens": 16384,
-                "input_microusd": 600_000,
-                "output_microusd": 2_400_000,
+                "slug": "qs-hybrid-autodl-minimax",
+                "model": "MiniMax-M3.1-Flash",
+                "model_family": "minimax",
+                "base_url": "https://www.autodl.art/api/v1",
+                "credential_env": "AUTODL_API_KEY",
+                "account_id": "autodl-minimax",
+                "rate_group": "autodl",
+                "context_window": 1000000,
+                "max_output_tokens": 524288,
+                "input_microusd": 150_000,
+                "output_microusd": 600_000,
+                "cached_input_microusd": 15_000,
                 "parameters": {
                     "max_tokens": 16384,
-                    "temperature": 0,
-                    "thinking": {"type": "disabled"},
+                    "temperature": 1.0,
+                    "reasoning_effort": "low",
                 },
             },
         ],
     },
     {
         "preset_id": "dashscope_hybrid",
-        "title": "阿里云百炼 DashScope 单 Key 组合（DeepSeek-v4.1 + Qwen3.8 + Kimi-K3）",
-        "description": "仅用单个 DASHSCOPE_API_KEY 一键装配作者与跨家族百万上下文评审团（兼顾速度、成本与独立评审要求）。",
+        "title": "阿里云百炼 DashScope 单 Key 组合（DeepSeek-v4.1 + Qwen3.8）",
+        "description": "仅用单个 DASHSCOPE_API_KEY 一键装配作者与跨家族百万上下文三评委（兼顾速度、成本与独立评审要求）。",
         "mode": "live",
         "credential_env": "DASHSCOPE_API_KEY",
         "models": [
@@ -164,23 +165,6 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "max_output_tokens": 16384,
                 "input_microusd": 300_000,
                 "output_microusd": 1_200_000,
-                "parameters": {
-                    "max_tokens": 16384,
-                    "temperature": 0,
-                    "thinking": {"type": "disabled"},
-                },
-            },
-            {
-                "slug": "qs-dashscope-kimi",
-                "model": "kimi-k3",
-                "model_family": "kimi",
-                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-                "account_id": "dashscope-main",
-                "rate_group": "dashscope",
-                "context_window": 1048576,
-                "max_output_tokens": 16384,
-                "input_microusd": 600_000,
-                "output_microusd": 2_400_000,
                 "parameters": {
                     "max_tokens": 16384,
                     "temperature": 0,
@@ -734,7 +718,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         ) -> dict[str, Any]:
             base_url = (req.custom_base_url or spec["base_url"]).strip()
             model_cred_env = (req.credential_env.strip() if req.credential_env and req.credential_env.strip() else (spec.get("credential_env") or cred_env))
-            thinking_enabled = (parameters.get("thinking") or {}).get("type") == "enabled"
+            thinking_enabled = (parameters.get("thinking") or {}).get("type") == "enabled" or bool(parameters.get("reasoning_effort"))
             payload: dict[str, Any] = {
                 "profile_id": profile_id,
                 "account_id": spec["account_id"],
@@ -753,7 +737,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     "version": "preset-2026-11",
                     "input_microusd_per_million": spec["input_microusd"],
                     "output_microusd_per_million": spec["output_microusd"],
-                    "cached_input_microusd_per_million": spec["input_microusd"] // 2,
+                    "cached_input_microusd_per_million": spec.get("cached_input_microusd", spec["input_microusd"] // 2),
                     "source_url": base_url,
                     "checked_on": "2026-11-23",
                     "verified": True,

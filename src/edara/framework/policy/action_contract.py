@@ -636,6 +636,32 @@ def _independent_science_available(view):
                and v.get('eligibility', {}).get('qualification') == 'eligible' for v in versions)
 
 
+def _evidence_search_satisfied(version, view):
+    """Allow revision after post-review evidence arrives or bounded search is exhausted."""
+    advisory = ((version or {}).get('eligibility') or {}).get('advisory_findings') or ()
+    if any(isinstance(item, dict) and item.get('code') == 'post_review_evidence_available'
+           and item.get('evidence_ids') for item in advisory):
+        return True
+    if (view.get('search_availability') or {}).get('available') is False:
+        return True
+    budget = view.get('budget')
+    if isinstance(budget, dict) and int(budget.get('limit_microusd') or 0) > 0:
+        from .budget_stage import search_budget_blocked
+        if search_budget_blocked(budget):
+            return True
+    scope = view.get('research_scope')
+    core_budget = view.get('core_evidence_budget') or {}
+    if scope and 'topic_queries' in core_budget:
+        from .research_scope import topic_query_contract
+        topic_blocked = bool(topic_query_contract(scope, core_budget['topic_queries']).get('blocking_reason'))
+        search_allowed = core_budget.get('search_allowed')
+        atoms_exhausted = (isinstance(search_allowed, dict)
+                           and not any(search_allowed.values()))
+        if topic_blocked and (atoms_exhausted or not view.get('atom_evidence_targets')):
+            return True
+    return False
+
+
 def binding_errors(action, kind, operation, target, parents, view):
     """Pure preconditions shared by Offer generation and final validation."""
     from .offers import reference_catalog
@@ -659,18 +685,25 @@ def binding_errors(action, kind, operation, target, parents, view):
             eligible = (view.get('idea_portfolio') or {}).get('eligible_version_ids', [])
             if not any(parent in eligible for parent in parents):
                 errors.append('novelty_contrast_required')
+        matched_routing = None
         for candidate in view.get('research', {}).get('artifacts', []):
             if candidate.get('version_id') != target:
                 continue
             routes = candidate.get('design_repair_routing') or {}
             if routes:
-                routing = routes
+                matched_routing = routes
                 break
+        if matched_routing is not None:
+            routing = matched_routing
+        elif (target and routing.get('plan_version_id') and target != routing.get('plan_version_id')
+              and routing.get('priority_action') != 'user_scope'):
+            routing = {}
     route_action = routing.get('priority_action')
     if route_action == 'user_scope' and action not in {'inspect', 'request_user_input'}:
         errors.append('plan_user_scope_decision_required')
     if (route_action == 'evidence_search' and action == 'author_artifact'
-            and (kind == 'experiment_plan' or routing.get('protocol') in DESIGN_PROTOCOLS)):
+            and (kind == 'experiment_plan' or routing.get('protocol') in DESIGN_PROTOCOLS)
+            and not _evidence_search_satisfied(version or versions.get(routing.get('plan_version_id')), view)):
         errors.append('plan_evidence_search_required')
     if (route_action == 'upstream_change' and action == 'author_artifact'
             and (kind == 'experiment_plan' or routing.get('protocol') in DESIGN_PROTOCOLS)):

@@ -273,6 +273,78 @@ def test_nonlocal_priority_blocks_generic_plan_authoring():
     assert "plan_upstream_change_required" not in errors
 
 
+def test_evidence_search_route_unlocks_revision_after_post_review_evidence_or_exhaustion():
+    method = {
+        "version_id": "method-1",
+        "kind": "method",
+        "payload": {},
+        "dependencies": [],
+        "eligibility": {"qualification": "ineligible", "advisory_findings": []},
+        "design_repair_routing": {
+            "protocol": "design-repair-routing/v4",
+            "priority_action": "evidence_search",
+            "plan_version_id": "method-1",
+        },
+    }
+    base = {
+        "mandate": {"idea_portfolio": {"oversight_protocol": "research-design/v3"}},
+        "research_tree": None,
+        "research": {"artifacts": [method]},
+    }
+    # Initially blocked before post-review evidence or search exhaustion.
+    assert "plan_evidence_search_required" in binding_errors(
+        "author_artifact", "method", "revise", "method-1", [], base
+    )
+    # Unlocked once new post-review admitted evidence is available.
+    with_new_ev = deepcopy(base)
+    with_new_ev["research"]["artifacts"][0]["eligibility"]["advisory_findings"] = [
+        {"code": "post_review_evidence_available", "evidence_ids": ["ev-new-1"], "blocking": False}
+    ]
+    assert "plan_evidence_search_required" not in binding_errors(
+        "author_artifact", "method", "revise", "method-1", [], with_new_ev
+    )
+    # Unlocked once all bounded search channels are exhausted (topic limit + no atom searches left).
+    exhausted = {
+        **base,
+        "research_scope": {"max_initial_queries": 18, "max_results_per_query": 12},
+        "core_evidence_budget": {
+            "topic_queries": 18,
+            "search_allowed": {"ev-a1": False, "ev-a2": False},
+        },
+    }
+    assert "plan_evidence_search_required" not in binding_errors(
+        "author_artifact", "method", "revise", "method-1", [], exhausted
+    )
+    # Unlocked when external search providers are rate-limited / unavailable.
+    rate_limited = {**base, "search_availability": {"available": False}}
+    assert "plan_evidence_search_required" not in binding_errors(
+        "author_artifact", "method", "revise", "method-1", [], rate_limited
+    )
+    # Downstream plan_repair_routing upstream_change blocks rewriting the plan itself,
+    # but must NOT block reopening/revising the responsible upstream proposal under design-repair-routing/v4.
+    upstream_view = {
+        "mandate": {"idea_portfolio": {"oversight_protocol": "research-design/v3"}},
+        "research_tree": None,
+        "plan_repair_routing": {
+            "protocol": "design-repair-routing/v4",
+            "priority_action": "upstream_change",
+            "plan_version_id": "plan-1",
+        },
+        "research": {
+            "artifacts": [
+                {"version_id": "prop-1", "kind": "proposal", "payload": {}, "dependencies": [], "eligibility": {"qualification": "eligible"}},
+                {"version_id": "plan-1", "kind": "experiment_plan", "payload": {}, "dependencies": [], "eligibility": {"qualification": "ineligible"}},
+            ]
+        },
+    }
+    assert "plan_upstream_change_required" in binding_errors(
+        "author_artifact", "experiment_plan", "revise", "plan-1", ["prop-1"], upstream_view
+    )
+    assert "plan_upstream_change_required" not in binding_errors(
+        "author_artifact", "proposal", "reopen", "prop-1", [], upstream_view
+    )
+
+
 def test_legacy_review_projection_does_not_gain_repair_routing_field():
     attempt = {
         "role": "reviewer",

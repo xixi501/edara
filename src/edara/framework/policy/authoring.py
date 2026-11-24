@@ -17,8 +17,10 @@ Return one JSON object matching output_schema. Use only the supplied question, m
 Describe prospective designs as prospective. Preserve unresolved limitations and required changes.
 Distinguish established literature claims (which must be grounded strictly in supplied evidence_ids) from
 prospective experimental design choices: specify concrete, falsifiable protocols, matched comparator arms,
-and candidate public baselines/datasets/models (explicitly marking external configurations outside supplied
-excerpts as to-verify before execution rather than leaving generic "not supplied" placeholders).
+and concrete public baselines/datasets/models—preferring resources whose identity and public existence are
+already anchored in supplied evidence_ids, avoiding undetermined fallbacks like "or verified equivalents",
+and assigning runtime acquisition/environment/license verification checks to pre-execution Preparation
+rather than leaving generic "not supplied" placeholders.
 Do not claim that drafting, reviewing or selecting a design proves an experimental result.
 Do not review, select a candidate, search, or execute experiments. Those require separate Policy actions."""
 

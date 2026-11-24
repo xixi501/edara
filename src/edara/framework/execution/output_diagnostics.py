@@ -77,12 +77,12 @@ def unknown_fields(value, schema):
                 known = set().union(*(set(_resolved(b, root).get("properties", {}))
                                       for b in branches if isinstance(_resolved(b, root), dict)))
                 found.extend(([*path, key], child) for key, child in item.items()
-                             if key not in known and child is not None)
+                             if key not in known and (child is not None or bool(path)))
             return
         if isinstance(item, dict):
             properties = node.get("properties", {})
             for key, child in item.items():
-                if key not in properties and node.get("additionalProperties") is False and child is not None:
+                if key not in properties and node.get("additionalProperties") is False and (child is not None or bool(path)):
                     found.append(([*path, key], child))
                 elif key in properties:
                     visit(child, properties[key], [*path, key])

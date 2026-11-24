@@ -137,6 +137,14 @@ def test_defs_refs_unions_tuple_limits_and_nested_unknown_fields():
                     {**raw, "entry": {**raw["entry"], "hidden": None}}):
         with pytest.raises(OutputIssue):
             decode_output(invalid, contract)
+    # Nested unknown null fields must still be visible to unknown_fields/shape_recovery
+    # (only top-level unknown nulls are stripped by unknown_top_level_null).
+    from edara.framework.execution.output_diagnostics import unknown_fields
+    from edara.framework.execution.shape_recovery import specification
+    nested_null = {**raw, "entry": {**raw["entry"], "hidden": None}}
+    assert unknown_fields(nested_null, contract.output_schema) == [(["entry", "hidden"], None)]
+    assert any(spec["field"] == "/entry/hidden" and spec["operation"] == "remove"
+               for spec in specification(nested_null, contract))
 
 
 def test_conditional_constraints_are_enforced_and_scientific_fields_remain_payload():

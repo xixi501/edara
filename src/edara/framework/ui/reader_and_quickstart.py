@@ -252,7 +252,7 @@ class QuickSetupApplyRequest(BaseModel):
     custom_reviewer_model: str | None = None
     credential_env: str | None = None
     session_api_key: str | None = None
-    completion_target: Literal["plan_reviewed", "plan_delivered"] = "plan_reviewed"
+    completion_target: Literal["plan_reviewed", "plan_delivered"] = "plan_delivered"
     idempotency_key: str = Field(default_factory=lambda: "qs-" + uuid.uuid4().hex[:16], min_length=1, max_length=200)
 
 
@@ -725,6 +725,14 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 "evidence_search_policy": "idea-first-evidence/v3",
                 "authorization_scope": "research_plan",
                 "research_tree": {"protocol": "priority-dfs/v1", "completion_target": req.completion_target},
+                **(
+                    {
+                        "final_plan_review_required": True,
+                        "plan_closeout_policy": "budget-reserve/v1",
+                    }
+                    if req.completion_target == "plan_delivered"
+                    else {}
+                ),
             }
             prev = existing_execs.get(req.profile_name)
             saved_exec = store.save_execution(
@@ -932,15 +940,40 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             roles_map[r] = rev_v
         for r in deep_eval_roles:
             roles_map[r] = rev_deep_v
+        has_independent_comparator = len(preset["models"]) >= 2
+        if has_independent_comparator:
+            roles_map["portfolio_review_model_config"] = rev_deep_v
         roles_map["review_model_configs"] = panel_versions
 
         exec_payload = {
             "mode": "live",
             "roles": roles_map,
-            "settings": {"supplement_source": "openalex,crossref", "min_papers": 3, "max_papers": 10},
+            "settings": {"supplement_source": "arxiv,openalex,crossref", "min_papers": 3, "max_papers": 10},
             "evidence_search_policy": "idea-first-evidence/v3",
             "authorization_scope": "research_plan",
             "research_tree": {"protocol": "priority-dfs/v1", "completion_target": req.completion_target},
+            **(
+                {
+                    "idea_portfolio": {
+                        "protocol": "candidate-comparison/v2",
+                        "initial_candidates": 2,
+                        "max_candidates": 3,
+                        "repair_limit_per_lineage": 2,
+                        "oversight_protocol": "research-design/v3",
+                        "supervision_protocol": "bounded-design/v2",
+                    }
+                }
+                if has_independent_comparator
+                else {}
+            ),
+            **(
+                {
+                    "final_plan_review_required": True,
+                    "plan_closeout_policy": "budget-reserve/v1",
+                }
+                if req.completion_target == "plan_delivered"
+                else {}
+            ),
         }
         prev_e = existing_execs.get(req.profile_name)
         saved_exec = store.save_execution(
@@ -1028,6 +1061,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     "evidence_search_policy": ev_policy,
                     "require_supplementary_search": True,
                     "idempotency_key": f"{idem}:bootstrap",
+                    **({"idea_portfolio": resolved_cfg["idea_portfolio"]} if resolved_cfg.get("idea_portfolio") else {}),
                 }
                 if mode == "live":
                     boot_kwargs["planner_profile"] = planner_prof
@@ -1084,7 +1118,11 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     rt_svc = RuntimeService(w_db.conn)
                     contract = r_svc.current_contract()
                     mandate = p_svc.mandate()
-                    target_goal = (resolved_cfg.get("research_tree") or {}).get("completion_target", "plan_reviewed")
+                    target_goal = (resolved_cfg.get("research_tree") or {}).get("completion_target", "plan_delivered")
+                    from ..policy import research_scope as _research_scope
+                    effective_scope = resolved_cfg.get("research_scope")
+                    if effective_scope is None and resolved_cfg.get("idea_portfolio"):
+                        effective_scope = _research_scope.portfolio_default()
                     round_req = {
                         "expected_round_id": research_rounds.active_id(w_db.conn),
                         "expected_topic_contract_version": (contract or {}).get("version_id"),
@@ -1098,9 +1136,11 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         },
                         "retained_billing_liabilities": None,
                         "completion_target": target_goal,
+                        **({"research_scope": effective_scope} if effective_scope is not None else {}),
                         "reason": "由研究工作台向导初始化首轮研究范围",
                     }
                     proposed = research_rounds.preview(w_db.conn, round_req)
+                    started_scope = None
                     if proposed.get("applicable"):
                         cmd = {"kind": "research_round_start", "request": {"preview": proposed}}
                         exec_rec = rt_svc.submit(
@@ -1119,6 +1159,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                                 execution_context={"source": "human", "actor": "user", "execution_id": exec_rec["execution_id"]},
                             )
                             round_id = started_round["round_id"]
+                            started_scope = (started_round.get("request") or {}).get("research_scope")
                 finally:
                     w_db.close()
 
@@ -1138,6 +1179,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         "supplement_admission_mode": "live" if mode == "live" else "fake",
                         "evidence_search_policy": ev_policy,
                         "require_supplementary_search": True,
+                        **({"research_scope": started_scope} if started_scope is not None else {}),
                     })
                     app.state.policy_workers.start(ws_path, start_cfg, idempotency_key=f"{idem}:policy")
             except Exception as exc:

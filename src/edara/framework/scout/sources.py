@@ -5,6 +5,8 @@ import json
 import hashlib
 import os
 import re
+import threading
+import time
 import urllib.parse
 import urllib.request
 import urllib.error
@@ -14,6 +16,24 @@ from datetime import datetime, timezone
 from ..domain.contracts import FrameworkError
 from ..p1b.models import WorkItem
 from ..p1b.search import ArxivSearchClient, _retry_after, SEARCH_RATE_LIMIT_FALLBACK_SECONDS
+
+_SOURCE_RATE_GUARD = threading.Lock()
+_SOURCE_RATE_LOCKS: dict[str, threading.Lock] = {}
+_SOURCE_LAST_REQUEST: dict[str, float] = {}
+
+
+def _throttle_source(source: str, min_interval_seconds: float) -> None:
+    if min_interval_seconds <= 0:
+        return
+    with _SOURCE_RATE_GUARD:
+        lock = _SOURCE_RATE_LOCKS.setdefault(source, threading.Lock())
+    with lock:
+        last = _SOURCE_LAST_REQUEST.get(source, 0.0)
+        if last:
+            wait = min_interval_seconds - (time.monotonic() - last)
+            if wait > 0:
+                time.sleep(wait)
+        _SOURCE_LAST_REQUEST[source] = time.monotonic()
 
 
 def _get(url: str, timeout: float = 30, *, source: str, query: str, receipts: list, opener=None) -> dict:
@@ -92,13 +112,19 @@ def _normalize_work_url(url: str) -> str:
 
 
 class _MetadataClient:
-    def __init__(self, *, timeout: float = 30, opener=None):
+    def __init__(self, *, timeout: float = 30, min_interval_seconds: float = 1.0, opener=None):
         self.timeout, self.opener = timeout, opener
+        self.min_interval_seconds = float(min_interval_seconds)
         self.last_receipts = []
 
     def _fetch(self, url, query):
+        if self.opener is None and self.min_interval_seconds > 0:
+            _throttle_source(self.source, self.min_interval_seconds)
         return _get(url, self.timeout, source=self.source, query=query,
                     receipts=self.last_receipts, opener=self.opener)
+
+    def clone(self):
+        return type(self)(timeout=self.timeout, min_interval_seconds=self.min_interval_seconds, opener=self.opener)
 
     def search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
         self.last_receipts = []
@@ -210,6 +236,23 @@ class MultiSearchClient:
         self.source = "multi"
         self.disabled_sources = set(disabled_sources)
         self.last_receipts, self.source_results, self.errors = [], [], []
+
+    def clone(self, *, disabled_sources=None):
+        cloned = []
+        for client in self.clients:
+            if hasattr(client, "clone"):
+                cloned.append(client.clone())
+            elif isinstance(client, ArxivSearchClient):
+                cloned.append(ArxivSearchClient(
+                    timeout=client.timeout,
+                    max_results=client.max_results,
+                    min_interval_seconds=client.min_interval_seconds,
+                    transport=client.transport,
+                ))
+            else:
+                cloned.append(client)
+        disabled = self.disabled_sources if disabled_sources is None else disabled_sources
+        return MultiSearchClient(cloned, disabled_sources=disabled)
 
     def search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
         works = []

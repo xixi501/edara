@@ -28,9 +28,9 @@ from ..execution.store import canonical, digest, now
 MODEL_ROLES = ("policy_model_config", "audit_model_config", "p2_model_config", "p2_critic_model_config",
                "p3_editor_model_config", "p3_reviewer_model_config", "coverage_model_config", "topic_model_config",
                "supplement_admission_model_config", "p4b_generator_model_config", "p4b_judge_model_config",
-               "review_arbiter_model_config", "experiment_plan_model_config", "result_assessment_model_config",
-               "study_synthesis_model_config", "implementation_model_config", "implementation_verifier_model_config",
-               "reference_analyst_model_config")
+               "review_arbiter_model_config", "portfolio_review_model_config", "experiment_plan_model_config",
+               "result_assessment_model_config", "study_synthesis_model_config", "implementation_model_config",
+               "implementation_verifier_model_config", "reference_analyst_model_config")
 REVIEW_ROLE = "review_model_configs"
 VERSION_PATTERN = re.compile(r"^(mp|ep)-[0-9a-f]{64}$")
 ENV_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -61,6 +61,9 @@ class ExecutionProfile(Contract):
     experiment_node_bindings: dict | None = Field(default=None, exclude_if=lambda value: value is None)
     authorization_scope: Literal["preparation", "execution", "research_preparation", "research_plan"] | None = Field(default=None, exclude_if=lambda value: value is None)
     research_tree: dict | None = Field(default=None, exclude_if=lambda value: value is None)
+    idea_portfolio: dict | None = Field(default=None, exclude_if=lambda value: value is None)
+    final_plan_review_required: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    plan_closeout_policy: Literal["budget-reserve/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     preparation: dict | None = Field(default=None, exclude_if=lambda value: value is None)
     preparation_resources: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
     preparation_sources: tuple[dict, ...] = Field(default=(), exclude_if=lambda value: not value)
@@ -68,9 +71,22 @@ class ExecutionProfile(Contract):
     @model_validator(mode='after')
     def research_preparation_scope(self):
         from ..policy.research_tree import validate_config, SCOPE, PLAN_SCOPE
+        from ..policy.plan_completion import validate_closeout_config
+        from ..research.idea_portfolio import parse_config
+        dumped = self.model_dump(mode='json')
+        if self.idea_portfolio is not None:
+            try:
+                parse_config(self.idea_portfolio)
+            except FrameworkError as error:
+                raise ValueError(str(error)) from error
+        if self.plan_closeout_policy is not None:
+            try:
+                validate_closeout_config(dumped)
+            except FrameworkError as error:
+                raise ValueError(str(error)) from error
         if self.research_tree is not None or self.authorization_scope in {SCOPE, PLAN_SCOPE}:
             try:
-                configured = validate_config(self.model_dump(mode='json'))
+                configured = validate_config(dumped)
             except FrameworkError as error:
                 raise ValueError(str(error)) from error
             if not configured or self.authorization_scope == SCOPE and self.preparation is None:
@@ -504,6 +520,9 @@ class ProfileStore:
                                       **({"experiment": execution.experiment} if execution.experiment else {}),
                                       **({"preparation": execution.preparation} if execution.preparation else {}),
                                       **({"research_tree": execution.research_tree} if execution.research_tree else {}),
+                                      **({"idea_portfolio": execution.idea_portfolio} if execution.idea_portfolio else {}),
+                                      **({"final_plan_review_required": execution.final_plan_review_required} if execution.final_plan_review_required is not None else {}),
+                                      **({"plan_closeout_policy": execution.plan_closeout_policy} if execution.plan_closeout_policy else {}),
                                       **({"authorization_scope": execution.authorization_scope} if execution.authorization_scope else {}),
                                       **({"preparation_resources": list(execution.preparation_resources)} if execution.preparation_resources else {}),
                                       **({"preparation_sources": list(execution.preparation_sources)} if execution.preparation_sources else {}),

@@ -154,3 +154,43 @@ def test_actual_policy_partial_search_counts_only_verified_successful_sources(tm
             assert query["status"] == "failed"
     finally:
         db.close()
+
+
+def test_multi_search_clone_isolates_state_and_runtime_default_preloads_cooldown(tmp_path):
+    from datetime import datetime, timezone
+    from edara.framework.policy.runtime import _search
+    from edara.framework.p1a.db import Database
+
+    calls_a, calls_b = [], []
+    base = MultiSearchClient([
+        OpenAlexClient(opener=opener(VALID[1][1], calls_a)),
+        CrossrefClient(opener=opener(VALID[2][1], calls_b)),
+    ])
+    c1 = base.clone(disabled_sources={"openalex"})
+    c2 = base.clone(disabled_sources=())
+    assert c1 is not base and c2 is not base
+    assert c1.disabled_sources == {"openalex"} and c2.disabled_sources == set()
+    w1 = c1.search("query one")
+    assert len(w1) == 1 and len(calls_a) == 0 and len(calls_b) == 1
+    assert base.last_receipts == [] and len(c1.last_receipts) == 1
+
+    # Runtime default multi-source includes arxiv + openalex + crossref and preloads active 429 cooldowns.
+    db = Database(tmp_path / "research.db")
+    try:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        db.execute(
+            "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,result,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            ("job-429", "scout", "scout_query", "scout", "failed",
+             json.dumps({"search_input": {"topic": "t", "query": "q"}}),
+             json.dumps({"transport_receipts": [{"source": "openalex", "status_code": 429,
+                                                 "received_at": now_iso, "retry_after_seconds": 600}]}),
+             now_iso),
+        )
+        db.conn.commit()
+        client = _search({"mode": "live"}, conn=db.conn)
+        assert isinstance(client, MultiSearchClient)
+        sources = [getattr(c, "source", "arxiv") for c in client.clients]
+        assert sources == ["arxiv", "openalex", "crossref"]
+        assert "openalex" in client.disabled_sources and "arxiv" not in client.disabled_sources
+    finally:
+        db.close()

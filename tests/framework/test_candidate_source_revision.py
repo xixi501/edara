@@ -199,3 +199,89 @@ def test_same_inherited_blocker_rejects_rewording_but_allows_replacement(researc
         assert error.value.code=='revision_no_progress'
     search_obligations.require_repairable_owners(db.conn,{'materials':[
         {'kind':'gap','id':'replacement','payload':{'evidence_ids':['e1']}}]},recovery)
+
+
+def test_review_stays_blocked_and_source_recovery_compiles_with_bounded_atom_and_rate_limit(research):
+    """Regression for v9 Steps 10-13 deadlock under author-basis/v1 + rate limit."""
+    observation, identity = exhausted(research)
+    observation['core_evidence_budget']['stage']['queries'] = 4
+    observation['search_availability'] = {'available': False, 'available_sources': [],
+                                          'blocked_sources': ['openalex', 'crossref'], 'blocking_reasons': []}
+    observation['search_obligations'] = {
+        'protocol': search_obligations.CANDIDATE_PROTOCOL,
+        'status': 'atom_search_required',
+        'topic_search': {'completed': True, 'count': 6, 'status': 'searched_with_results'},
+        'atoms': {'required': 2, 'completed': 1, 'pending': 1, 'targets': [
+            {'atom_id': 'e1', 'atom_sha256': 'h1', 'completed': True, 'status': 'searched_bounded',
+             'bounded_by_search_limit': 'source_task_exhausted', 'blocking_reasons': []},
+            {'atom_id': 'e2', 'atom_sha256': 'h2', 'completed': False, 'status': 'atom_search_required',
+             'blocking_reasons': ['atom_search_required']},
+        ]},
+        'author_basis': {
+            'protocol': 'author-basis/v1',
+            'available_evidence_count': 2,
+            # Bounded atom e1 was excluded from default ready_evidence_ids while unsearched e2 remained.
+            'ready_evidence_ids': ['e2'],
+            'evidence': {
+                'e1': {'ready': True, 'search_completed': True, 'bounded_atom_ids': ['e1'], 'blocking_reasons': []},
+                'e2': {'ready': True, 'search_completed': False, 'bounded_atom_ids': [], 'blocking_reasons': []},
+            },
+            'versions': {
+                identity: {'ready': True, 'search_completed': False, 'blocking_reasons': [], 'binding_fingerprint': 'fp-1'},
+            },
+        },
+    }
+    for item in observation['research']['artifacts']:
+        if item['version_id'] == identity:
+            item['eligibility'] = {
+                **item.get('eligibility', {}),
+                'qualification': 'undetermined',
+                'review_completed': False,
+                'review_bundle_id': None,
+                'blocking_reasons': [{'code': 'atom_search_required'}],
+            }
+
+    recovery = search_obligations.source_revision(observation, identity)
+    assert recovery is not None
+    assert recovery['searched_evidence_ids'] == ['e1']
+    assert any(u['atom_id'] == 'e2' and u['reason'] == 'search_rate_limited'
+               for u in recovery['unavailable_dependencies'])
+
+    offers = offers_from_view(observation)
+    review_offer = next(o for o in offers if o.action == 'review_version' and o.target_version == identity)
+    assert not review_offer.enabled and 'atom_search_required' in review_offer.blocking_reasons
+
+    revision = next(o for o in offers if o.action == 'author_artifact' and o.operation == 'revise' and o.target_version == identity)
+    assert revision.enabled, revision.blocking_reasons
+    e1_alias = next(k for k, v in revision.catalog.items() if v['id'] == 'e1')
+    task = {'problem_refs': [k for k, v in revision.catalog.items() if v['kind'] == 'problem'],
+            'evidence_refs': [e1_alias],
+            'change': 'Drop unsearched e2 to unresolved limitations and retain bounded e1.',
+            'approach': 'Keep core hypothesis and falsifier intact within searched evidence.',
+            'expected_information': 'A source-bounded revision ready for independent review.'}
+    decision = offer_to_decision(revision, {'offer_id': revision.offer_id, 'reason': task['change'], 'research_task': task})
+    assert decision.evidence_refs == ('e1',)
+
+
+def test_topic_query_limit_does_not_mark_atom_search_bounded(research):
+    """Exhausting initial topic queries must not short-circuit separate atom_evidence quota."""
+    from edara.framework.execution.service import RuntimeService
+    from edara.framework.execution.store import canonical
+    db, service, contract = research
+    RuntimeService(db.conn).initialize()
+    scope = research_scope.for_policy(None, search_obligations.CANDIDATE_PROTOCOL)
+    db.execute("CREATE TABLE IF NOT EXISTS policy_research_rounds (round_id TEXT PRIMARY KEY, status TEXT, request_json TEXT, data_json TEXT, created_at TEXT)")
+    round_id = "round-test-boundary"
+    db.execute("INSERT OR REPLACE INTO policy_research_rounds VALUES(?,?,?,?,?)",
+               (round_id, "active", canonical({"research_scope": scope, "evidence_search_policy": search_obligations.CANDIDATE_PROTOCOL}),
+                canonical({"round_id": round_id}), "2026-11-24T00:00:00+00:00"))
+    for idx in range(scope["max_initial_queries"]):
+        db.execute(
+            "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_bindings_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            (f"tq-{idx}", "scout", "scout_query", "scout", "done",
+             canonical({"search_input": {"query": f"q{idx}"}}),
+             canonical({"round_id": round_id}), "2026-11-24T00:00:00+00:00"),
+        )
+    db.conn.commit()
+    assert research_scope.topic_query_contract(scope, research_scope.topic_query_usage(db.conn, round_id))["blocking_reason"] == "topic_search_query_limit"
+    assert search_obligations._search_boundary(db.conn, "e1") is None

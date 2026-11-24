@@ -100,7 +100,14 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         # keeps all evaluation & 3-seat review roles independent from author family, and defaults multi-source search
         live_ep_ver = live_res.json()["execution_profile"]["version_id"]
         resolved_ds = app.state.profile_store.resolve_execution(live_ep_ver, purpose="policy")
-        assert resolved_ds["supplement_source"] == "openalex,crossref"
+        assert resolved_ds["supplement_source"] == "arxiv,openalex,crossref"
+        assert resolved_ds["idea_portfolio"]["protocol"] == "candidate-comparison/v2"
+        assert resolved_ds["idea_portfolio"]["oversight_protocol"] == "research-design/v3"
+        assert resolved_ds["idea_portfolio"]["supervision_protocol"] == "bounded-design/v2"
+        assert resolved_ds["research_tree"]["completion_target"] == "plan_delivered"
+        assert resolved_ds["final_plan_review_required"] is True
+        assert resolved_ds["plan_closeout_policy"] == "budget-reserve/v1"
+        assert resolved_ds["portfolio_review_model_config"]["model_family"] != resolved_ds["p2_model_config"]["model_family"]
         for low_key in ("policy_model_config", "topic_model_config", "p2_model_config"):
             assert resolved_ds[low_key]["parameters"]["thinking"] == {"type": "enabled"}, low_key
             assert resolved_ds[low_key]["parameters"]["reasoning_effort"] == "low", low_key

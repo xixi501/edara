@@ -972,7 +972,10 @@ def compile_selection(offer, selection):
                 parameters.get('max_results'),'Result count must fit the original search bounds')
     if offer.action == 'author_artifact' and params.get('author_basis', {}).get('protocol') == 'author-basis/v1':
         readiness = params['author_basis']
-        if readiness['blocking_reasons'] or not set(basis) <= set(readiness['ready_evidence_ids']):
+        recovery = params.get('source_recovery')
+        allowed_refs = (set(recovery['searched_evidence_ids'])
+                        if recovery else set(readiness['ready_evidence_ids']))
+        if (not recovery and readiness['blocking_reasons']) or not set(basis) <= allowed_refs:
             raise FrameworkError('invalid_policy_selection', 'Select only references whose source-atom search obligations are ready')
     prior_handoff = params.get('prior_evidence_handoff')
     if (offer.action == 'author_artifact' and prior_handoff and offer.artifact_kind != 'idea'

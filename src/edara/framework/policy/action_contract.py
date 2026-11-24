@@ -733,13 +733,10 @@ def binding_errors(action, kind, operation, target, parents, view):
         if action == 'author_artifact' and not search_work.get('topic_search', {}).get('completed'):
             errors.append('topic_search_required')
         if action == 'review_version' and version:
-            from .search_obligations import source_revision
-            recovery = source_revision(view, target)
             codes = {'topic_search_required', 'atom_search_required', 'technical_basis_unbound',
                      'atom_search_technical_pending', 'atom_search_unknown'}
             errors.extend(x.get('code') for x in version.get('eligibility', {}).get('blocking_reasons', [])
-                          if isinstance(x, dict) and x.get('code') in codes
-                          and not (recovery and x.get('code', '').startswith('atom_search')))
+                          if isinstance(x, dict) and x.get('code') in codes)
     core = view.get('topic_core') or {}
     needs_core = action == 'author_artifact' or (action == 'assess_evidence' and
         view.get('task_constraint_protocol') in {'mainline-task/v2', TASK_CONSTRAINT_PROTOCOL})

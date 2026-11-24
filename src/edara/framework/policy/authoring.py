@@ -15,6 +15,10 @@ from .entrypoints import finish_job, raise_if_control
 AUTHOR_SYSTEM = """Complete exactly the delegated scientific authoring task from the supplied material packet.
 Return one JSON object matching output_schema. Use only the supplied question, material and evidence IDs.
 Describe prospective designs as prospective. Preserve unresolved limitations and required changes.
+Distinguish established literature claims (which must be grounded strictly in supplied evidence_ids) from
+prospective experimental design choices: specify concrete, falsifiable protocols, matched comparator arms,
+and candidate public baselines/datasets/models (explicitly marking external configurations outside supplied
+excerpts as to-verify before execution rather than leaving generic "not supplied" placeholders).
 Do not claim that drafting, reviewing or selecting a design proves an experimental result.
 Do not review, select a candidate, search, or execute experiments. Those require separate Policy actions."""
 

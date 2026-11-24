@@ -262,16 +262,23 @@ def _p2_clients(db, config, budget):
             for name in ("atomize", "canonical", "cross", "gap", "idea", "critic", "method")}
 
 
-def _search(config):
+def _search(config, *, conn=None):
     if config.get("mode") == "fake":
         return FakeSearchClient(heuristic_search)
-    names = [name.strip() for name in str(config.get("supplement_source", "openalex")).split(",") if name.strip()]
+    names = [name.strip() for name in str(config.get("supplement_source", "arxiv,openalex,crossref")).split(",") if name.strip()]
     factories = {"arxiv": ArxivSearchClient, "semantic_scholar": SemanticScholarClient,
                  "openalex": OpenAlexClient, "crossref": CrossrefClient}
     clients = [factories[name]() for name in names if name in factories and factories[name]]
     if not clients:
         raise FrameworkError("unknown_source", str(names))
-    return clients[0] if len(clients) == 1 else MultiSearchClient(clients)
+    if len(clients) == 1:
+        return clients[0]
+    disabled = ()
+    if conn is not None:
+        from ..scout.runner import search_history
+        from .search_contract import availability
+        disabled = availability(search_history(conn), sources=names).get("blocked_sources", ())
+    return MultiSearchClient(clients, disabled_sources=disabled)
 
 
 class Runtime:
@@ -336,8 +343,8 @@ def build(workspace: str | Path, config: dict) -> Runtime:
                             p4b_judge=client("p4b_judge_model_config", "p4b"),
                             p2_clients=p2_clients,
                             p2_parser_config=p2_parser,
-                            supplement_search=_search(config),
-                            scout_search=_search(config),
+                            supplement_search=_search(config, conn=memory.conn),
+                            scout_search=_search(config, conn=memory.conn),
                             admission_mode=config.get("supplement_admission_mode", "fake"),
                             admission_model_config=config.get("supplement_admission_model_config"),
                             parser_config=parser,

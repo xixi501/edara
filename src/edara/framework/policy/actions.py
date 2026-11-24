@@ -563,7 +563,9 @@ class ResearchActions:
             bounds = limits({**runtime['config'], 'evidence_target': params['evidence_target']})
         validate({**params, "queries": queries}, bounds)
         source = availability(search_history(self.db.conn), sources=runtime["config"].get("supplement_source"))
-        if hasattr(client, "disabled_sources"):
+        if hasattr(client, "clone"):
+            client = client.clone(disabled_sources=source["blocked_sources"])
+        elif hasattr(client, "disabled_sources"):
             client.disabled_sources = set(source["blocked_sources"])
         if not source["available"]:
             raise FrameworkError("resource_unavailable", "Search source is rate limited until " + str(source["retry_at"]),

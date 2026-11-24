@@ -222,21 +222,16 @@ def required_atoms(conn, basis):
 def _search_boundary(conn, atom_id):
     """Return the frozen reason that makes further atom search impossible."""
     from .research_scope import current as current_scope, core_usage, stage_usage, query_contract
-    from .research_scope import topic_query_usage, topic_query_contract
-    from . import research_rounds
     scope = current_scope(conn)
     if not scope:
         return None
     usage = core_usage(conn, atom_id)
     bounds = query_contract(scope, usage, stage_usage(conn))
-    if (bounds.get("blocking_reason") in {"atom_evidence_query_limit", "atom_evidence_core_round_limit"}
-            and (usage["queries"] > 0 or usage["rounds"] > 0)):
-        return bounds["blocking_reason"]
-    topic = topic_query_contract(scope, topic_query_usage(conn, research_rounds.scope_id(conn)))
-    if topic.get("blocking_reason") == "topic_search_query_limit":
-        # The whole topic allowance is gone; even an unstarted atom cannot buy
-        # another query in this round.
-        return "topic_search_query_limit"
+    if bounds.get("blocking_reason") == "atom_evidence_core_round_limit" and usage["rounds"] > 0:
+        return "atom_evidence_core_round_limit"
+    if bounds.get("blocking_reason") == "atom_evidence_query_limit" and (
+            usage["queries"] > 0 or bounds.get("stage_remaining", 1) < 1):
+        return "atom_evidence_query_limit"
     if usage["queries"] > 0 and has_table(conn, "jobs"):
         exhausted = row(conn, "SELECT 1 AS present FROM jobs WHERE kind='scout_query' AND status='failed' "
                               "AND (error LIKE '%429%' OR error LIKE '%403%') "
@@ -599,6 +594,12 @@ def source_revision(view, version_id):
                 for target in atoms.get('targets', []):
                     if target['atom_id'] in failure.get('targets', []):
                         unavailable.append({'atom_id':target['atom_id'], 'reason':'source_task_exhausted', 'failure_id':failure['failure_id']})
+        if view.get('search_availability', {}).get('available') is False:
+            recorded_atoms = {u.get('atom_id') for u in unavailable if u.get('atom_id')}
+            for target in atoms.get('targets', []):
+                if not target.get('completed') and target['atom_id'] not in recorded_atoms:
+                    unavailable.append({'atom_id': target['atom_id'], 'atom_sha256': target['atom_sha256'],
+                                        'reason': 'search_rate_limited'})
     basis = (view.get('search_obligations') or {}).get('author_basis') or {}
     searched = sorted(k for k, v in basis.get('evidence', {}).items() if v.get('search_completed'))
     if not unavailable or (protocol == LEGACY_SOURCE_RECOVERY and not searched):

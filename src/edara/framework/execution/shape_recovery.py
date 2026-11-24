@@ -206,13 +206,17 @@ def _judgments(value, schema, path=(), root=None, *, unfilled=()):
 
 
 def _unfilled(original, specs, contract):
-    # A nullable base property can still be required by an enclosing conditional.
-    # Unlock only the exact null proven invalid by that full frozen contract.
-    # Never treat a valid non-null verdict/deadline as an empty placeholder.
+    # A nullable base property can still be required (or forbidden to be non-null)
+    # by an enclosing conditional (e.g. stage_adequate requires null required_by /
+    # verification_stage). Unlock only the exact field proven invalid by that full
+    # frozen contract. Never treat a valid non-null verdict/deadline as an empty placeholder.
     return {tuple(error.absolute_path) for error in _errors(original, contract)
-            if error.instance is None and error.absolute_path
-            and error.validator in {'const', 'enum', 'type', 'anyOf', 'oneOf'}
-            and _get(original, error.absolute_path) is None
+            if error.absolute_path
+            and ((error.instance is None
+                  and error.validator in {'const', 'enum', 'type', 'anyOf', 'oneOf'}
+                  and _get(original, error.absolute_path) is None)
+                 or (error.validator == 'const' and error.validator_value is None)
+                 or (error.validator == 'type' and error.validator_value == 'null'))
             and any(s['operation'] == 'set' and list(error.absolute_path)[:len(s['path'])] == s['path']
                     for s in specs)}
 

@@ -599,3 +599,45 @@ def test_panel_resilience_works_on_light_policy_3_seat_proposal(db):
     assert any("degraded_panel_quorum (2/3)" in item["text"] for item in result["carried_limits"])
     parent_job = db.fetchone("SELECT status FROM jobs WHERE job_id=?", (result["job_id"],))
     assert parent_job["status"] == "done"
+
+
+def test_shape_recovery_unlocks_conditional_const_null_without_breaking_judgment_lock():
+    """When a conditional schema requires null (e.g. stage_adequate -> required_by=null),
+    apply_fields must allow clearing the schema-forbidden non-null value while still
+    locking valid scientific judgments."""
+    schema = {
+        "type": "object",
+        "properties": {
+            "level": {"enum": ["stage_adequate", "major_gap"]},
+            "required_by": {"enum": [None, "idea_to_method"]},
+            "verdict": {"enum": ["pass", "partial"]},
+        },
+        "required": ["level", "required_by", "verdict"],
+        "additionalProperties": False,
+        "if": {"properties": {"level": {"const": "stage_adequate"}}, "required": ["level"]},
+        "then": {"properties": {"required_by": {"const": None}}},
+    }
+    from edara.framework.execution.output_contract import OutputContract, decode_output
+    contract = OutputContract(role="research_reviewer", schema=schema, semantic_validator="fixture/v1")
+    original = {"level": "stage_adequate", "required_by": "idea_to_method", "verdict": "pass"}
+    specs = shape.specification(original, contract)
+    assert [s["field"] for s in specs] == ["/required_by"]
+    repaired = shape.apply_fields(
+        original,
+        {"repairs": [{"field": "/required_by", "operation": "set", "value": None}]},
+        specs,
+        contract,
+    )
+    assert decode_output(repaired, contract)["payload"] == {
+        "level": "stage_adequate", "required_by": None, "verdict": "pass"
+    }
+    # A valid non-null deadline on major_gap must STILL be locked!
+    major = {"level": "major_gap", "required_by": "idea_to_method", "verdict": "partial"}
+    assert shape.specification(major, contract) == []
+    with pytest.raises(OutputIssue, match="Structural recovery cannot replace a valid scientific judgment"):
+        shape.apply_fields(
+            major,
+            {"repairs": [{"field": "/required_by", "operation": "set", "value": None}]},
+            [{"field": "/required_by", "path": ["required_by"], "operation": "set"}],
+            contract,
+        )

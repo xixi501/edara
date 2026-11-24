@@ -1328,7 +1328,7 @@ class ResearchActions:
             if bundle is None:
                 reviewers, arbiter = self._review_suite(version)
                 author_family = self._author_family(version.get("kind"))
-                panel_resilience, standby = self._review_resilience_policy(version)
+                panel_resilience, standby = self._review_resilience_policy(version, reviewers)
                 policy = self.research.review_policy(
                     version["version_id"],
                     reviewers=[r.descriptor() for r in reviewers],
@@ -1522,14 +1522,13 @@ class ResearchActions:
         reviewers = select_reviewers(pool, required, author_family=author_family, require_cross_family=require_cross)
         return reviewers, arbiter
 
-    def _review_resilience_policy(self, version):
+    def _review_resilience_policy(self, version, selected_reviewers=None):
         from ..execution.context import current_context
         from ..execution.service import RuntimeService
         from ..research.policy import active_policy, reviewer_count, stage_policy
         stage = (version or {}).get("kind", "proposal")
         policy_ver = stage_policy(stage, active_policy(self.db.conn))["policy_version"]
-        if reviewer_count(stage, policy_ver) < 3:
-            return None, []
+        required = reviewer_count(stage, policy_ver)
         ctx = current_context(self.db.conn)
         config = {}
         if ctx and ctx.get("execution_id"):
@@ -1538,7 +1537,18 @@ class ResearchActions:
             except FrameworkError:
                 config = {}
         resilience = config.get("review_panel_resilience")
-        standby = list(getattr(self.dispatcher, "standby_reviewers", None) or []) if resilience else []
+        if not resilience:
+            return None, []
+        selected_ids = {r.reviewer_id for r in (selected_reviewers or ())}
+        standby = []
+        seen = set(selected_ids)
+        for candidate in [*(getattr(self.dispatcher, "standby_reviewers", None) or ()),
+                          *(self.dispatcher.reviewers or ())]:
+            if candidate.reviewer_id not in seen:
+                seen.add(candidate.reviewer_id)
+                standby.append(candidate)
+        if required < 3 and not standby:
+            return None, []
         return resilience, standby
 
     def _review_version(self, decision, job):
@@ -1554,7 +1564,7 @@ class ResearchActions:
                     "bundle_id": qualification.get("review_bundle_id"), "eligibility": qualification,
                     "review_status": "reused", "reused": True}
         author_family = self._author_family(version.get("kind"))
-        panel_resilience, standby = self._review_resilience_policy(version)
+        panel_resilience, standby = self._review_resilience_policy(version, reviewers)
         policy = self.research.review_policy(
             version["version_id"],
             reviewers=[r.descriptor() for r in reviewers],

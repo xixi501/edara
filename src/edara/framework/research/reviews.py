@@ -754,7 +754,10 @@ def _panel_resilience_state(bundle: dict, attempts: list[dict]) -> dict | None:
     policy = bundle["policy"]
     version = policy.get("policy_version", POLICY_VERSION)
     required = reviewer_count(bundle["stage"], version)
-    if required < 3 or policy.get("panel_resilience") != PANEL_RESILIENCE_PROTOCOL:
+    standby_cfg = policy.get("standby_reviewers") or []
+    if policy.get("panel_resilience") != PANEL_RESILIENCE_PROTOCOL:
+        return None
+    if required < 3 and not standby_cfg:
         return None
     reviewer_attempts = [row for row in attempts if row["role"] == "reviewer"]
     complete = [row for row in reviewer_attempts if row["status"] == "complete"]
@@ -797,10 +800,11 @@ def _panel_resilience_state(bundle: dict, attempts: list[dict]) -> dict | None:
             "failed_seats": failed_seats,
         }
     remaining_primary = len(primary_ids - attempted_ids)
-    standby_ids = {item["reviewer_id"] for item in policy.get("standby_reviewers", [])}
+    standby_ids = {item["reviewer_id"] for item in standby_cfg}
     remaining_standby = len(standby_ids - attempted_ids)
+    min_quorum = max(2, required - 1) if required >= 3 else required
     if (not all_primary_attempted or remaining_standby > 0) and (
-            len(complete) + remaining_primary + remaining_standby >= max(2, required - 1)):
+            len(complete) + remaining_primary + remaining_standby >= min_quorum):
         return {
             "protocol": PANEL_RESILIENCE_PROTOCOL,
             "mode": "in_progress",
@@ -1173,9 +1177,14 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
         _fail("review_bundle_missing", "No frozen review bundle exists")
     light = is_light(bundle["policy"].get("policy_version"))
     required_count = reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION))
-    resilient = (required_count >= 3 and bundle["policy"].get("panel_resilience") == PANEL_RESILIENCE_PROTOCOL)
+    has_standby = bool(bundle["policy"].get("standby_reviewers"))
+    resilient = (bundle["policy"].get("panel_resilience") == PANEL_RESILIENCE_PROTOCOL
+                 and (required_count >= 3 or has_standby))
     if light:
         available = {item.reviewer_id: item for item in reviewers}
+        if resilient and not standby_reviewers and has_standby:
+            standby_reviewers = [available[item["reviewer_id"]] for item in bundle["policy"]["standby_reviewers"]
+                                 if item["reviewer_id"] in available]
         reviewers = [available[item["reviewer_id"]] for item in bundle["policy"]["reviewers"]
                      if item["reviewer_id"] in available]
         arbiter = None

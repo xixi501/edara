@@ -692,3 +692,150 @@ def test_shape_recovery_unlocks_conditional_contains_append_and_const_value_whil
             [{"field": "/evidence_ids/0", "path": ["evidence_ids", 0], "operation": "set"}],
             contract,
         )
+
+
+def test_compact_schema_recovery_hoists_repeated_large_enums_and_replays(db, monkeypatch):
+    """Reproduces v18 ExperimentPlan GLM (18 repeated 9KB artifact_refs enums): output-correction/v13
+    hoists repeated schemas into $defs, supports partial Slot-1 retention, and verifies cleanly on replay."""
+    large_enum = [f"packet:/target/payload/field_{i:03d}" for i in range(160)]
+    schema = {
+        "type": "object",
+        "properties": {
+            "refs": {
+                "type": "array",
+                "items": {"type": "string", "enum": large_enum},
+            },
+            "verdict": {"enum": ["pass", "partial"]},
+        },
+        "required": ["refs", "verdict"],
+        "additionalProperties": False,
+    }
+    from edara.framework.execution.output_contract import OutputContract
+    contract = OutputContract(role="research_reviewer", schema=schema, semantic_validator="fixture/v1")
+    bad_initial = {"refs": [f"packet:/topic/bad_{i}" for i in range(6)], "verdict": "pass"}
+    good_final = {"refs": [large_enum[i] for i in range(6)], "verdict": "pass"}
+    sent = []
+
+    async def send(prepared, profile):
+        task = json.loads(prepared.body["messages"][-1]["content"])
+        sent.append(deepcopy(task))
+        if task.get("mode") != "schema_repair":
+            return _raw(prepared, content=json.dumps(bad_initial))
+        if task["correction_number"] == 1:
+            assert task["protocol"] == shape.COMPACT_PROTOCOL
+            # Every repeated enum spec must reference #/$defs/repair_value_* instead of copying the 5KB enum!
+            assert any(k.startswith("repair_value_") for k in task["output_schema"]["$defs"])
+            for spec in task["repair_specification"]:
+                assert "$ref" in spec["schema"] and spec["schema"]["$ref"].startswith("#/$defs/repair_value_")
+            # Slot 1 fixes indices 0..4 validly and leaves index 5 invalid -> failed_candidate must keep 0..4 using $defs!
+            repairs = [
+                {"field": f"/refs/{i}", "operation": "set", "value": large_enum[i] if i < 5 else "still-invalid"}
+                for i in range(6)
+            ]
+            return _raw(prepared, content=json.dumps({"repairs": repairs}))
+        # Slot 2 must only request /refs/5 (using standard v10 since only 1 spec remains!)
+        assert task["protocol"] == shape.PROTOCOL
+        assert [s["field"] for s in task["repair_specification"]] == ["/refs/5"]
+        return _raw(prepared, content=json.dumps({"repairs": [
+            {"field": "/refs/5", "operation": "set", "value": large_enum[5]}
+        ]}))
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-compact-fixture")
+    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
+
+    with execution_scope(db, kind="fixture", budget_microusd=200_000, config={}):
+        _review_job_slot(db, "origin-compact", "rev-compact")
+        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+        result = client.complete_json("Review system", json.dumps({"packet": {"id": "p1"}}),
+                                      job_id="origin-compact", kind="research_reviewer", output_contract=contract)
+        assert result == good_final
+        assert len(sent) == 3  # origin + Slot 1 (v13 compact partial) + Slot 2 (leaf fix)
+        op_id = client.last_call_id
+        money = RuntimeService(db.conn).budget()
+        verified = shape.receipt(db.conn, op_id, job_id="origin-compact")
+        assert verified is not None and verified["result"] == good_final
+        assert client.resume_operation(op_id, job_id="origin-compact") == good_final
+        assert RuntimeService(db.conn).budget() == money
+
+
+def test_panel_resilience_standby_failover_on_light_one_seat_plan(db):
+    """Under research-stage/light-plan-v1 (1-seat ExperimentPlan), panel-resilience/v1 fails over to standby
+    cross-family reviewer without degradation, and strictly refuses if all seats fail (never 0/1)."""
+    from edara.framework.research.policy import PLAN_POLICY
+    criteria = [
+        "grounding", "alignment", "constraints", "consistency", "experimental_design",
+        "rq:primary", "requirement:gap-disclosure",
+    ]
+    packet = {
+        "target": {
+            "version_id": "plan-light-v1",
+            "artifact_id": "art-plan-light",
+            "kind": "experiment_plan",
+            "content_hash": "c" * 64,
+            "payload": {"title": "Light Plan v1", "hypothesis": "Test hypothesis"},
+            "dependencies": [],
+        },
+        "topic": {
+            "version_id": "topic-1",
+            "required_rq_ids": ["primary"],
+            "scope_rq_ids": ["primary"],
+            "questions": [{"rq_id": "primary", "question": "Question"}],
+        },
+        "evidence": [{"evidence_id": "ev-1", "claim": "Observed fact"}],
+        "required_criteria": criteria,
+        "requirements": [{"id": "gap-disclosure"}],
+        "carried_limits": [],
+    }
+    binding = {
+        "version_id": "plan-light-v1",
+        "content_hash": "c" * 64,
+        "topic_contract_version": "topic-1",
+        "packet_hash": _sha_json(packet),
+        "policy_version": PLAN_POLICY,
+    }
+    primary = Reviewer("rev-1", "glm", "1" * 64, _FailingStageClient(db))
+    standby_ok = Reviewer("rev-2", "qwen", "2" * 64, FakeStageClient(db))
+    policy = review_policy(
+        [primary],
+        required_criteria=criteria,
+        author_id="author-1",
+        arbiter=None,
+        carried_limits=[],
+        policy_version=PLAN_POLICY,
+        author_model_family="deepseek",
+        require_cross_family=True,
+        panel_resilience=PANEL_RESILIENCE_PROTOCOL,
+        standby_reviewers=[standby_ok],
+    )
+    bundle_id = create_bundle(db.conn, binding=binding, packet=packet, stage="experiment_plan", policy=policy)
+    result = run_bundle(db, bundle_id, [primary], arbiter=None, standby_reviewers=[standby_ok])
+    assert result["status"] == "pass"
+    assert result["review_completed"] is True
+    assert result["completed_reviewers"] == 1
+    assert result["required_reviewers"] == 1
+    assert result["panel_resilience"]["mode"] == "standby_failover"
+    assert "panel_degradation" not in result
+    assert not any("degraded_panel_quorum" in item["text"] for item in result["carried_limits"])
+
+    # If standby ALSO fails, 1-seat stage must strictly refuse (0/1 is never accepted).
+    standby_fail = Reviewer("rev-2-fail", "qwen", "4" * 64, _FailingStageClient(db))
+    binding_fail = {**binding, "version_id": "plan-light-v2"}
+    packet_fail = deepcopy(packet)
+    packet_fail["target"]["version_id"] = "plan-light-v2"
+    binding_fail["packet_hash"] = _sha_json(packet_fail)
+    policy_fail = review_policy(
+        [primary],
+        required_criteria=criteria,
+        author_id="author-1",
+        arbiter=None,
+        carried_limits=[],
+        policy_version=PLAN_POLICY,
+        author_model_family="deepseek",
+        require_cross_family=True,
+        panel_resilience=PANEL_RESILIENCE_PROTOCOL,
+        standby_reviewers=[standby_fail],
+    )
+    bundle_fail = create_bundle(db.conn, binding=binding_fail, packet=packet_fail, stage="experiment_plan", policy=policy_fail)
+    res_fail = run_bundle(db, bundle_fail, [primary], arbiter=None, standby_reviewers=[standby_fail])
+    assert res_fail["status"] == "unavailable"
+    assert res_fail["review_completed"] is False

@@ -20,8 +20,9 @@ CONTEXT_PROTOCOL = 'output-correction/v9'
 PROTOCOL = 'output-correction/v10'
 EMPTY_REVIEW_PROTOCOL = 'output-correction/v11'
 PROSE_ADAPTATION_PROTOCOL = 'output-correction/v12'
+COMPACT_PROTOCOL = 'output-correction/v13'
 PROSE_ADAPTATION_POLICY = 'prose-format-adaptation/v1'
-PROTOCOLS = {LEGACY_PROTOCOL, CONTEXT_PROTOCOL, PROTOCOL, EMPTY_REVIEW_PROTOCOL, PROSE_ADAPTATION_PROTOCOL}
+PROTOCOLS = {LEGACY_PROTOCOL, CONTEXT_PROTOCOL, PROTOCOL, EMPTY_REVIEW_PROTOCOL, PROSE_ADAPTATION_PROTOCOL, COMPACT_PROTOCOL}
 NULL_RETENTION = 'schema-null-retention-recovery/v1'
 SYSTEM = '''Repair only the listed invalid or missing output fields using the original task and supplied materials.
 Return exactly the requested repairs matching output_schema. Existing valid fields and judgments are retained by the system.
@@ -166,7 +167,47 @@ def specification(value, contract, *, collection_repair=True):
     return [dict(specs[path], field=_pointer(path)) for path in selected]
 
 
-def repair_schema(specs, contract, *, allow_path_echo=False):
+def _compact_schema_savings(specs):
+    counts, sizes = {}, {}
+    for item in specs:
+        if item.get('operation') == 'set' and isinstance(item.get('schema'), dict) and '$ref' not in item['schema']:
+            raw = canonical(item['schema'])
+            if len(raw) >= 256:
+                key = digest(item['schema'])[:12]
+                counts[key] = counts.get(key, 0) + 1
+                sizes[key] = len(raw)
+    return sum((count - 1) * sizes[key] for key, count in counts.items() if count >= 2)
+
+
+def _hoist_shared_schemas(specs, base_defs):
+    counts, schemas = {}, {}
+    for item in specs:
+        if item.get('operation') == 'set' and isinstance(item.get('schema'), dict) and '$ref' not in item['schema']:
+            raw = canonical(item['schema'])
+            if len(raw) >= 256:
+                key = digest(item['schema'])[:12]
+                counts[key] = counts.get(key, 0) + 1
+                schemas.setdefault(key, item['schema'])
+    defs = json.loads(canonical(base_defs or {}))
+    refs = {}
+    for key in sorted(k for k, count in counts.items() if count >= 2):
+        name = f'repair_value_{key}'
+        while name in defs and not strict_equal(defs[name], schemas[key]):
+            name += '_'
+        defs[name] = deepcopy(schemas[key])
+        refs[key] = {'$ref': f'#/$defs/{name}'}
+    compact_specs = []
+    for item in specs:
+        if item.get('operation') == 'set' and isinstance(item.get('schema'), dict) and '$ref' not in item['schema']:
+            key = digest(item['schema'])[:12]
+            if key in refs:
+                compact_specs.append({**item, 'schema': deepcopy(refs[key])})
+                continue
+        compact_specs.append(deepcopy(item))
+    return compact_specs, defs
+
+
+def repair_schema(specs, contract, *, allow_path_echo=False, defs=None):
     choices = []
     for item in specs:
         props = {'field': {'const': item['field']}, 'operation': {'const': item['operation']}}
@@ -179,7 +220,7 @@ def repair_schema(specs, contract, *, allow_path_echo=False):
         choices.append({'type': 'object', 'properties': props, 'required': required, 'additionalProperties': False})
     return {'type': 'object', 'properties': {'repairs': {'type': 'array', 'minItems': len(specs),
         'maxItems': len(specs), 'items': {'oneOf': choices}}}, 'required': ['repairs'],
-        'additionalProperties': False, '$defs': deepcopy(contract.output_schema.get('$defs', {}))}
+        'additionalProperties': False, '$defs': deepcopy(contract.output_schema.get('$defs', {}) if defs is None else defs)}
 
 
 def _judgments(value, schema, path=(), root=None, *, unfilled=()):
@@ -437,6 +478,9 @@ def repair_material(origin, contract, proof, previous, number, *, collection_rep
         previous, _ = normalized(previous, contract, origin['request'], protocol=protocol)
         _, projection = normalized(proof['result'], contract, origin['request'], protocol=protocol)
     specs = specification(previous, contract, collection_repair=collection_repair)
+    defs = None
+    if protocol == COMPACT_PROTOCOL:
+        specs, defs = _hoist_shared_schemas(specs, contract.output_schema.get('$defs', {}))
     return {'protocol': protocol, 'mode': 'schema_repair', 'origin_operation_id': origin['operation_id'],
         **({'collection_repair': 'empty-collections/v1'} if collection_repair and
            empty_collections(previous, contract.output_schema) else {}),
@@ -446,7 +490,7 @@ def repair_material(origin, contract, proof, previous, number, *, collection_rep
         **({'unstructured_source': unstructured} if unstructured else {}),
         'original_request': {k: origin['request'][k] for k in ('system', 'user')},
         'repair_specification': specs,
-        'output_schema': repair_schema(specs, contract, allow_path_echo=protocol == PROSE_ADAPTATION_PROTOCOL),
+        'output_schema': repair_schema(specs, contract, allow_path_echo=protocol == PROSE_ADAPTATION_PROTOCOL, defs=defs),
         **({'field_context': _field_context(previous, specs), 'projection': projection} if protocol != LEGACY_PROTOCOL else {}),
         **({'capacity_recovery': capacity} if capacity else {})}
 
@@ -661,6 +705,8 @@ def correct(client, operation_id, *, job_id, error):
             specs = specification(previous, contract)
             if not specs:
                 raise OutputIssue('No structural defect remains; the scientific consumer must handle this output')
+            if not old and protocol == PROTOCOL and _compact_schema_savings(specs) >= 4096:
+                protocol = COMPACT_PROTOCOL
             capacity = _capacity(conn, origin, number)
             material = repair_material(origin, contract, proof, previous, number, capacity=capacity, protocol=protocol)
             # Existing slot requests are immutable even after a process restart.
@@ -832,11 +878,12 @@ def failed_candidate(conn, child, previous, contract, material):
             from jsonschema import Draft202012Validator
             specs = material['repair_specification']
             allow_path = material.get('protocol') == PROSE_ADAPTATION_PROTOCOL
-            choices = repair_schema(specs, contract, allow_path_echo=allow_path)['properties']['repairs']['items']['oneOf']
+            schema_defs = (material.get('output_schema') or {}).get('$defs', contract.output_schema.get('$defs', {}))
+            choices = repair_schema(specs, contract, allow_path_echo=allow_path, defs=schema_defs)['properties']['repairs']['items']['oneOf']
             kept, fields = [], []
             for spec, schema in zip(specs, choices):
                 entries = [p for p in raw['repairs'] if isinstance(p, dict) and p.get('field') == spec['field']]
-                if len(entries) == 1 and Draft202012Validator({**schema, '$defs': contract.output_schema.get('$defs', {})}).is_valid(entries[0]):
+                if len(entries) == 1 and Draft202012Validator({**schema, '$defs': schema_defs}).is_valid(entries[0]):
                     kept.append(entries[0]); fields.append(spec)
             if kept:
                 try:
@@ -1014,6 +1061,7 @@ def preview(conn, operation_id):
         capacity = _capacity(conn, origin, used+1)
         protocol = (EMPTY_REVIEW_PROTOCOL if proof.get('missing_final_content')
                     else PROSE_ADAPTATION_PROTOCOL if proof.get('unstructured_source')
+                    else COMPACT_PROTOCOL if _compact_schema_savings(specs) >= 4096
                     else PROTOCOL)
         material = repair_material(origin, contract, proof, original, used+1, capacity=capacity, protocol=protocol)
         child = OutputContract(role='output_correction', schema=material['output_schema'], semantic_validator='schema-fields/v1')

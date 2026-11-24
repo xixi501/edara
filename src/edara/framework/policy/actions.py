@@ -1525,9 +1525,10 @@ class ResearchActions:
     def _review_resilience_policy(self, version):
         from ..execution.context import current_context
         from ..execution.service import RuntimeService
-        from ..research.policy import active_policy, is_light, stage_policy
-        policy_ver = stage_policy((version or {}).get("kind", "proposal"), active_policy(self.db.conn))["policy_version"]
-        if is_light(policy_ver):
+        from ..research.policy import active_policy, reviewer_count, stage_policy
+        stage = (version or {}).get("kind", "proposal")
+        policy_ver = stage_policy(stage, active_policy(self.db.conn))["policy_version"]
+        if reviewer_count(stage, policy_ver) < 3:
             return None, []
         ctx = current_context(self.db.conn)
         config = {}
@@ -1572,7 +1573,7 @@ class ResearchActions:
         if is_light(bundle["policy"].get("policy_version")):
             # The lightweight coordinator preserves the blocked slot and may
             # still dispatch the other independently frozen, unstarted slots.
-            result = run_bundle(self.db, bundle["bundle_id"], reviewers, arbiter=arbiter)
+            result = run_bundle(self.db, bundle["bundle_id"], reviewers, arbiter=arbiter, standby_reviewers=standby)
         elif assessment["status"] == "unavailable":
             from ..research.reviews import recover_bundle
             result = recover_bundle(self.db, bundle["bundle_id"], reviewers=[*reviewers, *standby], arbiter=arbiter)

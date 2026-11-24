@@ -39,7 +39,8 @@ STRICT INTEGRITY RULES:
 1. Do NOT soften, drop, or convert any negative/partial/insufficient/misaligned objection in unstructured_source into pass.
 2. Any required criterion NOT explicitly evaluated as passing in unstructured_source must NOT be fabricated as pass; mark it conservatively (partial or insufficient) citing the unresolved gap.
 3. Use only evidence IDs and packet field pointers present in original_request; do not invent references or evidence.
-4. Return strictly one valid raw JSON object matching output_schema (starting with '{' and ending with '}'), with no Markdown headings or code fences.'''
+4. Return strictly one valid raw JSON object matching output_schema (starting with '{' and ending with '}'), with no Markdown headings or code fences.
+5. Each object in repairs must include 'field', 'operation', and 'value' matching output_schema (do not echo 'path' or invent extra keys).'''
 
 
 def validate_adaptation_config(config):
@@ -165,13 +166,17 @@ def specification(value, contract, *, collection_repair=True):
     return [dict(specs[path], field=_pointer(path)) for path in selected]
 
 
-def repair_schema(specs, contract):
+def repair_schema(specs, contract, *, allow_path_echo=False):
     choices = []
     for item in specs:
         props = {'field': {'const': item['field']}, 'operation': {'const': item['operation']}}
+        required = ['field', 'operation']
         if item['operation'] == 'set':
             props['value'] = item['schema']
-        choices.append({'type': 'object', 'properties': props, 'required': list(props), 'additionalProperties': False})
+            required.append('value')
+        if allow_path_echo and 'path' in item:
+            props['path'] = {'const': item['path']}
+        choices.append({'type': 'object', 'properties': props, 'required': required, 'additionalProperties': False})
     return {'type': 'object', 'properties': {'repairs': {'type': 'array', 'minItems': len(specs),
         'maxItems': len(specs), 'items': {'oneOf': choices}}}, 'required': ['repairs'],
         'additionalProperties': False, '$defs': deepcopy(contract.output_schema.get('$defs', {}))}
@@ -425,7 +430,8 @@ def repair_material(origin, contract, proof, previous, number, *, collection_rep
         **({'missing_final_content': missing} if missing else {}),
         **({'unstructured_source': unstructured} if unstructured else {}),
         'original_request': {k: origin['request'][k] for k in ('system', 'user')},
-        'repair_specification': specs, 'output_schema': repair_schema(specs, contract),
+        'repair_specification': specs,
+        'output_schema': repair_schema(specs, contract, allow_path_echo=protocol == PROSE_ADAPTATION_PROTOCOL),
         **({'field_context': _field_context(previous, specs), 'projection': projection} if protocol != LEGACY_PROTOCOL else {}),
         **({'capacity_recovery': capacity} if capacity else {})}
 
@@ -810,7 +816,8 @@ def failed_candidate(conn, child, previous, contract, material):
             # missing check. Only unique, fully validated field patches count.
             from jsonschema import Draft202012Validator
             specs = material['repair_specification']
-            choices = repair_schema(specs, contract)['properties']['repairs']['items']['oneOf']
+            allow_path = material.get('protocol') == PROSE_ADAPTATION_PROTOCOL
+            choices = repair_schema(specs, contract, allow_path_echo=allow_path)['properties']['repairs']['items']['oneOf']
             kept, fields = [], []
             for spec, schema in zip(specs, choices):
                 entries = [p for p in raw['repairs'] if isinstance(p, dict) and p.get('field') == spec['field']]
@@ -825,6 +832,35 @@ def failed_candidate(conn, child, previous, contract, material):
                         candidate = partial
                 except OutputIssue:
                     pass
+            # For prose-format-adaptation/v1 Slot 1 (bootstrapping from empty {}),
+            # if the model transcribed a full structured object with only a few leaf
+            # reference/enum defects, retain that structured object so Slot 2 fixes
+            # only the remaining leaf defects while locking every valid judgment.
+            if (material.get('protocol') == PROSE_ADAPTATION_PROTOCOL and previous == {}):
+                by_field = {s['field']: s for s in specs}
+                existing_fields = {f['field'] for f in fields}
+                extra_patches, extra_specs = [], []
+                for entry in raw['repairs']:
+                    if not isinstance(entry, dict):
+                        continue
+                    spec = by_field.get(entry.get('field'))
+                    if (spec and spec['field'] not in existing_fields
+                            and entry.get('operation') == spec['operation'] == 'set'
+                            and 'value' in entry):
+                        val = entry['value']
+                        if spec['path'] == ['items'] and (not isinstance(val, dict) or not val):
+                            continue
+                        extra_patches.append({'field': spec['field'], 'operation': 'set', 'value': val})
+                        extra_specs.append(spec)
+                if extra_patches:
+                    try:
+                        partial = apply_fields(candidate, {'repairs': extra_patches}, extra_specs, contract, complete_nulls=False)
+                        next_specs = specification(partial, contract)
+                        # Only retain if it materially narrows the defect to leaf fields
+                        if next_specs and not any(s['field'] == '/items' for s in next_specs):
+                            candidate = partial
+                    except (OutputIssue, FrameworkError):
+                        pass
         return candidate
     raise FrameworkError('output_correction_receipt_conflict', 'A failed field-repair receipt describes a successful output')
 

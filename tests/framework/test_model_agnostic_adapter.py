@@ -479,3 +479,123 @@ def test_freeze_runtime_config_and_execution_profile_support_adapter_policies(tm
         freeze_runtime_config({"output_adaptation_policy": "unknown/v9"})
     with pytest.raises(FrameworkError, match="Unknown review panel resilience policy"):
         freeze_runtime_config({"review_panel_resilience": "unknown/v9"})
+
+
+def test_prose_adaptation_accepts_path_echo_and_retains_partial_dict_for_slot2_leaf_repair(db, monkeypatch):
+    """Reproduces the exact live MiniMax v14 pattern: Slot 1 echoes 'path' and has one leaf ref typo; Slot 2 fixes only the leaf."""
+    request, contract = request_for(with_review_catalog(material()))
+    negative = opinion()
+    negative["items"]["grounding"].update(
+        verdict="partial",
+        reason="Preserved negative finding from Markdown review.",
+        required_changes=["Supply missing ablation."],
+        evidence_ids=["evidence-original"],
+    )
+    markdown = "## Review\n- grounding: partial (Supply missing ablation.)\n"
+    sent = []
+
+    async def send(prepared, profile):
+        task = json.loads(prepared.body["messages"][-1]["content"])
+        sent.append(deepcopy(task))
+        if task.get("mode") != "schema_repair":
+            return _raw(prepared, content=markdown)
+        if task["correction_number"] == 1:
+            # Slot 1 echoes 'path' from repair_specification AND has a single invalid leaf evidence_id
+            bad_items = deepcopy(negative["items"])
+            bad_items["grounding"]["evidence_ids"] = ["invalid-ref-typo"]
+            repairs = []
+            for spec in task["repair_specification"]:
+                val = bad_items if spec["path"] == ["items"] else negative[spec["path"][0]]
+                repairs.append({"field": spec["field"], "operation": "set", "path": spec["path"], "value": val})
+            return _raw(prepared, content=json.dumps({"repairs": repairs}))
+        # Slot 2 should ask ONLY for the leaf evidence_ids error, NOT the entire /items object!
+        fields = [spec["field"] for spec in task["repair_specification"]]
+        assert "/items" not in fields
+        assert any("grounding" in f and "evidence_ids" in f for f in fields)
+        repairs = []
+        for spec in task["repair_specification"]:
+            val = "evidence-original" if spec["path"][-1] == 0 else ["evidence-original"]
+            repairs.append({"field": spec["field"], "operation": "set", "path": spec["path"], "value": val})
+        return _raw(prepared, content=json.dumps({"repairs": repairs}))
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-slot2-fixture")
+    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
+
+    with execution_scope(
+        db,
+        kind="fixture",
+        budget_microusd=200_000,
+        config={"output_adaptation_policy": shape.PROSE_ADAPTATION_POLICY},
+    ):
+        _review_job_slot(db, "origin-slot2", "rev-slot2")
+        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+        result = client.complete_json(request["system"], request["user"], job_id="origin-slot2",
+                                      kind="research_reviewer", output_contract=contract)
+        assert result == negative
+        assert len(sent) == 3  # origin + Slot 1 (partial) + Slot 2 (leaf fix)
+        op_id = client.last_call_id
+        ops = OperationService(db.conn)
+        money = RuntimeService(db.conn).budget()
+        assert ops.verify_receipt(op_id, "origin-slot2", {k: request[k] for k in ("system", "user")})["result"] == negative
+        assert client.resume_operation(op_id, job_id="origin-slot2") == negative
+        assert RuntimeService(db.conn).budget() == money
+
+
+def test_panel_resilience_works_on_light_policy_3_seat_proposal(db):
+    """Under research-stage/light-v1, Proposal still requires 3 reviewers; panel-resilience/v1 must activate on Seat 3 failure."""
+    from edara.framework.research.policy import LIGHT_POLICY
+    criteria = [
+        "grounding", "alignment", "constraints", "consistency", "fidelity",
+        "rq:primary", "requirement:gap-disclosure",
+    ]
+    packet = {
+        "target": {
+            "version_id": "prop-light-v1",
+            "artifact_id": "art-prop-light",
+            "kind": "proposal",
+            "content_hash": "b" * 64,
+            "payload": {"title": "Light Proposal v1", "hypothesis": "Test hypothesis"},
+            "dependencies": [],
+        },
+        "topic": {
+            "version_id": "topic-1",
+            "required_rq_ids": ["primary"],
+            "scope_rq_ids": ["primary"],
+            "questions": [{"rq_id": "primary", "question": "Question"}],
+        },
+        "evidence": [{"evidence_id": "ev-1", "claim": "Observed fact"}],
+        "required_criteria": criteria,
+        "requirements": [{"id": "gap-disclosure"}],
+        "carried_limits": [],
+    }
+    binding = {
+        "version_id": "prop-light-v1",
+        "content_hash": "b" * 64,
+        "topic_contract_version": "topic-1",
+        "packet_hash": _sha_json(packet),
+        "policy_version": LIGHT_POLICY,
+    }
+    r1 = Reviewer("rev-1", "glm", "1" * 64, FakeStageClient(db))
+    r2 = Reviewer("rev-2", "qwen", "2" * 64, FakeStageClient(db))
+    r3 = Reviewer("rev-3", "minimax", "3" * 64, _FailingStageClient(db))
+    policy = review_policy(
+        [r1, r2, r3],
+        required_criteria=criteria,
+        author_id="author-1",
+        arbiter=None,
+        carried_limits=[],
+        policy_version=LIGHT_POLICY,
+        author_model_family="deepseek",
+        require_cross_family=True,
+        panel_resilience=PANEL_RESILIENCE_PROTOCOL,
+    )
+    bundle_id = create_bundle(db.conn, binding=binding, packet=packet, stage="proposal", policy=policy)
+    result = run_bundle(db, bundle_id, [r1, r2, r3], arbiter=None)
+    assert result["status"] == "pass"
+    assert result["review_completed"] is True
+    assert result["completed_reviewers"] == 2
+    assert result["required_reviewers"] == 3
+    assert result["panel_degradation"]["mode"] == "degraded_quorum"
+    assert any("degraded_panel_quorum (2/3)" in item["text"] for item in result["carried_limits"])
+    parent_job = db.fetchone("SELECT status FROM jobs WHERE job_id=?", (result["job_id"],))
+    assert parent_job["status"] == "done"

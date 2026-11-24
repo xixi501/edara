@@ -753,9 +753,9 @@ def _panel_resilience_state(bundle: dict, attempts: list[dict]) -> dict | None:
     """Evaluate bounded panel-resilience/v1 failover or 2/3 degraded quorum."""
     policy = bundle["policy"]
     version = policy.get("policy_version", POLICY_VERSION)
-    if is_light(version) or policy.get("panel_resilience") != PANEL_RESILIENCE_PROTOCOL:
-        return None
     required = reviewer_count(bundle["stage"], version)
+    if required < 3 or policy.get("panel_resilience") != PANEL_RESILIENCE_PROTOCOL:
+        return None
     reviewer_attempts = [row for row in attempts if row["role"] == "reviewer"]
     complete = [row for row in reviewer_attempts if row["status"] == "complete"]
     unsettled = [row for row in attempts if row["status"] in {"reserved", "unknown"}]
@@ -1172,13 +1172,15 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
     if bundle is None:
         _fail("review_bundle_missing", "No frozen review bundle exists")
     light = is_light(bundle["policy"].get("policy_version"))
-    resilient = (not light and bundle["policy"].get("panel_resilience") == PANEL_RESILIENCE_PROTOCOL)
+    required_count = reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION))
+    resilient = (required_count >= 3 and bundle["policy"].get("panel_resilience") == PANEL_RESILIENCE_PROTOCOL)
     if light:
         available = {item.reviewer_id: item for item in reviewers}
         reviewers = [available[item["reviewer_id"]] for item in bundle["policy"]["reviewers"]
                      if item["reviewer_id"] in available]
         arbiter = None
-        standby_reviewers = ()
+        if not resilient:
+            standby_reviewers = ()
     try:
         _frozen_system(bundle, "reviewer")
         _frozen_system(bundle, "arbiter")
@@ -1187,7 +1189,7 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
         if (arbiter.descriptor() if arbiter else None) != bundle["policy"].get("arbiter"):
             _fail("review_configuration_missing", "Arbiter configuration differs from the frozen bundle")
         expected_standby = bundle["policy"].get("standby_reviewers") or []
-        if not light and ([item.descriptor() for item in standby_reviewers] != expected_standby):
+        if (not light or resilient) and ([item.descriptor() for item in standby_reviewers] != expected_standby):
             _fail("review_configuration_missing", "Standby reviewer configuration differs from the frozen bundle")
         for reviewer in list(reviewers) + list(standby_reviewers) + ([arbiter] if arbiter else []):
             _check_client(db, reviewer, bundle["policy"].get("mode"))
@@ -1291,7 +1293,8 @@ def _settle_parent(conn, bundle: dict, result: dict) -> None:
     # Disagreement can finish the review job while retaining a non-pass result.
     completed_review = (is_light(bundle["policy"].get("policy_version"))
                         and result.get("review_completed") is True
-                        and result.get("completed_reviewers") == result.get("required_reviewers")
+                        and (result.get("completed_reviewers") == result.get("required_reviewers")
+                             or bool(result.get("panel_degradation")))
                         and result["status"] not in {"unavailable", "pending"})
     with conn:
         conn.execute("UPDATE jobs SET status=?,result=?,error=?,finished_at=? WHERE job_id=? "

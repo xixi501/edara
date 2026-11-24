@@ -29,7 +29,7 @@ class Dispatcher:
                  admission_model_config: str | Path | None = None,
                  parser_config: dict | None = None, supplement_document=None,
                  topic_planner=None, coverage_judge=None, min_papers: int = 3, max_papers: int = 12,
-                 reviewers=None, arbiter=None, evidence_assessor=None, portfolio_reviewer=None,
+                 reviewers=None, arbiter=None, standby_reviewers=None, evidence_assessor=None, portfolio_reviewer=None,
                  portfolio_reviewer_descriptor=None, experiment_clients=None,
                  experiment_backend=None, experiment_transport=None):
         self.scout_search = scout_search
@@ -45,6 +45,7 @@ class Dispatcher:
         self.p4b_judge = p4b_judge
         self.p2_clients = p2_clients or {}
         self.reviewers, self.arbiter = reviewers, arbiter
+        self.standby_reviewers = list(standby_reviewers or [])
         self.evidence_assessor = evidence_assessor
         self.portfolio_reviewer = portfolio_reviewer
         self.portfolio_reviewer_descriptor = portfolio_reviewer_descriptor

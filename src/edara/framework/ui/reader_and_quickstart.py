@@ -385,6 +385,8 @@ def build_reader_bundle(conn, *, run_id: str, state_snap: dict[str, Any]) -> dic
             "review_completed": bool(elig.get("review_completed")),
             "blocking_reasons": elig.get("blocking_reasons") or [],
             "carried_limits": elig.get("carried_limits") or [],
+            **({"panel_degradation": elig["panel_degradation"]} if elig.get("panel_degradation") else {}),
+            **({"panel_resilience": elig["panel_resilience"]} if elig.get("panel_resilience") else {}),
             "evidence_ids": eids,
             "sections": _extract_readable_sections(kind, ver["payload"]),
             "raw_payload": ver["payload"],
@@ -498,6 +500,12 @@ def build_reader_bundle(conn, *, run_id: str, state_snap: dict[str, Any]) -> dic
             continue
         md_lines.append(f"## {item['label']}：{item['title']}")
         md_lines.append(f"> 版本 `{item['version_id'][:16]}` (Rev {item['revision_number']}) · 资格状态：`{item['qualification']}`")
+        if item.get("panel_degradation"):
+            pd = item["panel_degradation"]
+            md_lines.append(
+                f"> **评审面板降级披露 (`{pd.get('protocol', 'panel-resilience/v1')}`)**: "
+                f"已完成 `{pd.get('completed_reviewers')}/{pd.get('required_reviewers')}` 席位，不可用席位已永久记录于 `carried_limits`。"
+            )
         md_lines.append("")
         for sec in item["sections"]:
             md_lines.append(f"### {sec['heading']}")
@@ -951,6 +959,9 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             "settings": {"supplement_source": "arxiv,openalex,crossref", "min_papers": 3, "max_papers": 10},
             "evidence_search_policy": "idea-first-evidence/v3",
             "authorization_scope": "research_plan",
+            "wire_fallback_policy": "wire-channel-downgrade/v1",
+            "output_adaptation_policy": "prose-format-adaptation/v1",
+            "review_panel_resilience": "panel-resilience/v1",
             "research_tree": {"protocol": "priority-dfs/v1", "completion_target": req.completion_target},
             **(
                 {

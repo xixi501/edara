@@ -1273,6 +1273,10 @@ reservation. These checks cannot authorize unknown retries or new spending.
                                     continue
                                 return self._run_status('waiting_engineering', error)
             self._complete_research_step(science, step, decision, result, observation)
+            if step.get("recovered_review_output") and (result.get("status") == "not_executed" or unfinished_review(result)):
+                detail = result.get("error") or result.get("review_status") or "review_recovery_unrecoverable"
+                self._update_step(step["step_id"], status="isolated", error=str(detail), result_json=_json(result))
+                return self._run_status("waiting_engineering", "Review recovery made no progress: " + str(detail))
             if result.get("status") == "not_executed":
                 from .light import remember_rejection
                 remember_rejection(self.db.conn, decision, self._research_snapshot(), result.get("code"), step_id=step["step_id"])

@@ -179,7 +179,10 @@ class LiveModelClient:
         from ..execution.output_contract import OutputContract
         try:
             from ..execution.capacity_recovery import receipt as capacity_receipt
+            from ..execution.wire_downgrade import receipt as wire_downgrade_receipt
             self.last_output_receipt = capacity_receipt(self.db.conn, operation_id, job_id=job_id)
+            if self.last_output_receipt is None:
+                self.last_output_receipt = wire_downgrade_receipt(self.db.conn, operation_id, job_id=job_id)
             if self.last_output_receipt is None:
                 self.last_output_receipt = shape_receipt(self.db.conn, operation_id, job_id=job_id)
             if self.last_output_receipt is None:
@@ -188,10 +191,14 @@ class LiveModelClient:
             try:
                 self.last_raw_result = operations.saved_result(operation_id)["result"]
             except FrameworkError:
-                from ..execution.shape_recovery import empty_review_proof
-                if not empty_review_proof(self.db.conn, operation_id):
-                    raise error  # Nonempty ambiguous JSON retains its existing recovery.
-                self.last_raw_result = operations.captured_empty_response(operation_id)['content']
+                from ..execution.shape_recovery import empty_review_proof, prose_adaptation_proof
+                if empty_review_proof(self.db.conn, operation_id):
+                    self.last_raw_result = operations.captured_empty_response(operation_id)['content']
+                else:
+                    adapted = prose_adaptation_proof(self.db.conn, operation_id)
+                    if not adapted:
+                        raise error  # Nonempty ambiguous JSON retains its existing recovery.
+                    self.last_raw_result = adapted['unstructured_source']['content']
             contract = OutputContract.model_validate(operations.get(operation_id)['request']['output_contract'])
             if not eligible(contract):
                 raise
@@ -204,6 +211,12 @@ class LiveModelClient:
                     self.last_raw_result = operations.captured_empty_response(operation_id)['content']
                     result = correct(self, operation_id, job_id=job_id, error=error)
                     return self._consume(result, job_id=job_id, kind=kind)
+            if error.code == 'provider_http_error' and kind != 'output_correction':
+                from ..execution.wire_downgrade import captured_wire_rejection, correct as recover_wire
+                if captured_wire_rejection(self.db.conn, operations.get(operation_id)):
+                    self.last_output_receipt = recover_wire(self, operation_id, job_id=job_id)
+                    self.last_raw_result = self.last_output_receipt["raw_result"]
+                    return self._consume(self.last_output_receipt["result"], job_id=job_id, kind=kind)
             if error.code != 'model_context_exceeded' or kind == 'output_correction':
                 raise
             from ..execution.correction import captured_capacity_failure
@@ -303,9 +316,11 @@ class LiveModelClient:
         return request
 
     def complete_json(self, system: str, user: str, *, job_id: str, kind: str,
-                      operation_id: str | None = None, output_contract=None, capacity_recovery=None) -> dict:
+                      operation_id: str | None = None, output_contract=None, capacity_recovery=None,
+                      wire_downgrade=None) -> dict:
         return self._complete(system, user, job_id=job_id, kind=kind, operation_id=operation_id,
-                              output_contract=output_contract, capacity_recovery=capacity_recovery)
+                              output_contract=output_contract, capacity_recovery=capacity_recovery,
+                              wire_downgrade=wire_downgrade)
 
     def complete_text(self, system: str, user: str, *, job_id: str, kind: str,
                       operation_id: str | None = None) -> str:
@@ -317,7 +332,8 @@ class LiveModelClient:
         return self._complete(system, user, job_id=job_id, kind=kind, operation_id=operation_id, response_mode='text/v1')
 
     def _complete(self, system: str, user: str, *, job_id: str, kind: str,
-                  operation_id=None, output_contract=None, capacity_recovery=None, response_mode=None):
+                  operation_id=None, output_contract=None, capacity_recovery=None, response_mode=None,
+                  wire_downgrade=None):
         from ..providers.live import _ready, send_raw
         from ..execution.operations import OperationService
         from ..execution.store import rows, has_table
@@ -376,6 +392,10 @@ class LiveModelClient:
             if existing and request.get('capacity_recovery') != capacity_recovery:
                 raise FrameworkError('capacity_recovery_unbound', 'Cannot change a frozen capacity authority')
             request['capacity_recovery'] = capacity_recovery
+        if wire_downgrade is not None:
+            if existing and request.get('wire_downgrade') != wire_downgrade:
+                raise FrameworkError('wire_downgrade_unbound', 'Cannot change a frozen wire downgrade authority')
+            request['wire_downgrade'] = wire_downgrade
         operations.initialize()
         operations.prepare(call_id, job_id=job_id, kind=kind, profile=self.profile, prepared=prepared, request=request)
         self.last_call_id = call_id

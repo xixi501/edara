@@ -298,7 +298,8 @@ def _processed_receipt(conn, operation_id, *, job_id=None, request=None, legacy_
 def record_semantic_failure(conn, operation_id, error, validator_id):
     """A consumer contract error is not a negative scientific verdict."""
     from .capacity_recovery import receipt as capacity_receipt
-    recovered = capacity_receipt(conn, operation_id)
+    from .wire_downgrade import receipt as wire_downgrade_receipt
+    recovered = capacity_receipt(conn, operation_id) or wire_downgrade_receipt(conn, operation_id)
     if recovered:
         operation_id = recovered['operation_id']
     proof = OperationService(conn).saved_result(operation_id)

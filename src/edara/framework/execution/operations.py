@@ -195,6 +195,15 @@ def _profile_authorized(conn, config, profile, request):
             return False
         original = validate_request(conn, json.loads(slot['result_json'])['job_id'], request, profile)
         return original in profiles or not profiles and config.get('runtime_config_schema') != 'execution-config/v1'
+    if request.get('wire_downgrade'):
+        from .wire_downgrade import validate_request as validate_wire_downgrade
+        material = request['wire_downgrade']
+        slot = row(conn, 'SELECT result_json FROM execution_commands WHERE idempotency_key=?',
+                   (f"output-correction:{material['origin_operation_id']}:1",))
+        if not slot:
+            return False
+        original = validate_wire_downgrade(conn, json.loads(slot['result_json'])['job_id'], request, profile)
+        return original in profiles or not profiles and config.get('runtime_config_schema') != 'execution-config/v1'
     if not profiles and config.get('runtime_config_schema') != 'execution-config/v1':
         return True
     if profile.model_dump(mode='json') in profiles:
@@ -335,7 +344,7 @@ class OperationService:
             if kind == "output_correction":
                 from .correction import validate_correction_request
                 validate_correction_request(self.conn, job_id, request)
-                if not request.get('capacity_recovery'):
+                if not request.get('capacity_recovery') and not request.get('wire_downgrade'):
                     from .shape_recovery import validate_profile
                     validate_profile(self.conn, request, profile)
             slot = "author"
@@ -358,6 +367,8 @@ class OperationService:
                     'SELECT 1 FROM execution_attempts WHERE operation_id=?', (op['operation_id'],)))), None)
             if unresolved:
                 raise FrameworkError("operation_continuation_required", "Continue the original unresolved operation " + unresolved["operation_id"])
+            exclude_origin = ((request.get('capacity_recovery') or {}).get('rejection', {}).get('operation_id')
+                              or (request.get('wire_downgrade') or {}).get('origin_operation_id') or '')
             blocked = row(self.conn, "SELECT o.operation_id,p.error FROM execution_operations o "
                 "JOIN execution_processing p ON p.operation_id=o.operation_id "
                 "WHERE o.work_key=? AND o.operation_id<>? AND p.status='invalid' "
@@ -365,7 +376,7 @@ class OperationService:
                 "OR p.processor_version LIKE 'structured-output-processing/v1:%') "
                 "AND NOT EXISTS (SELECT 1 FROM execution_processing q WHERE q.operation_id=o.operation_id "
                 "AND q.status='valid' AND q.processor_version LIKE 'structured-output-processing/v1:%'))) LIMIT 1",
-                (work_key, (request.get('capacity_recovery') or {}).get('rejection', {}).get('operation_id', '')))
+                (work_key, exclude_origin))
             if blocked:
                 from .output_contract import OutputIssue
                 error = OutputIssue("Continue the original blocked output " + blocked["operation_id"],
@@ -640,7 +651,10 @@ class OperationService:
             return EffectService(self.conn).receipt(operation_id, job_id=job_id, request=request)
         continuation = self._binding(operation, job_id, publish=False)
         from .capacity_recovery import receipt as capacity_receipt
+        from .wire_downgrade import receipt as wire_downgrade_receipt
         receipt = capacity_receipt(self.conn, operation_id, job_id=job_id)
+        if receipt is None:
+            receipt = wire_downgrade_receipt(self.conn, operation_id, job_id=job_id)
         if receipt is not None and request is not None and any(operation['request'].get(k) != v for k, v in request.items()):
             raise FrameworkError('operation_receipt_invalid', 'Actual request differs from expected consumer input')
         if receipt is None:
@@ -649,8 +663,8 @@ class OperationService:
             except FrameworkError as error:
                 if error.code != 'operation_not_processed' or not operation['request'].get('output_contract'):
                     raise
-                from .shape_recovery import empty_review_proof, receipt as shape_receipt
-                if not empty_review_proof(self.conn, operation_id):
+                from .shape_recovery import empty_review_proof, prose_adaptation_proof, receipt as shape_receipt
+                if not empty_review_proof(self.conn, operation_id) and not prose_adaptation_proof(self.conn, operation_id):
                     raise
                 receipt = shape_receipt(self.conn, operation_id, job_id=job_id)
                 if receipt is None:

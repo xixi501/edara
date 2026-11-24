@@ -62,6 +62,13 @@ def freeze_runtime_config(config: dict) -> dict:
     validate_config(config)
     from .plan_completion import validate_closeout_config
     validate_closeout_config(config)
+    from ..execution.wire_downgrade import validate_config as validate_wire_downgrade
+    validate_wire_downgrade(config)
+    from ..execution.shape_recovery import validate_adaptation_config
+    validate_adaptation_config(config)
+    from ..research.reviews import PANEL_RESILIENCE_PROTOCOL
+    if config.get("review_panel_resilience") not in (None, PANEL_RESILIENCE_PROTOCOL):
+        raise FrameworkError("execution_config_invalid", "Unknown review panel resilience policy")
     if config.get("runtime_config_schema") == "execution-config/v1":
         return json.loads(json.dumps(config))
     frozen = {}
@@ -171,6 +178,30 @@ def build_reviewers(db, config: dict, *, mode: str, budget_microusd: int,
 
     return (loaded,
             configured(arbiter_path, "research-arbiter") if arbiter_path and (not light or stage is None) else None)
+
+
+def build_standby_reviewers(db, config: dict, *, mode: str, budget_microusd: int):
+    """Build optional standby reviewers used by panel-resilience/v1 on seat failure."""
+    from ..research.reviews import Reviewer
+
+    if mode != "live":
+        return []
+    paths = list(config.get("standby_review_model_configs") or [])
+    result = []
+    for index, path in enumerate(paths):
+        try:
+            profile = load_profile(path)
+        except (OSError, ValueError, TypeError) as error:
+            raise FrameworkError("review_configuration_invalid", "Invalid standby reviewer profile: " + str(error)) from error
+        config_hash = hashlib.sha256(json.dumps(profile.model_dump(mode="json"),
+                                                sort_keys=True).encode("utf-8")).hexdigest()
+        result.append(Reviewer(
+            reviewer_id=f"research-reviewer-standby-{index + 1}",
+            model_family=profile.model_family,
+            config_hash=config_hash,
+            client=LiveModelClient(db, profile, budget_microusd=budget_microusd, phase="research"),
+        ))
+    return result
 
 
 def build_portfolio_reviewer(db, config: dict, *, mode: str, budget_microusd: int):
@@ -332,6 +363,7 @@ def build(workspace: str | Path, config: dict) -> Runtime:
     review_keys = ("review_model_configs", "review_arbiter_model_config", "alignment_model_configs", "alignment_arbiter_model_config")
     reviewers, arbiter = (build_reviewers(memory, config, mode="live", budget_microusd=budget)
                          if any(config.get(key) for key in review_keys) else ([], None))
+    standby_reviewers = build_standby_reviewers(memory, config, mode="live", budget_microusd=budget)
     portfolio_reviewer, portfolio_reviewer_descriptor = build_portfolio_reviewer(
         memory, config, mode="live", budget_microusd=budget
     )
@@ -352,7 +384,8 @@ def build(workspace: str | Path, config: dict) -> Runtime:
                             topic_planner=TopicPlanner(topic_client, min_papers=min_papers, max_papers=max_papers),
                             coverage_judge=CoverageJudge(coverage_client, min_papers=min_papers, max_papers=max_papers),
                             min_papers=min_papers, max_papers=max_papers,
-                            reviewers=reviewers, arbiter=arbiter, evidence_assessor=coverage_client,
+                            reviewers=reviewers, arbiter=arbiter, standby_reviewers=standby_reviewers,
+                            evidence_assessor=coverage_client,
                             portfolio_reviewer=portfolio_reviewer,
                             portfolio_reviewer_descriptor=portfolio_reviewer_descriptor,
                             experiment_clients={kind: client(kind + "_model_config", "experiment") for kind in

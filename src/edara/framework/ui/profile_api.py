@@ -46,6 +46,15 @@ def register_profile_routes(app, store):
         body = await _body(request, ProfileValidation)
         return store.validate_model(body.payload)
 
+    @app.post("/api/model-profiles/probe")
+    async def probe_model(request: Request):
+        from ..providers.probe import async_probe_structured_capability
+        body = await _body(request, ProfileValidation)
+        try:
+            return await async_probe_structured_capability(body.payload)
+        except FrameworkError as error:
+            raise _failure(error) from error
+
     @app.post("/api/model-profiles")
     async def save_model(request: Request):
         body = await _body(request, ProfileWrite)

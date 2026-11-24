@@ -74,13 +74,19 @@ def _system(contract, protocol=None):
     return PREPARATION_SYSTEM if contract.correction_policy and contract.correction_policy.mode == 'preparation_task' else SYSTEM
 
 
-def _raw_author(contract):
+def _raw_author(contract, *, conn=None, operation=None):
     from .output_contract import SOURCE_DRAFT_ROLES
-    return (contract.correction_policy is not None and (
-        (contract.correction_policy.mode == 'author_draft'
+    if contract.correction_policy is None:
+        return False
+    if ((contract.correction_policy.mode == 'author_draft'
          and contract.role in {'policy_author_' + kind for kind in AUTHOR_DRAFT_KINDS})
         or (contract.correction_policy.mode == 'source_draft' and contract.role in SOURCE_DRAFT_ROLES)
-        or (contract.correction_policy.mode == 'candidate_comparison' and contract.role == 'research_candidate_comparator')))
+        or (contract.correction_policy.mode == 'candidate_comparison' and contract.role == 'research_candidate_comparator')):
+        return True
+    if contract.correction_policy.mode == 'policy_task' and contract.role == 'policy_selection' and conn is not None and operation is not None:
+        from .shape_recovery import prose_adaptation_enabled
+        return prose_adaptation_enabled(conn, operation)
+    return False
 
 
 def _captured_text(conn, operation_id):
@@ -108,7 +114,7 @@ def _previous_output(conn, operation_id, contract, *, protocol=RAW_REQUEST_PROTO
     try:
         return _payload_projection(conn, operation_id)
     except FrameworkError as error:
-        if protocol != RAW_REQUEST_PROTOCOL or not _raw_author(contract) or error.code != 'operation_not_processed':
+        if protocol != RAW_REQUEST_PROTOCOL or not _raw_author(contract, conn=conn, operation=OperationService(conn).get(operation_id)) or error.code != 'operation_not_processed':
             raise
         return _captured_text(conn, operation_id)['result']
 
@@ -596,14 +602,14 @@ def _material(origin, contract, proof, locked, number, previous, issue, *, proto
             **({"preserved_explanations": proof["explanatory_annotations"]} if proof.get("explanatory_annotations") else {})}
 
 
-def _child_contract(contract, origin, number, *, protocol=REQUEST_PROTOCOL, inherit=None, proof=None):
+def _child_contract(contract, origin, number, *, protocol=REQUEST_PROTOCOL, inherit=None, proof=None, conn=None, operation=None):
     if protocol not in {PROTOCOL, REQUEST_PROTOCOL, RAW_REQUEST_PROTOCOL, COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL, AUTO_REVIEW_PROTOCOL}:
         raise FrameworkError("output_correction_unbound", "Unknown frozen correction protocol")
     if (protocol in REVIEW_PROTOCOLS) != bool(contract.correction_policy and contract.correction_policy.mode == 'review_completion'):
         raise FrameworkError('output_correction_unbound','Core Review completion requires its dedicated v6 authority')
     if (protocol in {COMPLETION_REQUEST_PROTOCOL, DELTA_COMPLETION_PROTOCOL}) != bool(contract.correction_policy and contract.correction_policy.mode == 'item_completion'):
         raise FrameworkError('output_correction_unbound','Item completion must retain its explicit v4 material')
-    if protocol == RAW_REQUEST_PROTOCOL and not _raw_author(contract):
+    if protocol == RAW_REQUEST_PROTOCOL and not _raw_author(contract, conn=conn, operation=operation):
         raise FrameworkError('output_correction_forbidden','Captured-text correction is restricted to authorized author drafts')
     inherited = protocol != PROTOCOL if inherit is None else inherit
     metadata = ({key: value for key, value in contract.metadata_echoes.items()
@@ -760,7 +766,7 @@ def _origin(conn, operation_id, *, completion_execution_id=None):
     try:
         original = operations.saved_result(operation_id)
     except FrameworkError as error:
-        if error.code != 'operation_not_processed' or not _raw_author(contract):
+        if error.code != 'operation_not_processed' or not _raw_author(contract, conn=conn, operation=op):
             raise
         original = _captured_text(conn, operation_id)
     if completion:
@@ -801,10 +807,10 @@ def _origin(conn, operation_id, *, completion_execution_id=None):
     return op, contract, original, locked
 
 
-def _correctable(error, value, contract):
+def _correctable(error, value, contract, *, conn=None, operation=None):
     from .output_diagnostics import correction_diagnostic
     if isinstance(value,str):
-        return (_raw_author(contract) and isinstance(error,OutputIssue)
+        return (_raw_author(contract, conn=conn, operation=operation) and isinstance(error,OutputIssue)
                 and error.diagnostics.get('classification') in {'representation','json'})
     if contract.correction_policy and contract.correction_policy.mode == 'review_completion':
         return True  # The exact missing-check basis was verified at _origin and dispatch.
@@ -940,7 +946,7 @@ def correct_output(client, operation_id, *, job_id, validator, error):
     capacity = (proof.get('completion_authority') or {}).get('capacity')
     if capacity is not None and client.profile.model_dump(mode='json') != _completion_profile(origin,capacity).model_dump(mode='json'):
         raise FrameworkError('output_completion_capacity_invalid','The completion client must use its exact frozen reduced profile')
-    if not _correctable(error, proof["result"], contract):
+    if not _correctable(error, proof["result"], contract, conn=conn, operation=origin):
         raise _blocked("Output needs contract or scientific handling", original=diagnostics(error),
                        reason="No authorized draft correction; independent opinions and program contradictions are not resampled") from error
     OperationService(conn)._binding(origin, job_id, publish=False)
@@ -972,7 +978,7 @@ def correct_output(client, operation_id, *, job_id, validator, error):
                 try:
                     result = validator(value)
                 except (OutputIssue, ValidationError, FrameworkError) as failure:
-                    if not _correctable(failure, value, contract):
+                    if not _correctable(failure, value, contract, conn=conn, operation=origin):
                         raise
                     _revalidation(conn, origin, number, failure=failure)
                     previous_raw = previous = value
@@ -981,7 +987,7 @@ def correct_output(client, operation_id, *, job_id, validator, error):
                     continue
                 client.last_output_receipt = consumed_output_receipt(conn, operation_id, job_id=job_id)
                 return result
-            child_contract = _child_contract(contract, operation_id, number, protocol=protocol, proof=proof)
+            child_contract = _child_contract(contract, operation_id, number, protocol=protocol, proof=proof, conn=conn, operation=origin)
             if protocol == DELTA_COMPLETION_PROTOCOL and not _history(conn, operation_id):
                 # Check complete final wire before even allocating the one C2 slot.
                 prepared = client.prepare_json(_system(contract,protocol),canonical(material),job_id=job_id,
@@ -1036,7 +1042,7 @@ def correct_output(client, operation_id, *, job_id, validator, error):
                 issue = failure
                 if getattr(failure, "code", None) == "output_correction_scope":
                     raise _blocked("Correction exceeded original task", original=initial, reason=str(failure), history=history) from failure
-                if not _correctable(failure, previous, contract):
+                if not _correctable(failure, previous, contract, conn=conn, operation=origin):
                     raise _blocked("Correction requires contract handling", original=initial, reason=str(failure), history=history) from failure
                 continue
             require_job(conn, job_id, publish=True)
@@ -1116,6 +1122,10 @@ saved decision. A recorded correction is not scientific acceptance.
     capacity = capacity_receipt(conn, origin_operation_id, job_id=job_id)
     if capacity:
         return capacity
+    from .wire_downgrade import receipt as wire_downgrade_receipt
+    downgraded = wire_downgrade_receipt(conn, origin_operation_id, job_id=job_id)
+    if downgraded:
+        return downgraded
     from .shape_recovery import receipt as shape_receipt
     shaped = shape_receipt(conn, origin_operation_id, job_id=job_id)
     if shaped:
@@ -1393,7 +1403,7 @@ def _preview_quote(conn, op, contract, proof, locked, history, used, *, consumer
     protocol = _request_protocol(proof,previous)
     proof = _review_round_proof(conn, proof, number)
     material = _material(op, contract, proof, locked, number, previous, issue,protocol=protocol)
-    child_contract = _child_contract(contract, op["operation_id"], number,protocol=protocol,proof=proof)
+    child_contract = _child_contract(contract, op["operation_id"], number, protocol=protocol, proof=proof, conn=conn, operation=op)
     return _request_quote(conn, op, proof, material, child_contract, _system(contract, protocol), protocol)
 
 
@@ -1435,6 +1445,9 @@ def validate_correction_request(conn, job_id, request):
     if request.get('capacity_recovery'):
         from .capacity_recovery import validate_request
         return validate_request(conn, job_id, request)
+    if request.get('wire_downgrade'):
+        from .wire_downgrade import validate_request as validate_wire_downgrade
+        return validate_wire_downgrade(conn, job_id, request)
     material = json.loads(request["user"])
     from .review_reference_recovery import PROTOCOL as REFERENCES, validate_request as validate_references
     if material.get("protocol") == REFERENCES:
@@ -1483,7 +1496,7 @@ def validate_correction_request(conn, job_id, request):
     if protocol in {DELTA_COMPLETION_PROTOCOL, REVIEW_COMPLETION_PROTOCOL, AUTO_REVIEW_PROTOCOL}:
         expected_material = _material(origin,contract,proof,locked,number,_project_source(proof,contract),
                                       material.get('diagnostics'),protocol=protocol)
-        expected_contract = _child_contract(contract,origin_id,number,protocol=protocol,proof=proof)
+        expected_contract = _child_contract(contract,origin_id,number,protocol=protocol,proof=proof,conn=conn,operation=origin)
         if (not slot or job_id != slot['job_id'] and payload.get('origin_correction_job') != slot['job_id']
                 or not strict_equal(material,expected_material)
                 or request.get('output_contract') != expected_contract.model_dump(mode='json',by_alias=True)):
@@ -1496,7 +1509,7 @@ def validate_correction_request(conn, job_id, request):
             or not strict_equal(material.get("output_schema"), contract.model_dump(mode="json", by_alias=True)["schema"])):
         raise FrameworkError("output_correction_unbound", "Correction does not match its registered origin and slot")
     child_contract = OutputContract.model_validate(request["output_contract"])
-    expected_contract = _child_contract(contract, origin_id, number, protocol=material["protocol"], proof=proof)
+    expected_contract = _child_contract(contract, origin_id, number, protocol=material["protocol"], proof=proof, conn=conn, operation=origin)
     if child_contract.model_dump(mode="json", by_alias=True) != expected_contract.model_dump(mode="json", by_alias=True):
         raise FrameworkError("output_correction_unbound", "Correction must use the original schema without recursive authority")
     if number == 2:
@@ -1514,7 +1527,7 @@ def validate_correction_request(conn, job_id, request):
         expected={'original_output_kind':proof.get('source_format','parsed_json'),
             'previous_output_kind':'captured_text' if isinstance(expected_previous,str) else 'parsed_json',
             'source_raw_id':proof['raw_id'],'source_raw_hash':proof['raw_hash'],'scientific_content_equal':False}
-        if not _raw_author(contract) or any(not strict_equal(material.get(k),v) for k,v in expected.items()):
+        if not _raw_author(contract, conn=conn, operation=origin) or any(not strict_equal(material.get(k),v) for k,v in expected.items()):
             raise FrameworkError('output_correction_unbound','Captured-text correction lost its original raw binding')
     elif proof.get('source_format') == 'captured_text' or isinstance(expected_previous,str):
         raise FrameworkError('output_correction_unbound','Historical correction requests cannot acquire raw-text semantics')
@@ -1522,7 +1535,9 @@ def validate_correction_request(conn, job_id, request):
 
 def check_original_action_budget(conn, operation, quote):
     """Continuation may use a new execution, but cannot refresh the original cap."""
-    material = operation['request'].get('capacity_recovery') or json.loads(operation["request"]["user"])
+    material = (operation['request'].get('capacity_recovery')
+                or operation['request'].get('wire_downgrade')
+                or json.loads(operation["request"]["user"]))
     origin = OperationService(conn).get(material["origin_operation_id"])
     scope = origin["action_scope_id"]
     budget = RuntimeService(conn).budget(scope)

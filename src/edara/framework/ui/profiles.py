@@ -32,6 +32,7 @@ MODEL_ROLES = ("policy_model_config", "audit_model_config", "p2_model_config", "
                "result_assessment_model_config", "study_synthesis_model_config", "implementation_model_config",
                "implementation_verifier_model_config", "reference_analyst_model_config")
 REVIEW_ROLE = "review_model_configs"
+STANDBY_REVIEW_ROLE = "standby_review_model_configs"
 VERSION_PATTERN = re.compile(r"^(mp|ep)-[0-9a-f]{64}$")
 ENV_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _locks = {}
@@ -64,6 +65,9 @@ class ExecutionProfile(Contract):
     idea_portfolio: dict | None = Field(default=None, exclude_if=lambda value: value is None)
     final_plan_review_required: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     plan_closeout_policy: Literal["budget-reserve/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    wire_fallback_policy: Literal["wire-channel-downgrade/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    output_adaptation_policy: Literal["prose-format-adaptation/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    review_panel_resilience: Literal["panel-resilience/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     preparation: dict | None = Field(default=None, exclude_if=lambda value: value is None)
     preparation_resources: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
     preparation_sources: tuple[dict, ...] = Field(default=(), exclude_if=lambda value: not value)
@@ -134,13 +138,16 @@ class ExecutionProfile(Contract):
 
     @model_validator(mode="after")
     def known_roles(self):
-        if self.mode not in {"live", "fake"} or not set(self.roles) <= {*MODEL_ROLES, REVIEW_ROLE}:
+        if self.mode not in {"live", "fake"} or not set(self.roles) <= {*MODEL_ROLES, REVIEW_ROLE, STANDBY_REVIEW_ROLE}:
             raise ValueError("Use explicit supported runtime role names")
         for role, value in self.roles.items():
             values = value if isinstance(value, list) else [value]
             if role == REVIEW_ROLE:
                 if not isinstance(value, list) or len(value) not in {1, 3}:
                     raise ValueError("Configure one or three reviewer profiles; the target stage checks the required count")
+            elif role == STANDBY_REVIEW_ROLE:
+                if not isinstance(value, list) or not value:
+                    raise ValueError("Standby reviewers must be a non-empty list of model profile versions")
             elif not isinstance(value, str):
                 raise ValueError("A single runtime role requires one profile version")
             if any(not re.fullmatch(r"mp-[0-9a-f]{64}", identity) for identity in values):
@@ -523,6 +530,9 @@ class ProfileStore:
                                       **({"idea_portfolio": execution.idea_portfolio} if execution.idea_portfolio else {}),
                                       **({"final_plan_review_required": execution.final_plan_review_required} if execution.final_plan_review_required is not None else {}),
                                       **({"plan_closeout_policy": execution.plan_closeout_policy} if execution.plan_closeout_policy else {}),
+                                      **({"wire_fallback_policy": execution.wire_fallback_policy} if execution.wire_fallback_policy else {}),
+                                      **({"output_adaptation_policy": execution.output_adaptation_policy} if execution.output_adaptation_policy else {}),
+                                      **({"review_panel_resilience": execution.review_panel_resilience} if execution.review_panel_resilience else {}),
                                       **({"authorization_scope": execution.authorization_scope} if execution.authorization_scope else {}),
                                       **({"preparation_resources": list(execution.preparation_resources)} if execution.preparation_resources else {}),
                                       **({"preparation_sources": list(execution.preparation_sources)} if execution.preparation_sources else {}),

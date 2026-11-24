@@ -245,11 +245,16 @@ class Reviewer:
                 "config_hash": self.config_hash}
 
 
+PANEL_RESILIENCE_PROTOCOL = "panel-resilience/v1"
+
+
 def review_policy(reviewers: Sequence[Reviewer], *, required_criteria: Sequence[str],
                   author_id: str, arbiter: Reviewer | None = None,
                   carried_limits: Sequence[dict] = (), policy_version=POLICY_VERSION,
                   author_model_family: str | None = None,
-                  require_cross_family: bool = False) -> dict:
+                  require_cross_family: bool = False,
+                  panel_resilience: str | None = None,
+                  standby_reviewers: Sequence[Reviewer] = ()) -> dict:
     policy = {"policy_version": policy_version, "required_criteria": list(required_criteria),
               "author_id": author_id, "reviewers": [item.descriptor() for item in reviewers],
               "arbiter": arbiter.descriptor() if arbiter else None,
@@ -258,6 +263,10 @@ def review_policy(reviewers: Sequence[Reviewer], *, required_criteria: Sequence[
         policy["author_model_family"] = author_model_family
     if require_cross_family:
         policy["require_cross_family"] = True
+    if panel_resilience:
+        policy["panel_resilience"] = panel_resilience
+    if standby_reviewers:
+        policy["standby_reviewers"] = [item.descriptor() for item in standby_reviewers]
     return policy
 
 
@@ -304,8 +313,13 @@ def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
     author = policy.get("author_id")
     if not isinstance(author, str) or not author.strip():
         _fail("review_configuration_missing", "The author role must be identified")
+    if policy.get("panel_resilience") not in (None, PANEL_RESILIENCE_PROTOCOL):
+        _fail("review_policy_invalid", "Unsupported review panel resilience protocol")
+    standby = policy.get("standby_reviewers")
+    if standby is not None and not isinstance(standby, list):
+        _fail("review_policy_invalid", "Standby reviewers must be a list of descriptors")
     identities = []
-    descriptors = reviewers + ([policy["arbiter"]] if policy.get("arbiter") is not None else [])
+    descriptors = reviewers + ([policy["arbiter"]] if policy.get("arbiter") is not None else []) + list(standby or [])
     for item in descriptors:
         if not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
                                              for key in ("reviewer_id", "model_family", "config_hash")):
@@ -504,6 +518,8 @@ def _same_policy(left: dict, right: dict) -> bool:
 def _effective_policy(policy: dict) -> dict:
     result = {key: value for key, value in policy.items() if key not in {"budget_microusd", "execution_context"}}
     result["reviewers"] = sorted(result["reviewers"], key=lambda item: item["reviewer_id"])
+    if "standby_reviewers" in result and isinstance(result["standby_reviewers"], list):
+        result["standby_reviewers"] = sorted(result["standby_reviewers"], key=lambda item: item["reviewer_id"])
     return result
 
 
@@ -733,10 +749,74 @@ def _dispatch_identity(conn, attempt, call, request):
             _profile_identity(binding["profile"]) == (attempt["config_hash"], attempt["model_family"]))
 
 
+def _panel_resilience_state(bundle: dict, attempts: list[dict]) -> dict | None:
+    """Evaluate bounded panel-resilience/v1 failover or 2/3 degraded quorum."""
+    policy = bundle["policy"]
+    version = policy.get("policy_version", POLICY_VERSION)
+    if is_light(version) or policy.get("panel_resilience") != PANEL_RESILIENCE_PROTOCOL:
+        return None
+    required = reviewer_count(bundle["stage"], version)
+    reviewer_attempts = [row for row in attempts if row["role"] == "reviewer"]
+    complete = [row for row in reviewer_attempts if row["status"] == "complete"]
+    unsettled = [row for row in attempts if row["status"] in {"reserved", "unknown"}]
+    arbiter_failures = [row for row in attempts if row["role"] == "arbiter" and row["status"] not in {"complete", "reserved"}]
+    failed = [row for row in reviewer_attempts if row["status"] not in {"complete", "reserved", "unknown"}]
+    if not failed or arbiter_failures or unsettled:
+        return None
+    primary_ids = {item["reviewer_id"] for item in policy.get("reviewers", [])}
+    attempted_ids = {row["reviewer_id"] for row in reviewer_attempts}
+    all_primary_attempted = primary_ids <= attempted_ids
+    author_family = policy.get("author_model_family")
+    cross_ok = (not author_family or any(row["model_family"] != author_family for row in complete))
+    failed_seats = [
+        {"attempt_id": row["attempt_id"], "reviewer_id": row["reviewer_id"],
+         "model_family": row["model_family"], "status": row["status"],
+         "error_code": row["error_code"]}
+        for row in failed
+    ]
+    if len(complete) == required and cross_ok:
+        standby_seats = [
+            {"attempt_id": row["attempt_id"], "reviewer_id": row["reviewer_id"],
+             "model_family": row["model_family"]}
+            for row in complete if row["reviewer_id"] not in primary_ids
+        ]
+        return {
+            "protocol": PANEL_RESILIENCE_PROTOCOL,
+            "mode": "standby_failover",
+            "completed_reviewers": len(complete),
+            "required_reviewers": required,
+            "failed_seats": failed_seats,
+            "standby_seats": standby_seats,
+        }
+    if required >= 3 and len(complete) == required - 1 and len(complete) >= 2 and all_primary_attempted and cross_ok:
+        return {
+            "protocol": PANEL_RESILIENCE_PROTOCOL,
+            "mode": "degraded_quorum",
+            "completed_reviewers": len(complete),
+            "required_reviewers": required,
+            "failed_seats": failed_seats,
+        }
+    remaining_primary = len(primary_ids - attempted_ids)
+    standby_ids = {item["reviewer_id"] for item in policy.get("standby_reviewers", [])}
+    remaining_standby = len(standby_ids - attempted_ids)
+    if (not all_primary_attempted or remaining_standby > 0) and (
+            len(complete) + remaining_primary + remaining_standby >= max(2, required - 1)):
+        return {
+            "protocol": PANEL_RESILIENCE_PROTOCOL,
+            "mode": "in_progress",
+            "completed_reviewers": len(complete),
+            "required_reviewers": required,
+            "failed_seats": failed_seats,
+        }
+    return None
+
+
 def _findings(bundle: dict, attempts: list[dict]) -> tuple[dict, list[str], list[str]]:
     reviewers = [row for row in attempts if row["role"] == "reviewer" and row["status"] == "complete"]
     items, conflicts, consensus_blockers = {}, [], []
-    if len(reviewers) != reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION)):
+    required = reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION))
+    panel = _panel_resilience_state(bundle, attempts)
+    if len(reviewers) != required and not (panel and panel["mode"] == "degraded_quorum"):
         return items, conflicts, consensus_blockers
     from .repair_routing import ROUTING_PROTOCOLS
     for criterion in bundle["policy"]["required_criteria"]:
@@ -845,12 +925,36 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
     if receipt_problem:
         return {**result, "blocking_reasons": [receipt_problem]}
     completed = sum(item["status"] == "complete" and item["role"] == "reviewer" for item in attempts)
-    result.update(completed_reviewers=completed, review_completed=completed == required)
-    if failures:
+    panel = _panel_resilience_state(bundle, attempts)
+    resilient_quorum = bool(panel and panel["mode"] in {"standby_failover", "degraded_quorum"})
+    result.update(completed_reviewers=completed, review_completed=(completed == required or resilient_quorum))
+    if panel and panel["mode"] == "in_progress":
+        return {**result, "status": "pending", "blocking_reasons": ["review_incomplete"]}
+    if failures and not resilient_quorum:
         result["blocking_reasons"] = [item["error_code"] or item["status"] for item in failures]
         return result
+    if panel and panel["mode"] == "standby_failover":
+        result["panel_resilience"] = panel
+    elif panel and panel["mode"] == "degraded_quorum":
+        result["panel_degradation"] = panel
     limits = list(result["carried_limits"])
     limit_ids = {item.get("requirement_id") for item in limits}
+    if panel and panel["mode"] == "degraded_quorum":
+        failed_desc = ", ".join(
+            f"{seat['reviewer_id']}({seat['model_family']}:{seat['error_code'] or seat['status']})"
+            for seat in panel["failed_seats"]
+        )
+        identity = "rql-" + _sha([bundle_id, PANEL_RESILIENCE_PROTOCOL, failed_desc])[:24]
+        if identity not in limit_ids:
+            limits.append({
+                "requirement_id": identity,
+                "text": f"degraded_panel_quorum ({panel['completed_reviewers']}/{panel['required_reviewers']}): unavailable review seat(s) {failed_desc}",
+                "required_by": "plan_to_execution" if bundle["stage"] in {"proposal", "experiment_plan"} else TRANSITIONS[bundle["stage"]],
+                "verification_stage": "preparation" if bundle["stage"] in {"proposal", "experiment_plan"} else "design",
+                "responsible_version": bundle["packet"]["target"]["version_id"],
+                "source_ref": bundle_id,
+            })
+            limit_ids.add(identity)
     for attempt in attempts:
         if attempt["status"] != "complete" or attempt["role"] != "reviewer":
             continue
@@ -982,7 +1086,8 @@ def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[
     if role == "arbiter":
         user["disputed_criteria"] = criteria
         user["reviews"] = [{"reviewer_id": item["reviewer_id"], "items": item["result"]["items"]}
-                           for item in _attempts(conn, bundle["bundle_id"]) if item["role"] == "reviewer"]
+                           for item in _attempts(conn, bundle["bundle_id"])
+                           if item["role"] == "reviewer" and item["status"] == "complete"]
     system = _frozen_system(bundle, role)
     phase = getattr(reviewer.client, "phase", "research_review")
     request = _json(user)
@@ -1059,18 +1164,21 @@ def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[
 
 
 def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
-               arbiter: Reviewer | None = None) -> dict:
+               arbiter: Reviewer | None = None,
+               standby_reviewers: Sequence[Reviewer] = ()) -> dict:
     """Dispatch once per binding; unresolved, invalid or interrupted attempts never silently resend."""
     conn = db.conn
     bundle = get_bundle(conn, bundle_id)
     if bundle is None:
         _fail("review_bundle_missing", "No frozen review bundle exists")
     light = is_light(bundle["policy"].get("policy_version"))
+    resilient = (not light and bundle["policy"].get("panel_resilience") == PANEL_RESILIENCE_PROTOCOL)
     if light:
         available = {item.reviewer_id: item for item in reviewers}
         reviewers = [available[item["reviewer_id"]] for item in bundle["policy"]["reviewers"]
                      if item["reviewer_id"] in available]
         arbiter = None
+        standby_reviewers = ()
     try:
         _frozen_system(bundle, "reviewer")
         _frozen_system(bundle, "arbiter")
@@ -1078,7 +1186,10 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
             _fail("review_configuration_missing", "Reviewer configuration differs from the frozen bundle")
         if (arbiter.descriptor() if arbiter else None) != bundle["policy"].get("arbiter"):
             _fail("review_configuration_missing", "Arbiter configuration differs from the frozen bundle")
-        for reviewer in list(reviewers) + ([arbiter] if arbiter else []):
+        expected_standby = bundle["policy"].get("standby_reviewers") or []
+        if not light and ([item.descriptor() for item in standby_reviewers] != expected_standby):
+            _fail("review_configuration_missing", "Standby reviewer configuration differs from the frozen bundle")
+        for reviewer in list(reviewers) + list(standby_reviewers) + ([arbiter] if arbiter else []):
             _check_client(db, reviewer, bundle["policy"].get("mode"))
     except FrameworkError as error:
         with conn:
@@ -1088,17 +1199,19 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
     from ..execution.context import current_context
     if attempts and any(item["status"] != "complete" for item in attempts) and current_context(conn):
         try:
-            recover_bundle(db, bundle_id, reviewers=reviewers, arbiter=arbiter, retry_not_sent=True)
+            recover_bundle(db, bundle_id, reviewers=[*reviewers, *standby_reviewers], arbiter=arbiter, retry_not_sent=True)
         except FrameworkError as error:
             from ..execution.service import RuntimeControlError
             if isinstance(error, RuntimeControlError) or error.code in {"outcome_unknown", "budget_exceeded", "retry_waiting"}:
                 raise
-            if not light:
+            if not light and not resilient:
                 return {**evaluate_bundle(conn, bundle_id), "recovery_error": {"code": error.code, "message": str(error)}}
         attempts = _attempts(conn, bundle_id)
     result = evaluate_bundle(conn, bundle_id)
     unstarted = {item.reviewer_id for item in reviewers} - {item["reviewer_id"] for item in attempts}
-    if attempts and not (light and unstarted) and (result["status"] != "pending" or any(item["status"] != "complete" for item in attempts)):
+    unsettled = any(item["status"] in {"reserved", "unknown"} for item in attempts)
+    if attempts and not (light and unstarted) and not (resilient and result["status"] == "pending" and not unsettled) and (
+            result["status"] != "pending" or any(item["status"] != "complete" for item in attempts)):
         if result["status"] != "pending":
             _settle_parent(conn, bundle, result)
         return result
@@ -1129,12 +1242,38 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
         for reviewer in reviewers:
             # A failed/unknown slot is not complete. Its original identity must
             # be recovered, never sent again while other independent slots run.
-            if reviewer.reviewer_id in completed or (light and reviewer.reviewer_id in attempted_ids):
+            if reviewer.reviewer_id in completed or ((light or resilient) and reviewer.reviewer_id in attempted_ids):
                 continue
             _perform(db, bundle, reviewer, role="reviewer")
-            if not light and evaluate_bundle(conn, bundle_id)["status"] == "unavailable":
+            if not light and not resilient and evaluate_bundle(conn, bundle_id)["status"] == "unavailable":
                 break
         attempts = _attempts(conn, bundle_id)
+        if resilient and standby_reviewers:
+            required = reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION))
+            complete_reviewers = [a for a in attempts if a["role"] == "reviewer" and a["status"] == "complete"]
+            has_unsettled = any(a["status"] in {"reserved", "unknown"} for a in attempts if a["role"] == "reviewer")
+            if len(complete_reviewers) < required and not has_unsettled:
+                used_ids = {a["reviewer_id"] for a in attempts}
+                used_families = {a["model_family"] for a in complete_reviewers}
+                author_family = bundle["policy"].get("author_model_family")
+                candidates = [s for s in standby_reviewers if s.reviewer_id not in used_ids]
+                candidates.sort(key=lambda s: (
+                    0 if ((author_family is None or s.model_family != author_family) and s.model_family not in used_families)
+                    else 1 if (author_family is None or s.model_family != author_family)
+                    else 2
+                ))
+                for standby in candidates:
+                    if len(complete_reviewers) >= required:
+                        break
+                    if (bundle["policy"].get("require_cross_family") and author_family
+                            and not any(a["model_family"] != author_family for a in complete_reviewers)
+                            and standby.model_family == author_family):
+                        continue
+                    _perform(db, bundle, standby, role="reviewer")
+                    attempts = _attempts(conn, bundle_id)
+                    complete_reviewers = [a for a in attempts if a["role"] == "reviewer" and a["status"] == "complete"]
+                    if any(a["status"] in {"reserved", "unknown"} for a in attempts if a["role"] == "reviewer"):
+                        break
         _, conflicts, consensus = _findings(bundle, attempts)
         if not light and conflicts and not consensus and arbiter is not None and arbiter.reviewer_id not in completed:
             _perform(db, bundle, arbiter, role="arbiter", disputes=conflicts)
@@ -1330,9 +1469,12 @@ def _recover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, retry_not
             receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
         except FrameworkError as error:
             from ..execution.capacity_recovery import preview as capacity_preview
-            from ..execution.shape_recovery import empty_review_proof
+            from ..execution.shape_recovery import empty_review_proof, prose_adaptation_proof
+            from ..execution.wire_downgrade import captured_wire_rejection
             if (isinstance(error, OutputIssue) or capacity_preview(conn, call['call_id'])
-                    or empty_review_proof(conn, call['call_id'])) and source is not None and hasattr(source.client, 'resume_operation'):
+                    or empty_review_proof(conn, call['call_id'])
+                    or prose_adaptation_proof(conn, call['call_id'])
+                    or captured_wire_rejection(conn, call['call_id'])) and source is not None and hasattr(source.client, 'resume_operation'):
                 source.client.resume_operation(call["call_id"], job_id=consumer)
             elif getattr(error, 'code', None) in {'operation_not_processed', 'output_not_processed'}:
                 process_captured(conn, call["call_id"], job_id=consumer)

@@ -839,7 +839,8 @@ class ResearchService:
                 **({key: packet[key] for key in ("round_id", "core_set_id", "core_assessment_ids") if key in packet} if packet.get("round_id") else {})}
 
     def review_policy(self, version_id, *, reviewers, arbiter=None,
-                      author_model_family=None, require_cross_family=None):
+                      author_model_family=None, require_cross_family=None,
+                      panel_resilience=None, standby_reviewers=None):
         packet = self.review_packet(version_id)
         version = self.get_version(version_id)
         strategy = stage_policy(version["kind"], active_policy(self.conn))
@@ -876,7 +877,9 @@ class ResearchService:
                 **({'candidate_evidence_protocol':packet['candidate_evidence']['protocol']} if packet.get('candidate_evidence') else {}),
                 **({'rubric_protocol':packet['canonical_rubrics']['protocol']} if packet.get('canonical_rubrics') else {}),
                 **({"required_reviewers": strategy["required_reviewers"], "auto_arbitrate": False} if is_light(strategy["policy_version"]) else {}),
-                **({"review_output_protocol": "review-delivery/v1"} if packet.get("review_output_requirements") else {})}
+                **({"review_output_protocol": "review-delivery/v1"} if packet.get("review_output_requirements") else {}),
+                **({"panel_resilience": panel_resilience} if panel_resilience else {}),
+                **({"standby_reviewers": list(standby_reviewers)} if standby_reviewers else {})}
 
     def _workspace_live(self):
         mode = self.conn.execute("SELECT value FROM meta WHERE key='research_mode'").fetchone() if has_table(self.conn, "meta") else None
@@ -923,13 +926,17 @@ class ResearchService:
                 arbiter=policy.get("arbiter"),
                 author_model_family=policy.get("author_model_family"),
                 require_cross_family=policy.get("require_cross_family"),
+                panel_resilience=policy.get("panel_resilience"),
+                standby_reviewers=policy.get("standby_reviewers"),
             )
             if is_light(expected_policy["policy_version"]):
                 from .policy_transition import pending_original
                 original = pending_original(self, version)
                 if original:
                     raise FrameworkError("review_recovery_required", "Reuse the original paid review and policy assessment receipt: " + original["bundle_id"])
-            for key in ("required_criteria", "author_id", "carried_limits", "policy_version", "review_purpose", "rubric_protocol", "author_model_family", "require_cross_family"):
+            for key in ("required_criteria", "author_id", "carried_limits", "policy_version", "review_purpose",
+                        "rubric_protocol", "author_model_family", "require_cross_family",
+                        "panel_resilience", "standby_reviewers"):
                 if key in policy and policy[key] != expected_policy.get(key):
                     raise FrameworkError("review_policy_mismatch", f"Caller changed required {key}")
             frozen = {**expected_policy, "mode": request.mode, "budget_microusd": request.budget_microusd,
@@ -1079,6 +1086,10 @@ class ResearchService:
                       requirement_applicability=[{"criterion": key, "blocking": item.get("blocking", not item["passed"]),
                            "status": "satisfied" if item["passed"] else "open"}
                            for key, item in assessment.get("items", {}).items() if key.startswith(("requirement:", "review_output:"))])
+        if assessment.get("panel_degradation"):
+            result["panel_degradation"] = assessment["panel_degradation"]
+        if assessment.get("panel_resilience"):
+            result["panel_resilience"] = assessment["panel_resilience"]
         if receipt:
             result["policy_assessment_receipt"] = receipt
             result["binding_fingerprint"] = digest({"source_binding": bundle["binding_sha256"],

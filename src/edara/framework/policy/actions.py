@@ -1328,12 +1328,15 @@ class ResearchActions:
             if bundle is None:
                 reviewers, arbiter = self._review_suite(version)
                 author_family = self._author_family(version.get("kind"))
+                panel_resilience, standby = self._review_resilience_policy(version)
                 policy = self.research.review_policy(
                     version["version_id"],
                     reviewers=[r.descriptor() for r in reviewers],
                     arbiter=arbiter.descriptor() if arbiter else None,
                     author_model_family=author_family,
                     require_cross_family=self._review_cross_family_required(author_family),
+                    panel_resilience=panel_resilience,
+                    standby_reviewers=[r.descriptor() for r in standby] if standby else None,
                 )
                 bundle = {"stage": version["kind"], "packet": self.research.review_packet(version["version_id"]),
                           "policy": _freeze_prompts(policy), "attempts": []}
@@ -1519,6 +1522,24 @@ class ResearchActions:
         reviewers = select_reviewers(pool, required, author_family=author_family, require_cross_family=require_cross)
         return reviewers, arbiter
 
+    def _review_resilience_policy(self, version):
+        from ..execution.context import current_context
+        from ..execution.service import RuntimeService
+        from ..research.policy import active_policy, is_light, stage_policy
+        policy_ver = stage_policy((version or {}).get("kind", "proposal"), active_policy(self.db.conn))["policy_version"]
+        if is_light(policy_ver):
+            return None, []
+        ctx = current_context(self.db.conn)
+        config = {}
+        if ctx and ctx.get("execution_id"):
+            try:
+                config = RuntimeService(self.db.conn).get_execution(ctx["execution_id"]).get("config") or {}
+            except FrameworkError:
+                config = {}
+        resilience = config.get("review_panel_resilience")
+        standby = list(getattr(self.dispatcher, "standby_reviewers", None) or []) if resilience else []
+        return resilience, standby
+
     def _review_version(self, decision, job):
         _, version = self._check(decision)
         from .requirements import missing
@@ -1532,12 +1553,15 @@ class ResearchActions:
                     "bundle_id": qualification.get("review_bundle_id"), "eligibility": qualification,
                     "review_status": "reused", "reused": True}
         author_family = self._author_family(version.get("kind"))
+        panel_resilience, standby = self._review_resilience_policy(version)
         policy = self.research.review_policy(
             version["version_id"],
             reviewers=[r.descriptor() for r in reviewers],
             arbiter=arbiter.descriptor() if arbiter else None,
             author_model_family=author_family,
             require_cross_family=self._review_cross_family_required(author_family),
+            panel_resilience=panel_resilience,
+            standby_reviewers=[r.descriptor() for r in standby] if standby else None,
         )
         bundle = self.research.prepare_review({"version_id": version["version_id"], "expected_head": decision["expected_head"],
             "expected_topic_contract_version": decision["contract_version"], "idempotency_key": job + ":review",
@@ -1551,11 +1575,11 @@ class ResearchActions:
             result = run_bundle(self.db, bundle["bundle_id"], reviewers, arbiter=arbiter)
         elif assessment["status"] == "unavailable":
             from ..research.reviews import recover_bundle
-            result = recover_bundle(self.db, bundle["bundle_id"], reviewers=reviewers, arbiter=arbiter)
+            result = recover_bundle(self.db, bundle["bundle_id"], reviewers=[*reviewers, *standby], arbiter=arbiter)
             if result["status"] == "pending":
-                result = run_bundle(self.db, bundle["bundle_id"], reviewers, arbiter=arbiter)
+                result = run_bundle(self.db, bundle["bundle_id"], reviewers, arbiter=arbiter, standby_reviewers=standby)
         else:
-            result = run_bundle(self.db, bundle["bundle_id"], reviewers, arbiter=arbiter)
+            result = run_bundle(self.db, bundle["bundle_id"], reviewers, arbiter=arbiter, standby_reviewers=standby)
         if result["status"] == "unavailable":
             from ..research.reviews import get_bundle
             from ..execution.output_contract import OutputIssue

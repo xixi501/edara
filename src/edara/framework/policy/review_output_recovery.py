@@ -201,6 +201,9 @@ def pending_review_recovery(conn, step):
             return False
         if bundle['attempts'] and all(a['status'] == 'complete' for a in bundle['attempts']):
             return True  # A crash after R1 publication still needs the original consumer.
+        from ..research.reviews import evaluate_bundle
+        if evaluate_bundle(conn, bundle['bundle_id']).get('review_completed'):
+            return True
         for attempt in bundle['attempts']:
             if attempt['status'] == 'complete':
                 continue
@@ -247,7 +250,7 @@ def complete_review_recovery(conn, step, decision, result):
             or json.loads(bound['data_json'])['decision'] != decision
             or result.get('bundle_id') != bundle_id or result.get('version_id') != target
             or bundle['binding'] != research.review_binding(target)
-            or not bundle['attempts'] or any(a['status'] != 'complete' for a in bundle['attempts'])
+            or not bundle['attempts'] or not assessment.get('review_completed')
             or assessment['status'] in {'pending', 'unavailable'}
             or result.get('review_status') not in {assessment['status'], 'reused'}
             or result.get('eligibility') != qualification):

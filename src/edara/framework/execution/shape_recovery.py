@@ -19,7 +19,9 @@ LEGACY_PROTOCOL = 'output-correction/v8'
 CONTEXT_PROTOCOL = 'output-correction/v9'
 PROTOCOL = 'output-correction/v10'
 EMPTY_REVIEW_PROTOCOL = 'output-correction/v11'
-PROTOCOLS = {LEGACY_PROTOCOL, CONTEXT_PROTOCOL, PROTOCOL, EMPTY_REVIEW_PROTOCOL}
+PROSE_ADAPTATION_PROTOCOL = 'output-correction/v12'
+PROSE_ADAPTATION_POLICY = 'prose-format-adaptation/v1'
+PROTOCOLS = {LEGACY_PROTOCOL, CONTEXT_PROTOCOL, PROTOCOL, EMPTY_REVIEW_PROTOCOL, PROSE_ADAPTATION_PROTOCOL}
 NULL_RETENTION = 'schema-null-retention-recovery/v1'
 SYSTEM = '''Repair only the listed invalid or missing output fields using the original task and supplied materials.
 Return exactly the requested repairs matching output_schema. Existing valid fields and judgments are retained by the system.
@@ -31,9 +33,34 @@ The system has already applied verified representation mappings. Repair every li
 field_context contains the invalid value and, where safe, locked context from that same incomplete record.
 It is context for interpreting the field, not permission to rewrite other fields or scientific judgments.
 Preserve the meaning of obligations; do not move their deadlines merely to obtain an accepted report.'''
+PROSE_ADAPTATION_SYSTEM = '''Your previous response completed the scientific task in an unaccepted structure (plain text/Markdown or non-contract JSON keys) instead of the required output_schema.
+Faithfully transcribe ONLY the scientific judgments, objections, required_changes, and cited evidence IDs already present in unstructured_source into the exact repairs matching output_schema.
+STRICT INTEGRITY RULES:
+1. Do NOT soften, drop, or convert any negative/partial/insufficient/misaligned objection in unstructured_source into pass.
+2. Any required criterion NOT explicitly evaluated as passing in unstructured_source must NOT be fabricated as pass; mark it conservatively (partial or insufficient) citing the unresolved gap.
+3. Use only evidence IDs and packet field pointers present in original_request; do not invent references or evidence.
+4. Return strictly one valid raw JSON object matching output_schema (starting with '{' and ending with '}'), with no Markdown headings or code fences.'''
+
+
+def validate_adaptation_config(config):
+    policy = config.get('output_adaptation_policy')
+    if policy is not None and policy != PROSE_ADAPTATION_POLICY:
+        raise FrameworkError('execution_config_invalid', 'Unknown frozen output adaptation policy')
+
+
+def prose_adaptation_enabled(conn, operation):
+    if not operation or not has_table(conn, 'execution_state'):
+        return False
+    saved = row(conn, 'SELECT config_json FROM execution_state WHERE execution_id=?', (operation['execution_id'],))
+    if not saved:
+        return False
+    config = json.loads(saved['config_json'] or '{}')
+    return config.get('output_adaptation_policy') == PROSE_ADAPTATION_POLICY
 
 
 def system_for(protocol):
+    if protocol == PROSE_ADAPTATION_PROTOCOL:
+        return PROSE_ADAPTATION_SYSTEM
     return SYSTEM if protocol == LEGACY_PROTOCOL else CONTEXT_SYSTEM
 
 
@@ -269,6 +296,86 @@ def empty_review_proof(conn, operation_id):
             'original_failure_id': operation['original_processing']['processing_id']}}
 
 
+def prose_adaptation_proof(conn, operation_id):
+    """Prove a settled non-JSON prose or custom-schema JSON response eligible for faithful transcription."""
+    from .operations import OperationService
+    operations = OperationService(conn)
+    operation = operations.get(operation_id)
+    if not operation or not operation['request'].get('output_contract'):
+        return None
+    if not prose_adaptation_enabled(conn, operation):
+        return None
+    contract = OutputContract.model_validate(operation['request']['output_contract'])
+    if not eligible(contract):
+        return None
+    try:
+        captured = operations.captured_response(operation_id)
+    except FrameworkError:
+        return None
+    if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':
+        return None
+    # Case A: settled non-empty plain text / Markdown with no valid JSON structure.
+    try:
+        saved = operations.saved_result(operation_id)
+    except FrameworkError:
+        failed = operation.get('original_processing')
+        content = captured.get('content') or ''
+        if (not content.strip() or not failed or failed['status'] != 'invalid'
+                or failed['raw_id'] != captured['raw_id']
+                or failed['error_code'] not in {'model_json_shape', 'invalid_model_output'}):
+            return None
+        return {
+            **{k: v for k, v in captured.items() if k not in {'content', 'finish_reason'}},
+            'result': {},
+            'unstructured_source': {
+                'protocol': PROSE_ADAPTATION_POLICY,
+                'format': 'markdown_or_text',
+                'content': content,
+                'content_sha256': digest(content),
+                'original_failure_id': failed['processing_id'],
+            },
+        }
+    # Case B: settled valid JSON object that invented custom top-level keys and omitted all required keys.
+    raw_obj = saved.get('result')
+    if not isinstance(raw_obj, dict):
+        return None
+    schema = selected_schema(raw_obj, contract.output_schema)
+    required = list(schema.get('required') or ())
+    if not required or any(key in raw_obj for key in required):
+        return None
+    top_unknown = [
+        (path, val) for path, val in unknown_fields(raw_obj, contract.output_schema)
+        if len(path) == 1 and val not in (None, '', [], {})
+    ]
+    if not top_unknown:
+        return None
+    content = canonical(raw_obj)
+    return {
+        **saved,
+        'result': {},
+        'unstructured_source': {
+            'protocol': PROSE_ADAPTATION_POLICY,
+            'format': 'custom_json',
+            'content': content,
+            'content_sha256': digest(raw_obj),
+            'original_processing_id': saved['processing_id'],
+        },
+    }
+
+
+def _adaptation_profile(origin, capacity=None):
+    from .correction import _completion_profile
+    from ..domain.live import ModelProfile
+    base = _completion_profile(origin, capacity).model_dump(mode='json')
+    params = dict(base.get('parameters') or {})
+    if params.get('temperature') is not None and params['temperature'] > 0.1:
+        params['temperature'] = 0.1
+    if base.get('capacity_policy') is None and params.get('max_tokens') is not None:
+        params['max_tokens'] = min(int(params['max_tokens']), 24576)
+    base['parameters'] = params
+    return ModelProfile.model_validate(base)
+
+
 def _origin(conn, operation_id, *, preview=False):
     from .operations import OperationService
     operations = OperationService(conn)
@@ -279,6 +386,9 @@ def _origin(conn, operation_id, *, preview=False):
     missing = empty_review_proof(conn, operation_id)
     if missing:
         return operation, contract, missing, {}
+    adapted = prose_adaptation_proof(conn, operation_id)
+    if adapted:
+        return operation, contract, adapted, {}
     captured = operations.captured_response(operation_id)
     if captured['finish_reason'] != 'stop' or captured['billing_status'] != 'settled':
         raise OutputIssue('Schema completion requires a complete settled response')
@@ -297,8 +407,11 @@ def _origin(conn, operation_id, *, preview=False):
 def repair_material(origin, contract, proof, previous, number, *, collection_repair=True, capacity=None,
                     protocol=PROTOCOL):
     missing = proof.get('missing_final_content')
+    unstructured = proof.get('unstructured_source')
     if bool(missing) != (protocol == EMPTY_REVIEW_PROTOCOL):
         raise OutputIssue('Missing final Review content requires its distinct completion protocol')
+    if bool(unstructured) != (protocol == PROSE_ADAPTATION_PROTOCOL):
+        raise OutputIssue('Unstructured format adaptation requires its distinct transcription protocol')
     projection = []
     if protocol != LEGACY_PROTOCOL:
         previous, _ = normalized(previous, contract, origin['request'], protocol=protocol)
@@ -310,6 +423,7 @@ def repair_material(origin, contract, proof, previous, number, *, collection_rep
         'correction_number': number, 'source_raw_id': proof['raw_id'],
         'original_output_sha256': digest(proof['result']), 'previous_output_sha256': digest(previous),
         **({'missing_final_content': missing} if missing else {}),
+        **({'unstructured_source': unstructured} if unstructured else {}),
         'original_request': {k: origin['request'][k] for k in ('system', 'user')},
         'repair_specification': specs, 'output_schema': repair_schema(specs, contract),
         **({'field_context': _field_context(previous, specs), 'projection': projection} if protocol != LEGACY_PROTOCOL else {}),
@@ -396,10 +510,12 @@ def validate_profile(conn, request, profile):
     from .correction import _completion_profile
     origin = OperationService(conn).get(material['origin_operation_id'])
     authority = _capacity(conn, origin, material['correction_number'])
-    expected = _completion_profile(origin, authority['capacity'] if authority else None)
+    expected = (_adaptation_profile(origin, authority['capacity'] if authority else None)
+                if material.get('protocol') == PROSE_ADAPTATION_PROTOCOL
+                else _completion_profile(origin, authority['capacity'] if authority else None))
     if profile.model_dump(mode='json') != expected.model_dump(mode='json'):
         raise FrameworkError('output_correction_unbound', 'A repair must keep its exact original or reduced child profile')
-    return origin['profile'] if authority else None
+    return origin['profile'] if (authority or material.get('protocol') == PROSE_ADAPTATION_PROTOCOL) else None
 
 
 def _null_retention_basis(conn, operation_id):
@@ -511,7 +627,9 @@ def correct(client, operation_id, *, job_id, error):
         limit = slot_limit(conn, origin)
         for number in range(1, limit + 1):
             old = next((r for n, r in _history(conn, operation_id) if n == number), None)
-            protocol = EMPTY_REVIEW_PROTOCOL if proof.get('missing_final_content') else PROTOCOL
+            protocol = (EMPTY_REVIEW_PROTOCOL if proof.get('missing_final_content')
+                        else PROSE_ADAPTATION_PROTOCOL if proof.get('unstructured_source')
+                        else PROTOCOL)
             if old:
                 from .correction import _slot_operations
                 calls = _slot_operations(conn, json.loads(old['result_json'])['job_id'])
@@ -540,7 +658,9 @@ def correct(client, operation_id, *, job_id, error):
             from copy import copy
             from .correction import _completion_profile, captured_capacity_failure
             child_client = copy(client)
-            child_client.profile = _completion_profile(origin, capacity['capacity'] if capacity else None)
+            child_client.profile = (_adaptation_profile(origin, capacity['capacity'] if capacity else None)
+                                    if protocol == PROSE_ADAPTATION_PROTOCOL
+                                    else _completion_profile(origin, capacity['capacity'] if capacity else None))
             try:
                 with job_scope(client.db, child, reference_existing=True):
                     patches = child_client.complete_json(system_for(protocol), canonical(material), job_id=child,
@@ -566,6 +686,9 @@ def correct(client, operation_id, *, job_id, error):
                 with transaction(conn):
                     conn.execute("UPDATE jobs SET status='failed',error=?,finished_at=? WHERE job_id=? AND status!='failed'",
                                  (str(failure), now(), child))
+                if protocol == PROSE_ADAPTATION_PROTOCOL and candidate == previous and not rejected:
+                    raise OutputIssue('Prose format adaptation did not recover valid structured fields',
+                                      classification='correction_exhausted') from failure
                 previous = candidate
                 continue
             require_job(conn, job_id, publish=True)
@@ -646,11 +769,15 @@ def receipt(conn, operation_id, *, job_id=None, include_superseded=False):
         if accepted is not None or not strict_equal(expected_fact, fact) or item['error_code'] is not None or item['error'] is not None:
             raise FrameworkError('output_correction_receipt_conflict', 'Schema repair has conflicting accepted outputs')
         accepted = {**child_receipt, 'result': decoded,
-            'raw_result': operations.captured_empty_response(operation_id)['content'] if proof.get('missing_final_content') else proof['result'],
+            'raw_result': (operations.captured_empty_response(operation_id)['content'] if proof.get('missing_final_content')
+                           else proof['unstructured_source']['content'] if proof.get('unstructured_source')
+                           else proof['result']),
             'origin_operation_id': operation_id, 'correction_operation_id': child['operation_id'],
             'correction_number': number, 'correction_receipt_id': item['processing_id'],
             'semantic_validation_required': True, 'metadata': {'schema_recovery': protocol,
                 **({'missing_final_content': proof['missing_final_content']} if proof.get('missing_final_content') else {}),
+                **({'unstructured_source': {k: v for k, v in proof['unstructured_source'].items() if k != 'content'}}
+                   if proof.get('unstructured_source') else {}),
                 **({'representation_projection': material.get('projection', [])} if protocol != LEGACY_PROTOCOL else {}),
                 'unconsumed_fields': [{'path': p, 'value': v} for p, v in unknown_fields(previous, contract.output_schema)]}}
     return accepted
@@ -673,7 +800,11 @@ def failed_candidate(conn, child, previous, contract, material):
                                 OutputContract.model_validate(child['request']['output_contract']))['payload']
         candidate = apply_fields(previous, patches, material['repair_specification'], contract)
         decode_output(candidate, contract)
-    except OutputIssue:
+    except FrameworkError as failure:
+        if not isinstance(failure, OutputIssue):
+            if failure.code == 'operation_not_processed':
+                return previous
+            raise
         if candidate == previous and isinstance(raw, dict) and isinstance(raw.get('repairs'), list):
             # A malformed sibling field does not erase an independently valid
             # missing check. Only unique, fully validated field patches count.
@@ -830,7 +961,9 @@ def preview(conn, operation_id):
     if not saved and not pending and remaining > 0:
         from .correction import _request_quote
         capacity = _capacity(conn, origin, used+1)
-        protocol = EMPTY_REVIEW_PROTOCOL if proof.get('missing_final_content') else PROTOCOL
+        protocol = (EMPTY_REVIEW_PROTOCOL if proof.get('missing_final_content')
+                    else PROSE_ADAPTATION_PROTOCOL if proof.get('unstructured_source')
+                    else PROTOCOL)
         material = repair_material(origin, contract, proof, original, used+1, capacity=capacity, protocol=protocol)
         child = OutputContract(role='output_correction', schema=material['output_schema'], semantic_validator='schema-fields/v1')
         quote = _request_quote(conn, origin, proof, material, child, system_for(protocol), protocol,

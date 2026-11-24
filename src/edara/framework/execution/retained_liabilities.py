@@ -265,12 +265,25 @@ def retained_schema_rejection(conn, operation):
     unrelated unknowns and uncertain deliveries remain blocking.
     """
     from .capacity_recovery import retained_rejection
+    from .wire_downgrade import retained_rejection as retained_wire_rejection
     from .service import RuntimeService
     if retained_rejection(conn, operation):
         authority = {'topic_budget_limit_microusd': RuntimeService(conn).budget()['limit_microusd'],
                      'operations': [describe(conn, operation['operation_id'])]}
         _validate_named(conn, authority, {operation['execution_id']}, context_statuses=(400, 413, 422))
         return True
+    if retained_wire_rejection(conn, operation):
+        raw = operation.get('raw') or {}
+        response = json.loads(raw.get('raw_json') or '{}')
+        processing = operation.get('original_processing') or operation.get('processing') or {}
+        if (response.get('status_code') == 400
+                and processing.get('raw_id') == raw.get('raw_id')
+                and processing.get('status') == 'invalid'
+                and processing.get('error_code') == 'provider_http_error'
+                and processing.get('result_json') is None
+                and not any(a['transport_status'] in {'dispatching', 'outcome_unknown'} for a in operation.get('attempts', []))):
+            return True
+        return False
     from .correction import captured_capacity_failure
     from .shape_recovery import PROTOCOLS as SHAPES, validate_request, validate_profile
     from ..domain.live import ModelProfile

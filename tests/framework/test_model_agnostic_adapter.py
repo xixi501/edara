@@ -641,3 +641,54 @@ def test_shape_recovery_unlocks_conditional_const_null_without_breaking_judgment
             [{"field": "/required_by", "path": ["required_by"], "operation": "set"}],
             contract,
         )
+
+
+def test_shape_recovery_unlocks_conditional_contains_append_and_const_value_while_locking_siblings():
+    """Reproduces v16 MiniMax Proposal v4 (conditional `contains` array append) and GLM Proposal v3
+    (conditional `const: 'current'`), ensuring existing elements and sibling judgments remain locked."""
+    schema = {
+        "type": "object",
+        "properties": {
+            "verdict": {"enum": ["pass", "partial"]},
+            "applicability": {"enum": ["current", "future_stage"]},
+            "evidence_ids": {"type": "array", "items": {"enum": ["ev-a", "ev-b", "ev-required"]}},
+        },
+        "required": ["verdict", "applicability", "evidence_ids"],
+        "additionalProperties": False,
+        "allOf": [
+            {
+                "if": {"properties": {"verdict": {"const": "pass"}}, "required": ["verdict"]},
+                "then": {
+                    "properties": {
+                        "applicability": {"const": "current"},
+                        "evidence_ids": {"contains": {"const": "ev-required"}},
+                    }
+                },
+            }
+        ],
+    }
+    from edara.framework.execution.output_contract import OutputContract, decode_output
+    contract = OutputContract(role="research_reviewer", schema=schema, semantic_validator="fixture/v1")
+    original = {"verdict": "pass", "applicability": "future_stage", "evidence_ids": ["ev-a", "ev-b"]}
+    specs = shape.specification(original, contract)
+    assert [s["field"] for s in specs] == ["/applicability", "/evidence_ids/2"]
+    repaired = shape.apply_fields(
+        original,
+        {"repairs": [
+            {"field": "/applicability", "operation": "set", "value": "current"},
+            {"field": "/evidence_ids/2", "operation": "set", "value": "ev-required"},
+        ]},
+        specs,
+        contract,
+    )
+    assert decode_output(repaired, contract)["payload"] == {
+        "verdict": "pass", "applicability": "current", "evidence_ids": ["ev-a", "ev-b", "ev-required"]
+    }
+    # Existing array element 0 and sibling verdict must STILL be locked!
+    with pytest.raises(OutputIssue, match="Structural recovery cannot replace a valid scientific judgment"):
+        shape.apply_fields(
+            original,
+            {"repairs": [{"field": "/evidence_ids/0", "operation": "set", "value": "ev-required"}]},
+            [{"field": "/evidence_ids/0", "path": ["evidence_ids", 0], "operation": "set"}],
+            contract,
+        )

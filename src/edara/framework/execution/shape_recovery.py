@@ -206,19 +206,30 @@ def _judgments(value, schema, path=(), root=None, *, unfilled=()):
 
 
 def _unfilled(original, specs, contract):
-    # A nullable base property can still be required (or forbidden to be non-null)
-    # by an enclosing conditional (e.g. stage_adequate requires null required_by /
-    # verification_stage). Unlock only the exact field proven invalid by that full
-    # frozen contract. Never treat a valid non-null verdict/deadline as an empty placeholder.
-    return {tuple(error.absolute_path) for error in _errors(original, contract)
-            if error.absolute_path
-            and ((error.instance is None
-                  and error.validator in {'const', 'enum', 'type', 'anyOf', 'oneOf'}
-                  and _get(original, error.absolute_path) is None)
-                 or (error.validator == 'const' and error.validator_value is None)
-                 or (error.validator == 'type' and error.validator_value == 'null'))
-            and any(s['operation'] == 'set' and list(error.absolute_path)[:len(s['path'])] == s['path']
-                    for s in specs)}
+    # A base property (e.g. a nullable field required by a conditional, a conditional
+    # const/enum like stage_adequate->null or applicability->current, or an array
+    # failing conditional `contains`/`minItems`) can pass its isolated base property
+    # schema yet fail the enclosing conditional contract. Unlock ONLY the exact path
+    # proven invalid by _errors(original, contract) that `specs` explicitly targets
+    # (for `contains`/`minItems`, ONLY append specs beyond the existing list length);
+    # every valid sibling judgment and existing list element stays locked.
+    unlocked = set()
+    for error in _errors(original, contract):
+        if not error.absolute_path:
+            continue
+        path = list(error.absolute_path)
+        if error.validator in {'contains', 'minItems'} and isinstance(error.instance, list):
+            if any(s['operation'] == 'set'
+                   and len(s['path']) == len(path) + 1
+                   and s['path'][:-1] == path
+                   and isinstance(s['path'][-1], int)
+                   and s['path'][-1] >= len(error.instance)
+                   for s in specs):
+                unlocked.add(tuple(path))
+        elif error.validator in {'const', 'enum', 'type', 'anyOf', 'oneOf'}:
+            if any(s['operation'] == 'set' and path[:len(s['path'])] == s['path'] for s in specs):
+                unlocked.add(tuple(path))
+    return unlocked
 
 
 def apply_fields(original, patches, specs, contract, *, complete_nulls=True):

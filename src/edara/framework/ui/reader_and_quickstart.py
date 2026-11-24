@@ -131,8 +131,8 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "cached_input_microusd": 15_000,
                 "parameters": {
                     "max_tokens": 32768,
-                    "temperature": 1.0,
-                    "reasoning_effort": "medium",
+                    "temperature": 0.1,
+                    "reasoning_effort": "low",
                 },
             },
         ],

@@ -422,6 +422,12 @@ def _freeze_prompts(policy: dict) -> dict:
                             "Report the remaining gap and preserve uncertainty in the design. "
                             "No search hit, new module names, or a different combination alone is not evidence of novelty. "
                             "Assess the current contribution, not merely the upstream Idea claim.")
+    if policy.get('review_routing_protocol') == DESIGN_V4:
+        json_footer = ('\nOUTPUT FORMAT: Respond with strictly one valid raw JSON object matching '
+                       'output_schema (beginning with "{" and ending with "}"). Do not emit '
+                       'Markdown headings, prose preambles, or code fences.')
+        reviewer_system += json_footer
+        arbiter_system += json_footer
     prompts = {role: {"text": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
                for role, text in (("reviewer", reviewer_system), ("arbiter", arbiter_system))}
     if "prompts" in policy and policy["prompts"] != prompts:

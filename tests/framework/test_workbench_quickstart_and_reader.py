@@ -162,7 +162,8 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         )
         assert [s["model_family"] for s in resolved_h3["review_model_configs"]] == ["glm", "qwen", "minimax"]
         assert all(s["context_window"] >= 991808 for s in resolved_h3["review_model_configs"])
-        assert [s["parameters"]["reasoning_effort"] for s in resolved_h3["review_model_configs"]] == ["low", "medium", "medium"]
+        assert [s["parameters"]["reasoning_effort"] for s in resolved_h3["review_model_configs"]] == ["low", "medium", "low"]
+        assert resolved_h3["review_model_configs"][2]["parameters"]["temperature"] == 0.1
         assert all(s["parameters"]["max_tokens"] == 32768 for s in resolved_h3["review_model_configs"])
         assert all(s["reasoning_in_output"] is True for s in resolved_h3["review_model_configs"])
         assert resolved_h3["review_model_configs"][1]["parameters"]["thinking"] == {"type": "enabled"}

@@ -382,6 +382,12 @@ def test_design_v4_allows_upstream_change_on_non_rubric_criteria_and_skips_carri
     }
     idea_norm = normalize_review_output(deepcopy(idea_raw), idea_pkt)
     assert idea_norm["repair_routing"]["blockers"] == []
+    from edara.framework.research.reviews import _freeze_prompts
+    v4_prompts = _freeze_prompts({"review_routing_protocol": DESIGN_V4, "required_criteria": []})["prompts"]
+    assert "OUTPUT FORMAT: Respond with strictly one valid raw JSON object" in v4_prompts["reviewer"]["text"]
+    assert "OUTPUT FORMAT: Respond with strictly one valid raw JSON object" in v4_prompts["arbiter"]["text"]
+    v3_prompts = _freeze_prompts({"review_routing_protocol": DESIGN_V3, "required_criteria": []})["prompts"]
+    assert "OUTPUT FORMAT:" not in v3_prompts["reviewer"]["text"]
 
 
 def test_recovery_original_request_compacts_bulky_candidate_queries_only_for_v3_or_v4():

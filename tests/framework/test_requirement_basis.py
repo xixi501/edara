@@ -79,3 +79,22 @@ def test_source_context_matches_the_actual_planner_wire_field():
     assert validate(basis,basis,basis,inputs)==basis
     basis['scope'].update(origin='user_requirement',quote=context)
     with pytest.raises(FrameworkError):validate(basis,basis,basis,inputs)
+
+
+def test_out_of_scope_is_valid_user_requirement_provenance():
+    from edara.framework.topic.requirement_basis import input_directory
+    inputs = input_directory('One hypothesis.', ['Budget <= 200h'], None, ['Experiment execution and private resources.'])
+    assert inputs['out_of_scope:0'] == 'Experiment execution and private resources.'
+    basis = entries()
+    keys = set(basis)
+    basis['scope:no-execution'] = {
+        'origin': 'user_requirement',
+        'source_ref': 'out_of_scope:0',
+        'quote': 'Experiment execution and private resources.',
+        'reason': 'Preserve explicit user out-of-scope boundary.',
+    }
+    assert validate(basis, keys, keys, inputs) == basis
+    # Exact quote is still enforced on out_of_scope
+    basis['scope:no-execution']['quote'] = 'Invented scope exclusion'
+    with pytest.raises(FrameworkError):
+        validate(basis, keys, keys, inputs)

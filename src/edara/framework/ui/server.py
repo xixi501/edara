@@ -278,12 +278,19 @@ class Workspace:
                 raw = json.loads(cand.read_text(encoding="utf-8"))
                 if not isinstance(raw, dict):
                     continue
-                trans = raw.get("translation") or {}
+                trans_map = raw.get("translations") if isinstance(raw.get("translations"), dict) else {}
+                trans_meta = raw.get("translation") if isinstance(raw.get("translation"), dict) else {}
                 audit = raw.get("alignment_audit") or {}
+                title_zh = raw.get("title_zh") or trans_map.get("doc_title") or None
+                has_zh = bool(
+                    title_zh
+                    or trans_map
+                    or (trans_meta.get("available") and any((b.get("zh_text") or "").strip() for b in raw.get("blocks") or []))
+                )
                 return mtime_ns, {
-                    "title_zh": raw.get("title_zh") or None,
+                    "title_zh": title_zh,
                     "title_en": raw.get("title_en") or None,
-                    "has_zh_translation": bool(trans.get("available") and (raw.get("title_zh") or any((b.get("zh_text") or "").strip() for b in raw.get("blocks") or []))),
+                    "has_zh_translation": has_zh,
                     "alignment_passed": bool(audit.get("passed")) if audit else False,
                 }
             except Exception:

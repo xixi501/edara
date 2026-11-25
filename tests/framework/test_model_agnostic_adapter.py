@@ -839,3 +839,10 @@ def test_panel_resilience_standby_failover_on_light_one_seat_plan(db):
     res_fail = run_bundle(db, bundle_fail, [primary], arbiter=None, standby_reviewers=[standby_fail])
     assert res_fail["status"] == "unavailable"
     assert res_fail["review_completed"] is False
+
+
+def test_captured_wire_rejection_accepts_operation_id_string_safely(db):
+    from edara.framework.execution.wire_downgrade import captured_wire_rejection
+
+    assert captured_wire_rejection(db.conn, "call-nonexistent-id") is None
+    assert captured_wire_rejection(db.conn, None) is None

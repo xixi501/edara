@@ -78,8 +78,11 @@ def _error_excerpt(raw_response: RawModelResponse) -> str:
     return text[:400]
 
 
-def captured_wire_rejection(conn, operation: dict | None) -> dict | None:
+def captured_wire_rejection(conn, operation: dict | str | None) -> dict | None:
     """Return a verifiable HTTP 400 parameter/format rejection descriptor, or None."""
+    if isinstance(operation, str):
+        from .operations import OperationService
+        operation = OperationService(conn).get(operation)
     if (not operation or operation["profile"].get("effect_type")
             or operation["request"].get(FIELD)
             or not operation["request"].get("output_contract")

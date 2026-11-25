@@ -119,6 +119,11 @@ def idea_output_schema(packet):
     if not permitted:
         raise FrameworkError("body_evidence_required", "A formal Idea requires admitted body evidence in its packet")
     schema = P2IdeaDraft.model_json_schema()
+    gaps = sorted({item["id"] for item in packet.get("materials", [])
+                   if isinstance(item, dict) and item.get("kind") == "gap"
+                   and isinstance(item.get("id"), str) and item["id"]})
+    if gaps:
+        schema["properties"]["gap_id"] = {"type": "string", "enum": gaps}
     schema["properties"]["evidence_ids"] = {"type": "array", "minItems": 1,
                                             "items": {"type": "string", "enum": list(permitted)}}
     schema["required"] = [*schema.get("required", []), "evidence_ids"]

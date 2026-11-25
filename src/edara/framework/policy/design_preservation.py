@@ -175,7 +175,17 @@ def validate_preservation(kind: str, payload: dict[str, Any], packet: dict[str, 
     )
 
     if packet.get("target") is not None and not exempt_emergency:
-        preservation = check_design_preservation(kind, packet["target"], payload, allow_scope_change=allow_scope)
+        allowed_gap_ids = {
+            item["id"] for item in (packet.get("materials") or ())
+            if isinstance(item, dict) and item.get("kind") == "gap" and item.get("id")
+        }
+        preservation = check_design_preservation(
+            kind,
+            packet["target"],
+            payload,
+            allow_scope_change=allow_scope,
+            allowed_gap_ids=allowed_gap_ids or None,
+        )
         if not preservation["preserved"]:
             detail = (preservation["removed_anchors"] + preservation["introduced_regressions"])[0]
             raise _preservation_error(

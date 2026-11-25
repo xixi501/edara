@@ -425,7 +425,9 @@ class LiveModelClient:
             # rechecked throughout backoff, without holding a capacity ticket.
             while recovery.get('retry_at') is not None and operations.clock() < recovery['retry_at']:
                 require_job(self.db.conn, job_id, publish=True)
-                time.sleep(min(1.0, recovery['retry_at'] - operations.clock()))
+                remaining_wait = recovery['retry_at'] - operations.clock()
+                if remaining_wait > 0:
+                    time.sleep(min(1.0, remaining_wait))
             require_job(self.db.conn, job_id, publish=True)
             if not os.environ.get(self.profile.credential_env):
                 raise FrameworkError('credential_missing', 'The explicitly referenced model credential is unavailable')

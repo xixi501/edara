@@ -957,6 +957,23 @@ def offers_from_view(view):
                 return offer.model_copy(update={'enabled': False, 'blocking_reasons': tuple(dict.fromkeys([
                     *offer.blocking_reasons, 'program_obligation_' + obligation['action']]))})
             offers = [comparison_block(offer) for offer in offers]
+    if grounded_oversight:
+        has_pagination = any(
+            isinstance(page, dict)
+            and (page.get('next_cursor') is not None or page.get('previous_cursor') is not None)
+            for page in (view.get('pagination') or {}).values()
+        )
+        has_progression = any(
+            offer.enabled and (
+                offer.action in {'author_artifact', 'review_version', 'compare_candidates', 'select_candidate'}
+                or (offer.action == 'conclude' and offer.operation in {
+                    'design_ready', 'proposal_reviewed', 'plan_reviewed', 'plan_delivered', 'preparation_ready',
+                })
+            )
+            for offer in offers
+        )
+        if has_progression and not has_pagination:
+            offers = [offer for offer in offers if offer.action != 'inspect']
     return offers
 
 

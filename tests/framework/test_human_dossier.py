@@ -326,3 +326,69 @@ def test_bilingual_alignment_verifier_catches_drift_and_retries_cleanly(research
 
     html_bi = render_dossier_html(reloaded, lang="bilingual")
     assert "中英对照" in html_bi and "纯中文版" in html_bi and "英文审定原稿" in html_bi
+
+
+def test_human_dossier_denoises_broken_headings_repeated_disclaimers_and_duplicate_objective():
+    from edara.framework.ui.human_dossier import (
+        _split_named_entry,
+        _strip_repeated_disclaimer_tail,
+    )
+
+    # 1. Orphan trailing word after period before colon is cleanly separated
+    hd1, body1 = _split_named_entry(
+        "Comparator arms (matched memory/compute) to isolate the rehydration confound. Proposed arms: Arm A vs Arm B.",
+        fallback_prefix="Step",
+        index=4,
+    )
+    assert hd1 == "Comparator arms (matched memory/compute) to isolate the rehydration confound"
+    assert "Proposed" not in hd1
+    assert body1.startswith("Proposed arms:")
+
+    # 2. Long unpunctuated step derives a meaningful lead heading instead of raw 'Step 6'
+    hd2, _ = _split_named_entry(
+        "Step 6: Verify bit-exact cache budget telemetry across every attention head before launching the primary evaluation sweep across all benchmarks",
+        fallback_prefix="Step",
+        index=6,
+    )
+    assert hd2 != "Step 6"
+    assert "Verify bit-exact cache budget" in hd2
+
+    # 3. Repeated trailing boilerplate disclaimer is kept once, stripped thereafter, and preserves cited/numeric sentences
+    seen_en = [False]
+    first_en = _strip_repeated_disclaimer_tail(
+        "We test fixed-byte rehydration across 200 shared-context prompts. This is a prospective design, not a validity claim.",
+        seen_flag=seen_en,
+        is_zh=False,
+    )
+    assert "prospective design, not a validity claim" in first_en
+    second_en = _strip_repeated_disclaimer_tail(
+        "Latency and throughput are measured outcomes rather than matching criteria. This is a prospective design, not a validity claim.",
+        seen_flag=seen_en,
+        is_zh=False,
+    )
+    assert "not a validity claim" not in second_en
+    assert second_en.endswith("matching criteria.")
+
+    # Never strip a sentence that holds a citation or number
+    cited_en = _strip_repeated_disclaimer_tail(
+        "Control arm matches FLOPs. No experiments have been executed for [1] across 3 seeds.",
+        seen_flag=seen_en,
+        is_zh=False,
+    )
+    assert "[1]" in cited_en and "3 seeds" in cited_en
+
+    # Chinese counterpart keeps first and strips subsequent repeated boilerplate
+    seen_zh = [False]
+    first_zh = _strip_repeated_disclaimer_tail(
+        "我们在 200 条样本上检验等字节再水化。本计划不报告已执行的结果。",
+        seen_flag=seen_zh,
+        is_zh=True,
+    )
+    assert "本计划不报告已执行的结果" in first_zh
+    second_zh = _strip_repeated_disclaimer_tail(
+        "延迟与吞吐量为测量结果，而非匹配标准。这是前瞻性设计，而非有效性主张。",
+        seen_flag=seen_zh,
+        is_zh=True,
+    )
+    assert "而非有效性主张" not in second_zh
+    assert second_zh.endswith("而非匹配标准。")

@@ -1277,7 +1277,7 @@ class ResearchActions:
                 'and limitations explicit. Do not relabel unsupported observations as established facts, '
                 'hide an actual dependency, or claim that an exhausted search was completed. A revised '
                 'draft still requires its full dependency checks and independent scientific Review.')
-        from ..research.design_oversight import is_exploratory, protocol
+        from ..research.design_oversight import GROUNDED, is_exploratory, protocol
         if oversight := protocol(self.db.conn):
             packet['design_oversight_protocol'] = oversight
             if is_exploratory(oversight):
@@ -1286,6 +1286,43 @@ class ResearchActions:
                     'Keep unconfirmed differences explicit and preserve unresolved limitations. '
                     'Define the comparison and how it could refute the proposed contribution. '
                     'Leave acquisition receipts and actual results to their later stages.')
+            if oversight == GROUNDED:
+                if kind == 'idea' and not decision.get('target_version'):
+                    existing_count = len((packet.get('candidate_comparison') or {}).get('existing_candidates') or ())
+                    if existing_count == 0:
+                        packet['authoring_guidance'] += (
+                            ' Track A Assignment (Compositional Mechanism Synthesis): Identify a specific failure mode '
+                            'of the nearest prior method in this task domain, synthesize complementary technical '
+                            'mechanisms from at least two same-domain papers into one concrete mathematical/algorithmic '
+                            'operator, and state a sharp quantitative prediction and falsifier. Restrict citations '
+                            'strictly to same-domain technical literature—never pad with tangential cross-disciplinary papers.')
+                    elif existing_count == 1:
+                        packet['authoring_guidance'] += (
+                            ' Track B Assignment (Core-Assumption Inversion): Do not produce a minor variant of Track A. '
+                            'Locate one unverified implicit assumption shared by dominant baselines in this task domain '
+                            'and design a minimal, decisive causal intervention that directly inverts or refutes that '
+                            'assumption under matched compute/resource budgets, with explicit quantitative falsification '
+                            'bounds. Restrict citations strictly to same-domain technical literature.')
+                    else:
+                        packet['authoring_guidance'] += (
+                            ' Orthogonal Candidate Assignment: Propose a mechanism structurally distinct from every '
+                            'existing candidate card, targeting a documented failure regime in same-domain literature '
+                            'with concrete operator math and quantitative falsification bounds.')
+                if kind in {'method', 'proposal'} or (kind == 'idea' and decision.get('target_version')):
+                    packet['authoring_guidance'] += (
+                        ' Same-Domain Nearest-Work 3-Part Contrast: Contrast this design against the closest technical '
+                        'baseline in the same task domain with three explicit elements: (1) the closest prior mechanism '
+                        'and exact operator it uses, (2) the exact mathematical or structural delta introduced here '
+                        '(never renamed modules or ad-hoc stacking), and (3) an honest failure boundary specifying '
+                        'conditions under which this design also degrades or yields no gain. Cite only same-domain '
+                        'technical evidence; never pad citations with unrelated cross-disciplinary papers.')
+                packet['authoring_guidance'] += (
+                    ' Concise Scientific Prose (No Repeated Disclaimers): State the prospective unexecuted status at '
+                    'most once in the opening objective or problem statement. Never append repetitive meta-disclaimer '
+                    'sentences (such as "This is a prospective design, not a validity claim" or "No experiments have '
+                    'been executed") at the end of subsequent paragraphs, steps, claims, or analysis fields—ground '
+                    'scientific honesty in exact equations, matched compute/confound controls, and quantitative '
+                    'falsification thresholds.')
             if kind == 'method':
                 from ..research.design_oversight import require_contrast
                 for parent in packet.get('upstream', []):

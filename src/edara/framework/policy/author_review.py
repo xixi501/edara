@@ -8,6 +8,7 @@ from ..execution.store import canonical, digest, has_table, row, rows, transacti
 from ..execution.read_scope import scoped_read
 
 ROUTING = "author-review/v1"
+V4_PORTFOLIO_ROUTING = "v4-portfolio-route/v1"
 META_KEY = "author_review_routing"
 REVISION_ROUTING = "review-designer/v1"
 PREPARATION_ROUTING = 'review-preparation/v1'
@@ -154,7 +155,7 @@ def choose(loop, step, observation):
         # the original scheduler still owns all downstream stages.
         targets = [target for target in targets if target['kind'] != 'idea']
     if not targets:
-        return None
+        return _choose_v4_portfolio(loop, step, observation)
     target = targets[0]
     bundle_id = target["qualification"].get("review_bundle_id")
     if bundle_id:
@@ -230,6 +231,206 @@ def _route_request_matches(conn, step, saved, receipt):
              if k != 'round_id'}) == saved['request_hash'])
 
 
+def _choose_v4_portfolio(loop, step, observation):
+    """Deterministically compile unambiguous single-route Idea portfolio steps under research-design/v4."""
+    oversight = (observation.get("mandate", {}).get("idea_portfolio") or {}).get("oversight_protocol")
+    portfolio = observation.get("idea_portfolio") or {}
+    if oversight != "research-design/v4" or portfolio.get("protocol") != "candidate-comparison/v2":
+        return None
+    if portfolio.get("selected_candidate_valid"):
+        return None
+    from .program_schedule import next_program_obligation
+    obligation = next_program_obligation(observation)
+    if not obligation:
+        return None
+    action = obligation.get("action")
+    target = obligation.get("target")
+    if action not in {"compare_candidates", "focus_candidate", "review_version", "select_candidate"}:
+        return None
+
+    from .action_contract import INPUT_CONTRACT
+    from .offers import OfferSelection, offer_to_decision, offers_from_view
+    from .science import PolicyScienceService
+    from .validator import require_valid
+
+    offers = offers_from_view(observation)
+    offer = None
+    selection = None
+
+    if action == "compare_candidates":
+        offer = next((o for o in offers if o.enabled and o.action == "compare_candidates"), None)
+        if offer is None:
+            return None
+        aliases_by_id = {
+            item["id"]: alias for alias, item in offer.catalog.items()
+            if item.get("kind") == "version"
+        }
+        cand_refs = [aliases_by_id[vid] for vid in offer.parent_versions if vid in aliases_by_id]
+        if len(cand_refs) != len(offer.parent_versions) or not cand_refs:
+            return None
+        selection = OfferSelection(
+            offer_id=offer.offer_id,
+            reason="Program-scheduled independent candidate comparison for the complete Idea portfolio.",
+            research_task={
+                "purpose": "Compare the substantive mechanisms, predictions, falsifiers, and related-work grounding of the current Idea candidates to establish an evidence-bound independent Review priority order.",
+                "candidate_refs": cand_refs,
+            },
+        )
+    elif action == "focus_candidate":
+        offer = next(
+            (o for o in offers if o.enabled and o.action == "focus_candidate"
+             and o.operation == "activate_path" and o.target_version == target),
+            None,
+        )
+        if offer is None:
+            return None
+        aliases_by_id = {
+            item["id"]: alias for alias, item in offer.catalog.items()
+            if item.get("kind") == "version"
+        }
+        priority_refs = [
+            aliases_by_id[vid] for vid in (portfolio.get("priority_version_ids") or ())
+            if vid in aliases_by_id
+        ]
+        selection = OfferSelection(
+            offer_id=offer.offer_id,
+            reason="Program-scheduled activation of the top-priority compared Idea candidate path.",
+            research_task={
+                "purpose": "Activate the top-priority candidate branch from the immutable candidate comparison order.",
+                "candidate_refs": priority_refs,
+            },
+        )
+    elif action == "review_version":
+        cand = next((c for c in (portfolio.get("candidates") or ()) if c.get("version_id") == target), None)
+        bundle_id = (cand or {}).get("review_bundle_id")
+        if bundle_id:
+            from ..research.reviews import get_bundle
+            bundle = get_bundle(loop.db.conn, bundle_id)
+            if bundle and any(a["status"] == "unknown" for a in bundle["attempts"]):
+                raise FrameworkError("author_review_waiting", "The original Review slot has an unknown outcome; reconcile its receipt before continuing")
+            if bundle and any(a["status"] in {"unavailable", "invalid_output"} for a in bundle["attempts"]):
+                raise FrameworkError("author_review_waiting", "The original Review needs bounded technical recovery before scheduling its next action")
+        offer = next((o for o in offers if o.enabled and o.action == "review_version" and o.target_version == target), None)
+        if offer is None:
+            return None
+        selection = OfferSelection(
+            offer_id=offer.offer_id,
+            reason="Program-scheduled independent scientific Review of the prioritized Idea candidate.",
+            research_task={
+                "purpose": "Independently evaluate this prioritized Idea candidate against current stage rubrics and admitted evidence.",
+            },
+        )
+    elif action == "select_candidate":
+        offer = next(
+            (o for o in offers if o.enabled and o.action == "select_candidate"
+             and o.operation == "select" and o.target_version == target),
+            None,
+        )
+        if offer is None or offer.input_contract_version != INPUT_CONTRACT:
+            return None
+        idea_aliases = {
+            item["id"]: alias for alias, item in offer.catalog.items()
+            if item.get("kind") == "version" and item.get("artifact_kind") == "idea"
+        }
+        if target not in idea_aliases:
+            return None
+        comp_alias_to_vid = {
+            chr(ord("A") + idx): item["version_id"]
+            for idx, item in enumerate(portfolio.get("candidates") or ())
+            if isinstance(item, dict) and item.get("version_id")
+        }
+        rationale_by_vid = {}
+        for entry in (portfolio.get("comparison") or {}).get("priority") or ():
+            if isinstance(entry, dict) and entry.get("candidate_ref") in comp_alias_to_vid:
+                rationale = str(entry.get("rationale") or "").strip()
+                if len(rationale) >= 3:
+                    rationale_by_vid[comp_alias_to_vid[entry["candidate_ref"]]] = rationale
+        ordered_vids = [
+            vid for vid in dict.fromkeys([*(portfolio.get("priority_version_ids") or ()), target])
+            if vid in idea_aliases
+        ]
+        comparison_entries = [
+            {
+                "candidate_ref": idea_aliases[vid],
+                "reason": rationale_by_vid.get(vid) or (
+                    "Selected first independently eligible Idea candidate in the evidence-bound comparison priority order."
+                    if vid == target
+                    else "Compared non-selected Idea candidate retained in the immutable comparison receipt."
+                ),
+                "criteria": [],
+            }
+            for vid in ordered_vids
+        ]
+        selection = OfferSelection(
+            offer_id=offer.offer_id,
+            reason="Program-scheduled promotion of the first independently eligible candidate in the evidence-bound comparison order.",
+            research_task={
+                "comparison": comparison_entries,
+                "uncertainty": [
+                    "Prospective Idea selection only; downstream Method, Proposal, and ExperimentPlan remain subject to independent Review and empirical execution."
+                ],
+            },
+        )
+
+    if offer is None or selection is None:
+        return None
+    decision = offer_to_decision(offer, selection)
+    require_valid(
+        decision,
+        observation,
+        allow_new_version=True,
+        remaining_microusd=max(0, loop._budget()["available_microusd"]),
+    )
+    receipt = {
+        "routing_policy": V4_PORTFOLIO_ROUTING,
+        "origin": "program",
+        "trigger": {
+            "step_id": step["step_id"],
+            "action": decision.action,
+            "target": decision.target,
+            "obligation": obligation,
+            "comparison_id": portfolio.get("comparison_id"),
+        },
+        "offer": offer.model_dump(mode="json"),
+        "selection": selection.model_dump(mode="json"),
+        "decision": decision.model_dump(mode="json"),
+    }
+    with transaction(loop.db.conn):
+        PolicyScienceService(loop.db.conn)._receipt("v4-portfolio-route:" + step["step_id"], receipt, receipt)
+        loop.db.conn.execute(
+            "UPDATE policy_steps SET decision_json=?,selection_json=?,offer_json=?,action=?,target=?,status='validated' WHERE step_id=?",
+            (
+                canonical(receipt["decision"]),
+                canonical(receipt["selection"]),
+                canonical(receipt["offer"]),
+                decision.action,
+                decision.target,
+                step["step_id"],
+            ),
+        )
+    return decision
+
+
+def verified_v4_portfolio_route(conn, step, decision):
+    if not has_table(conn, "policy_science_commands"):
+        return False
+    saved = row(conn, "SELECT * FROM policy_science_commands WHERE idempotency_key=?", ("v4-portfolio-route:" + step["step_id"],))
+    if saved is None:
+        return False
+    receipt = json.loads(saved["result_json"])
+    trigger = receipt.get("trigger") or {}
+    if (not _route_request_matches(conn, step, saved, receipt)
+            or receipt.get("origin") != "program"
+            or receipt.get("routing_policy") != V4_PORTFOLIO_ROUTING
+            or receipt.get("decision") != decision
+            or trigger.get("step_id") != step["step_id"]
+            or decision.get("action") != trigger.get("action")
+            or step.get("decision_job_id")
+            or step.get("audit_job_id")):
+        raise FrameworkError("stale_decision", "Program v4 portfolio route differs from its frozen receipt")
+    return True
+
+
 def verified_route(conn, step, decision):
     from ..experiments.tasks import verified_design_resume
     if verified_design_resume(conn,step,decision):
@@ -239,6 +440,8 @@ def verified_route(conn, step, decision):
     if verified_revision_route(conn, step, decision):
         return True
     if verified_plan_routing_route(conn, step, decision):
+        return True
+    if verified_v4_portfolio_route(conn, step, decision):
         return True
     if not has_table(conn, "policy_science_commands"):
         return False

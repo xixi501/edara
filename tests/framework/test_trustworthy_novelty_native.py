@@ -816,3 +816,294 @@ def test_supplementary_paper_soft_cap_blocks_read_source_and_preserves_replay():
         max_supplementary_papers=10,
     )
     assert cfg_ten.model_dump(mode="json")["max_supplementary_papers"] == 10
+
+
+def test_v22_blocker_fixes_gap_id_deadlock_supervision_protocol_sort_and_multi_error():
+    from edara.framework.policy.author_contract import IDEA_AUTHOR_CONTRACT, idea_output_schema
+    from edara.framework.policy.supervision import evidence_stagnation
+
+    # 1. Idea revision with new Policy-delegated motivation gap_id must not deadlock
+    packet_idea = {
+        "author_contract_version": IDEA_AUTHOR_CONTRACT,
+        "design_oversight_protocol": "research-design/v4",
+        "design_preservation_protocol": "design-preservation/v1",
+        "evidence": [
+            {"evidence_id": "ev-1", "paper_id": "paper-1"},
+            {"evidence_id": "ev-2", "paper_id": "paper-2"},
+        ],
+        "materials": [{"kind": "gap", "id": "gap-new-delegated"}],
+        "topic": {"scope_rq_ids": ["rq-1"]},
+        "target": {
+            "title": "Dual-Gate Calibration",
+            "gap_id": "gap-old-parent",
+            "operator": "substitute",
+            "mechanism": (
+                "Compute calibrated per-layer uncertainty gates over streaming visual tokens and route "
+                "high-entropy frames through a fixed-memory residual refinement buffer."
+            ),
+            "prediction": "Improves long-horizon accuracy by >= 6% under matched FLOPs.",
+            "falsifier": "Refuted if accuracy gain is < 2% or p >= 0.05 under matched FLOPs.",
+            "evidence_ids": ["ev-1", "ev-2"],
+            "rq_ids": ["rq-1"],
+        },
+    }
+    schema = idea_output_schema(packet_idea)
+    assert schema["properties"]["gap_id"] == {"type": "string", "enum": ["gap-new-delegated"]}
+    revised = {**packet_idea["target"], "gap_id": "gap-new-delegated"}
+    assert validate_author_payload("idea", revised, packet_idea)["gap_id"] == "gap-new-delegated"
+
+    # Dropping/hallucinating gap_id outside delegated materials still fails cleanly
+    with pytest.raises(FrameworkError):
+        validate_author_payload("idea", {**packet_idea["target"], "gap_id": "gap-hallucinated"}, packet_idea)
+
+    # 2. Supervision must credit seek_evidence auto_admitted_papers and atom-evidence members
+    base_obs = {
+        "research": {"artifacts": []},
+        "problems": [],
+        "allowed": [],
+        "evidence_bindings": {"ev-seed": "admitted"},
+        "evidence": [{"evidence_id": "ev-seed", "paper_id": "p-seed"}],
+    }
+    next_obs = {
+        **base_obs,
+        "evidence": [
+            {"evidence_id": "ev-seed", "paper_id": "p-seed"},
+            {"evidence_id": "ev-auto-1", "paper_id": "p-auto-1"},
+        ],
+    }
+    progress_records = [
+        {
+            "action": "seek_evidence",
+            "observation": base_obs,
+            "decision": {"action": "seek_evidence", "parameters": {"novelty_lineage_id": "lin-1", "queries": ["q1"]}},
+            "result": {"status": "done", "auto_admitted_papers": [{"paper_id": "p-auto-1", "evidence_count": 4}]},
+        },
+        {
+            "action": "seek_evidence",
+            "observation": next_obs,
+            "decision": {"action": "seek_evidence", "parameters": {"novelty_lineage_id": "lin-1", "queries": ["q2"]}},
+            "result": {"status": "done", "auto_admitted_papers": [{"paper_id": "p-auto-2", "evidence_count": 3}]},
+        },
+        {
+            "action": "seek_evidence",
+            "observation": next_obs,
+            "decision": {"action": "seek_evidence", "parameters": {"novelty_lineage_id": "lin-1", "queries": ["q3"]}},
+            "result": {"status": "done", "auto_admitted_papers": [{"paper_id": "p-auto-3", "evidence_count": 2}]},
+        },
+        {
+            "action": "seek_evidence",
+            "observation": next_obs,
+            "decision": {"action": "seek_evidence", "parameters": {"members": [{"evidence_target": {"need_id": "n-1", "atom_id": "ev-seed"}}]}},
+            "result": {"status": "done", "members": [{"evidence_target": {"atom_id": "ev-seed"}, "new_fact_count": 5}]},
+        },
+        {
+            "action": "seek_evidence",
+            "observation": next_obs,
+            "decision": {"action": "seek_evidence", "parameters": {"members": [{"evidence_target": {"need_id": "n-1", "atom_id": "ev-seed"}}]}},
+            "result": {"status": "done", "members": [{"evidence_target": {"atom_id": "ev-seed"}, "new_fact_count": 4}]},
+        },
+    ]
+    assert evidence_stagnation(progress_records, next_obs) is None
+
+    # Empty non-progress searches on the same obligation still trigger stagnation
+    stalled_records = [
+        {
+            "action": "seek_evidence",
+            "observation": base_obs,
+            "decision": {"action": "seek_evidence", "parameters": {"novelty_lineage_id": "lin-empty", "queries": [f"q{i}"]}},
+            "result": {"status": "done", "auto_admitted_papers": []},
+        }
+        for i in range(4)
+    ]
+    stagnated = evidence_stagnation(stalled_records, base_obs)
+    assert stagnated is not None and stagnated["code"] == "evidence_progress_unconfirmed"
+
+    # 3. ExperimentPlan strips accidental data resource_id deps, toposorts acyclic DAG, and aggregates multiple errors
+    plan_packet = {
+        "design_oversight_protocol": "research-design/v4",
+        "mandate_version": "mandate-1",
+        "upstream": [{"kind": "proposal", "version_id": "prop-1"}],
+        "experimental_materials": {"target_rq_ids": ["rq-1"]},
+        "topic": {"scope_rq_ids": ["rq-1"]},
+        "evidence": [],
+    }
+    raw_plan = {
+        "proposal_version_id": "prop-1",
+        "mandate_version": "mandate-1",
+        "rq_ids": ["rq-1"],
+        "purpose": "confirmatory",
+        "objective": "Evaluate matched-compute streaming operator against baselines.",
+        "hypothesis": "Structured gating improves event detection F1 by >= 5.0% over uniform baseline.",
+        "alternative_explanations": ["Extra wall-clock compute accounts for the F1 shift."],
+        "conditions": ["baseline_matched_flops", "structured_gating"],
+        "falsification": "Refuted if F1 gain is <= 1.5% (paired bootstrap p >= 0.05) under matched FLOPs.",
+        "independent_unit": "sequence_id",
+        "sampling_plan": "200 disjoint test sequences.",
+        "sample_size_rationale": "90% power at alpha=0.05 for 5% F1 lift.",
+        "units": ["seq-1", "seq-2"],
+        "randomization": "Fixed seeds across arms.",
+        "seeds": [1, 2, 3],
+        "data": [
+            {"resource_id": "data-prep-license", "content_hash": "a" * 64, "consumer": "executor", "purpose": "Dataset checksum verification"}
+        ],
+        "protocol": [
+            {"node_id": "run_eval", "kind": "compute", "purpose": "Evaluate all arms", "dependencies": ["prepare_splits", "data-prep-license"]},
+            {"node_id": "prepare_splits", "kind": "compute", "purpose": "Freeze sequence splits", "dependencies": ["data-prep-license"]},
+        ],
+        "analysis": {
+            "estimand": "Paired F1 difference",
+            "metrics": ["macro_f1"],
+            "independent_unit": "sequence_id",
+            "aggregation": "Mean over sequences",
+            "missing_rule": "error",
+            "uncertainty_method": "Paired bootstrap 95% CI",
+            "interpretation_rules": ["Confirm if gain >= 5.0% and lower 95% CI > 1.5%."],
+        },
+        "resource_requirements": {"compute": [{"minimum": {"gpus": 2, "gpu_hours": 60}}]},
+        "stop_conditions": ["Abort if calibration checksum fails."],
+        "decision_rules": ["Confirm if delta >= 5.0% and p < 0.05; refute if delta <= 1.5%."],
+    }
+    normalized = validate_author_payload("experiment_plan", raw_plan, plan_packet)
+    assert [n["node_id"] for n in normalized["protocol"]] == ["prepare_splits", "run_eval"]
+    assert normalized["protocol"][0]["dependencies"] == []
+    assert normalized["protocol"][1]["dependencies"] == ["prepare_splits"]
+
+    # Multiple errors (mismatched analysis unit + unknown protocol dep) are aggregated in one pass
+    multi_err_plan = deepcopy(raw_plan)
+    multi_err_plan["analysis"]["independent_unit"] = "wrong_unit"
+    multi_err_plan["protocol"] = [
+        {"node_id": "run_eval", "kind": "compute", "purpose": "Evaluate all arms", "dependencies": ["nonexistent_node"]},
+    ]
+    with pytest.raises(FrameworkError) as exc_multi:
+        validate_author_payload("experiment_plan", multi_err_plan, plan_packet)
+    failures = exc_multi.value.diagnostics["failures"]
+    rule_ids = {f["rule_id"] for f in failures}
+    assert rule_ids == {"plan_analysis_unit", "plan_protocol_dependencies"}
+    assert all(f["correctable"] for f in failures)
+
+
+def test_v4_deterministic_portfolio_routing_inspect_trimming_and_v8_guidance(research):
+    from edara.framework.policy.author_review import _choose_v4_portfolio, verified_route
+    from edara.framework.policy.guidance import NOVELTY_VERSION
+    from edara.framework.policy.research_observation import snapshot
+    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.execution.store import transaction
+
+    # 1. goal-context/v8 keeps v7 prefix and adds Track A / Track B + same-domain + concise prose guidance
+    assert validate_version(NOVELTY_VERSION) == "goal-context/v8"
+    p7 = system_prompt({}, GROUNDED_VERSION)
+    p8 = system_prompt({}, NOVELTY_VERSION)
+    assert p8.startswith(p7)
+    assert "Track A" in p8 and "Track B" in p8 and "same-domain" in p8
+
+    # 2. v4 offers trim redundant inspect when progression offers are enabled and pagination is absent
+    base_v4_view = {
+        "observation_id": "obs-trim",
+        "scientific_snapshot_token": "tok-trim",
+        "offer_contract_version": "offer-input/v3",
+        "mandate": {
+            "version_id": "m-trim",
+            "active": True,
+            "allowed_actions": ["inspect", "author_artifact", "request_user_input"],
+            "allowed_artifact_kinds": ["idea"],
+            "idea_portfolio": {"protocol": "candidate-comparison/v2", "oversight_protocol": "research-design/v4"},
+        },
+        "research": {
+            "topic_contract": {"version_id": "tc-1", "payload": {"scope_rq_ids": ["rq-1"], "questions": [{"rq_id": "rq-1", "question": "Q1"}]}},
+            "selection_revision": 0,
+            "artifacts": [],
+        },
+        "problems": [{"problem_id": "prob-1", "family_id": "topic", "status": "open", "question": "Q1"}],
+        "evidence": [{"evidence_id": "ev-1", "paper_id": "p-1", "claim": "Claim 1"}],
+        "evidence_bindings": {"ev-1": "admitted"},
+        "budget": {"remaining_microusd": 1_000_000, "available_microusd": 1_000_000, "limit_microusd": 2_000_000},
+    }
+    v4_offers = offers_from_view(base_v4_view)
+    assert any(o.enabled and o.action == "author_artifact" for o in v4_offers)
+    assert not any(o.action == "inspect" for o in v4_offers)
+
+    paginated_v4 = deepcopy(base_v4_view)
+    paginated_v4["pagination"] = {"evidence": {"next_cursor": "10", "limit": 10}}
+    assert any(o.action == "inspect" for o in offers_from_view(paginated_v4))
+
+    v3_view = deepcopy(base_v4_view)
+    v3_view["mandate"]["idea_portfolio"]["oversight_protocol"] = "research-design/v3"
+    assert any(o.action == "inspect" for o in offers_from_view(v3_view))
+
+    # 3. Deterministic _choose_v4_portfolio routes compare_candidates -> review_version -> select_candidate cleanly
+    from edara.framework.policy.db import ensure_schema
+    from edara.framework.p1a.db import now as db_now
+
+    db, service, contract = research
+    ensure_schema(db)
+    science = PolicyScienceService(db.conn)
+    science.initialize()
+    science.ensure_mandate(
+        contract["version_id"],
+        idea_portfolio={"protocol": comparison.PROTOCOL, "oversight_protocol": "research-design/v4"},
+    )
+    candidates(research)
+    science.sync_families()
+    stamp = db_now()
+
+    def _insert_step(step_id, step_num, *, action="decide", status="deciding", decision=None):
+        with transaction(db.conn):
+            db.conn.execute(
+                "INSERT INTO policy_steps(step_id, policy_run_id, step, idempotency_key, attempt, "
+                "observation_sha256, observation_json, action, decision_json, status, cost_microusd, created_at) "
+                "VALUES(?, 'run-1', ?, ?, 0, 'sha', '{}', ?, ?, ?, 0, ?)",
+                (step_id, step_num, f"step:{step_num}", action, json.dumps(decision or {}), status, stamp),
+            )
+
+    _insert_step("step-cmp", 1)
+
+    class _FakeLoop:
+        def __init__(self, db_obj):
+            self.db = db_obj
+            self.config = {"author_review_routing": "author-review/v1"}
+
+        def _budget(self):
+            return {"available_microusd": 1_000_000}
+
+    fake_loop = _FakeLoop(db)
+    obs_cmp = snapshot(db.conn, budget_microusd=1_000_000)
+    step_cmp = {"step_id": "step-cmp", "policy_run_id": "run-1", "decision_job_id": None, "audit_job_id": None}
+    dec_cmp = _choose_v4_portfolio(fake_loop, step_cmp, obs_cmp)
+    assert dec_cmp is not None and dec_cmp.action == "compare_candidates"
+    assert verified_route(db.conn, step_cmp, dec_cmp.model_dump(mode="json")) is True
+
+    # After comparison completes with contrast_supported, deterministic route picks review_version on top candidate
+    ordered = comparison._candidate_versions(service, service.snapshot()["artifacts"])
+    packet = comparison.build_packet(service, ordered)
+    raw = comparison.fixture_unknown_output(packet)
+    ev_id = ordered[0]["evidence"][0]["evidence_id"]
+    raw["priority"][0]["novelty_status"] = "contrast_supported"
+    raw["priority"][0]["evidence_refs"] = [ev_id]
+    raw["priority"][0]["contribution_refs"] = ["candidate:A/payload/mechanism"]
+    raw["priority"][0]["contrast_basis"] = {
+        "covered_by_prior_work": "Seed baseline applies uniform weighting.",
+        "new_prediction_or_test": "Adaptive gating isolates causal boundary.",
+        "research_value": "Separates confound from operator effect.",
+        "boundary": "Limited to bounded open-source test suite.",
+    }
+    _save(db, service, packet, raw)
+    # Mark novelty grounding satisfied via bounded search count so review_version is next obligation
+    _insert_step("step-ns-1", 2, action="seek_evidence", status="done",
+                 decision={"action": "seek_evidence", "parameters": {"novelty_lineage_id": ordered[0]["lineage_id"]}})
+    _insert_step("step-ns-2", 3, action="seek_evidence", status="done",
+                 decision={"action": "seek_evidence", "parameters": {"novelty_lineage_id": ordered[0]["lineage_id"]}})
+    _insert_step("step-rev", 4)
+    obs_rev = snapshot(db.conn, budget_microusd=1_000_000)
+    step_rev = {"step_id": "step-rev", "policy_run_id": "run-1", "decision_job_id": None, "audit_job_id": None}
+    dec_rev = _choose_v4_portfolio(fake_loop, step_rev, obs_rev)
+    assert dec_rev is not None and dec_rev.action == "review_version" and dec_rev.target_version == ordered[0]["version_id"]
+    assert verified_route(db.conn, step_rev, dec_rev.model_dump(mode="json")) is True
+
+    # After independent review passes, deterministic route picks select_candidate
+    approve(db, service, ordered[0], key="v4-route-approve")
+    _insert_step("step-sel", 5)
+    obs_sel = snapshot(db.conn, budget_microusd=1_000_000)
+    step_sel = {"step_id": "step-sel", "policy_run_id": "run-1", "decision_job_id": None, "audit_job_id": None}
+    dec_sel = _choose_v4_portfolio(fake_loop, step_sel, obs_sel)
+    assert dec_sel is not None and dec_sel.action == "select_candidate" and dec_sel.target_version == ordered[0]["version_id"]
+    assert verified_route(db.conn, step_sel, dec_sel.model_dump(mode="json")) is True

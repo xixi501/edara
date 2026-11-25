@@ -10,7 +10,8 @@ RESPONSIBILITY_VERSION = "goal-context/v4"
 INTEGRITY_VERSION = "goal-context/v5"
 RECOVERY_VERSION = "goal-context/v6"
 GROUNDED_VERSION = "goal-context/v7"
-VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION, RESPONSIBILITY_VERSION, INTEGRITY_VERSION, RECOVERY_VERSION, GROUNDED_VERSION)
+NOVELTY_VERSION = "goal-context/v8"
+VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION, RESPONSIBILITY_VERSION, INTEGRITY_VERSION, RECOVERY_VERSION, GROUNDED_VERSION, NOVELTY_VERSION)
 
 SCOPE_VERSION = "scope-calibration/v1"
 JUSTIFIED_SCOPE_VERSION = "scope-calibration/v2"
@@ -61,6 +62,17 @@ def validate_version(value):
 
 def system_prompt(observation, version=None):
     validate_version(version)
+    if version == NOVELTY_VERSION:
+        return system_prompt(observation, GROUNDED_VERSION) + (
+            ' Under goal-context/v8, enforce orthogonal initial candidate diversity: assign the first initial Idea '
+            'to Track A (Compositional Mechanism Synthesis: combine complementary technical operators from at least '
+            'two same-domain papers into a concrete new operator with quantitative predictions) and the second '
+            'initial Idea to Track B (Core-Assumption Inversion: target an unverified implicit assumption shared '
+            'by dominant baselines and design a minimal causal intervention that directly tests or refutes it). '
+            'Keep all novelty_search queries and author evidence_refs strictly within the target task domain and '
+            'method family—never pad citations with tangential cross-disciplinary literature. State prospective '
+            'non-execution status once at the opening objective rather than repeating meta-disclaimer boilerplate.'
+        )
     if version == GROUNDED_VERSION:
         return system_prompt(observation, RECOVERY_VERSION) + (
             ' Under research-design/v4, prioritize [open-pdf] literature sources when reading full texts so '

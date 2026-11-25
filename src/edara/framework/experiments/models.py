@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 from pydantic import ConfigDict, Field, ValidationError, model_validator
+from pydantic_core import InitErrorDetails
 
 from ..domain.contracts import Contract, FrameworkError
 from ..domain.validation import field_error, reference_error
@@ -122,16 +123,24 @@ class ExperimentPlan(Contract):
                        tuple(n.node_id for n in self.protocol), tuple(r.resource_id for r in self.data)):
             if len(set(values)) != len(values):
                 raise ValueError("Repeated identities are not independent observations")
+        ref_errors = []
         if self.analysis.independent_unit != self.independent_unit:
-            raise reference_error("plan_analysis_unit", ["analysis", "independent_unit"],
+            ref_errors.append(reference_error("plan_analysis_unit", ["analysis", "independent_unit"],
                 self.analysis.independent_unit, [self.independent_unit],
-                message="Plan and analysis must use the same independent unit")
+                message="Plan and analysis must use the same independent unit"))
         seen = set()
         for index, node in enumerate(self.protocol):
             if not set(node.dependencies) <= seen:
-                raise reference_error("plan_protocol_dependencies", ["protocol", index, "dependencies"],
-                    list(node.dependencies), sorted(seen), message="Protocol dependencies must precede the consumer")
+                ref_errors.append(reference_error("plan_protocol_dependencies", ["protocol", index, "dependencies"],
+                    list(node.dependencies), sorted(seen), message="Protocol dependencies must precede the consumer"))
             seen.add(node.node_id)
+        if len(ref_errors) == 1:
+            raise ref_errors[0]
+        if ref_errors:
+            raise ValidationError.from_exception_data(
+                self.__class__.__name__,
+                [InitErrorDetails(type=err, loc=(), input=None) for err in ref_errors],
+            )
         if self.purpose == "confirmatory" and (self.result_informed or
                 self.analysis.result_informed or self.analysis.exposed_result_ids):
             raise ValueError("Result-informed designs cannot claim precommitted confirmation")

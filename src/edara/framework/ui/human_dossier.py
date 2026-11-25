@@ -46,6 +46,35 @@ _PAREN_EVIDENCE_GROUP_RE = re.compile(
 )
 _CITATION_BRACKET_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 _NUMERIC_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])(\d+(?:,\d{3})*(?:\.\d+)?)")
+_GENERIC_HEADING_RE = re.compile(r"^(?:step|arm|rule|stage|phase|item|步骤|实验臂|规则)\s*\d+$", re.IGNORECASE)
+_LEADING_STEP_PREFIX_RE = re.compile(r"^(?:(?:step|步骤)\s*\d+\s*[:.\-—–·)\]]\s*|\(\d+\)\s*|\d+[.)]\s*)", re.IGNORECASE)
+_DOSSIER_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "from", "into", "over", "under", "are", "was",
+    "were", "has", "have", "had", "not", "but", "can", "will", "would", "should", "may", "might",
+    "its", "their", "our", "than", "then", "also", "such", "when", "where", "which", "while",
+    "between", "across", "within", "without", "using", "used", "each", "both", "more", "most",
+    "all", "any", "only", "same", "other", "whether", "how", "what", "why",
+})
+_EN_DISCLAIMER_SENT_RE = re.compile(
+    r"^(?:"
+    r"this\s+(?:is\s+a\s+)?prospective\s+(?:design|plan|proposal|experiment\s*plan|specification|comparison)(?:[^.]{0,90})?(?:not\s+a\s+validity\s+claim|no\s+validity\s+claim|not\s+an\s+execution\s+commitment|unexecuted|not\s+validated|no\s+experiments?\s+have\s+been\s+executed)"
+    r"|(?:this\s+(?:plan|proposal|design|stage|protocol)\s+)?(?:reports?|claims?|makes?)\s+no\s+(?:executed\s+|observed\s+|empirical\s+|numeric(?:al)?\s+)?(?:results?|validity\s+claims?|execution|outcomes?)(?:[^.]{0,90})?"
+    r"|no\s+(?:experiments?|runs?|results?|execution|randomization|validity(?:\s+claims?)?)\s+(?:have\s+been\s+|has\s+been\s+|are\s+|is\s+)?(?:executed|performed|observed|claimed|reported)(?:[^.]{0,90})?"
+    r"|(?:no\s+)?execution\s+is\s+(?:not\s+)?claimed"
+    r"|these\s+are\s+prospective\s+(?:allocation|design|evaluation)\s+rules?"
+    r")\.?$",
+    re.IGNORECASE,
+)
+_ZH_DISCLAIMER_SENT_RE = re.compile(
+    r"^(?:"
+    r"(?:这|本(?:方案|计划|提案|设计|阶段))?(?:是|为)?前瞻性(?:设计|实验计划|计划|方案|分配规则)(?:[，,、；;][^。]{0,45})?(?:而非|不是|不作|不构成)(?:任何)?(?:有效性主张|已执行结果|执行承诺)"
+    r"|(?:本(?:计划|提案|方案|设计|阶段))?(?:不报告|不声称|未声称|尚未执行|尚未观察到|未执行|未观察到)(?:任何)?(?:已执行的|实验|数值|随机化)?(?:结果|实验|有效性主张|已执行|随机化)(?:[，,；;][^。]{0,45})?"
+    r"|这些是前瞻性(?:分配|设计|评估)规则"
+    r")[。.]?$"
+)
+_DENOISE_PROSE_SECTIONS = frozenset({
+    "s2_problem_gap", "s3_hypothesis", "s4_methodology", "s5_experiments", "s6_analysis", "s7_resources",
+})
 
 _ANALYSIS_LABELS: dict[str, tuple[str, str]] = {
     "estimand": ("Primary Estimand", "核心估计量"),
@@ -82,16 +111,101 @@ def _clean_text(val: Any) -> str:
     return str(val).strip()
 
 
+def _derive_concise_heading(text: str, *, fallback_prefix: str, index: int) -> str:
+    """Extract a clean, non-placeholder short heading from the opening clause."""
+    cleaned = _LEADING_STEP_PREFIX_RE.sub("", text.strip()).strip()
+    if not cleaned:
+        return f"{fallback_prefix} {index}"
+    first_line = cleaned.splitlines()[0].strip()
+    # Prefer first clause separated by em-dash, semicolon, or sentence end when concise
+    for sep in (" — ", " – ", " - ", "; ", ". "):
+        pos = first_line.find(sep)
+        if 4 <= pos <= 72:
+            cand = first_line[:pos].strip(" :;.,-—–")
+            if cand and not _GENERIC_HEADING_RE.match(cand):
+                return cand
+    words = first_line.split()
+    if len(words) <= 9 and len(first_line) <= 72:
+        cand = first_line.rstrip(" :;.,-—–")
+        if cand and not _GENERIC_HEADING_RE.match(cand):
+            return cand
+    picked: list[str] = []
+    total = 0
+    for word in words[:10]:
+        if total + len(word) + (1 if picked else 0) > 62 and len(picked) >= 3:
+            break
+        picked.append(word)
+        total += len(word) + 1
+    cand = " ".join(picked).rstrip(" :;.,-—–([")
+    # Balance any unclosed parenthesis
+    if cand.count("(") > cand.count(")"):
+        cand = cand.rsplit("(", 1)[0].rstrip(" :;.,-—–")
+    if len(cand) >= 4 and not _GENERIC_HEADING_RE.match(cand):
+        return cand + ("…" if len(cand) < len(first_line.rstrip(".")) else "")
+    return f"{fallback_prefix} {index}"
+
+
 def _split_named_entry(text: str, *, fallback_prefix: str, index: int) -> tuple[str, str]:
     """Split 'Arm Name: description...' or 'Title. description...' cleanly without rewriting."""
     s = text.strip()
-    colon = s.find(":")
-    if 2 <= colon <= 84 and "\n" not in s[:colon]:
-        return s[:colon].strip(), s[colon + 1 :].strip()
-    period = s.find(". ")
-    if 3 <= period <= 68 and "\n" not in s[:period]:
-        return s[:period].strip(), s[period + 2 :].strip()
-    return f"{fallback_prefix} {index}", s
+    stripped = _LEADING_STEP_PREFIX_RE.sub("", s).strip() or s
+    colon = stripped.find(":")
+    if 2 <= colon <= 84 and "\n" not in stripped[:colon]:
+        head = stripped[:colon].strip()
+        body = stripped[colon + 1 :].strip()
+        if ". " in head:
+            # Avoid capturing an orphan word after a sentence period (e.g. '...confound. Proposed:')
+            first_sent = head.split(". ", 1)[0].strip()
+            rest_head = head.split(". ", 1)[1].strip()
+            if 3 <= len(first_sent) <= 76 and not _GENERIC_HEADING_RE.match(first_sent):
+                merged_body = f"{rest_head}: {body}".strip() if rest_head else body
+                return first_sent, merged_body
+        elif not _GENERIC_HEADING_RE.match(head):
+            return head, body
+    period = stripped.find(". ")
+    if 3 <= period <= 76 and "\n" not in stripped[:period]:
+        head = stripped[:period].strip()
+        if not _GENERIC_HEADING_RE.match(head):
+            return head, stripped[period + 2 :].strip()
+    return _derive_concise_heading(stripped, fallback_prefix=fallback_prefix, index=index), s
+
+
+def _content_tokens(text: str) -> set[str]:
+    stripped = _EVIDENCE_ID_RE.sub(" ", text or "")
+    stripped = _CITATION_BRACKET_RE.sub(" ", stripped)
+    return {
+        tok for tok in re.findall(r"[a-z0-9]{3,}", stripped.lower())
+        if tok not in _DOSSIER_STOPWORDS
+    }
+
+
+def _strip_repeated_disclaimer_tail(text: str, *, seen_flag: list[bool], is_zh: bool = False) -> str:
+    """Keep the first prospective non-execution disclosure, stripping identical citation-free boilerplate tails later."""
+    cur = (text or "").strip()
+    if not cur:
+        return cur
+    pattern = _ZH_DISCLAIMER_SENT_RE if is_zh else _EN_DISCLAIMER_SENT_RE
+    min_prefix = 12 if is_zh else 24
+    sep_re = re.compile(r"[。；;]\s*(?=\S)") if is_zh else re.compile(r"(?<=[.;])\s+")
+    end_punct = "。" if is_zh else "."
+    for _ in range(2):
+        matches = list(sep_re.finditer(cur))
+        if not matches:
+            break
+        split_at = matches[-1]
+        head = cur[: split_at.start()].strip()
+        tail = cur[split_at.end() :].strip()
+        if len(head) < min_prefix or not tail:
+            break
+        if _CITATION_BRACKET_RE.search(tail) or _NUMERIC_TOKEN_RE.search(tail):
+            break
+        if not pattern.fullmatch(tail):
+            break
+        if not seen_flag[0]:
+            seen_flag[0] = True
+            break
+        cur = head if head.endswith((".", "。", "!", "?", "！", "？")) else head + end_punct
+    return cur
 
 
 def _split_confound_entry(text: str, index: int) -> tuple[str, str]:
@@ -431,6 +545,7 @@ def assemble_canonical_dossier(
     tracker = _CitationTracker(evidence_records)
 
     blocks: list[dict[str, Any]] = []
+    seen_en_disclaimer = [False]
 
     def add_block(
         block_id: str,
@@ -448,6 +563,8 @@ def assemble_canonical_dossier(
         if not cleaned:
             return None
         formatted, cit_nums = tracker.format_text(cleaned, extra_evidence_ids=extra_eids)
+        if section_id in _DENOISE_PROSE_SECTIONS:
+            formatted = _strip_repeated_disclaimer_tail(formatted, seen_flag=seen_en_disclaimer, is_zh=False)
         blk = {
             "block_id": block_id,
             "section_id": section_id,
@@ -515,7 +632,34 @@ def assemble_canonical_dossier(
     elif idea_payload.get("prediction"):
         add_block("s3_hypothesis", "s3_hypothesis", "paragraph", idea_payload["prediction"], label_en="Key Prediction", label_zh="关键预测")
     if plan_payload.get("objective") and (prop_payload.get("problem") or prop_payload.get("gap")):
-        add_block("s3_plan_objective", "s3_hypothesis", "paragraph", plan_payload["objective"], label_en="Experiment Plan Objective", label_zh="实验验证目标")
+        obj_raw = _clean_text(plan_payload["objective"])
+        obj_tokens = _content_tokens(obj_raw)
+        obj_eids = set(_EVIDENCE_ID_RE.findall(obj_raw))
+        prior_raws = [
+            _clean_text(x)
+            for x in (
+                prop_payload.get("problem"),
+                prop_payload.get("gap"),
+                prop_payload.get("idea") or idea_payload.get("mechanism"),
+                plan_payload.get("hypothesis") or idea_payload.get("prediction"),
+            )
+            if _clean_text(x)
+        ]
+        prior_eids = {eid for txt in prior_raws for eid in _EVIDENCE_ID_RE.findall(txt)}
+        prior_token_sets = [_content_tokens(txt) for txt in prior_raws]
+        union_prior = set().union(*prior_token_sets) if prior_token_sets else set()
+        max_jaccard = max(
+            (len(obj_tokens & pts) / len(obj_tokens | pts) for pts in prior_token_sets if obj_tokens and pts),
+            default=0.0,
+        )
+        containment = (len(obj_tokens & union_prior) / len(obj_tokens)) if obj_tokens else 0.0
+        is_duplicate_obj = (
+            len(obj_tokens) >= 10
+            and obj_eids <= prior_eids
+            and (max_jaccard >= 0.78 or containment >= 0.85)
+        )
+        if not is_duplicate_obj:
+            add_block("s3_plan_objective", "s3_hypothesis", "paragraph", plan_payload["objective"], label_en="Experiment Plan Objective", label_zh="实验验证目标")
 
     # §4 Methodology Steps & Grounded Claims
     method_steps = prop_payload.get("method") or method_payload.get("steps") or []
@@ -793,10 +937,17 @@ def assemble_canonical_dossier(
     cached = load_cached_translation(workspace_path, chain_sha256)
     translations_map: dict[str, str] = (cached or {}).get("translations") or {}
     if translations_map:
+        cleaned_translations: dict[str, str] = {}
+        seen_zh_disclaimer = [False]
         for blk in blocks:
-            if blk["block_id"] in translations_map:
-                blk["zh_text"] = translations_map[blk["block_id"]]
-        alignment_audit = verify_bilingual_alignment(blocks, translations_map)
+            bid = blk["block_id"]
+            if bid in translations_map:
+                zh_val = translations_map[bid]
+                if isinstance(zh_val, str) and blk["section_id"] in _DENOISE_PROSE_SECTIONS:
+                    zh_val = _strip_repeated_disclaimer_tail(zh_val, seen_flag=seen_zh_disclaimer, is_zh=True)
+                blk["zh_text"] = zh_val
+                cleaned_translations[bid] = zh_val
+        alignment_audit = verify_bilingual_alignment(blocks, cleaned_translations)
         translation_meta = {
             "available": True,
             "model": cached.get("model"),
@@ -1225,7 +1376,10 @@ def render_dossier_markdown(dossier: dict[str, Any], *, lang: Literal["bilingual
                 lines.append(f"- **{tag}**: {_fmt_block_md(blk, lang)}")
             elif kind == "method_step":
                 idx = blk.get("meta", {}).get("step_index") or ""
-                lines.append(f"#### {idx}. {blk.get('meta', {}).get('step_heading') or blk.get('label_en')}")
+                heading = _LEADING_STEP_PREFIX_RE.sub("", str(blk.get("meta", {}).get("step_heading") or blk.get("label_en") or "")).strip()
+                if not heading or _GENERIC_HEADING_RE.match(heading):
+                    heading = _derive_concise_heading(blk.get("en_text") or "", fallback_prefix="Step", index=int(idx) if str(idx).isdigit() else 1)
+                lines.append(f"#### {idx}. {heading}")
                 lines.append("")
                 lines.append(_fmt_block_md(blk, lang))
                 lines.append("")
@@ -1448,7 +1602,10 @@ def render_dossier_html(dossier: dict[str, Any], *, lang: Literal["bilingual", "
                     sec_html.append(f'<div class="scope-row"><span class="scope-tag scope-{k}">{tag}</span>{_render_block_html(blk)}</div>')
                 elif k == "method_step":
                     idx = blk.get("meta", {}).get("step_index") or ""
-                    hd = _html.escape(str(blk.get("meta", {}).get("step_heading") or blk.get("label_en")))
+                    raw_hd = _LEADING_STEP_PREFIX_RE.sub("", str(blk.get("meta", {}).get("step_heading") or blk.get("label_en") or "")).strip()
+                    if not raw_hd or _GENERIC_HEADING_RE.match(raw_hd):
+                        raw_hd = _derive_concise_heading(blk.get("en_text") or "", fallback_prefix="Step", index=int(idx) if str(idx).isdigit() else 1)
+                    hd = _html.escape(raw_hd)
                     sec_html.append(f'<div class="step-card"><h4><span class="step-num">{idx}</span> {hd}</h4>{_render_block_html(blk)}</div>')
                 elif k == "claim":
                     tag = _html.escape(blk.get("label_en") or "")

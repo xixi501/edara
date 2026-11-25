@@ -103,13 +103,16 @@ def recommended_revision_fields(kind, problems=(), preflight=None):
     return fields
 
 
-def check_design_preservation(kind, base_payload, candidate_payload, *, allow_scope_change=False):
+def check_design_preservation(kind, base_payload, candidate_payload, *, allow_scope_change=False, allowed_gap_ids=None):
     """Ensure targeted revisions keep core design anchors and avoid regressions."""
     if not isinstance(base_payload, dict) or not isinstance(candidate_payload, dict):
         return {'protocol': PRESERVATION_PROTOCOL, 'preserved': True, 'removed_anchors': [], 'introduced_regressions': []}
     removed = []
     if kind == 'idea':
-        if base_payload.get('gap_id') and candidate_payload.get('gap_id') != base_payload.get('gap_id'):
+        delegated_gaps = set(allowed_gap_ids or ())
+        base_gap = base_payload.get('gap_id')
+        cand_gap = candidate_payload.get('gap_id')
+        if base_gap and cand_gap != base_gap and (not cand_gap or cand_gap not in delegated_gaps):
             removed.append({'field': 'gap_id', 'reason': 'Bound gap_id cannot be dropped during an Idea revision.'})
         if not allow_scope_change and not set(base_payload.get('rq_ids') or ()) <= set(candidate_payload.get('rq_ids') or ()):
             removed.append({'field': 'rq_ids', 'reason': 'Authorized rq_ids were silently narrowed during revision.'})

@@ -93,6 +93,82 @@ def _reference_error(code, message, *, path, allowed, actual):
     return error
 
 
+def _normalize_experiment_plan_protocol(value):
+    """Deterministically clean accidental data-resource dependencies and topologically sort acyclic protocols."""
+    if not isinstance(value, dict):
+        return value
+    raw_protocol = value.get("protocol")
+    if not isinstance(raw_protocol, list) or not raw_protocol:
+        return value
+    if any(not isinstance(node, dict) for node in raw_protocol):
+        return value
+    node_ids = [node.get("node_id") for node in raw_protocol]
+    if any(not isinstance(nid, str) or not nid for nid in node_ids) or len(set(node_ids)) != len(node_ids):
+        return value
+    node_id_set = set(node_ids)
+    data_ids = {
+        item.get("resource_id") for item in (value.get("data") or ())
+        if isinstance(item, dict) and isinstance(item.get("resource_id"), str) and item.get("resource_id")
+    }
+    cleaned_nodes = []
+    changed = False
+    for node in raw_protocol:
+        deps = node.get("dependencies")
+        if isinstance(deps, (list, tuple)) and data_ids:
+            filtered = [dep for dep in deps if not (isinstance(dep, str) and dep in data_ids and dep not in node_id_set)]
+            if len(filtered) != len(deps):
+                node = {**node, "dependencies": filtered}
+                changed = True
+        cleaned_nodes.append(node)
+
+    # Check if already in valid topological order; if so, preserve exact original order.
+    seen = set()
+    already_ordered = True
+    for node in cleaned_nodes:
+        deps = node.get("dependencies") or ()
+        if not isinstance(deps, (list, tuple)) or any(not isinstance(d, str) or d not in seen for d in deps):
+            already_ordered = False
+            break
+        seen.add(node["node_id"])
+
+    if not already_ordered:
+        # Only attempt topological sort when every declared dependency is an actual protocol node_id.
+        all_known = all(
+            isinstance(node.get("dependencies") or (), (list, tuple))
+            and all(isinstance(d, str) and d in node_id_set for d in (node.get("dependencies") or ()))
+            for node in cleaned_nodes
+        )
+        if all_known:
+            import heapq
+            index_by_id = {node["node_id"]: idx for idx, node in enumerate(cleaned_nodes)}
+            indegree = {}
+            dependents = {nid: [] for nid in node_ids}
+            for node in cleaned_nodes:
+                nid = node["node_id"]
+                unique_deps = list(dict.fromkeys(node.get("dependencies") or ()))
+                indegree[nid] = len(unique_deps)
+                for dep in unique_deps:
+                    dependents[dep].append(nid)
+            heap = [index_by_id[nid] for nid, deg in indegree.items() if deg == 0]
+            heapq.heapify(heap)
+            ordered = []
+            while heap:
+                idx = heapq.heappop(heap)
+                nid = cleaned_nodes[idx]["node_id"]
+                ordered.append(cleaned_nodes[idx])
+                for nxt in dependents[nid]:
+                    indegree[nxt] -= 1
+                    if indegree[nxt] == 0:
+                        heapq.heappush(heap, index_by_id[nxt])
+            if len(ordered) == len(cleaned_nodes):
+                cleaned_nodes = ordered
+                changed = True
+
+    if not changed:
+        return value
+    return {**value, "protocol": cleaned_nodes}
+
+
 def validate_author_payload(kind, value, packet):
     """Validate the draft and references against the actual delegated material."""
     from .author_contract import validate_idea_evidence, IDEA_AUTHOR_CONTRACT
@@ -113,6 +189,7 @@ def validate_author_payload(kind, value, packet):
             from ..execution.output_contract import strict_equal
             if packet.get('target') is not None and strict_equal(value, packet['target']):
                 return value
+        value = _normalize_experiment_plan_protocol(value)
 
     payload = scientific_payload(kind, value)
     if kind == "idea":

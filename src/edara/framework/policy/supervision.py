@@ -132,6 +132,38 @@ def evidence_stagnation(records, view):
             known = record['observation'].get('evidence_bindings', {})
             refs.update(e['evidence_id'] for e in next_view.get('evidence', [])
                         if e.get('paper_id') == result['paper_id'] and e['evidence_id'] not in known)
+        if action == 'seek_evidence':
+            admitted_papers = {
+                item.get('paper_id') for item in (result.get('auto_admitted_papers') or ())
+                if isinstance(item, dict) and item.get('paper_id')
+            }
+            if admitted_papers:
+                known = record['observation'].get('evidence_bindings', {})
+                refs.update(e['evidence_id'] for e in next_view.get('evidence', [])
+                            if e.get('paper_id') in admitted_papers and e['evidence_id'] not in known)
+                for item in (result.get('auto_admitted_papers') or ()):
+                    if isinstance(item, dict) and item.get('paper_id') and int(item.get('evidence_count') or 0) > 0:
+                        refs.add('paper:' + str(item['paper_id']))
+            if int(result.get('new_fact_count') or 0) > 0 or int(result.get('admitted_fact_count') or 0) > 0:
+                atom_id = target.get('atom_id') or result.get('atom_id')
+                if atom_id:
+                    refs.add('atom-facts:' + str(atom_id))
+            for member in (result.get('members') or ()):
+                if not isinstance(member, dict):
+                    continue
+                m_res = member.get('result') if isinstance(member.get('result'), dict) else member
+                if int(m_res.get('new_fact_count') or 0) > 0 or int(m_res.get('admitted_fact_count') or 0) > 0:
+                    atom_id = (member.get('evidence_target') or {}).get('atom_id') or member.get('atom_id') or m_res.get('atom_id')
+                    if atom_id:
+                        refs.add('atom-facts:' + str(atom_id))
+                for item in (m_res.get('evidence') or ()):
+                    if isinstance(item, str):
+                        refs.add(item)
+                    elif isinstance(item, dict) and item.get('evidence_id'):
+                        refs.add(item['evidence_id'])
+                for assessment in (m_res.get('assessments') or ()):
+                    if isinstance(assessment, dict):
+                        refs.update(assessment.get('evidence_refs', []))
         for assessment in result.get('assessments', []):
             refs.update(assessment.get('evidence_refs', []))
         refs.discard(None)

@@ -372,27 +372,30 @@ def _freeze_prompts(policy: dict) -> dict:
         reviewer_system += LIGHT_REVIEW_SYSTEM
     if policy.get('candidate_evidence_protocol'):
         from ..policy.candidate_evidence import (
-            COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, PROTOCOL, LEGACY_PROTOCOL, SYSTEM,
+            COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL,
+            PROTOCOL, LEGACY_PROTOCOL, SYSTEM,
         )
         if policy['candidate_evidence_protocol'] not in {
-            LEGACY_PROTOCOL, PROTOCOL, COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL,
+            LEGACY_PROTOCOL, PROTOCOL, COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL,
         }:
             _fail('review_policy_invalid', 'Unknown candidate evidence protocol')
         reviewer_system += SYSTEM
         if policy['candidate_evidence_protocol'] in {
-            PROTOCOL, COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL,
+            PROTOCOL, COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL,
         }:
             reviewer_system += ('\nEach multi-provider query retains its complete results in source_results. '
                 'A top-level works list is omitted only when it exactly duplicates those results in provider order; '
                 'absence of that duplicate is not absence of search results. Failed providers remain explicit.\n')
-        if policy['candidate_evidence_protocol'] in {COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL}:
+        if policy['candidate_evidence_protocol'] in {
+            COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL,
+        }:
             reviewer_system += ('Source records are stored once in source_library (referenced by source_ref) and unread search abstracts are compacted; '
                 'all IDs, titles, facts, assessments and failures remain explicit.\n')
-        if policy['candidate_evidence_protocol'] in {COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL}:
+        if policy['candidate_evidence_protocol'] in {COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL}:
             reviewer_system += ('Duplicate search works are stored once in work_library (referenced by work_ref), '
                 'facts duplicating assessments reference assessment_ref, source quotes already in source_library are not repeated, '
                 'and pre-boundary excluded hash lists are summarized by excluded_count; all IDs, titles, findings, limitations and failures remain explicit.\n')
-        if policy['candidate_evidence_protocol'] == COMPACT_V5_PROTOCOL:
+        if policy['candidate_evidence_protocol'] in {COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL}:
             reviewer_system += ('Large per-dependency exploration lists prioritize counterevidence and report *_total_count when truncated; '
                 'do not treat bounded exploration summaries as missing searches.\n')
     if policy.get('rubric_protocol'):

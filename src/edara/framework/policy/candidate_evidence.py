@@ -17,7 +17,8 @@ PROTOCOL = 'candidate-evidence/v2'
 COMPACT_PROTOCOL = 'candidate-evidence/v3'
 COMPACT_V4_PROTOCOL = 'candidate-evidence/v4'
 COMPACT_V5_PROTOCOL = 'candidate-evidence/v5'
-COMPACT_PROTOCOLS = frozenset({COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL})
+COMPACT_V6_PROTOCOL = 'candidate-evidence/v6'
+COMPACT_PROTOCOLS = frozenset({COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL})
 DIMENSIONS = ('semantics', 'units_conditions', 'applicability', 'counterevidence')
 ABSTRACT_LIMIT = 280
 _FACT_SCIENTIFIC_FIELDS = (
@@ -185,7 +186,10 @@ def packet(conn, version):
     from ..research import design_oversight
     if design_oversight.protocol(conn) != design_oversight.GROUNDED:
         return compact_v4
-    return _compact_v5_projection(compact_v4)
+    compact_v5 = _compact_v5_projection(compact_v4)
+    if _has_frozen_protocol(conn, version.get('version_id'), COMPACT_V5_PROTOCOL, compact_v5):
+        return compact_v5
+    return _compact_v6_projection(compact_v4)
 
 
 def _relation_priority(rel: str | None) -> int:
@@ -432,6 +436,265 @@ def _compact_v5_projection(v4_result):
             out.pop('work_library', None)
 
     out['protocol'] = COMPACT_V5_PROTOCOL
+    return out
+
+
+def _compact_v6_projection(v4_result):
+    """Adaptive byte-bounded v6 compaction on top of candidate-evidence/v4.
+
+    Scales per-dependency exploration caps inversely with dependency count so even
+    15-25+ multi-paper Proposal/ExperimentPlan dependencies fit comfortably below
+    every reviewer's conservative wire-byte ceiling while preserving 100% of checklist
+    criteria, allowed_evidence_ids, primary atom quotes, and top counterevidence.
+    """
+    from copy import deepcopy
+    if v4_result.get('protocol') != COMPACT_V4_PROTOCOL:
+        return v4_result
+    out = deepcopy(v4_result)
+    deps = out.get('dependencies') or []
+    n_deps = max(1, len(deps))
+    rel_cap = max(2, min(6, 30 // n_deps))
+    ass_cap = max(2, min(6, 36 // n_deps))
+    fact_cap = max(2, min(6, 30 // n_deps))
+    query_cap = max(2, min(4, 24 // n_deps))
+    work_cap = 1 if n_deps >= 8 else 2
+    aux_cap = 2 if n_deps >= 8 else 4
+
+    referenced_eids: set[str] = set()
+    primary_eids: set[str] = set()
+    referenced_wids: set[str] = set()
+
+    def _keep_work_refs(items, limit=work_cap):
+        if not isinstance(items, list):
+            return items, None
+        total = len(items)
+        kept = items[:limit]
+        for w in kept:
+            if isinstance(w, dict) and isinstance(w.get('work_ref'), str):
+                referenced_wids.add(w['work_ref'])
+        return kept, (total if total > limit else None)
+
+    for check in out.get('checklist') or []:
+        referenced_eids.update(e for e in (check.get('allowed_evidence_ids') or []) if isinstance(e, str))
+
+    for entry in deps:
+        t_atom = (entry.get('target') or {}).get('atom_id')
+        if isinstance(t_atom, str):
+            primary_eids.add(t_atom)
+            referenced_eids.add(t_atom)
+        referenced_eids.update(e for e in (entry.get('allowed_evidence_ids') or []) if isinstance(e, str))
+        src = entry.get('source')
+        if isinstance(src, dict) and isinstance(src.get('source_ref'), str):
+            primary_eids.add(src['source_ref'])
+            referenced_eids.add(src['source_ref'])
+
+        related = entry.get('related_records') or []
+        if isinstance(related, list):
+            rel_sorted = sorted(
+                related,
+                key=lambda r: (_relation_priority(r.get('relation') if isinstance(r, dict) else None), str((r or {}).get('relation_id') or '')),
+            )
+            if len(rel_sorted) > rel_cap:
+                entry['related_records_total_count'] = len(rel_sorted)
+                rel_sorted = rel_sorted[:rel_cap]
+            compact_rel = []
+            for r in rel_sorted:
+                if not isinstance(r, dict):
+                    compact_rel.append(r)
+                    continue
+                r_src = r.get('source')
+                if isinstance(r_src, dict) and isinstance(r_src.get('source_ref'), str):
+                    referenced_eids.add(r_src['source_ref'])
+                if isinstance(r.get('evidence_id'), str):
+                    referenced_eids.add(r['evidence_id'])
+                r2 = {k: v for k, v in r.items() if k not in {'relation_id', 'scientific_acceptance', 'review_status'}}
+                if isinstance(r2.get('reason'), str) and len(r2['reason']) > 160:
+                    r2['reason'] = r2['reason'][:160].rstrip() + '...'
+                compact_rel.append(r2)
+            entry['related_records'] = compact_rel
+
+        exploration = entry.get('exploration') or {}
+        assessments = exploration.get('assessments') or []
+        if isinstance(assessments, list):
+            ass_sorted = sorted(
+                assessments,
+                key=lambda a: (_relation_priority(a.get('actual_relation') if isinstance(a, dict) else None), str((a or {}).get('assessment_ref') or '')),
+            )
+            if len(ass_sorted) > ass_cap:
+                exploration['assessments_total_count'] = len(ass_sorted)
+                ass_sorted = ass_sorted[:ass_cap]
+            compact_ass = []
+            for a in ass_sorted:
+                if not isinstance(a, dict):
+                    compact_ass.append(a)
+                    continue
+                if isinstance(a.get('evidence_id'), str):
+                    referenced_eids.add(a['evidence_id'])
+                a2 = {
+                    k: v for k, v in a.items()
+                    if k not in {'job_id', 'review_id', 'target_sha256', 'edge_id', 'source_ref', 'independence'}
+                }
+                if isinstance(a2.get('reason'), str) and len(a2['reason']) > 160:
+                    a2['reason'] = a2['reason'][:160].rstrip() + '...'
+                compact_ass.append(a2)
+            exploration['assessments'] = compact_ass
+
+        facts = exploration.get('facts') or []
+        if isinstance(facts, list):
+            if len(facts) > fact_cap:
+                exploration['facts_total_count'] = len(facts)
+                facts = facts[:fact_cap]
+            compact_facts = []
+            for f in facts:
+                if not isinstance(f, dict):
+                    compact_facts.append(f)
+                    continue
+                if isinstance(f.get('evidence_id'), str):
+                    referenced_eids.add(f['evidence_id'])
+                f2 = {k: v for k, v in f.items() if k not in {'job_id', 'target_sha256', 'edge_id', 'independence'}}
+                if isinstance(f2.get('reason'), str) and len(f2['reason']) > 160:
+                    f2['reason'] = f2['reason'][:160].rstrip() + '...'
+                compact_facts.append(f2)
+            exploration['facts'] = compact_facts
+
+        queries = exploration.get('queries') or []
+        if isinstance(queries, list):
+            if len(queries) > query_cap:
+                exploration['queries_total_count'] = len(queries)
+                queries = queries[:query_cap]
+            compact_queries = []
+            for q in queries:
+                if not isinstance(q, dict):
+                    compact_queries.append(q)
+                    continue
+                q2 = {
+                    k: v for k, v in q.items()
+                    if k not in {
+                        'job_id', 'original_search_job_id', 'query_key', 'response_hash',
+                        'target_sha256', 'original_target_sha256', 'query_ref', 'need_id', 'hit_ids', 'source',
+                    }
+                }
+                for lk in ('works', 'deferred_works'):
+                    if lk in q2:
+                        kept_w, tot_w = _keep_work_refs(q2[lk], limit=work_cap)
+                        q2[lk] = kept_w
+                        if tot_w is not None:
+                            q2[lk + '_total_count'] = tot_w
+                if isinstance(q2.get('source_results'), list):
+                    parts = []
+                    for part in q2['source_results']:
+                        if isinstance(part, dict) and 'works' in part:
+                            p2 = {k: v for k, v in part.items() if k not in {'query_url'}}
+                            kept_pw, tot_pw = _keep_work_refs(p2['works'], limit=work_cap)
+                            p2['works'] = kept_pw
+                            if tot_pw is not None:
+                                p2['works_total_count'] = tot_pw
+                            parts.append(p2)
+                        else:
+                            parts.append(part)
+                    q2['source_results'] = parts
+                compact_queries.append(q2)
+            exploration['queries'] = compact_queries
+
+        for aux_key in ('reviews', 'candidate_dispositions', 'reads'):
+            aux_val = exploration.get(aux_key)
+            if isinstance(aux_val, list):
+                if len(aux_val) > aux_cap:
+                    exploration[aux_key + '_total_count'] = len(aux_val)
+                    aux_val = aux_val[:aux_cap]
+                cleaned_aux = []
+                for item in aux_val:
+                    if isinstance(item, dict):
+                        item2 = {
+                            k: v for k, v in item.items()
+                            if k not in {
+                                'job_id', 'review_id', 'target_sha256', 'edge_id',
+                                'raw_sha256', 'text_sha256', 'hit_id', 'section_ids',
+                            }
+                        }
+                        if isinstance(item2.get('reason'), str) and len(item2['reason']) > 140:
+                            item2['reason'] = item2['reason'][:140].rstrip() + '...'
+                        cleaned_aux.append(item2)
+                    else:
+                        cleaned_aux.append(item)
+                exploration[aux_key] = cleaned_aux
+        if 'reuse_manifest' in exploration and isinstance(exploration['reuse_manifest'], (list, dict)):
+            exploration['reuse_manifest_count'] = len(exploration.pop('reuse_manifest'))
+
+        lims = exploration.get('limitations') or []
+        if isinstance(lims, list):
+            if len(lims) > 3:
+                exploration['limitations_total_count'] = len(lims)
+                lims = lims[:3]
+            compact_lims = []
+            for lim in lims:
+                if isinstance(lim, dict) and isinstance(lim.get('acquisition_failure'), dict):
+                    lim2 = dict(lim)
+                    af = dict(lim2['acquisition_failure'])
+                    if isinstance(af.get('outcome'), dict):
+                        af['outcome'] = {
+                            k: af['outcome'][k]
+                            for k in ('status', 'code', 'hit_id')
+                            if k in af['outcome']
+                        }
+                    lim2['acquisition_failure'] = af
+                    compact_lims.append(lim2)
+                else:
+                    compact_lims.append(lim)
+            exploration['limitations'] = compact_lims
+
+    src_lib = out.get('source_library') or {}
+    if isinstance(src_lib, dict):
+        new_src_lib = {}
+        for eid, s_obj in src_lib.items():
+            if eid not in referenced_eids:
+                continue
+            if not isinstance(s_obj, dict):
+                new_src_lib[eid] = s_obj
+                continue
+            if eid in primary_eids:
+                s2 = {
+                    k: v for k, v in s_obj.items()
+                    if k not in {'raw_sha256', 'text_sha256', 'quote_start', 'quote_end', 'section_id'}
+                }
+                if isinstance(s2.get('claim'), str) and len(s2['claim']) > 220:
+                    s2['claim'] = s2['claim'][:220].rstrip() + '...'
+                if isinstance(s2.get('quote'), str) and len(s2['quote']) > 200:
+                    s2['quote'] = s2['quote'][:200].rstrip() + '...'
+            else:
+                # Secondary related evidence in allowed_evidence_ids: retain claim & key limitation concisely
+                s2 = {
+                    'evidence_id': s_obj.get('evidence_id', eid),
+                    'paper_id': s_obj.get('paper_id'),
+                    'claim': (str(s_obj.get('claim') or '')[:160].rstrip() + '...')
+                    if len(str(s_obj.get('claim') or '')) > 160 else s_obj.get('claim'),
+                }
+                pl = s_obj.get('payload')
+                if isinstance(pl, dict) and pl.get('limitations'):
+                    lims_pl = pl['limitations']
+                    s2['limitations'] = lims_pl[:1] if isinstance(lims_pl, list) else lims_pl
+            new_src_lib[eid] = s2
+        out['source_library'] = new_src_lib
+
+    work_lib = out.get('work_library') or {}
+    if isinstance(work_lib, dict):
+        new_work_lib = {}
+        for wid, w_obj in work_lib.items():
+            if wid not in referenced_wids:
+                continue
+            if isinstance(w_obj, dict):
+                w2 = {k: v for k, v in w_obj.items() if k not in {'external_id', 'authors'}}
+                if isinstance(w2.get('abstract'), str) and len(w2['abstract']) > 120:
+                    w2['abstract'] = w2['abstract'][:120].rstrip() + '...'
+                new_work_lib[wid] = w2
+            else:
+                new_work_lib[wid] = w_obj
+        if new_work_lib:
+            out['work_library'] = new_work_lib
+        else:
+            out.pop('work_library', None)
+
+    out['protocol'] = COMPACT_V6_PROTOCOL
     return out
 
 

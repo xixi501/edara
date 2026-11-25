@@ -230,7 +230,7 @@ def _recovery_original_request(request):
     cand_ev = pkt.get('candidate_evidence')
     from ..research.repair_routing import DESIGN_V4
     if not (pkt.get('review_routing_protocol') == DESIGN_V4
-            or isinstance(cand_ev, dict) and cand_ev.get('protocol') in {'candidate-evidence/v3', 'candidate-evidence/v4'}):
+            or isinstance(cand_ev, dict) and cand_ev.get('protocol') in {'candidate-evidence/v3', 'candidate-evidence/v4', 'candidate-evidence/v5'}):
         return {k: request[k] for k in ('system', 'user')}
     if isinstance(cand_ev, dict) and 'work_library' in cand_ev:
         cand_ev['work_library_count'] = len(cand_ev.pop('work_library') or {})

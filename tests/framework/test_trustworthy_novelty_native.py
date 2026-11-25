@@ -535,3 +535,69 @@ def test_review_reference_completion_nested_route_const_projection():
     route = decoded["payload"]["additions"][0]["route"]
     assert route["criterion"] == "rubric:prb-01"
     assert route["responsible_version"] == "rv-idea-1"
+
+
+def test_candidate_evidence_v5_compacts_large_multi_paper_packet():
+    from edara.framework.policy.candidate_evidence import COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, _compact_v5_projection
+
+    synthetic_v4 = {
+        "protocol": COMPACT_V4_PROTOCOL,
+        "scientific_acceptance": False,
+        "closure_sha256": "a" * 64,
+        "checklist": [
+            {"criterion": "source:ev-1:applicability", "atom_id": "ev-1", "dimension": "applicability", "allowed_evidence_ids": ["ev-1", "ev-2"]},
+        ],
+        "source_library": {
+            f"ev-{i}": {
+                "evidence_id": f"ev-{i}",
+                "paper_id": f"paper-{i}",
+                "claim": f"Claim {i}",
+                "quote": "Q" * 500,
+                "raw_sha256": "b" * 64,
+                "text_sha256": "c" * 64,
+                "quote_start": 10,
+                "quote_end": 510,
+            }
+            for i in range(1, 50)
+        },
+        "work_library": {
+            f"w{i}": {"title": f"Work {i}", "abstract": "A" * 280, "external_id": f"ext-{i}"}
+            for i in range(1, 40)
+        },
+        "dependencies": [
+            {
+                "target": {"atom_id": "ev-1"},
+                "source": {"source_ref": "ev-1"},
+                "allowed_evidence_ids": ["ev-1", "ev-2"],
+                "related_records": [
+                    {"relation_id": f"rel-{i}", "evidence_id": f"ev-{(i % 5) + 1}", "relation": "contradicts" if i == 20 else "supports", "reason": "R" * 350, "scientific_acceptance": False}
+                    for i in range(25)
+                ],
+                "exploration": {
+                    "assessments": [
+                        {"assessment_ref": f"ass-{i}", "evidence_id": "ev-2", "actual_relation": "contradicts" if i == 19 else "supports", "reason": "S" * 350, "job_id": "job-1", "target_sha256": "d" * 64}
+                        for i in range(25)
+                    ],
+                    "facts": [],
+                    "queries": [
+                        {"query": f"q-{q}", "works": [{"work_ref": f"w{k}"} for k in range(1, 15)]}
+                        for q in range(10)
+                    ],
+                    "limitations": [],
+                },
+            }
+        ],
+    }
+    v5 = _compact_v5_projection(synthetic_v4)
+    assert v5["protocol"] == COMPACT_V5_PROTOCOL
+    assert len(json.dumps(v5)) < len(json.dumps(synthetic_v4)) * 0.35
+    dep = v5["dependencies"][0]
+    assert dep["related_records_total_count"] == 25
+    assert len(dep["related_records"]) == 8
+    # Counterevidence prioritized to index 0
+    assert dep["related_records"][0]["relation"] == "contradicts"
+    assert dep["exploration"]["assessments_total_count"] == 25
+    assert dep["exploration"]["assessments"][0]["actual_relation"] == "contradicts"
+    assert "ev-1" in v5["source_library"] and "ev-2" in v5["source_library"]
+    assert "ev-49" not in v5["source_library"]
+    assert "raw_sha256" not in v5["source_library"]["ev-1"]

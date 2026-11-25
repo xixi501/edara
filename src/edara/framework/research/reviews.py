@@ -703,20 +703,44 @@ def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter
     return raw
 
 
+def _captured_http_error(conn, call_ids: list[str]) -> bool:
+    """True when every call in the slot captured a terminal non-2xx HTTP error response with no choices."""
+    if not call_ids or not _row(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_raw_responses'"):
+        return False
+    for cid in call_ids:
+        raw_row = _row(conn, "SELECT raw_json FROM execution_raw_responses WHERE operation_id=? ORDER BY rowid DESC LIMIT 1", (cid,))
+        if not raw_row or not raw_row.get("raw_json"):
+            return False
+        try:
+            raw_obj = json.loads(raw_row["raw_json"])
+        except ValueError:
+            return False
+        status_code = raw_obj.get("status_code")
+        if not isinstance(status_code, int) or status_code < 400:
+            return False
+    return True
+
+
 def _attempts(conn, bundle_id: str) -> list[dict]:
     rows = _rows(conn, "SELECT * FROM research_review_attempts WHERE bundle_id=? ORDER BY created_at,attempt_id",
                  (bundle_id,))
     result = [{**row, "result": json.loads(row["result_json"]) if row["result_json"] else None,
                "call_ids": json.loads(row["call_ids_json"])} for row in rows]
+    bundle_row = _row(conn, "SELECT policy_json FROM research_review_bundles WHERE bundle_id=?", (bundle_id,))
+    resilient = bool(bundle_row and json.loads(bundle_row["policy_json"] or "{}").get("panel_resilience") == PANEL_RESILIENCE_PROTOCOL)
     exists = _row(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_review_recoveries'")
-    if exists:
-        for item in result:
+    for item in result:
+        if exists:
             recovered = _row(conn, "SELECT * FROM research_review_recoveries WHERE attempt_id=? ORDER BY rowid DESC LIMIT 1",
                              (item["attempt_id"],))
             if recovered:
                 item.update(original_status=item["status"], status="complete", recovery_id=recovered["recovery_id"],
                             recovery_job_id=recovered["job_id"], recovery_receipt=json.loads(recovered["receipt_json"]),
                             result=json.loads(recovered["result_json"]), call_ids=[recovered["operation_id"]])
+                continue
+        if (resilient and item["status"] == "unknown"
+                and _captured_http_error(conn, item.get("call_ids") or [])):
+            item.update(original_status="unknown", status="unavailable")
     return result
 
 
@@ -1155,8 +1179,9 @@ def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[
             raise_if_control(exc)
         error = str(exc)
         calls = _rows(conn, "SELECT call_id,phase FROM calls WHERE job_id=?", (job_id,))
-        if code in {"model_context_exceeded", "capacity_recovery_exhausted"}:
-            # Complete provider rejection is known even when its bill is not.
+        if code in {"model_context_exceeded", "capacity_recovery_exhausted", "model_http_error"} or (
+                _captured_http_error(conn, [row["call_id"] for row in calls])):
+            # Complete provider HTTP error/rejection is known even when its bill is not.
             # Keep the original raw/hold and never manufacture a scientific vote.
             status = "unavailable"
         elif any(row["phase"] in {"prepared", "dispatching", "received_raw", "unknown"} for row in calls):

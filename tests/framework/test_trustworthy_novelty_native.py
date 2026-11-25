@@ -601,3 +601,27 @@ def test_candidate_evidence_v5_compacts_large_multi_paper_packet():
     assert "ev-1" in v5["source_library"] and "ev-2" in v5["source_library"]
     assert "ev-49" not in v5["source_library"]
     assert "raw_sha256" not in v5["source_library"]["ev-1"]
+
+
+def test_captured_http_error_projected_as_unavailable_under_panel_resilience(tmp_path):
+    from edara.framework.execution.store import transaction
+    from edara.framework.p1a.db import Database
+    from edara.framework.research.reviews import _captured_http_error
+
+    db = Database(tmp_path / "http401.db")
+    with transaction(db.conn):
+        db.conn.execute(
+            "CREATE TABLE execution_raw_responses (raw_id TEXT PRIMARY KEY, operation_id TEXT, raw_json TEXT)"
+        )
+        db.conn.execute(
+            "INSERT INTO execution_raw_responses VALUES ('raw-1', 'call-401', ?)",
+            (json.dumps({"status_code": 401, "body_base64": "e30="}),),
+        )
+        db.conn.execute(
+            "INSERT INTO execution_raw_responses VALUES ('raw-2', 'call-200', ?)",
+            (json.dumps({"status_code": 200, "body_base64": "e30="}),),
+        )
+    assert _captured_http_error(db.conn, ["call-401"]) is True
+    assert _captured_http_error(db.conn, ["call-200"]) is False
+    assert _captured_http_error(db.conn, []) is False
+    db.close()

@@ -68,6 +68,8 @@ class ExecutionProfile(Contract):
     wire_fallback_policy: Literal["wire-channel-downgrade/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     output_adaptation_policy: Literal["prose-format-adaptation/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     review_panel_resilience: Literal["panel-resilience/v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    policy_guidance_version: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    rubric_policy: str | None = Field(default=None, exclude_if=lambda value: value is None)
     preparation: dict | None = Field(default=None, exclude_if=lambda value: value is None)
     preparation_resources: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
     preparation_sources: tuple[dict, ...] = Field(default=(), exclude_if=lambda value: not value)
@@ -533,6 +535,8 @@ class ProfileStore:
                                       **({"wire_fallback_policy": execution.wire_fallback_policy} if execution.wire_fallback_policy else {}),
                                       **({"output_adaptation_policy": execution.output_adaptation_policy} if execution.output_adaptation_policy else {}),
                                       **({"review_panel_resilience": execution.review_panel_resilience} if execution.review_panel_resilience else {}),
+                                      **({"policy_guidance_version": execution.policy_guidance_version} if execution.policy_guidance_version else {}),
+                                      **({"rubric_policy": execution.rubric_policy} if execution.rubric_policy else {}),
                                       **({"authorization_scope": execution.authorization_scope} if execution.authorization_scope else {}),
                                       **({"preparation_resources": list(execution.preparation_resources)} if execution.preparation_resources else {}),
                                       **({"preparation_sources": list(execution.preparation_sources)} if execution.preparation_sources else {}),

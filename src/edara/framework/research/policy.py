@@ -97,7 +97,7 @@ def source_conditional_carry(stage, criterion, verdict, packet=None, *, finding=
     if dimension not in {"applicability", "counterevidence"}:
         return False
     pkt = packet or {}
-    if (pkt.get("design_oversight_protocol") != "research-design/v3"
+    if (pkt.get("design_oversight_protocol") not in {"research-design/v3", "research-design/v4"}
             and pkt.get("review_routing_protocol") != "design-repair-routing/v4"):
         return False
     if finding is not None and not finding.get("required_changes"):

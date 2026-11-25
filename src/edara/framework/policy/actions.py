@@ -22,7 +22,7 @@ from ..research.reviews import evaluate_bundle, run_bundle
 from ..research.service import ResearchService
 from ..research.store import digest
 from .entrypoints import finish_job, raise_if_control, start_job
-from .authoring import AUTHOR_SYSTEM, author_payload
+from .authoring import AUTHOR_SYSTEM, author_payload, author_system_for_packet
 from .author_contract import IDEA_AUTHOR_CONTRACT, idea_output_schema, idea_evidence_ids, validate_idea_evidence
 from .science_models import ACTIONS as AVAILABLE_ACTIONS, EXPERIMENT_ACTIONS, EXPERIMENT_KINDS
 
@@ -574,12 +574,13 @@ class ResearchActions:
         return client, queries, requested_results
 
     def _seek_evidence(self, decision, job):
-        from ..research.design_oversight import require_novelty_search
-        require_novelty_search(self.research, decision.get('parameters') or {}, job)
-        if (decision.get('parameters') or {}).get('members'):
+        from ..research.design_oversight import GROUNDED, protocol as oversight_protocol, require_novelty_search
+        params = decision.get('parameters') or {}
+        require_novelty_search(self.research, params, job)
+        if params.get('members'):
             from .atom_evidence import run_batch
             return run_batch(self, decision, job)
-        if (decision.get('parameters') or {}).get('evidence_target'):
+        if params.get('evidence_target'):
             from .atom_evidence import run
             return run(self, decision, job)
         from ..scout.runner import ScoutRunner, search_history
@@ -588,14 +589,147 @@ class ResearchActions:
         runner = ScoutRunner(self.dispatcher.workspace, client, mode=self.dispatcher.mode,
                              max_results=requested_results, max_queries=len(queries))
         try:
-            result = runner.run(topic, queries, directions=(decision.get("parameters") or {}).get("directions"))
+            result = runner.run(topic, queries, directions=params.get("directions"))
             from .search_obligations import enabled as search_required, metadata_disposition
             initial = {'topic_search_disposition': metadata_disposition(self.db.conn, job)} if search_required(self.db.conn) else {}
-            return {**result, **initial, "problem_ids": decision.get("problem_ids", []),
+            auto_admitted = {}
+            if (params.get("novelty_version_id")
+                    and oversight_protocol(self.db.conn) == GROUNDED
+                    and self.dispatcher.admission_mode == "live"
+                    and self.dispatcher.supplement_document is None):
+                auto_admitted = self._auto_admit_novelty_sources(decision, job, result)
+            return {**result, **initial, **auto_admitted, "problem_ids": decision.get("problem_ids", []),
                     "search_history": search_history(self.db.conn, topic),
                     "scientific_acceptance": False}
         finally:
             runner.close()
+
+    def _auto_admit_novelty_sources(self, decision, job, search_result, *, max_papers: int = 2) -> dict:
+        """Boundedly admit up to 2 nearest open-PDF papers during research-design/v4 novelty_search."""
+        import re as _re
+        from ..execution.service import RuntimeService
+        from ..scout.admission import AdmissionRunner, is_open_pdf_candidate, record_source_receipt
+        from ..scout.runner import relevance as scout_relevance
+        from .atom_evidence import source_keys
+        from .budget_stage import search_allowance
+        from . import research_rounds
+        from .source_reading import public_source_waits, source_wait_for
+
+        params = decision.get("parameters") or {}
+        novelty_vid = params.get("novelty_version_id")
+        version = self.research.get_version(novelty_vid) if novelty_vid else None
+        if not version or not self.db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scout_hits'"):
+            return {"auto_admitted_papers": [], "auto_admission_failures": []}
+        payload = version.get("payload") or {}
+        target_text = " ".join(
+            str(payload.get(k) or "") for k in ("title", "research_question", "mechanism", "prediction", "falsifier")
+        ) + " " + " ".join(str(q) for q in (params.get("queries") or ()))
+        stop = {"with", "from", "that", "this", "into", "over", "under", "through", "using", "model", "models", "method", "methods"}
+        target_tokens = {tok for tok in _re.findall(r"[a-z0-9]{4,}", target_text.lower()) if tok not in stop}
+
+        raw_hits = [dict(r) for r in self.db.fetchall("SELECT * FROM scout_hits ORDER BY rowid DESC")]
+        scoped_hits = research_rounds.filter_collection(self.db.conn, "literature_hits", raw_hits)
+        waits = public_source_waits(self.db.conn)
+        current_hit_ids = {
+            h.get("hit_id") for h in (search_result.get("literature_hits") or ())
+            if isinstance(h, dict) and h.get("hit_id")
+        }
+        ranked = []
+        seen_keys = set()
+        for hit in scoped_hits:
+            if hit.get("status") == "rejected" or hit.get("admission_status") or hit.get("admitted_paper_id"):
+                continue
+            if not is_open_pdf_candidate(hit.get("url", ""), hit.get("source", "")):
+                continue
+            if source_wait_for(waits, hit["hit_id"], url=hit.get("url")):
+                continue
+            s_key = source_keys(hit)[0]
+            if s_key in seen_keys:
+                continue
+            seen_keys.add(s_key)
+            blob = f"{hit.get('title') or ''} {hit.get('abstract') or ''}"
+            hit_tokens = set(_re.findall(r"[a-z0-9]{4,}", blob.lower()))
+            overlap = len(target_tokens & hit_tokens)
+            rel = scout_relevance(target_text, hit.get("title") or "", hit.get("abstract") or "")
+            if overlap < 1 and rel <= 0:
+                continue
+            in_current = 0 if hit["hit_id"] in current_hit_ids else 1
+            ranked.append((-(overlap * 2 + int(rel > 0)), in_current, -float(rel), hit["hit_id"], hit))
+        ranked.sort()
+
+        admitted_papers = []
+        failures = []
+        attempts = 0
+        for _, _, _, _, hit in ranked:
+            if len(admitted_papers) >= max_papers or attempts >= max_papers + 2:
+                break
+            try:
+                budget = RuntimeService(self.db.conn).budget()
+                spendable = search_allowance(budget) if budget.get("initialized") else int(decision.get("budget_microusd") or 400_000)
+            except Exception:
+                spendable = int(decision.get("budget_microusd") or 400_000)
+            if spendable < 250_000:
+                break
+            attempts += 1
+            child = start_job(
+                self.db,
+                kind="novelty_evidence_source",
+                phase="policy_actions",
+                payload={"novelty_version_id": novelty_vid, "hit_id": hit["hit_id"]},
+                reuse_terminal=True,
+            )
+            saved = self.db.fetchone("SELECT status,result FROM jobs WHERE job_id=?", (child,))
+            if saved and saved["status"] == "done" and saved["result"]:
+                recorded = json.loads(saved["result"])
+                if recorded.get("status") == "admitted" and recorded.get("paper_id"):
+                    admitted_papers.append({
+                        "hit_id": hit["hit_id"],
+                        "paper_id": recorded["paper_id"],
+                        "title": hit.get("title"),
+                        "evidence": recorded.get("evidence", 0),
+                        "reused": True,
+                    })
+                continue
+            with job_scope(self.db, child):
+                adm_runner = AdmissionRunner(self.dispatcher.workspace)
+                try:
+                    adm_budget = min(int(decision.get("budget_microusd") or 400_000), max(250_000, spendable))
+                    adm_res = adm_runner.run(
+                        hit["hit_id"],
+                        document=None,
+                        mode="live",
+                        model_config=self.dispatcher.admission_model_config,
+                        parser_config=self.dispatcher.parser_config,
+                        budget_microusd=adm_budget,
+                        max_sections=2,
+                    )
+                except Exception as error:
+                    raise_if_control(error)
+                    if getattr(error, "code", None) in {"outcome_unknown", "operation_work_pending"}:
+                        finish_job(self.db, child, status="blocked", error=error)
+                        raise
+                    finish_job(self.db, child, status="failed", error=error)
+                    failures.append({"hit_id": hit["hit_id"], "error_code": getattr(error, "code", type(error).__name__)})
+                    continue
+                finally:
+                    adm_runner.close()
+                recorded = record_source_receipt(self.db, child, {**adm_res, "scientific_acceptance": False})
+                finish_job(self.db, child, result=recorded)
+                if recorded.get("status") == "admitted" and recorded.get("paper_id"):
+                    paper = self.db.fetchone("SELECT * FROM papers WHERE paper_id=?", (recorded["paper_id"],))
+                    if paper:
+                        self.db.execute(
+                            "INSERT OR IGNORE INTO p2_corpus(reference_id,paper_id,title,raw_sha256,source_path,status,created_at) VALUES(?,?,?,?,?,?,?)",
+                            ("scout-" + hit["hit_id"], paper["paper_id"], paper["title"], paper["raw_sha256"], paper["source_path"], "admitted", now()),
+                        )
+                        self.db.conn.commit()
+                    admitted_papers.append({
+                        "hit_id": hit["hit_id"],
+                        "paper_id": recorded["paper_id"],
+                        "title": hit.get("title"),
+                        "evidence": recorded.get("evidence", 0),
+                    })
+        return {"auto_admitted_papers": admitted_papers, "auto_admission_failures": failures}
 
     def _admit_evidence(self, decision, job):
         from ..scout.admission import AdmissionRunner, record_source_receipt
@@ -1173,7 +1307,7 @@ class ResearchActions:
                 if not stored or json.loads(stored['payload']).get('decision') != decision:
                     raise FrameworkError('operation_identity_conflict','The original author job belongs to another decision')
                 packet = json.loads(json.loads(operations[0]['request_json'])['user'])
-                original_author_request(self.db.conn, job_id=job, kind=kind, system=AUTHOR_SYSTEM, packet=packet)
+                original_author_request(self.db.conn, job_id=job, kind=kind, system=author_system_for_packet(packet), packet=packet)
                 return packet
         request = {'protocol':'author-packet/v1','job_id':job,'decision_sha256':digest(decision)}
         key = 'author-packet:' + job
@@ -1316,7 +1450,7 @@ class ResearchActions:
             from .author_review import reject_repeated_author
             reject_repeated_author(self.db.conn, packet, job)
             if isinstance(client, LiveModelClient):
-                prepared = client.prepare_json(AUTHOR_SYSTEM, json.dumps(packet, ensure_ascii=False, sort_keys=True),
+                prepared = client.prepare_json(author_system_for_packet(packet), json.dumps(packet, ensure_ascii=False, sort_keys=True),
                                                kind="policy_author_" + decision["artifact_kind"])
                 cost = prepared.quote.cost_bound_microusd
         elif action in {"review_version", "review_result"}:
@@ -1506,8 +1640,8 @@ class ResearchActions:
     def _review_cross_family_required(self, author_family):
         if self.dispatcher.mode != "live" or not author_family:
             return False
-        from ..research.design_oversight import CONDITIONAL, protocol as oversight_protocol
-        return oversight_protocol(self.db.conn) == CONDITIONAL
+        from ..research.design_oversight import is_conditional, protocol as oversight_protocol
+        return is_conditional(oversight_protocol(self.db.conn))
 
     def _review_suite(self, version):
         from ..research.policy import active_policy, reviewer_count, is_light, select_reviewers, stage_policy
@@ -1817,6 +1951,12 @@ class ResearchActions:
                 step_id=self.dispatcher.execution_context.get("policy_step_id"))
         result = {"status": "done", "version_id": version["version_id"], "promotion": receipt, "comparison": comparison,
                   **({"idea_portfolio": portfolio["receipt"]} if portfolio else {})}
+        from ..research.design_oversight import GROUNDED, novelty_grounding_status, protocol as oversight_protocol
+        if oversight_protocol(self.db.conn) == GROUNDED:
+            grounding = novelty_grounding_status(self.db.conn, version)
+            result["novelty_grounding"] = grounding
+            if grounding.get("degraded_after_exhaustion"):
+                result["novelty_disclosure"] = "unconfirmed_novelty_after_bounded_search"
         if concise:
             result["selection_explanations"] = {key: decision["parameters"][key]
                 for key in ("uncertainty", "limitations", "notes", "comparison_scope") if key in decision["parameters"]}

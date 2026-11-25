@@ -176,7 +176,7 @@ class PolicyModel:
             portfolio_cfg = (observation.get("mandate") or {}).get("idea_portfolio") or {}
             use_cache_packet = (
                 portfolio_cfg.get("supervision_protocol") == "bounded-design/v2"
-                or portfolio_cfg.get("oversight_protocol") == "research-design/v3"
+                or portfolio_cfg.get("oversight_protocol") in {"research-design/v3", "research-design/v4"}
             )
             packet_ver = (
                 CACHE_PACKET_VERSION if use_cache_packet else

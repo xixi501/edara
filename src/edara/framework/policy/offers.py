@@ -396,6 +396,42 @@ def offers_from_view(view):
                         f"[{', '.join(old_aliases)}]; select at least one new evidence ref from "
                         f"[{', '.join(new_aliases[:24])}] to supply the newly admitted material)"
                     )
+        if (action == 'author_artifact' and not closing_task and kind in {'method', 'proposal'}
+                and op in {'create', 'revise'}
+                and (mandate.get('idea_portfolio') or {}).get('oversight_protocol') == 'research-design/v4'
+                and not (params or {}).get('reopen_contract')
+                and not (params or {}).get('source_recovery')):
+            eid_to_paper = {
+                e['evidence_id']: e.get('paper_id')
+                for e in view.get('evidence', [])
+                if e.get('evidence_id') and e.get('paper_id')
+            }
+            staged_hashes = {
+                d.get('document_sha256') for d in view.get('staged_documents', []) if d.get('document_sha256')
+            }
+            upload_papers = {
+                s.get('paper_id') for s in view.get('source_states', [])
+                if s.get('document_sha256') in staged_hashes and s.get('paper_id')
+            }
+            ev_entries = [
+                (alias, entry['id']) for alias, entry in action_catalog.items()
+                if entry.get('kind') == 'evidence'
+            ]
+            catalog_papers = {eid_to_paper.get(eid) for _, eid in ev_entries if eid_to_paper.get(eid)}
+            supp_ev = sorted(
+                (alias, eid) for alias, eid in ev_entries
+                if eid_to_paper.get(eid) and eid_to_paper.get(eid) not in upload_papers
+            )
+            if len(catalog_papers) >= 2 and supp_ev:
+                supp_aliases = [alias for alias, _ in supp_ev]
+                params = {
+                    **(params or {}),
+                    'supplementary_evidence_ids': sorted(eid for _, eid in supp_ev),
+                }
+                summary += (
+                    f" (include nearest-work evidence refs from [{', '.join(supp_aliases[:16])}] "
+                    "to ground mechanism contrast across multiple admitted papers)"
+                )
         schema = task_schema(action, op, kind, target, action_catalog, input_contract=input_contract, disposition_contract=disposition_contract)
         repairs = (params or {}).get('source_recovery', {}).get('dependency_repairs', [])
         if action == 'author_artifact' and kind == 'idea' and any(p['owner_kind'] == 'gap' for p in repairs):
@@ -663,10 +699,22 @@ def offers_from_view(view):
         add('inspect', op='evidence', params={'identity': item['evidence_id']}, summary='Inspect evidence: '+item.get('claim', ''))
     batch = (view.get('topic_core') or {}).get('core_source_batch') or {}
     batched_hits, batched_papers = set(batch.get('hit_ids', [])), set(batch.get('paper_ids', []))
-    for hit in view.get('literature_hits', []):
+    from ..scout.admission import is_open_pdf_candidate
+    grounded_oversight = (mandate.get('idea_portfolio') or {}).get('oversight_protocol') == 'research-design/v4'
+    ordered_hits = (
+        sorted(
+            view.get('literature_hits', []),
+            key=lambda item: (0 if is_open_pdf_candidate(item.get('url', ''), item.get('source', '')) else 1),
+        )
+        if grounded_oversight
+        else list(view.get('literature_hits', []))
+    )
+    for hit in ordered_hits:
+        open_pdf = grounded_oversight and is_open_pdf_candidate(hit.get('url', ''), hit.get('source', ''))
         add('inspect', op='source', params={'identity': hit['hit_id']}, summary='Inspect source: '+hit.get('title', ''))
         if not hit.get('admission_status') and hit['hit_id'] not in batched_hits:
-            add('admit_evidence', op='read_source', params={'hit_id': hit['hit_id']}, summary='Read source: '+hit.get('title', ''), blocked=('recover_original_source_operation',) if hit.get('recovery_pending') else ())
+            prefix = 'Read source [open-pdf]: ' if open_pdf else 'Read source: '
+            add('admit_evidence', op='read_source', params={'hit_id': hit['hit_id']}, summary=prefix+hit.get('title', ''), blocked=('recover_original_source_operation',) if hit.get('recovery_pending') else ())
     for item in view.get('staged_documents', []):
         add('inspect', op='upload', params={'identity': item['document_sha256']}, summary='Inspect upload: '+item.get('title', ''))
         if not item.get('processed'):
@@ -846,7 +894,23 @@ def offers_from_view(view):
     if comparison and not selected:
         from .program_schedule import next_program_obligation
         obligation = next_program_obligation(view)
-        if obligation:
+        if obligation and obligation.get('action') == 'seek_evidence' and obligation.get('operation') == 'novelty_search':
+            novelty_ready = any(
+                o.enabled and o.action == 'seek_evidence' and o.operation == 'novelty_search'
+                and (o.parameters or {}).get('novelty_version_id') == obligation.get('target')
+                for o in offers
+            )
+            if novelty_ready:
+                def novelty_block(offer):
+                    if (offer.action == 'seek_evidence' and offer.operation == 'novelty_search'
+                            and (offer.parameters or {}).get('novelty_version_id') == obligation.get('target')):
+                        return offer
+                    if offer.action in {'inspect', 'admit_evidence'}:
+                        return offer
+                    return offer.model_copy(update={'enabled': False, 'blocking_reasons': tuple(dict.fromkeys([
+                        *offer.blocking_reasons, 'program_obligation_novelty_search']))})
+                offers = [novelty_block(offer) for offer in offers]
+        elif obligation:
             def comparison_block(offer):
                 # Evidence admission and technical recovery retain their existing authority.
                 auxiliary = offer.action in {'inspect', 'seek_evidence', 'admit_evidence', 'assess_evidence', 'organize_evidence', 'request_user_input'}
@@ -905,7 +969,7 @@ def independent_output_work(view):
             continue
         if offer.action == 'organize_evidence' and offer.operation in {'core_draft', 'core_review', 'core_exploration', 'process_core_sources'}:
             return True
-        if offer.action == 'seek_evidence' and offer.operation in {'atom_evidence', 'atom_evidence_batch'}:
+        if offer.action == 'seek_evidence' and offer.operation in {'atom_evidence', 'atom_evidence_batch', 'novelty_search'}:
             return True
         from .action_contract import action_spec
         spec = action_spec(offer.action)
@@ -991,6 +1055,16 @@ def compile_selection(offer, selection):
                          {'include_at_least_one_new_evidence_ref_from': new_aliases, 'already_supplied_refs': old_aliases},
                          list(task.get('evidence_refs', ())),
                          'This version already returned evidence_needed with the supplied evidence refs; include at least one newly admitted evidence ref so the author receives new material')
+    supp_ids = set(params.get('supplementary_evidence_ids') or ())
+    if (offer.action == 'author_artifact' and supp_ids and offer.artifact_kind in {'method', 'proposal'}
+            and not params.get('reopen_contract') and not params.get('source_recovery')):
+        supp_aliases = sorted(alias for alias, entry in offer.catalog.items()
+                              if entry.get('kind') == 'evidence' and entry.get('id') in supp_ids)
+        if supp_aliases and not (set(basis) & supp_ids):
+            task_binding('evidence_refs',
+                         {'include_at_least_one_nearest_work_evidence_ref_from': supp_aliases},
+                         list(task.get('evidence_refs', ())),
+                         'Ground Method/Proposal mechanism contrast in at least one admitted supplementary literature evidence ref alongside foundational evidence')
     if offer.action == 'seek_evidence':
         if offer.operation == 'atom_evidence_batch':
             from .atom_evidence import make_target

@@ -970,7 +970,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         "initial_candidates": 2,
                         "max_candidates": 3,
                         "repair_limit_per_lineage": 2,
-                        "oversight_protocol": "research-design/v3",
+                        "oversight_protocol": "research-design/v4",
                         "supervision_protocol": "bounded-design/v2",
                     }
                 }
@@ -1184,9 +1184,9 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         "allow_new_version": False,
                         "round_id": round_id,
                         "policy_protocol": "research/offers-v2",
-                        "policy_guidance_version": "goal-context/v5",
+                        "policy_guidance_version": resolved_cfg.get("policy_guidance_version") or "goal-context/v7",
                         "author_review_routing": "author-review/v1",
-                        "rubric_policy": "stage-rubrics/v9" if mode == "live" else "stage-rubrics/v2",
+                        "rubric_policy": resolved_cfg.get("rubric_policy") or ("stage-rubrics/v10" if mode == "live" else "stage-rubrics/v2"),
                         "supplement_admission_mode": "live" if mode == "live" else "fake",
                         "evidence_search_policy": ev_policy,
                         "require_supplementary_search": True,

@@ -27,14 +27,53 @@ def _sha(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+OPEN_PDF_SCHOLARLY_HOSTS = frozenset({
+    "arxiv.org", "www.arxiv.org", "export.arxiv.org",
+    "openreview.net", "aclanthology.org",
+    "proceedings.mlr.press", "proceedings.neurips.cc", "papers.nips.cc",
+    "openaccess.thecvf.com",
+})
+
+
+def is_open_pdf_candidate(url: str, source: str = "") -> bool:
+    """Pure deterministic check whether a Scout hit exposes a direct open-access PDF path."""
+    if str(source or "").strip().lower() in {"arxiv", "arxivsearchclient"}:
+        return True
+    raw = str(url or "").strip()
+    if not raw:
+        return False
+    try:
+        address = urllib.parse.urlsplit(raw)
+    except ValueError:
+        return False
+    scheme = (address.scheme or "").lower()
+    host = (address.hostname or "").lower()
+    path = (address.path or "").lower()
+    if scheme not in {"http", "https"} or not host:
+        return False
+    if host in {"arxiv.org", "www.arxiv.org", "export.arxiv.org"} and (
+        path.startswith("/abs/") or path.startswith("/pdf/")
+    ):
+        return True
+    if scheme == "https" and path.endswith(".pdf"):
+        return True
+    if host == "openreview.net" and path.startswith("/pdf"):
+        return True
+    if host in OPEN_PDF_SCHOLARLY_HOSTS and ("/pdf/" in path or path.endswith(".pdf")):
+        return True
+    return False
+
+
 def _pdf_url(url: str, *, redirect=False) -> str:
     """Canonical arXiv identity, preserving the server's explicit PDF redirect."""
     try:
         address = urllib.parse.urlsplit(url)
-        host = address.hostname
+        host = (address.hostname or "").lower()
     except ValueError as error:
         raise FrameworkError("resource_url_invalid", "The public PDF URL is malformed") from error
     if host not in {"arxiv.org", "www.arxiv.org", "export.arxiv.org"}:
+        if redirect and address.scheme.lower() == "http" and host in OPEN_PDF_SCHOLARLY_HOSTS:
+            return urllib.parse.urlunsplit(address._replace(scheme="https"))
         return url
     path = address.path
     if path.startswith("/abs/"):

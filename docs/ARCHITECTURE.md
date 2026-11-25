@@ -73,8 +73,8 @@ flowchart LR
 
 ### L3：候选比较与设计监督（`edara.framework.research`）
 - **自适应多方向比较（`candidate-comparison/v2` & `idea-portfolio/v1`）**：默认先生成两个机制实质区分的 Idea 候选并由独立 Comparator 出具对比回执；同时将当前轮次已准入但未被候选直接引用的 `corpus_evidence` 注入比较包，防止靠漏引近邻工作伪造新颖性。
-- **跨阶段监督与责任路由（`research-design/v3`, `design-repair-routing/v4`）**：将评审阻塞原因精确归类为 `plan_local`、`evidence_search`、`upstream_change`、`external_limit` 或 `user_scope`。仅在证据明确指向祖先缺陷时，才按 `qualified-research-reopen/v1` 受控重开上游已通过版本。
-- **确定性预检与锚点保护（`research/preflight.py`, `research/review_changes.py`）**：提供领域无关的外部未核验命名实体扫描、跨字段定量阈值与证伪判据一致性检查、同源对照臂覆盖核验，以及修订前后的设计锚点保留护栏（`design-preservation/v1`）。
+- **跨阶段监督与有界查新精读门控（`research-design/v3` / `research-design/v4`, `design-repair-routing/v4`）**：将评审阻塞原因精确归类为 `plan_local`、`evidence_search`、`upstream_change`、`external_limit` 或 `user_scope`。`research-design/v4` 在选定候选前强制要求对 `unconfirmed` 候选执行有界反例 `novelty_search` 并自动全文准入最邻近开放获取 PDF（`novelty_evidence_source`），配额耗尽时携带显式限制披露优雅降级。仅在证据明确指向祖先缺陷时，才按 `qualified-research-reopen/v1` 受控重开上游已通过版本。
+- **确定性预检与设计防退化护栏（`research/preflight.py`, `research/review_changes.py`, `policy/design_preservation.py`）**：提供领域无关的外部未核验命名实体扫描、跨字段定量阈值与证伪判据一致性检查、同源对照臂覆盖核验，以及修订前后的引用锚点/机制特异性保护、多文献对比挂钩与实验算力上限硬校验（`design-preservation/v1`，违约触发 `correctable=True` 有界局部补修）。
 
 ### L4：独立评审与仲裁（`edara.framework.design`, `research/reviews.py`）
 - **分阶段评分准则（`stage-rubrics/v9` 及可选 `v10`）**：锁定 `grounding`、`alignment`、`constraints`、`consistency`、`falsifiability`、`experimental_design` 等核心门禁，支持非阻塞局限作为 `carried_limits` 向下游显式传递（保留 `v1..v9` 历史数据库完整回放兼容）。

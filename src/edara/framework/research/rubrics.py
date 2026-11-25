@@ -229,6 +229,11 @@ exact projected artifact and admitted evidence. preflight_audit supplies machine
 not final verdicts: confirm whether an unverified entity lacks admitted provenance or explicit
 hedging, whether threshold/falsifier rules conflict, and whether ExperimentPlan alternative_explanations
 map into discriminating conditions, protocol steps, or analysis metrics under rubric:att-02.
+Also check three concrete experimental rigor anchors at Method/Proposal/Plan stages: (1) total compute/memory
+accounting includes auxiliary probe/routing/verifier overhead and matches comparator arms fairly within user
+resource bounds; (2) dataset interaction modality matches what the proposed operator manipulates; and (3) primary
+evaluation metrics are non-circular (independent of the method's own internal scoring signal) and establish a
+specific, testable mechanism contrast when multiple related-work papers are supplied in packet.evidence.
 """
 
 

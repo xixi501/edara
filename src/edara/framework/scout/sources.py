@@ -92,10 +92,29 @@ def _title(value):
     return value
 
 
+_ARXIV_ID_RE = re.compile(
+    r"(?:10\.48550/arxiv\.|arxiv\.org/(?:abs|pdf)/|arxiv:)([0-9]{4}\.[0-9]{4,5}(?:v[0-9]+)?|[a-zA-Z-]+(?:\.[A-Z]{2})?/[0-9]{7}(?:v[0-9]+)?)",
+    re.I,
+)
+
+
+def _extract_arxiv_id(text: str) -> str | None:
+    match = _ARXIV_ID_RE.search(str(text or "").strip())
+    if not match:
+        return None
+    ident = match.group(1)
+    if ident.lower().endswith(".pdf"):
+        ident = ident[:-4]
+    return ident
+
+
 def _normalize_work_url(url: str) -> str:
     raw = str(url or "").strip()
     if not raw:
         return ""
+    arxiv_id = _extract_arxiv_id(raw)
+    if arxiv_id:
+        return "https://arxiv.org/abs/" + arxiv_id
     try:
         parts = urllib.parse.urlsplit(raw)
     except ValueError:
@@ -195,7 +214,20 @@ class OpenAlexClient(_MetadataClient):
             authors = ", ".join(str(a.get("author", {}).get("display_name", ""))
                                 for a in item.get("authorships", []) if isinstance(a, dict))
             locations = item.get("best_oa_location") or item.get("primary_location") or {}
-            url = locations.get("pdf_url") or locations.get("landing_page_url") or item.get("doi") or item.get("id") or ""
+            ids = item.get("ids") if isinstance(item.get("ids"), dict) else {}
+            arxiv_id = (
+                _extract_arxiv_id(str(ids.get("arxiv") or ""))
+                or _extract_arxiv_id(str(locations.get("landing_page_url") or ""))
+                or _extract_arxiv_id(str(locations.get("pdf_url") or ""))
+                or _extract_arxiv_id(str(item.get("doi") or ""))
+            )
+            pdf_url = str(locations.get("pdf_url") or "").strip()
+            if arxiv_id:
+                url = "https://arxiv.org/abs/" + arxiv_id
+            elif pdf_url.lower().startswith("https://"):
+                url = pdf_url
+            else:
+                url = locations.get("landing_page_url") or item.get("doi") or item.get("id") or ""
             works.append(WorkItem(source=self.source, external_id=str(item.get("id") or title),
                                   title=title, authors=authors,
                                   year=str(item.get("publication_year") or ""),
@@ -223,10 +255,27 @@ class CrossrefClient(_MetadataClient):
             authors = ", ".join(f"{a.get('given', '')} {a.get('family', '')}".strip()
                                 for a in item.get("author", []) if isinstance(a, dict))
             abstract = re.sub(r"<[^>]+>", " ", str(item.get("abstract") or ""))
-            works.append(WorkItem(source=self.source, external_id=str(item.get("DOI") or title),
+            doi_str = str(item.get("DOI") or "")
+            raw_url = str(item.get("URL") or "")
+            arxiv_id = _extract_arxiv_id(doi_str) or _extract_arxiv_id(raw_url)
+            chosen_url = ("https://arxiv.org/abs/" + arxiv_id) if arxiv_id else raw_url
+            if not arxiv_id and isinstance(item.get("link"), list):
+                for link in item["link"]:
+                    if not isinstance(link, dict):
+                        continue
+                    l_url = str(link.get("URL") or "").strip()
+                    l_ct = str(link.get("content-type") or "").strip().lower()
+                    l_arxiv = _extract_arxiv_id(l_url)
+                    if l_arxiv:
+                        chosen_url = "https://arxiv.org/abs/" + l_arxiv
+                        break
+                    if l_url.lower().startswith("https://") and (l_ct == "application/pdf" or l_url.lower().endswith(".pdf")):
+                        chosen_url = l_url
+                        break
+            works.append(WorkItem(source=self.source, external_id=str(doi_str or title),
                                   title=title, authors=authors,
                                   year=str((item.get("issued", {}).get("date-parts") or [[""]])[0][0]),
-                                  url=_normalize_work_url(item.get("URL") or ""), abstract=" ".join(abstract.split())))
+                                  url=_normalize_work_url(chosen_url), abstract=" ".join(abstract.split())))
         return works
 
 

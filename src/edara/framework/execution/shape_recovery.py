@@ -994,6 +994,9 @@ def preview(conn, operation_id):
             'attempt_limit': 2, 'model_calls_required': 0, 'semantic_validation_required': True}
     try:
         saved = receipt(conn, operation_id)
+        from .output_catalog import _AUTHORS
+        if not saved and contract.version == 'structured-output/v1' and contract.role in {'policy_author_' + kind for kind in _AUTHORS}:
+            return None
         origin, contract, proof, original = _origin(conn, operation_id, preview=True)
         if not saved:
             from .output import _decode_proof

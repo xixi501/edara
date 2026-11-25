@@ -176,7 +176,7 @@ def source_admission_receipts(conn, paper_id, *, round_id=_ACTIVE_SCOPE):
         "json_extract(j.result,'$.source_state.paper_id') AS state_paper_id,"
         "COALESCE(json_extract(j.result,'$.source_state.document_sha256'),json_extract(j.result,'$.paper_sha256'),json_extract(j.result,'$.document_sha256')) AS raw_sha256 "
         "FROM jobs j JOIN execution_state e ON e.execution_id=j.execution_id WHERE j.status='done' "
-        "AND j.kind IN ('policy_admit_evidence','atom_evidence_source','core_source_batch_item') "
+        "AND j.kind IN ('policy_admit_evidence','atom_evidence_source','core_source_batch_item','novelty_evidence_source') "
         "AND json_extract(e.config_json,'$.round_id')=? "
         "AND json_extract(j.result,'$.paper_id')=? ORDER BY j.rowid", (identity, paper_id))
     receipts = []

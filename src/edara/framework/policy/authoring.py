@@ -24,6 +24,30 @@ rather than leaving generic "not supplied" placeholders.
 Do not claim that drafting, reviewing or selecting a design proves an experimental result.
 Do not review, select a candidate, search, or execute experiments. Those require separate Policy actions."""
 
+GROUNDED_AUTHOR_SYSTEM = AUTHOR_SYSTEM + """
+Rule 0 (Mechanism Preservation & Nearest-Work Contrast): Preserve concrete mathematical, algorithmic, or architectural
+operators across revisions; never erode a specific mechanism into a generic heuristic or vague ensemble. When multiple
+source papers are supplied in packet.evidence, contrast the proposed operator explicitly against the nearest supplied
+prior work and cite evidence from at least two distinct paper_id sources.
+Hard Experimental Specifications:
+1. Total Compute & Memory Accounting: Explicitly account for all auxiliary, probe, routing, calibration, or verifier
+   forward passes and memory buffers alongside primary training/inference; match baselines under equal total FLOPs/VRAM
+   or wall-clock budget (not generation tokens alone), and stay strictly within any user GPU-hour ceiling.
+2. Dataset & Modality Compatibility: Ensure benchmark interaction structure (e.g., single-turn static vs. multi-turn
+   state-carrying or streaming) matches what the proposed operator actually manipulates.
+3. Metric Non-Circularity & Single Decisive Confound Arm: Never evaluate a method using a metric or judge derived from
+   the method's own internal scoring/routing signal; include a matched control arm that isolates the primary competing
+   explanation (alternative_explanations), paired with explicit quantitative falsification and decision thresholds.
+Clean Epistemics (No Boilerplate Caveats): Separate cited literature facts, prospective hypotheses, and pre-execution
+calibration parameters. Name standard public benchmarks and open-weights models directly, write "pre-specified" (never
+"pre-registered" without an external registry receipt), and avoid meta-disclaimer boilerplate like "absent from supplied packet"."""
+
+
+def author_system_for_packet(packet: dict | None) -> str:
+    if isinstance(packet, dict) and packet.get("design_oversight_protocol") == "research-design/v4":
+        return GROUNDED_AUTHOR_SYSTEM
+    return AUTHOR_SYSTEM
+
 
 def _original_call(db, client, job_id, kind):
     call_id = getattr(client, "last_call_id", None)
@@ -135,23 +159,8 @@ def validate_author_payload(kind, value, packet):
         if set(payload["rq_ids"]) != set(selected):
             raise _reference_error("invalid_scope", "Plan must cover exactly its delegated question subset",
                 path="rq_ids", allowed=selected, actual=payload["rq_ids"])
-    from ..research.rubrics import PREFLIGHT_PROTOCOL
-    preserve_active = (
-        packet.get("design_preservation_protocol") == "design-preservation/v1"
-        or (packet.get("authoring_rubrics") or {}).get("protocol") == PREFLIGHT_PROTOCOL
-    )
-    if packet.get("target") is not None and preserve_active:
-        from ..research.review_changes import check_design_preservation
-        preservation = check_design_preservation(kind, packet["target"], payload)
-        if not preservation["preserved"]:
-            detail = (preservation["removed_anchors"] + preservation["introduced_regressions"])[0]
-            raise _reference_error(
-                "design_preservation_violated",
-                detail["reason"],
-                path=detail.get("field") or kind,
-                allowed=["preserve_existing_anchors_without_new_regressions"],
-                actual=preservation,
-            )
+    from .design_preservation import validate_preservation
+    validate_preservation(kind, payload, packet)
     return payload
 
 
@@ -159,11 +168,12 @@ def author_payload(db, client, packet, *, job_id, kind):
     """Validate one delegated draft, retaining any separately recorded correction."""
     from .author_contract import original_author_request
     from ..execution.correction import complete_validated
-    saved = original_author_request(db.conn, job_id=job_id, kind=kind, system=AUTHOR_SYSTEM, packet=packet)
+    default_system = author_system_for_packet(packet)
+    saved = original_author_request(db.conn, job_id=job_id, kind=kind, system=default_system, packet=packet)
     if saved and kind == "experiment_plan":
         from .plan_design_recovery import require_interpretation
         require_interpretation(db.conn, job_id)
-    system = saved["system"] if saved else AUTHOR_SYSTEM
+    system = saved["system"] if saved else default_system
     user = saved["user"] if saved else json.dumps(packet, ensure_ascii=False, sort_keys=True)
     binding_packet = json.loads(user)
     existing = db.fetchone("SELECT * FROM jobs WHERE parent_job_id=? AND kind='author_format_repair' "

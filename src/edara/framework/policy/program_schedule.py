@@ -31,9 +31,24 @@ def next_program_obligation(view):
         if tree and target not in tree.get("active_version_ids", []):
             return {"action": "focus_candidate", "target": target, "reason": "program: follow the evidence-bound comparison order"}
         current = next(item for item in candidates if item["version_id"] == target)
-        if (portfolio.get('config', {}).get('oversight_protocol') == 'research-design/v1'
-                and current.get('novelty_status') == 'unconfirmed'):
+        oversight = portfolio.get('config', {}).get('oversight_protocol')
+        if oversight == 'research-design/v1' and current.get('novelty_status') == 'unconfirmed':
             return None  # Policy must inspect/search, not repeatedly rewrite an already qualified Idea.
+        if oversight == 'research-design/v4':
+            grounding = current.get('novelty_grounding') or (portfolio.get('novelty_grounding') or {}).get(target) or {}
+            remaining_searches = (portfolio.get('novelty_search_remaining') or {}).get(current.get('lineage_id'), 0)
+            need_grounding = (
+                not grounding.get('satisfied', True)
+                and (current.get('novelty_status') != 'contrast_supported' or int(grounding.get('supplementary_papers', 0)) < 1)
+            )
+            if need_grounding and remaining_searches > 0:
+                return {
+                    "action": "seek_evidence",
+                    "operation": "novelty_search",
+                    "target": target,
+                    "lineage_id": current.get("lineage_id"),
+                    "reason": "program: execute counterexample novelty search and admit nearest open-PDF work before candidate lock",
+                }
         return {"action": "author_artifact" if current.get("review_completed") else "review_version",
                 "target": target, "reason": "program: independently review or boundedly revise this candidate"}
     if (

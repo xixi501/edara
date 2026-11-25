@@ -102,7 +102,7 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         resolved_ds = app.state.profile_store.resolve_execution(live_ep_ver, purpose="policy")
         assert resolved_ds["supplement_source"] == "arxiv,openalex,crossref"
         assert resolved_ds["idea_portfolio"]["protocol"] == "candidate-comparison/v2"
-        assert resolved_ds["idea_portfolio"]["oversight_protocol"] == "research-design/v3"
+        assert resolved_ds["idea_portfolio"]["oversight_protocol"] == "research-design/v4"
         assert resolved_ds["idea_portfolio"]["supervision_protocol"] == "bounded-design/v2"
         assert resolved_ds["research_tree"]["completion_target"] == "plan_delivered"
         assert resolved_ds["final_plan_review_required"] is True

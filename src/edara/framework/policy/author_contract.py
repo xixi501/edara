@@ -180,6 +180,7 @@ def original_author_request(conn, *, job_id, kind, system, packet):
                               if k not in {"feedback", "applicability", "blocking_current", "status"}}
                              for problem in value.get("problems", [])]
         return value
-    if request.get("system") != system or not strict_equal(science(original), science(current)):
+    from .authoring import AUTHOR_SYSTEM, GROUNDED_AUTHOR_SYSTEM
+    if request.get("system") not in {system, AUTHOR_SYSTEM, GROUNDED_AUTHOR_SYSTEM} or not strict_equal(science(original), science(current)):
         raise FrameworkError("operation_identity_conflict", "Original author task, evidence or requirements differ from this request")
     return request

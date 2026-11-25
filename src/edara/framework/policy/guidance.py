@@ -9,7 +9,8 @@ CALIBRATION_VERSION = "goal-context/v3"
 RESPONSIBILITY_VERSION = "goal-context/v4"
 INTEGRITY_VERSION = "goal-context/v5"
 RECOVERY_VERSION = "goal-context/v6"
-VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION, RESPONSIBILITY_VERSION, INTEGRITY_VERSION, RECOVERY_VERSION)
+GROUNDED_VERSION = "goal-context/v7"
+VERSIONS = (VERSION, REVISION_VERSION, CALIBRATION_VERSION, RESPONSIBILITY_VERSION, INTEGRITY_VERSION, RECOVERY_VERSION, GROUNDED_VERSION)
 
 SCOPE_VERSION = "scope-calibration/v1"
 JUSTIFIED_SCOPE_VERSION = "scope-calibration/v2"
@@ -60,6 +61,16 @@ def validate_version(value):
 
 def system_prompt(observation, version=None):
     validate_version(version)
+    if version == GROUNDED_VERSION:
+        return system_prompt(observation, RECOVERY_VERSION) + (
+            ' Under research-design/v4, prioritize [open-pdf] literature sources when reading full texts so '
+            'extracted technical atoms ground the core mechanism rather than relying on seed abstracts alone. '
+            'When an Idea candidate has unconfirmed novelty and novelty_search is enabled, formulate '
+            'counterexample queries targeting the exact proposed mechanism, operator assumptions, and failure '
+            'modes against nearest prior work before locking candidate selection. Once supplementary papers '
+            'are admitted, include their evidence_refs alongside foundational evidence when authoring or '
+            'revising Method and Proposal so downstream designs establish an explicit, falsifiable multi-paper contrast.'
+        )
     if version == RECOVERY_VERSION:
         return system_prompt(observation, INTEGRITY_VERSION) + (
             ' Separate a present evidence, logical or definition error from an untested scientific '

@@ -121,6 +121,13 @@ def _collection(conn, collection):
         priority = reading_priority(conn)[priority_field]
         order = {identity:index for index,identity in enumerate(priority)}
         values.sort(key=lambda item:order.get(item[COLLECTION_KEYS[collection]],len(order)))
+    if collection == 'literature_hits':
+        from ..research.design_oversight import GROUNDED, protocol as oversight_protocol
+        if oversight_protocol(conn) == GROUNDED:
+            from ..scout.admission import is_open_pdf_candidate
+            values.sort(key=lambda item: (
+                0 if item.get('status') != 'rejected' and is_open_pdf_candidate(item.get('url', ''), item.get('source', '')) else 1
+            ))
     return values
 
 

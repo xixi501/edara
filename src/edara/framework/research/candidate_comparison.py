@@ -26,7 +26,7 @@ class CandidateComparisonConfig(Contract):
     initial_candidates: Literal[2] = 2
     max_candidates: Literal[3] = 3
     repair_limit_per_lineage: Literal[1, 2] = 2
-    oversight_protocol: Literal["research-design/v1", "research-design/v2", "research-design/v3"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    oversight_protocol: Literal["research-design/v1", "research-design/v2", "research-design/v3", "research-design/v4"] | None = Field(default=None, exclude_if=lambda v: v is None)
     supervision_protocol: Literal["bounded-design/v1", "bounded-design/v2"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
@@ -311,21 +311,27 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         # related-work evidence that justified creating the third candidate.
         duplicate_ids.update(expansion['receipt']['candidate_version_ids'])
     can_expand = len(rows) == config.initial_candidates and expansion is not None
-    from .design_oversight import is_exploratory
+    from .design_oversight import GROUNDED, is_exploratory, novelty_grounding_status, supplementary_admitted_paper_ids
     exploratory = is_exploratory(config.oversight_protocol)
+    grounded = config.oversight_protocol == GROUNDED
+    grounding_map = ({v["version_id"]: novelty_grounding_status(conn, v) for v in candidates} if grounded else {})
+    supp_count = len(supplementary_admitted_paper_ids(conn)) if grounded else 0
     eligible = [identity for identity in priority
                 if next(row for row in rows if row["version_id"] == identity)["qualification"] == "eligible"
                 and identity not in duplicate_ids
                 and (not config.oversight_protocol or result and any(
                     aliases[p["candidate_ref"]] == identity and (
-                        p["novelty_status"] == "contrast_supported" or (
-                            exploratory and p["novelty_status"] == "unconfirmed"
-                            and p.get("contrast_basis") and p["contribution_refs"]))
+                        (p["novelty_status"] == "contrast_supported" and (not grounded or supp_count >= 1 or grounding_map[identity]["satisfied"]))
+                        or (exploratory and p["novelty_status"] == "unconfirmed"
+                            and p.get("contrast_basis") and p["contribution_refs"]
+                            and (not grounded or grounding_map[identity]["satisfied"])))
                     for p in result["priority"]))]
     if config.oversight_protocol:
         for row in rows:
             row['novelty_status'] = next((p['novelty_status'] for p in (result or {}).get('priority', [])
                                          if aliases[p['candidate_ref']] == row['version_id']), 'unconfirmed')
+            if grounded and row["version_id"] in grounding_map:
+                row['novelty_grounding'] = grounding_map[row["version_id"]]
     unresolved = None
     for identity in priority:
         row = next(item for item in rows if item["version_id"] == identity)
@@ -338,7 +344,8 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         if row["qualification"] == "eligible" and (not exploratory or identity in eligible):
             unresolved = identity
             break
-        if not row["review_completed"] or row["repairs_used"] < row["repair_limit"]:
+        if (not row["review_completed"] or row["repairs_used"] < row["repair_limit"]
+                or (grounded and not (row.get("novelty_grounding") or {}).get("satisfied", True))):
             unresolved = identity
             break
     performed = bool(result or failure)
@@ -351,6 +358,7 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         **({'novelty_search_remaining': {item['lineage_id']: max(0, 2 -
               novelty_search_count(conn, item['lineage_id']))
               for item in rows}} if config.oversight_protocol else {}),
+        **({'novelty_grounding': grounding_map} if grounded else {}),
         "candidates": rows,
         "candidate_version_ids": [item["version_id"] for item in rows],
         "comparison_id": current["comparison_id"] if current else None,

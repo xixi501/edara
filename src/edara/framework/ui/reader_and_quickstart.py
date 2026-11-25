@@ -66,6 +66,12 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                     "temperature": 0,
                     "thinking": {"type": "enabled"},
                 },
+                "reviewer_parameters": {
+                    "max_tokens": 32768,
+                    "reasoning_effort": "low",
+                    "temperature": 0,
+                    "thinking": {"type": "enabled"},
+                },
                 "fast_parameters": {
                     "max_tokens": 16384,
                     "temperature": 0,
@@ -186,6 +192,12 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "deep_parameters": {
                     "max_tokens": 32768,
                     "reasoning_effort": "medium",
+                    "temperature": 0,
+                    "thinking": {"type": "enabled"},
+                },
+                "reviewer_parameters": {
+                    "max_tokens": 32768,
+                    "reasoning_effort": "low",
                     "temperature": 0,
                     "thinking": {"type": "enabled"},
                 },
@@ -950,10 +962,15 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             saved_model_versions.append(res_m["version_id"])
 
             deep_ver: str | None = None
-            if m_spec.get("deep_parameters"):
-                deep_id = f"{m_spec['slug']}-deep"
+            deep_params_src = (
+                m_spec.get("reviewer_parameters")
+                if (idx > 0 and m_spec.get("reviewer_parameters"))
+                else m_spec.get("deep_parameters")
+            )
+            if deep_params_src:
+                deep_id = f"{m_spec['slug']}-rev" if (idx > 0 and m_spec.get("reviewer_parameters")) else f"{m_spec['slug']}-deep"
                 deep_payload = _build_model_payload(
-                    deep_id, m_spec, model_name, family, dict(m_spec["deep_parameters"])
+                    deep_id, m_spec, model_name, family, dict(deep_params_src)
                 )
                 prev_deep = existing_models.get(deep_id)
                 res_deep = store.save_model(

@@ -439,3 +439,35 @@ def test_guidance_v7_and_author_system_selection_and_supplementary_offer_binding
         ),
     )
     assert set(valid_decision.evidence_refs) == {"ev-seed", "ev-near"}
+
+    # Verify novelty_search offer reserves paid action budget under v4 while preserving 0 under v3
+    view_ns_v4 = {
+        **view,
+        "mandate": {
+            **view["mandate"],
+            "allowed_actions": ["inspect", "seek_evidence", "author_artifact", "request_user_input"],
+        },
+        "idea_portfolio": {
+            **view["idea_portfolio"],
+            "novelty_search_remaining": {"lin-1": 2},
+        },
+    }
+    ns_offer_v4 = next(
+        o for o in offers_from_view(view_ns_v4)
+        if o.action == "seek_evidence" and o.operation == "novelty_search"
+    )
+    assert ns_offer_v4.enabled
+    assert ns_offer_v4.budget_microusd == 1_000_000
+
+    view_ns_v3 = {
+        **view_ns_v4,
+        "mandate": {
+            **view_ns_v4["mandate"],
+            "idea_portfolio": {"protocol": "candidate-comparison/v2", "oversight_protocol": "research-design/v3"},
+        },
+    }
+    ns_offer_v3 = next(
+        o for o in offers_from_view(view_ns_v3)
+        if o.action == "seek_evidence" and o.operation == "novelty_search"
+    )
+    assert ns_offer_v3.budget_microusd == 0

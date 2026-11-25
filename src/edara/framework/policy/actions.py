@@ -657,17 +657,24 @@ class ResearchActions:
             ranked.append((-(overlap * 2 + int(rel > 0)), in_current, -float(rel), hit["hit_id"], hit))
         ranked.sort()
 
+        action_budget = int(decision.get("budget_microusd") or 0)
+        if action_budget < 250_000:
+            return {"auto_admitted_papers": [], "auto_admission_failures": []}
+        from ..research.design_oversight import supplementary_admitted_paper_ids
+        existing_supp = len(supplementary_admitted_paper_ids(self.db.conn))
+        effective_max = min(max_papers, 1) if existing_supp >= 3 else max_papers
+
         admitted_papers = []
         failures = []
         attempts = 0
         for _, _, _, _, hit in ranked:
-            if len(admitted_papers) >= max_papers or attempts >= max_papers + 2:
+            if len(admitted_papers) >= effective_max or attempts >= effective_max + 2:
                 break
             try:
                 budget = RuntimeService(self.db.conn).budget()
-                spendable = search_allowance(budget) if budget.get("initialized") else int(decision.get("budget_microusd") or 400_000)
+                spendable = search_allowance(budget) if budget.get("initialized") else action_budget
             except Exception:
-                spendable = int(decision.get("budget_microusd") or 400_000)
+                spendable = action_budget
             if spendable < 250_000:
                 break
             attempts += 1
@@ -693,7 +700,7 @@ class ResearchActions:
             with job_scope(self.db, child):
                 adm_runner = AdmissionRunner(self.dispatcher.workspace)
                 try:
-                    adm_budget = min(int(decision.get("budget_microusd") or 400_000), max(250_000, spendable))
+                    adm_budget = min(action_budget, max(250_000, spendable))
                     adm_res = adm_runner.run(
                         hit["hit_id"],
                         document=None,
@@ -704,6 +711,10 @@ class ResearchActions:
                         max_sections=2,
                     )
                 except Exception as error:
+                    if getattr(error, "code", None) == "budget_exceeded":
+                        finish_job(self.db, child, status="failed", error=error)
+                        failures.append({"hit_id": hit["hit_id"], "error_code": "budget_exceeded"})
+                        break
                     raise_if_control(error)
                     if getattr(error, "code", None) in {"outcome_unknown", "operation_work_pending"}:
                         finish_job(self.db, child, status="blocked", error=error)

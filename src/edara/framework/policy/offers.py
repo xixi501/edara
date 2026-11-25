@@ -330,7 +330,11 @@ def offers_from_view(view):
                                     'parent_versions': list(parents), 'parameters': params or {}})
         if task_blocked(view, action, failure_task['operation'], failure_task['targets']):
             reasons.append('task_isolated_after_recovery')
-        paid = action in {'organize_evidence', 'author_artifact', 'assess_evidence', 'admit_evidence', 'review_version', 'review_portfolio', 'compare_candidates', 'prepare_resources', 'implement_experiment', 'verify_implementation'} or op in {'atom_evidence', 'atom_evidence_batch'}
+        paid = (
+            action in {'organize_evidence', 'author_artifact', 'assess_evidence', 'admit_evidence', 'review_version', 'review_portfolio', 'compare_candidates', 'prepare_resources', 'implement_experiment', 'verify_implementation'}
+            or op in {'atom_evidence', 'atom_evidence_batch'}
+            or (op == 'novelty_search' and (mandate.get('idea_portfolio') or {}).get('oversight_protocol') == 'research-design/v4')
+        )
         if paid and remaining <= 0:
             reasons.append('budget_unavailable')
         from .action_contract import task_schema

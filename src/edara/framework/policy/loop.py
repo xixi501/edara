@@ -870,9 +870,26 @@ reservation. These checks cannot authorize unknown retries or new spending.
 
     def _supersede_changed_scope(self, step, observation, *, current_observation=None):
         """Invalidate obsolete frozen work before buying any selection or audit."""
-        from ..execution.store import transaction
+        from ..execution.read_scope import read_scope
+        from ..execution.store import has_table, transaction
         from ..research.service import ResearchService
         from .science import PolicyScienceService
+
+        prior_decision_pre = json.loads(step.get("decision_json") or "{}")
+        selection_job_pre = step.get("decision_job_id")
+        if (
+            current_observation is None
+            and selection_job_pre
+            and not prior_decision_pre
+            and not step.get("audit_job_id")
+            and not step.get("action_job_id")
+            and not any(
+                has_table(self.db.conn, table)
+                and self.db.fetchone("SELECT 1 FROM " + table + " WHERE job_id=? LIMIT 1", (selection_job_pre,))
+                for table in ("execution_operations", "calls")
+            )
+        ):
+            current_observation = self._research_snapshot()
 
         with transaction(self.db.conn):
             old_contract = (observation.get("research", {}).get("topic_contract") or {}).get("version_id")
@@ -888,7 +905,6 @@ reservation. These checks cannot authorize unknown retries or new spending.
             selection_job = step.get('decision_job_id')
             unstarted = not prior_decision and not step.get('audit_job_id') and not step.get('action_job_id')
             if selection_job:
-                from ..execution.store import has_table
                 unstarted = unstarted and not any(has_table(self.db.conn,table) and self.db.fetchone(
                     'SELECT 1 FROM '+table+' WHERE job_id=? LIMIT 1',(selection_job,))
                     for table in ('execution_operations','calls'))
@@ -896,7 +912,8 @@ reservation. These checks cannot authorize unknown retries or new spending.
                 # A persisted empty job is not a purchased decision. Recovery
                 # may have published new evidence while this slot was paused.
                 if current_observation is None:
-                    current_observation = self._research_snapshot()
+                    with read_scope(self.db.conn, stable_transaction=True):
+                        current_observation = self._research_snapshot()
                 original = observation.get("scientific_snapshot_token")
                 current = current_observation.get("scientific_snapshot_token")
                 if original is not None and current is not None and original != current:

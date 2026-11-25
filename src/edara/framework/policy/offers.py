@@ -704,7 +704,27 @@ def offers_from_view(view):
     batch = (view.get('topic_core') or {}).get('core_source_batch') or {}
     batched_hits, batched_papers = set(batch.get('hit_ids', [])), set(batch.get('paper_ids', []))
     from ..scout.admission import is_open_pdf_candidate
-    grounded_oversight = (mandate.get('idea_portfolio') or {}).get('oversight_protocol') == 'research-design/v4'
+    portfolio_cfg = mandate.get('idea_portfolio') or {}
+    grounded_oversight = portfolio_cfg.get('oversight_protocol') == 'research-design/v4'
+    max_supp_papers = portfolio_cfg.get('max_supplementary_papers')
+    supp_admitted_count = (view.get('idea_portfolio') or {}).get('supplementary_admitted_count')
+    if supp_admitted_count is None and isinstance(max_supp_papers, int):
+        grounding_vals = ((view.get('idea_portfolio') or {}).get('novelty_grounding') or {}).values()
+        supp_admitted_count = max((int(g.get('supplementary_papers') or 0) for g in grounding_vals), default=0)
+    routing_needs_evidence = bool(
+        (view.get('plan_repair_routing') or {}).get('priority_action') == 'evidence_search'
+        or any(
+            (item.get('design_repair_routing') or {}).get('priority_action') == 'evidence_search'
+            and (item.get('eligibility') or {}).get('qualification') != 'eligible'
+            for item in (view.get('research') or {}).get('artifacts', [])
+        )
+    )
+    supp_soft_cap_reached = bool(
+        isinstance(max_supp_papers, int)
+        and supp_admitted_count is not None
+        and supp_admitted_count >= max_supp_papers
+        and not routing_needs_evidence
+    )
     ordered_hits = (
         sorted(
             view.get('literature_hits', []),
@@ -718,7 +738,12 @@ def offers_from_view(view):
         add('inspect', op='source', params={'identity': hit['hit_id']}, summary='Inspect source: '+hit.get('title', ''))
         if not hit.get('admission_status') and hit['hit_id'] not in batched_hits:
             prefix = 'Read source [open-pdf]: ' if open_pdf else 'Read source: '
-            add('admit_evidence', op='read_source', params={'hit_id': hit['hit_id']}, summary=prefix+hit.get('title', ''), blocked=('recover_original_source_operation',) if hit.get('recovery_pending') else ())
+            hit_blocked = []
+            if hit.get('recovery_pending'):
+                hit_blocked.append('recover_original_source_operation')
+            if supp_soft_cap_reached:
+                hit_blocked.append('supplementary_paper_soft_cap_reached')
+            add('admit_evidence', op='read_source', params={'hit_id': hit['hit_id']}, summary=prefix+hit.get('title', ''), blocked=tuple(hit_blocked))
     for item in view.get('staged_documents', []):
         add('inspect', op='upload', params={'identity': item['document_sha256']}, summary='Inspect upload: '+item.get('title', ''))
         if not item.get('processed'):

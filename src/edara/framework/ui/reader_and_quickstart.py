@@ -15,7 +15,7 @@ from urllib.parse import quote
 import uuid
 
 from fastapi import File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..domain.contracts import FrameworkError
@@ -96,6 +96,11 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                     "temperature": 1,
                     "thinking": {"clear_thinking": False, "type": "enabled"},
                 },
+                "fast_parameters": {
+                    "max_tokens": 16384,
+                    "temperature": 0.2,
+                    "thinking": {"type": "disabled"},
+                },
             },
             {
                 "slug": "qs-hybrid-dashscope-qwen",
@@ -114,6 +119,23 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                     "reasoning_effort": "medium",
                     "temperature": 0,
                     "thinking": {"type": "enabled"},
+                },
+                "primary_parameters": {
+                    "max_tokens": 24576,
+                    "reasoning_effort": "low",
+                    "temperature": 0,
+                    "thinking": {"type": "enabled"},
+                },
+                "deep_parameters": {
+                    "max_tokens": 32768,
+                    "reasoning_effort": "medium",
+                    "temperature": 0,
+                    "thinking": {"type": "enabled"},
+                },
+                "fast_parameters": {
+                    "max_tokens": 16384,
+                    "temperature": 0,
+                    "thinking": {"type": "disabled"},
                 },
             },
             {
@@ -247,6 +269,7 @@ class QuickSetupApplyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     preset_id: str = Field(default="dashscope_hybrid", min_length=1, max_length=80)
     profile_name: str = Field(default="workbench-autopilot", min_length=1, max_length=120)
+    primary_model_choice: Literal["deepseek", "qwen", "glm"] | None = None
     custom_base_url: str | None = None
     custom_primary_model: str | None = None
     custom_reviewer_model: str | None = None
@@ -254,6 +277,11 @@ class QuickSetupApplyRequest(BaseModel):
     session_api_key: str | None = None
     completion_target: Literal["plan_reviewed", "plan_delivered"] = "plan_delivered"
     idempotency_key: str = Field(default_factory=lambda: "qs-" + uuid.uuid4().hex[:16], min_length=1, max_length=200)
+
+
+class HumanDossierTranslateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    force: bool = False
 
 
 class DownstreamFeedbackHTTPRequest(BaseModel):
@@ -589,6 +617,94 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             workspace._reader_cache = (cache_key, copy.deepcopy(bundle))
             return bundle
 
+    @app.get("/api/runs/{run_id}/human-dossier")
+    def human_dossier_get(
+        run_id: str,
+        lang: Literal["bilingual", "zh", "en"] = Query(default="bilingual"),
+        format: Literal["json", "markdown", "html"] = Query(default="json"),
+    ):
+        from .human_dossier import (
+            assemble_canonical_dossier,
+            dossier_cache_path,
+            render_dossier_html,
+            render_dossier_markdown,
+        )
+
+        workspace = get_workspace(run_id)
+        selected_round = read_round_selector.get()
+        fp = workspace.db_fingerprint()
+        with _read_service(workspace) as service:
+            from .workbench_api import workbench_snapshot
+            from .current import round_metadata
+
+            snap = {**workbench_snapshot(service.conn, review_configured=False), **round_metadata(service.conn)}
+            dossier = assemble_canonical_dossier(
+                service.conn,
+                run_id=run_id,
+                state_snap=snap,
+                workspace_path=workspace.path,
+            )
+        if format == "markdown":
+            return PlainTextResponse(
+                render_dossier_markdown(dossier, lang=lang),
+                media_type="text/markdown; charset=utf-8",
+            )
+        if format == "html":
+            return HTMLResponse(render_dossier_html(dossier, lang=lang))
+        return dossier
+
+    @app.post("/api/runs/{run_id}/human-dossier/translate")
+    def human_dossier_translate(run_id: str, req: HumanDossierTranslateRequest | None = None):
+        from .human_dossier import (
+            assemble_canonical_dossier,
+            default_translation_profile,
+            translate_dossier_blocks,
+        )
+
+        workspace = get_workspace(run_id)
+        force = bool(req.force) if req else False
+        with _read_service(workspace) as service:
+            from .workbench_api import workbench_snapshot
+            from .current import round_metadata
+
+            snap = {**workbench_snapshot(service.conn, review_configured=False), **round_metadata(service.conn)}
+            dossier = assemble_canonical_dossier(
+                service.conn,
+                run_id=run_id,
+                state_snap=snap,
+                workspace_path=workspace.path,
+            )
+        if not force and (dossier.get("translation") or {}).get("available") and (dossier.get("alignment_audit") or {}).get("passed"):
+            return dossier
+        profile = default_translation_profile()
+        if profile is None and store.writable:
+            for m in store.list_models():
+                payload = m.get("payload") or {}
+                cenv = str(payload.get("credential_env") or "")
+                if payload.get("base_url") and payload.get("model") and (not cenv or os.environ.get(cenv, "").strip()):
+                    profile = {
+                        "model": payload["model"],
+                        "base_url": payload["base_url"],
+                        "credential_env": cenv,
+                        "parameters": {"temperature": 0, "max_tokens": 16384, "thinking": {"type": "disabled"}},
+                    }
+                    break
+        if profile is None:
+            raise HTTPException(
+                422,
+                {
+                    "code": "translation_model_unavailable",
+                    "message": "未检测到可用翻译模型密钥（需 DASHSCOPE_API_KEY / AUTODL_API_KEY / OPENAI_API_KEY 之一）",
+                },
+            )
+        try:
+            return translate_dossier_blocks(dossier, profile=profile, workspace_path=workspace.path)
+        except Exception as error:
+            raise HTTPException(
+                502,
+                {"code": "translation_failed", "message": f"中文 1:1 对照翻译失败: {error}"},
+            ) from error
+
     @app.get("/api/events/{run_id}")
     @app.get("/api/runs/{run_id}/events")
     async def run_events(run_id: str, request: Request, once: bool = Query(default=False)):
@@ -796,18 +912,33 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 payload["reasoning_in_output"] = True
             return payload
 
+        models_list = list(preset["models"])
+        if req.primary_model_choice and models_list:
+            chosen_idx = next(
+                (i for i, m in enumerate(models_list) if m.get("model_family") == req.primary_model_choice),
+                None,
+            )
+            if chosen_idx is not None:
+                chosen_spec = models_list[chosen_idx]
+                others = [m for i, m in enumerate(models_list) if i != chosen_idx]
+                if req.primary_model_choice == "qwen":
+                    others.sort(key=lambda m: (0 if m.get("model_family") == "glm" else (1 if m.get("model_family") == "deepseek" else 2)))
+                elif req.primary_model_choice == "glm":
+                    others.sort(key=lambda m: (0 if m.get("model_family") == "qwen" else (1 if m.get("model_family") == "deepseek" else 2)))
+                models_list = [chosen_spec, *others]
+
         saved_model_versions: list[str] = []
         saved_deep_versions: list[str | None] = []
         policy_version: str | None = None
         fast_author_version: str | None = None
-        for idx, m_spec in enumerate(preset["models"]):
-            p_id = m_spec["slug"]
+        for idx, m_spec in enumerate(models_list):
+            p_id = f"{m_spec['slug']}-primary" if (idx == 0 and m_spec.get("primary_parameters")) else m_spec["slug"]
             model_name = (
                 (req.custom_primary_model if idx == 0 else (req.custom_reviewer_model if idx == 1 else None))
                 or m_spec["model"]
             )
             family = m_spec["model_family"] if idx > 0 or not req.custom_primary_model else f"primary-{idx}"
-            params = dict(m_spec.get("parameters") or {})
+            params = dict((m_spec.get("primary_parameters") if idx == 0 and m_spec.get("primary_parameters") else m_spec.get("parameters")) or {})
             m_payload = _build_model_payload(p_id, m_spec, model_name, family, params)
             prev_m = existing_models.get(p_id)
             res_m = store.save_model(
@@ -820,7 +951,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
 
             deep_ver: str | None = None
             if m_spec.get("deep_parameters"):
-                deep_id = f"{p_id}-deep"
+                deep_id = f"{m_spec['slug']}-deep"
                 deep_payload = _build_model_payload(
                     deep_id, m_spec, model_name, family, dict(m_spec["deep_parameters"])
                 )
@@ -835,7 +966,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             saved_deep_versions.append(deep_ver)
 
             if idx == 0 and m_spec.get("policy_parameters"):
-                pol_id = f"{p_id}-policy"
+                pol_id = f"{m_spec['slug']}-policy"
                 pol_payload = _build_model_payload(
                     pol_id, m_spec, model_name, family, dict(m_spec["policy_parameters"])
                 )
@@ -848,7 +979,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 )
                 policy_version = res_pol["version_id"]
             if idx == 0 and m_spec.get("fast_parameters"):
-                fast_id = f"{p_id}-fast"
+                fast_id = f"{m_spec['slug']}-fast"
                 fast_payload = _build_model_payload(
                     fast_id, m_spec, model_name, family, dict(m_spec["fast_parameters"])
                 )
@@ -876,7 +1007,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         if len(reviewer_deep_versions) >= 3:
             panel_versions = reviewer_deep_versions[:3]
         else:
-            last_spec = preset["models"][-1]
+            last_spec = models_list[-1]
             rev_panel_params = dict(last_spec.get("deep_parameters") or last_spec.get("parameters") or {})
             rev3_id = f"{last_spec['slug']}-slot3"
             prev_r3 = existing_models.get(rev3_id)
@@ -972,6 +1103,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         "repair_limit_per_lineage": 2,
                         "oversight_protocol": "research-design/v4",
                         "supervision_protocol": "bounded-design/v2",
+                        "max_supplementary_papers": 10,
                     }
                 }
                 if has_independent_comparator

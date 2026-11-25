@@ -28,6 +28,7 @@ class CandidateComparisonConfig(Contract):
     repair_limit_per_lineage: Literal[1, 2] = 2
     oversight_protocol: Literal["research-design/v1", "research-design/v2", "research-design/v3", "research-design/v4"] | None = Field(default=None, exclude_if=lambda v: v is None)
     supervision_protocol: Literal["bounded-design/v1", "bounded-design/v2"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    max_supplementary_papers: int | None = Field(default=None, ge=2, strict=True, exclude_if=lambda v: v is None)
 
 
 class PairComparison(Contract):
@@ -315,7 +316,7 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
     exploratory = is_exploratory(config.oversight_protocol)
     grounded = config.oversight_protocol == GROUNDED
     grounding_map = ({v["version_id"]: novelty_grounding_status(conn, v) for v in candidates} if grounded else {})
-    supp_count = len(supplementary_admitted_paper_ids(conn)) if grounded else 0
+    supp_count = len(supplementary_admitted_paper_ids(conn)) if (grounded or config.max_supplementary_papers is not None) else 0
     eligible = [identity for identity in priority
                 if next(row for row in rows if row["version_id"] == identity)["qualification"] == "eligible"
                 and identity not in duplicate_ids
@@ -359,6 +360,7 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
               novelty_search_count(conn, item['lineage_id']))
               for item in rows}} if config.oversight_protocol else {}),
         **({'novelty_grounding': grounding_map} if grounded else {}),
+        **({'supplementary_admitted_count': supp_count} if config.max_supplementary_papers is not None else {}),
         "candidates": rows,
         "candidate_version_ids": [item["version_id"] for item in rows],
         "comparison_id": current["comparison_id"] if current else None,

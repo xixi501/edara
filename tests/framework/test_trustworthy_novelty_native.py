@@ -764,3 +764,55 @@ def test_bounded_decision_v3_multi_paper_compaction_shrinks_reopen_and_author_ba
     assert len(v3_obs["evidence"]) == 96
     kept_ids = {item["evidence_id"] for item in v3_obs["evidence"]}
     assert "ev-0" in kept_ids and "ev-1" in kept_ids
+
+
+def test_supplementary_paper_soft_cap_blocks_read_source_and_preserves_replay():
+    base_view = {
+        "observation_id": "obs-cap",
+        "scientific_snapshot_token": "tok-cap",
+        "mandate": {
+            "version_id": "m-cap",
+            "active": True,
+            "allowed_actions": ["inspect", "admit_evidence", "request_user_input"],
+            "idea_portfolio": {"protocol": "candidate-comparison/v2", "oversight_protocol": "research-design/v4"},
+        },
+        "idea_portfolio": {"protocol": "candidate-comparison/v2", "supplementary_admitted_count": 10},
+        "research": {"topic_contract": {"version_id": "tc-1"}, "selection_revision": 0, "artifacts": []},
+        "budget": {"remaining_microusd": 1_000_000, "available_microusd": 1_000_000, "limit_microusd": 2_000_000},
+        "literature_hits": [
+            {"hit_id": "hit-open-1", "title": "Paper One", "url": "https://arxiv.org/abs/2406.15786", "source": "arxiv"},
+        ],
+    }
+    # Without max_supplementary_papers configured, offer remains enabled (v1-v21 replay invariance).
+    unconfigured = [o for o in offers_from_view(base_view) if o.action == "admit_evidence" and o.operation == "read_source"]
+    assert len(unconfigured) == 1 and unconfigured[0].enabled is True
+    assert unconfigured[0].blocking_reasons == ()
+
+    # With max_supplementary_papers=10 and 10 admitted papers, read_source is softly blocked.
+    capped_view = deepcopy(base_view)
+    capped_view["mandate"]["idea_portfolio"]["max_supplementary_papers"] = 10
+    capped = [o for o in offers_from_view(capped_view) if o.action == "admit_evidence" and o.operation == "read_source"]
+    assert len(capped) == 1 and capped[0].enabled is False
+    assert "supplementary_paper_soft_cap_reached" in capped[0].blocking_reasons
+
+    # When below cap (9 < 10), read_source remains enabled.
+    below_view = deepcopy(capped_view)
+    below_view["idea_portfolio"]["supplementary_admitted_count"] = 9
+    below = [o for o in offers_from_view(below_view) if o.action == "admit_evidence" and o.operation == "read_source"]
+    assert len(below) == 1 and below[0].enabled is True
+
+    # When an active review repair routing explicitly demands evidence_search, soft cap yields.
+    routed_view = deepcopy(capped_view)
+    routed_view["plan_repair_routing"] = {"priority_action": "evidence_search"}
+    routed = [o for o in offers_from_view(routed_view) if o.action == "admit_evidence" and o.operation == "read_source"]
+    assert len(routed) == 1 and routed[0].enabled is True
+
+    # Config schema preserves exclude_if=None for replay compatibility.
+    cfg_none = comparison.CandidateComparisonConfig(protocol="candidate-comparison/v2", oversight_protocol="research-design/v4")
+    assert "max_supplementary_papers" not in cfg_none.model_dump(mode="json")
+    cfg_ten = comparison.CandidateComparisonConfig(
+        protocol="candidate-comparison/v2",
+        oversight_protocol="research-design/v4",
+        max_supplementary_papers=10,
+    )
+    assert cfg_ten.model_dump(mode="json")["max_supplementary_papers"] == 10

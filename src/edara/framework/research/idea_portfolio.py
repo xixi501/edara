@@ -76,6 +76,7 @@ class IdeaPortfolioConfig(Contract):
     novelty_floor: int = Field(default=3, ge=0, le=4, strict=True)
     actionability_floor: int = Field(default=3, ge=0, le=4, strict=True)
     selection_rule: Literal["bottleneck-then-novelty/v1"] = SELECTION_RULE
+    max_supplementary_papers: int | None = Field(default=None, ge=2, strict=True, exclude_if=lambda v: v is None)
 
 
 class HardFail(Contract):
@@ -515,9 +516,14 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
             portfolio_exhausted = True
             exhaustion_reason = "portfolio_review_failed_after_repairs"
     selection_ready = bool(active and active["receipt"].get("winner_version_id"))
+    supp_extra = {}
+    if config.max_supplementary_papers is not None:
+        from .design_oversight import supplementary_admitted_paper_ids
+        supp_extra = {"supplementary_admitted_count": len(supplementary_admitted_paper_ids(conn))}
     return {
         "protocol": PROTOCOL,
         "config": config.model_dump(mode="json"),
+        **supp_extra,
         "initial_candidate_count": len(rows),
         "direction_target": config.direction_target,
         "remaining_operators": remaining_operators,

@@ -50,6 +50,18 @@ def test_fingerprint_cache_accelerates_reads_and_invalidates_on_write(tmp_path):
         assert bundle["downstream_contract"]["schema_version"] == "edara.downstream-experiment-handoff/v1"
         assert len(bundle["stages"]) == 5
 
+        # Human dossier endpoints (JSON, Markdown, print-ready HTML) and background warm-up helper
+        hd_json = client.get(f"/api/runs/{run_id}/human-dossier?lang=bilingual&format=json")
+        assert hd_json.status_code == 200, hd_json.text
+        assert hd_json.json()["schema_version"] == "edara.human-dossier/v1"
+        hd_md = client.get(f"/api/runs/{run_id}/human-dossier?lang=en&format=markdown")
+        assert hd_md.status_code == 200 and "# " in hd_md.text
+        hd_html = client.get(f"/api/runs/{run_id}/human-dossier?lang=en&format=html")
+        assert hd_html.status_code == 200 and "@media print" in hd_html.text
+        warm_t = app.state.start_warmup()
+        if warm_t is not None:
+            warm_t.join(timeout=5)
+
         sse = client.get(f"/api/runs/{run_id}/events?once=1")
         assert sse.status_code == 200
         assert "event: state" in sse.text
@@ -184,6 +196,34 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         assert resolved_h3["coverage_model_config"]["parameters"]["reasoning_effort"] == "low"
         assert resolved_h3["coverage_model_config"]["parameters"]["max_tokens"] == 32768
         assert resolved_h3["p2_model_config"]["credential_env"] == "DASHSCOPE_API_KEY"
+        assert resolved_h3["idea_portfolio"]["max_supplementary_papers"] == 10
+
+        # 1c. Verify primary_model_choice rotates primary + independent cross-family reviewers & arbiter
+        for choice, expected_primary, expected_panel, expected_arbiter in (
+            ("qwen", "qwen", ["glm", "deepseek", "minimax"], "glm"),
+            ("glm", "glm", ["qwen", "deepseek", "minimax"], "qwen"),
+        ):
+            rot_res = client.post(
+                "/api/quick-setup/apply",
+                json={
+                    "preset_id": "hybrid_3family",
+                    "profile_name": f"test-hybrid-rot-{choice}",
+                    "primary_model_choice": choice,
+                    "idempotency_key": f"qs-test-h3-rot-{choice}",
+                },
+            )
+            assert rot_res.status_code == 200, rot_res.text
+            resolved_rot = app.state.profile_store.resolve_execution(
+                rot_res.json()["execution_profile"]["version_id"], purpose="policy"
+            )
+            assert resolved_rot["p2_model_config"]["model_family"] == expected_primary
+            assert resolved_rot["p3_editor_model_config"]["model_family"] == expected_primary
+            assert resolved_rot["experiment_plan_model_config"]["model_family"] == expected_primary
+            assert [s["model_family"] for s in resolved_rot["review_model_configs"]] == expected_panel
+            assert resolved_rot["review_arbiter_model_config"]["model_family"] == expected_arbiter
+            assert resolved_rot["audit_model_config"]["model_family"] == expected_arbiter
+            assert resolved_rot["portfolio_review_model_config"]["model_family"] == expected_arbiter
+            assert resolved_rot["idea_portfolio"]["max_supplementary_papers"] == 10
 
         # 2. Apply offline_demo preset and launch 1-step topic end-to-end
         demo_res = client.post(

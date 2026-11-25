@@ -51,7 +51,7 @@ def main(argv=None) -> int:
         defaults.update({"supplement_source": args.supplement_source,
                          "supplement_admission_mode": args.supplement_admission_mode,
                          "min_papers": args.min_papers, "max_papers": args.max_papers})
-    app = create_app(args.workspace or [], policy_defaults=defaults, data_root=args.data_root)
+    app = create_app(args.workspace or [], policy_defaults=defaults, data_root=args.data_root, warmup_workspaces=True)
     print(f"E-DARA UI: http://{args.host}:{args.port}", flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0

@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Literal
@@ -635,9 +636,29 @@ class Workspace:
         return {"runs": [self.summary()]}
 
 
+def start_workspace_warmup(registry: dict[str, Workspace]) -> threading.Thread | None:
+    """Sequentially warm Workspace.summary() caches in a low-priority daemon thread."""
+    workspaces = [w for w in registry.values() if w.db_path.is_file()]
+    if not workspaces:
+        return None
+
+    def _warm() -> None:
+        for w in workspaces:
+            try:
+                if w.db_path.is_file():
+                    w.summary()
+            except Exception:
+                continue
+
+    thread = threading.Thread(target=_warm, name="edara-ui-warmup", daemon=True)
+    thread.start()
+    return thread
+
+
 def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                research_review_factory=None, data_root: Path | None = None,
-               experiment_clients_factory=None, experiment_backend=None, experiment_transport=None) -> FastAPI:
+               experiment_clients_factory=None, experiment_backend=None, experiment_transport=None,
+               warmup_workspaces: bool = False) -> FastAPI:
     if not workspaces and data_root is None:
         raise ValueError("Configure --data-root or mount at least one --workspace")
     data_root = Path(data_root).resolve() if data_root is not None else None
@@ -947,5 +968,9 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
         @app.get("/")
         def index():
             return FileResponse(STATIC / "index.html")
+
+    app.state.start_warmup = lambda: start_workspace_warmup(registry)
+    if warmup_workspaces:
+        start_workspace_warmup(registry)
 
     return app

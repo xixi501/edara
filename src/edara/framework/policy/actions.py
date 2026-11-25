@@ -663,6 +663,12 @@ class ResearchActions:
         from ..research.design_oversight import supplementary_admitted_paper_ids
         existing_supp = len(supplementary_admitted_paper_ids(self.db.conn))
         effective_max = min(max_papers, 1) if existing_supp >= 3 else max_papers
+        mandate = self.science.mandate() or {}
+        max_supp_cap = (mandate.get("idea_portfolio") or {}).get("max_supplementary_papers")
+        if isinstance(max_supp_cap, int):
+            effective_max = min(effective_max, max(0, max_supp_cap - existing_supp))
+        if effective_max <= 0:
+            return {"auto_admitted_papers": [], "auto_admission_failures": []}
 
         admitted_papers = []
         failures = []

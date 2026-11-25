@@ -363,7 +363,8 @@ def correction_allowance(conn, operation):
     if has_table(conn, 'research_review_attempts') and row(conn,
             'SELECT attempt_id FROM research_review_attempts WHERE job_id=?', (origin['job_id'],)):
         from ..execution.correction import _history
-        limit = intrinsic
+        from ..execution.review_reference_recovery import _limit as ref_slot_limit
+        limit = max(intrinsic, ref_slot_limit(conn, origin)) if not capacity else intrinsic
         return min(limit, max(0, limit - len(_history(conn, operation['operation_id']))))
     if not has_table(conn, 'policy_steps'):
         return intrinsic

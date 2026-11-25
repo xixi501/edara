@@ -338,6 +338,33 @@ def _project(raw, contract):
                 changes.append({'rule': 'frozen_constant_field', 'path': [key], 'value': payload[key]})
         if changes:
             metadata['system_bindings'] = deepcopy(changes)
+    if (contract.semantic_validator == 'review-reference-completion/v1'
+            and isinstance(payload.get('additions'), list)):
+        branches = (
+            ((contract.output_schema.get('properties') or {}).get('additions') or {})
+            .get('items', {})
+            .get('oneOf', ())
+        )
+        by_crit = {
+            b['properties']['criterion']['const']: b
+            for b in branches
+            if isinstance(b, dict)
+            and isinstance((b.get('properties') or {}).get('criterion'), dict)
+            and 'const' in b['properties']['criterion']
+        }
+        for idx, item in enumerate(payload['additions']):
+            if not isinstance(item, dict) or not isinstance(item.get('route'), dict):
+                continue
+            branch = by_crit.get(item.get('criterion'))
+            route_props = (((branch or {}).get('properties') or {}).get('route') or {}).get('properties') or {}
+            for r_key, r_field in route_props.items():
+                if isinstance(r_field, dict) and 'const' in r_field and r_key not in item['route']:
+                    item['route'][r_key] = _json_copy(r_field['const'])
+                    changes.append({
+                        'rule': 'frozen_constant_field',
+                        'path': ['additions', idx, 'route', r_key],
+                        'value': item['route'][r_key],
+                    })
     for key, value in raw.items():
         if _declared(key, contract.output_schema, contract.output_schema):
             continue

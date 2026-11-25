@@ -471,3 +471,67 @@ def test_guidance_v7_and_author_system_selection_and_supplementary_offer_binding
         if o.action == "seek_evidence" and o.operation == "novelty_search"
     )
     assert ns_offer_v3.budget_microusd == 0
+
+
+def test_review_reference_completion_nested_route_const_projection():
+    from edara.framework.execution.output_contract import OutputContract, decode_output
+
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["additions"],
+        "properties": {
+            "additions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {
+                    "oneOf": [
+                        {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["criterion", "route"],
+                            "properties": {
+                                "criterion": {"const": "route:rubric:prb-01"},
+                                "route": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "required": ["criterion", "action", "responsible_version", "affected_fields", "conflict_refs", "reason"],
+                                    "properties": {
+                                        "criterion": {"const": "rubric:prb-01"},
+                                        "action": {"enum": ["upstream_change", "plan_local"]},
+                                        "responsible_version": {"const": "rv-idea-1"},
+                                        "affected_fields": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                                        "conflict_refs": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                                        "reason": {"type": "string", "minLength": 3},
+                                    },
+                                },
+                            },
+                        }
+                    ]
+                },
+            }
+        },
+    }
+    contract = OutputContract(
+        role="output_correction",
+        schema=schema,
+        semantic_validator="review-reference-completion/v1",
+    )
+    raw = {
+        "additions": [
+            {
+                "criterion": "route:rubric:prb-01",
+                "route": {
+                    "action": "upstream_change",
+                    "affected_fields": ["experiment"],
+                    "conflict_refs": ["packet:/upstream/1/payload/experiment"],
+                    "reason": "Checkpoint mismatch with upstream Idea.",
+                },
+            }
+        ]
+    }
+    decoded = decode_output(raw, contract)
+    route = decoded["payload"]["additions"][0]["route"]
+    assert route["criterion"] == "rubric:prb-01"
+    assert route["responsible_version"] == "rv-idea-1"

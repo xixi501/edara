@@ -455,6 +455,10 @@ def build_reader_bundle(conn, *, run_id: str, state_snap: dict[str, Any]) -> dic
 
     paper_count = conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0] if has_table(conn, "papers") else 0
     admitted_ev_count = conn.execute("SELECT COUNT(*) FROM evidence WHERE status='admitted'").fetchone()[0] if has_table(conn, "evidence") else 0
+    policy_run_row = row(conn, "SELECT * FROM policy_runs ORDER BY rowid DESC LIMIT 1") if has_table(conn, "policy_runs") else None
+    policy_status = (policy_run_row or {}).get("status")
+    tree_status = ((state_snap.get("policy") or {}).get("research_tree") or {}).get("status")
+    is_delivered = policy_status in ("plan_delivered", "plan_reviewed") or tree_status in ("plan_delivered", "plan_reviewed")
 
     stages_bar = [
         {
@@ -469,12 +473,18 @@ def build_reader_bundle(conn, *, run_id: str, state_snap: dict[str, Any]) -> dic
         item = hydrated_chain.get(kind)
         if item:
             qual = item["qualification"]
-            st = "done" if qual == "eligible" else ("reviewing" if not item["review_completed"] else "active")
+            effective_done = qual == "eligible" or (is_delivered and qual in ("stale", "eligible", "undetermined"))
+            display_qual = (
+                "已交付" if (is_delivered and kind == "experiment_plan")
+                else ("已通过" if effective_done else ("待评审" if not item["review_completed"] else qual))
+            )
+            st = "done" if effective_done else ("reviewing" if not item["review_completed"] else "active")
             stages_bar.append({
                 "id": kind,
                 "label": STAGE_LABELS[kind],
                 "state": st,
-                "qualification": qual,
+                "qualification": display_qual,
+                "raw_qualification": qual,
                 "title": item["title"],
                 "version_id": item["version_id"],
             })
@@ -508,6 +518,48 @@ def build_reader_bundle(conn, *, run_id: str, state_snap: dict[str, Any]) -> dic
                 "error": s_row["error"],
                 "created_at": s_row["created_at"],
             })
+
+    from .server import Workspace as _Workspace
+    execs = (state_snap.get("runtime") or {}).get("executions") or []
+    running_exec = next((e for e in execs if e.get("status") in ("running", "queued", "draining")), None)
+    highest_kind = next((k for k in reversed(STAGE_ORDER) if hydrated_chain.get(k)), None)
+    last_act = recent_activity[0] if recent_activity else None
+    primary_model_row = (
+        row(conn, "SELECT model FROM calls WHERE kind IN ('policy_selection','policy_author_idea','policy_author_proposal','policy_author_experiment_plan','policy') ORDER BY rowid DESC LIMIT 1")
+        if has_table(conn, "calls") else None
+    )
+    if not primary_model_row and has_table(conn, "calls"):
+        primary_model_row = row(conn, "SELECT model FROM calls ORDER BY rowid DESC LIMIT 1")
+    step_count_row = row(conn, "SELECT COUNT(*) n FROM policy_steps") if has_table(conn, "policy_steps") else None
+    step_count = int(step_count_row["n"]) if step_count_row else 0
+    if running_exec:
+        delivery_state = "running"
+        delivery_label = "研究中"
+    elif is_delivered:
+        delivery_state = "delivered"
+        delivery_label = "完整方案已交付"
+    elif policy_status in ("paused", "waiting_reconciliation", "stopped", "failed"):
+        delivery_state = "paused"
+        delivery_label = "已暂停（保留阶段成果）"
+    elif highest_kind:
+        delivery_state = "in_progress"
+        delivery_label = f"已生成 {STAGE_LABELS.get(highest_kind, highest_kind)}"
+    else:
+        delivery_state = "draft"
+        delivery_label = "待启动研究"
+    delivery_summary = {
+        "status": delivery_state,
+        "label": delivery_label,
+        "note": _Workspace._friendly_status_note("running" if running_exec else policy_status, last_act, highest_kind),
+        "policy_status": policy_status,
+        "tree_status": tree_status,
+        "highest_stage": highest_kind,
+        "paper_count": int(paper_count),
+        "evidence_count": int(admitted_ev_count),
+        "step_count": step_count,
+        "primary_model": (primary_model_row or {}).get("model"),
+        "last_error": (last_act or {}).get("error"),
+    }
 
     topic_title = (
         ((contract or {}).get("payload") or {}).get("topic")
@@ -589,6 +641,7 @@ def build_reader_bundle(conn, *, run_id: str, state_snap: dict[str, Any]) -> dic
         "historical": bool(state_snap.get("historical")),
         "topic_title": topic_title,
         "topic_contract": contract,
+        "delivery_summary": delivery_summary,
         "stages": stages_bar,
         "chain": hydrated_chain,
         "legacy_proposal": legacy_proposal,
@@ -601,6 +654,95 @@ def build_reader_bundle(conn, *, run_id: str, state_snap: dict[str, Any]) -> dic
     }
 
 
+def _sidecar_mtime_ns(workspace_path: Path) -> int:
+    deliveries = workspace_path / "deliveries"
+    if not deliveries.is_dir():
+        return 0
+    latest = 0
+    for p in deliveries.glob("human-dossier-*.json"):
+        try:
+            st = p.stat().st_mtime_ns
+            if st > latest:
+                latest = st
+        except OSError:
+            continue
+    return latest
+
+
+def get_cached_reader_bundle(workspace, run_id: str, selected_round: str | None = None) -> dict[str, Any]:
+    """Thread-safe reader-bundle builder reusing Workspace's shared workbench snapshot cache."""
+    from .workbench_api import get_cached_workbench_snapshot
+
+    lock = getattr(workspace, "_cache_lock", None)
+    if lock is not None:
+        lock.acquire()
+    try:
+        fp = workspace.db_fingerprint()
+        execs = workspace._cached_active_running()
+        ttl_bucket = int(time.monotonic() / 0.8) if execs else 0
+        cache_key = (fp, selected_round, ttl_bucket)
+        cached_entry = getattr(workspace, "_reader_cache", None)
+        if fp[1] > 0 and cached_entry and cached_entry[0] == cache_key:
+            return copy.deepcopy(cached_entry[1])
+        snap = get_cached_workbench_snapshot(
+            workspace,
+            view="current",
+            review_configured=False,
+            selected_round=selected_round,
+        )
+        with _read_service(workspace) as service:
+            fp = workspace.db_fingerprint(service.conn)
+            cache_key = (fp, selected_round, ttl_bucket)
+            bundle = build_reader_bundle(service.conn, run_id=run_id, state_snap=snap)
+            workspace._reader_cache = (cache_key, copy.deepcopy(bundle))
+            return bundle
+    finally:
+        if lock is not None:
+            lock.release()
+
+
+def get_cached_human_dossier(workspace, run_id: str, selected_round: str | None = None) -> dict[str, Any]:
+    """Thread-safe human-dossier assembler reusing shared snapshot cache + in-memory dossier cache."""
+    from .human_dossier import assemble_canonical_dossier
+    from .workbench_api import get_cached_workbench_snapshot
+
+    lock = getattr(workspace, "_cache_lock", None)
+    if lock is not None:
+        lock.acquire()
+    try:
+        fp = workspace.db_fingerprint()
+        sidecar_mtime = _sidecar_mtime_ns(workspace.path)
+        execs = workspace._cached_active_running()
+        ttl_bucket = int(time.monotonic() / 0.8) if execs else 0
+        cache_key = (fp, selected_round, sidecar_mtime, ttl_bucket)
+        dossier_cache = getattr(workspace, "_dossier_cache", None)
+        if fp[1] > 0 and dossier_cache is not None and cache_key in dossier_cache:
+            return copy.deepcopy(dossier_cache[cache_key])
+        snap = get_cached_workbench_snapshot(
+            workspace,
+            view="current",
+            review_configured=False,
+            selected_round=selected_round,
+        )
+        with _read_service(workspace) as service:
+            fp = workspace.db_fingerprint(service.conn)
+            cache_key = (fp, selected_round, _sidecar_mtime_ns(workspace.path), ttl_bucket)
+            dossier = assemble_canonical_dossier(
+                service.conn,
+                run_id=run_id,
+                state_snap=snap,
+                workspace_path=workspace.path,
+            )
+            if dossier_cache is not None:
+                if len(dossier_cache) > 8:
+                    dossier_cache.clear()
+                dossier_cache[cache_key] = copy.deepcopy(dossier)
+            return dossier
+    finally:
+        if lock is not None:
+            lock.release()
+
+
 def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_workspace):
     store = app.state.profile_store
     data_root: Path | None = app.state.data_root
@@ -610,22 +752,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
     def reader_bundle(run_id: str):
         workspace = get_workspace(run_id)
         selected_round = read_round_selector.get()
-        fp = workspace.db_fingerprint()
-        execs = workspace._cached_active_running()
-        ttl_bucket = int(time.monotonic() / 0.8) if execs else 0
-        cache_key = (fp, selected_round, ttl_bucket)
-        cached_entry = getattr(workspace, "_reader_cache", None)
-        if fp[1] > 0 and cached_entry and cached_entry[0] == cache_key:
-            return copy.deepcopy(cached_entry[1])
-        with _read_service(workspace) as service:
-            fp = workspace.db_fingerprint(service.conn)
-            cache_key = (fp, selected_round, ttl_bucket)
-            from .workbench_api import workbench_snapshot
-            from .current import round_metadata
-            snap = {**workbench_snapshot(service.conn, review_configured=False), **round_metadata(service.conn)}
-            bundle = build_reader_bundle(service.conn, run_id=run_id, state_snap=snap)
-            workspace._reader_cache = (cache_key, copy.deepcopy(bundle))
-            return bundle
+        return get_cached_reader_bundle(workspace, run_id, selected_round=selected_round)
 
     @app.get("/api/runs/{run_id}/human-dossier")
     def human_dossier_get(
@@ -634,26 +761,13 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         format: Literal["json", "markdown", "html"] = Query(default="json"),
     ):
         from .human_dossier import (
-            assemble_canonical_dossier,
-            dossier_cache_path,
             render_dossier_html,
             render_dossier_markdown,
         )
 
         workspace = get_workspace(run_id)
         selected_round = read_round_selector.get()
-        fp = workspace.db_fingerprint()
-        with _read_service(workspace) as service:
-            from .workbench_api import workbench_snapshot
-            from .current import round_metadata
-
-            snap = {**workbench_snapshot(service.conn, review_configured=False), **round_metadata(service.conn)}
-            dossier = assemble_canonical_dossier(
-                service.conn,
-                run_id=run_id,
-                state_snap=snap,
-                workspace_path=workspace.path,
-            )
+        dossier = get_cached_human_dossier(workspace, run_id, selected_round=selected_round)
         if format == "markdown":
             return PlainTextResponse(
                 render_dossier_markdown(dossier, lang=lang),
@@ -666,24 +780,14 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
     @app.post("/api/runs/{run_id}/human-dossier/translate")
     def human_dossier_translate(run_id: str, req: HumanDossierTranslateRequest | None = None):
         from .human_dossier import (
-            assemble_canonical_dossier,
             default_translation_profile,
             translate_dossier_blocks,
         )
 
         workspace = get_workspace(run_id)
         force = bool(req.force) if req else False
-        with _read_service(workspace) as service:
-            from .workbench_api import workbench_snapshot
-            from .current import round_metadata
-
-            snap = {**workbench_snapshot(service.conn, review_configured=False), **round_metadata(service.conn)}
-            dossier = assemble_canonical_dossier(
-                service.conn,
-                run_id=run_id,
-                state_snap=snap,
-                workspace_path=workspace.path,
-            )
+        selected_round = read_round_selector.get()
+        dossier = get_cached_human_dossier(workspace, run_id, selected_round=selected_round)
         if not force and (dossier.get("translation") or {}).get("available") and (dossier.get("alignment_audit") or {}).get("passed"):
             return dossier
         profile = default_translation_profile()
@@ -708,7 +812,14 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 },
             )
         try:
-            return translate_dossier_blocks(dossier, profile=profile, workspace_path=workspace.path)
+            translated = translate_dossier_blocks(dossier, profile=profile, workspace_path=workspace.path)
+            lock = getattr(workspace, "_cache_lock", None)
+            if lock is not None:
+                with lock:
+                    if hasattr(workspace, "_dossier_cache"):
+                        workspace._dossier_cache.clear()
+                    workspace._summary_cache = None
+            return translated
         except Exception as error:
             raise HTTPException(
                 502,

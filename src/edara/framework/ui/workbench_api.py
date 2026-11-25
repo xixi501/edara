@@ -428,6 +428,51 @@ def _browse_evidence(service, *, rq_id=None, version_id=None, relation=None, sta
             "rq_link_semantics": "Explicit artifact/assessment links; not proof of scientific support"}
 
 
+def get_cached_workbench_snapshot(
+    workspace,
+    *,
+    view: Literal["current", "full"] = "current",
+    review_configured=False,
+    selected_round: str | None = None,
+) -> dict:
+    """Thread-safe shared snapshot cache reused by /workbench-state, /reader-bundle, and /human-dossier."""
+    lock = getattr(workspace, "_cache_lock", None)
+    if lock is not None:
+        lock.acquire()
+    try:
+        fp = workspace.db_fingerprint()
+        ttl_bucket = int(time.monotonic() / 0.8) if workspace._cached_active_running() else 0
+        cache_key = (view, selected_round, repr(review_configured), ttl_bucket)
+        cached_map = getattr(workspace, "_state_cache", None)
+        if fp[1] > 0 and cached_map is not None and cache_key in cached_map and cached_map[cache_key][0] == fp:
+            return copy.deepcopy(cached_map[cache_key][1])
+        with _read_service(workspace) as service:
+            fp = workspace.db_fingerprint(service.conn)
+            project = full_workbench_snapshot if view == "full" else workbench_snapshot
+            value = project(service.conn, review_configured=review_configured)
+            from .current import round_metadata
+            value = {**value, **round_metadata(service.conn)}
+            if value["historical"]:
+                value["ui_actions"] = []
+                value["runtime"] = {
+                    **value["runtime"],
+                    "executions": [
+                        {**item, "available_actions": [], "runtime_available_actions": []}
+                        for item in value["runtime"]["executions"]
+                    ],
+                }
+            execs = (value.get("runtime") or {}).get("executions") or []
+            workspace._last_active_running = any(e.get("status") in ("running", "queued", "draining") for e in execs)
+            if cached_map is not None:
+                if len(cached_map) > 12:
+                    cached_map.clear()
+                cached_map[cache_key] = (fp, copy.deepcopy(value))
+            return value
+    finally:
+        if lock is not None:
+            lock.release()
+
+
 def register_workbench_routes(app, get_workspace):
     prefix = "/api/runs/{run_id}"
 
@@ -437,29 +482,12 @@ def register_workbench_routes(app, get_workspace):
         workspace = get_workspace(run_id)
         rev_cfg = _review_configured(app) if view == 'full' else False
         selected_round = read_round_selector.get()
-        fp = workspace.db_fingerprint()
-        ttl_bucket = int(time.monotonic() / 0.8) if workspace._cached_active_running() else 0
-        cache_key = (view, selected_round, repr(rev_cfg), ttl_bucket)
-        cached_map = getattr(workspace, "_state_cache", None)
-        if fp[1] > 0 and cached_map is not None and cache_key in cached_map and cached_map[cache_key][0] == fp:
-            return copy.deepcopy(cached_map[cache_key][1])
-        with _read_service(workspace) as service:
-            fp = workspace.db_fingerprint(service.conn)
-            project = full_workbench_snapshot if view == 'full' else workbench_snapshot
-            value = project(service.conn, review_configured=rev_cfg)
-            from .current import round_metadata
-            value = {**value, **round_metadata(service.conn)}
-            if value['historical']:
-                value['ui_actions'] = []
-                value['runtime'] = {**value['runtime'], 'executions':[{**item, 'available_actions':[],
-                    'runtime_available_actions':[]} for item in value['runtime']['executions']]}
-            execs = (value.get("runtime") or {}).get("executions") or []
-            workspace._last_active_running = any(e.get("status") in ("running", "queued", "draining") for e in execs)
-            if cached_map is not None:
-                if len(cached_map) > 12:
-                    cached_map.clear()
-                cached_map[cache_key] = (fp, copy.deepcopy(value))
-            return value
+        return get_cached_workbench_snapshot(
+            workspace,
+            view=view,
+            review_configured=rev_cfg,
+            selected_round=selected_round,
+        )
 
     @app.get(prefix + '/rounds')
     def round_index(run_id: str):

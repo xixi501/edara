@@ -102,9 +102,11 @@ class Workspace:
         self.path = path.resolve()
         self.db_path = self.path / "research.db"
         self.run_id = _run_id(self.path)
+        self._cache_lock = threading.RLock()
         self._summary_cache: tuple[tuple, dict] | None = None
         self._state_cache: dict[tuple, dict] = {}
         self._reader_cache: tuple[tuple, dict] | None = None
+        self._dossier_cache: dict[tuple, dict] = {}
         self._last_active_running: bool = False
 
     def db_fingerprint(self, conn: sqlite3.Connection | None = None) -> tuple:
@@ -261,56 +263,191 @@ class Workspace:
                 "breakdown": {key: budget[key] for key in ("settled_cost_microusd", "outstanding_hold_microusd",
                               "unknown_hold_microusd", "inflight_hold_microusd", "legacy_unattributed_microusd")}}
 
+    def _sidecar_dossier_meta(self) -> tuple[int, dict[str, Any]]:
+        deliveries = self.path / "deliveries"
+        if not deliveries.is_dir():
+            return 0, {}
+        candidates = sorted(
+            deliveries.glob("human-dossier-*.json"),
+            key=lambda p: p.stat().st_mtime_ns if p.is_file() else 0,
+            reverse=True,
+        )
+        for cand in candidates:
+            try:
+                mtime_ns = cand.stat().st_mtime_ns
+                raw = json.loads(cand.read_text(encoding="utf-8"))
+                if not isinstance(raw, dict):
+                    continue
+                trans = raw.get("translation") or {}
+                audit = raw.get("alignment_audit") or {}
+                return mtime_ns, {
+                    "title_zh": raw.get("title_zh") or None,
+                    "title_en": raw.get("title_en") or None,
+                    "has_zh_translation": bool(trans.get("available") and (raw.get("title_zh") or any((b.get("zh_text") or "").strip() for b in raw.get("blocks") or []))),
+                    "alignment_passed": bool(audit.get("passed")) if audit else False,
+                }
+            except Exception:
+                continue
+        return 0, {}
+
+    @staticmethod
+    def _friendly_status_note(policy_status: str | None, last_step: dict | None, highest_stage: str | None) -> str:
+        stage_names = {"idea": "候选构想 (Idea)", "method": "方法设计 (Method)", "proposal": "研究提案 (Proposal)", "experiment_plan": "实验计划 (Experiment Plan)"}
+        if policy_status in ("plan_delivered", "plan_reviewed"):
+            return "已完成从文献核验到可执行实验计划的全链路闭环交付。"
+        if policy_status in ("running", "queued", "draining"):
+            act = (last_step or {}).get("action") or "推进研究"
+            return f"智能体正在后台推进中（当前动作：{act}）。"
+        err = str((last_step or {}).get("error") or "").strip()
+        if "sleep length must be non-negative" in err:
+            return "模型重试退避时遇到时钟竞态异常并安全停机，已保留此前全部入库文献与阶段成果。"
+        if "delegated motivation" in err:
+            return "方案修订时动机标识（gap_id）约束冲突导致暂停，已保留原候选版本与评审记录。"
+        if "correction/replanning turns" in err:
+            stage_txt = stage_names.get(highest_stage or "", "当前阶段")
+            return f"已通过 {stage_txt}，下一阶段草稿结构校验达到纠错轮次上限而暂停，可先阅读当前已通过评审的成果。"
+        if policy_status == "waiting_reconciliation":
+            return "执行等待状态核对，已安全保留历史记录与阶段成果。"
+        if policy_status == "paused":
+            if not err and (last_step or {}).get("action") in ("compare_candidates", "seek_evidence", "admit_evidence"):
+                return "文献检索与防停滞检查触发暂停，已保存全部已入库文献与候选构想。"
+            return f"研究已暂停（{err[:80]}）" if err else "研究已暂停，已保存当前全部阶段成果。"
+        if highest_stage:
+            return f"当前已形成 {stage_names.get(highest_stage, highest_stage)}。"
+        return "课题已初始化，等待启动研究。"
+
     def summary(self) -> dict:
         from ..execution.read_scope import read_scope
-        conn = self.connect()
-        try:
-            fp = self.db_fingerprint(conn) if not conn.in_transaction else None
-            if fp is not None and self._summary_cache and self._summary_cache[0] == fp:
-                return copy.deepcopy(self._summary_cache[1])
-            with read_scope(conn):
-                proposal = self.proposal(conn)
-                review = self.review(conn, (proposal or {}).get("proposal_id"))
-                counts = {}
-                for key, table in (("papers", "papers"), ("evidence", "evidence"), ("mechanisms", "p2_mechanisms"),
-                                   ("conditions", "p2_conditions"), ("cross_edges", "p2_cross_edges"),
-                                   ("gaps", "p2_gaps"), ("ideas", "p2_ideas"), ("methods", "p2_methods"),
-                                   ("claims", "p3_claims")):
-                    row = self.one(conn, f"SELECT COUNT(*) n FROM {table}") if self._has(conn, table) else None
-                    counts[key] = int(row["n"]) if row else 0
-                if self._has(conn, "p2_corpus"):
-                    counts["papers"] = int(self.one(conn, "SELECT COUNT(*) n FROM p2_corpus")["n"])
-                    counts["evidence"] = int(self.one(
-                        conn, "SELECT COUNT(*) n FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id "
-                              "WHERE e.status='admitted'")["n"])
-                if proposal:
-                    counts["claims"] = int(self.one(conn, "SELECT COUNT(*) n FROM p3_claims WHERE proposal_id=?",
-                                                    (proposal["proposal_id"],))["n"])
-                costs = self.costs(conn)
-                p4b = self.one(conn, "SELECT COUNT(*) n FROM p4b_reports") if self._has(conn, "p4b_reports") else None
-                qualification = self.research_qualification(conn, (proposal or {}).get("proposal_id"))
-                from ..research.service import ResearchService
-                research = ResearchService(conn).snapshot()
-                stage_states = {}
-                for kind in ("idea", "method", "proposal"):
-                    values = [a["eligibility"]["qualification"] for a in research["artifacts"] if a["kind"] == kind]
-                    stage_states[kind] = ("eligible" if "eligible" in values else values[-1] if values else "legacy_unbound")
-                effective = qualification["qualification"]
-                result = {"run_id": self.run_id, "label": self.path.name, "workspace": str(self.path),
-                          "topic": (proposal or {}).get("title") or self.path.name,
-                          "proposal_status": (proposal or {}).get("status") if effective == "eligible" else effective if proposal else None,
-                          "proposal_id": (proposal or {}).get("proposal_id"),
-                          "review_verdict": (review or {}).get("verdict") if effective == "eligible" else None,
-                          "historical_review_verdict": (review or {}).get("verdict"),
-                          "research_qualification": qualification, "research_stage_states": stage_states,
-                          "counts": counts, "cost_microusd": costs["total"], "cost_by_phase": costs["by_phase"],
-                          "cost_breakdown": costs["breakdown"],
-                          "p4b_reports": int(p4b["n"]) if p4b else 0,
-                          "hash": (proposal or {}).get("content_sha256")}
-                self._summary_cache = (fp, copy.deepcopy(result))
-                return result
-        finally:
-            conn.close()
+        with self._cache_lock:
+            conn = self.connect()
+            try:
+                fp = self.db_fingerprint(conn) if not conn.in_transaction else None
+                sidecar_mtime, sidecar_meta = self._sidecar_dossier_meta()
+                cache_fp = (fp, sidecar_mtime) if fp is not None else None
+                if cache_fp is not None and self._summary_cache and self._summary_cache[0] == cache_fp:
+                    return copy.deepcopy(self._summary_cache[1])
+                with read_scope(conn):
+                    proposal = self.proposal(conn)
+                    review = self.review(conn, (proposal or {}).get("proposal_id"))
+                    counts = {}
+                    for key, table in (("papers", "papers"), ("evidence", "evidence"), ("mechanisms", "p2_mechanisms"),
+                                       ("conditions", "p2_conditions"), ("cross_edges", "p2_cross_edges"),
+                                       ("gaps", "p2_gaps"), ("ideas", "p2_ideas"), ("methods", "p2_methods"),
+                                       ("claims", "p3_claims")):
+                        row = self.one(conn, f"SELECT COUNT(*) n FROM {table}") if self._has(conn, table) else None
+                        counts[key] = int(row["n"]) if row else 0
+                    if self._has(conn, "p2_corpus"):
+                        counts["papers"] = int(self.one(conn, "SELECT COUNT(*) n FROM p2_corpus")["n"])
+                        counts["evidence"] = int(self.one(
+                            conn, "SELECT COUNT(*) n FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id "
+                                  "WHERE e.status='admitted'")["n"])
+                    if proposal:
+                        counts["claims"] = int(self.one(conn, "SELECT COUNT(*) n FROM p3_claims WHERE proposal_id=?",
+                                                        (proposal["proposal_id"],))["n"])
+                    costs = self.costs(conn)
+                    p4b = self.one(conn, "SELECT COUNT(*) n FROM p4b_reports") if self._has(conn, "p4b_reports") else None
+                    qualification = self.research_qualification(conn, (proposal or {}).get("proposal_id"))
+                    from ..research.service import ResearchService
+                    research = ResearchService(conn).snapshot()
+                    stage_states = {}
+                    for kind in ("idea", "method", "proposal"):
+                        values = [a["eligibility"]["qualification"] for a in research["artifacts"] if a["kind"] == kind]
+                        stage_states[kind] = ("eligible" if "eligible" in values else values[-1] if values else "legacy_unbound")
+                    effective = qualification["qualification"]
+
+                    # Rich human-readable metadata (strictly read-only & additive)
+                    contract = research.get("topic_contract") or {}
+                    contract_topic = ((contract.get("payload") or {}).get("topic") or "").strip()
+                    artifacts_list = research.get("artifacts") or []
+                    stages_present = [k for k in ("idea", "method", "proposal", "experiment_plan")
+                                      if any(a.get("kind") == k for a in artifacts_list)]
+                    highest_stage = stages_present[-1] if stages_present else None
+                    latest_by_kind = {}
+                    for a in artifacts_list:
+                        latest_by_kind[a.get("kind")] = a
+                    highest_art = (
+                        latest_by_kind.get("proposal")
+                        or latest_by_kind.get("experiment_plan")
+                        or latest_by_kind.get("method")
+                        or latest_by_kind.get("idea")
+                    )
+                    highest_title = ""
+                    if highest_art and isinstance(highest_art.get("payload"), dict):
+                        highest_title = str(highest_art["payload"].get("title") or highest_art["payload"].get("objective") or "").strip()
+                    display_title = (
+                        sidecar_meta.get("title_en")
+                        or highest_title
+                        or contract_topic
+                        or (proposal or {}).get("title")
+                        or self.path.name
+                    )
+                    run_tag = (
+                        self.path.parents[1].name
+                        if len(self.path.parents) >= 2 and self.path.parent.name == "topics" and self.path.parents[1].name not in ("wb_data", "workspaces")
+                        else self.path.name
+                    )
+                    policy_run = self.one(conn, "SELECT * FROM policy_runs ORDER BY rowid DESC LIMIT 1") if self._has(conn, "policy_runs") else None
+                    policy_status = (policy_run or {}).get("status")
+                    last_step = self.one(conn, "SELECT step, action, status, error, created_at FROM policy_steps ORDER BY rowid DESC LIMIT 1") if self._has(conn, "policy_steps") else None
+                    step_count_row = self.one(conn, "SELECT COUNT(*) n FROM policy_steps") if self._has(conn, "policy_steps") else None
+                    step_count = int(step_count_row["n"]) if step_count_row else 0
+                    exec_running = None
+                    if self._has(conn, "jobs"):
+                        exec_running = self.one(conn, "SELECT status FROM jobs WHERE kind='policy' AND status IN ('running','queued','draining') ORDER BY rowid DESC LIMIT 1")
+                    if exec_running:
+                        display_status = "running"
+                    elif policy_status in ("plan_delivered", "plan_reviewed"):
+                        display_status = "delivered"
+                    elif policy_status in ("paused", "waiting_reconciliation", "stopped", "failed"):
+                        display_status = "paused"
+                    elif highest_stage == "experiment_plan":
+                        display_status = "delivered"
+                    elif highest_stage:
+                        display_status = "in_progress"
+                    else:
+                        display_status = "draft"
+                    primary_model_row = (
+                        self.one(conn, "SELECT model FROM calls WHERE kind IN ('policy_selection','policy_author_idea','policy_author_proposal','policy_author_experiment_plan','policy') ORDER BY rowid DESC LIMIT 1")
+                        if self._has(conn, "calls") else None
+                    )
+                    if not primary_model_row and self._has(conn, "calls"):
+                        primary_model_row = self.one(conn, "SELECT model FROM calls ORDER BY rowid DESC LIMIT 1")
+                    primary_model = (primary_model_row or {}).get("model")
+                    status_note = self._friendly_status_note(
+                        "running" if display_status == "running" else policy_status,
+                        last_step,
+                        highest_stage,
+                    )
+
+                    result = {"run_id": self.run_id, "label": self.path.name, "workspace": str(self.path),
+                              "topic": (proposal or {}).get("title") or contract_topic or self.path.name,
+                              "display_title": display_title,
+                              "topic_statement": contract_topic or display_title,
+                              "title_zh": sidecar_meta.get("title_zh"),
+                              "has_zh_translation": bool(sidecar_meta.get("has_zh_translation")),
+                              "alignment_passed": bool(sidecar_meta.get("alignment_passed")),
+                              "run_tag": run_tag,
+                              "policy_status": policy_status,
+                              "display_status": display_status,
+                              "status_note": status_note,
+                              "highest_stage": highest_stage,
+                              "stages_present": stages_present,
+                              "primary_model": primary_model,
+                              "step_count": step_count,
+                              "last_error": (last_step or {}).get("error"),
+                              "proposal_status": (proposal or {}).get("status") if effective == "eligible" else effective if proposal else None,
+                              "proposal_id": (proposal or {}).get("proposal_id"),
+                              "review_verdict": (review or {}).get("verdict") if effective == "eligible" else None,
+                              "historical_review_verdict": (review or {}).get("verdict"),
+                              "research_qualification": qualification, "research_stage_states": stage_states,
+                              "counts": counts, "cost_microusd": costs["total"], "cost_by_phase": costs["by_phase"],
+                              "cost_breakdown": costs["breakdown"],
+                              "p4b_reports": int(p4b["n"]) if p4b else 0,
+                              "hash": (proposal or {}).get("content_sha256")}
+                    self._summary_cache = (cache_fp, copy.deepcopy(result))
+                    return result
+            finally:
+                conn.close()
 
     def _has(self, conn, table: str) -> bool:
         return bool(self.one(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)))
@@ -637,16 +774,20 @@ class Workspace:
 
 
 def start_workspace_warmup(registry: dict[str, Workspace]) -> threading.Thread | None:
-    """Sequentially warm Workspace.summary() caches in a low-priority daemon thread."""
+    """Sequentially warm summary, workbench snapshot, reader bundle, and human dossier caches."""
     workspaces = [w for w in registry.values() if w.db_path.is_file()]
     if not workspaces:
         return None
 
     def _warm() -> None:
+        from .reader_and_quickstart import get_cached_human_dossier, get_cached_reader_bundle
         for w in workspaces:
             try:
-                if w.db_path.is_file():
-                    w.summary()
+                if not w.db_path.is_file():
+                    continue
+                w.summary()
+                get_cached_reader_bundle(w, w.run_id, selected_round=None)
+                get_cached_human_dossier(w, w.run_id, selected_round=None)
             except Exception:
                 continue
 

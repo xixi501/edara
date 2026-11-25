@@ -1,25 +1,89 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>E-DARA · 研究工作台</title><link rel="stylesheet" href="/static/styles.css"></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>E-DARA · 科研设计阅读工作台</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
 <body>
 <a class="skip-link" href="#content">跳到正文</a>
 <div id="app">
   <aside class="sidebar" aria-label="工作台导航">
-    <a class="brand" href="#/overview"><span class="brand-mark">E</span><span>E-DARA<small>可审计科研设计工作台</small></span></a>
-    <button id="quick-start-btn" class="button primary" data-testid="quick-start-btn">🚀 快速启动研究</button>
-    <button id="new-topic" class="button" data-testid="new-topic">＋ 新建契约课题</button>
-    <label class="side-label" for="workspace-select">当前课题</label><select id="workspace-select" aria-label="切换课题" data-testid="workspace-select"><option value="">正在读取课题…</option></select>
-    <nav id="navigation" aria-label="研究页面"></nav>
-    <div class="side-bottom"><button id="resources-nav" class="nav-link" data-testid="resources-nav">▤　资源</button><button id="profiles-nav" class="nav-link" data-testid="profiles-nav">⚙　配置与模型</button><span class="local-note">本地工作区 · 原始记录保留</span></div>
+    <div class="side-top">
+      <a class="brand" href="#/reader">
+        <span class="brand-mark">E</span>
+        <span>
+          <strong>E-DARA</strong>
+          <small>科研设计阅读工作台</small>
+        </span>
+      </a>
+      <button id="quick-start-btn" class="button primary side-cta" data-testid="quick-start-btn">＋ 新建研究</button>
+    </div>
+
+    <nav id="primary-nav" class="primary-nav" aria-label="主视图切换"></nav>
+
+    <div class="side-topics-head">
+      <span class="side-label">研究课题</span>
+      <span id="topic-count" class="side-count"></span>
+    </div>
+    <div id="workspace-list" class="topic-list" data-testid="workspace-list" role="list" aria-label="课题列表"></div>
+
+    <div id="audit-nav-shell" class="audit-nav-shell">
+      <div class="audit-divider">
+        <span>高级审计模式</span>
+        <button id="exit-audit-btn" class="link-btn" type="button" data-testid="exit-audit-btn">← 返回阅读</button>
+      </div>
+      <label class="side-label" for="workspace-select">快速切换工作区</label>
+      <select id="workspace-select" aria-label="切换课题" data-testid="workspace-select"><option value="">正在读取课题…</option></select>
+      <button id="new-topic" class="button quiet-outline" data-testid="new-topic">＋ 手动新建契约课题</button>
+      <nav id="navigation" aria-label="审计与研发页面"></nav>
+      <div class="audit-extra-links">
+        <button id="resources-nav" class="nav-link" data-testid="resources-nav">全局资源</button>
+        <button id="profiles-nav" class="nav-link" data-testid="profiles-nav">模型配置</button>
+      </div>
+    </div>
+
+    <div class="side-bottom">
+      <button id="audit-drawer-btn" class="audit-trigger" type="button" data-testid="audit-drawer-btn">
+        <span>⚙ 高级审计与原始记录</span>
+        <span class="audit-arrow">›</span>
+      </button>
+      <span class="local-note">本地只读留痕 · 零改写科研记录</span>
+    </div>
   </aside>
+
   <div class="workspace">
-    <header class="topbar"><div class="heading"><div id="breadcrumb" class="eyebrow">研究工作台</div><h1 id="page-title">概览</h1><p id="topic-title" class="muted"></p></div><button id="refresh" class="button quiet" aria-label="刷新当前状态">↻ 刷新</button></header>
-    <div id="status-strip" class="status-strip" aria-label="科学资格、运行与费用"></div><div id="notice" data-testid="global-notice" role="status" aria-live="polite"></div><div id="commands-status" data-testid="pending-commands" aria-live="polite"></div>
-    <main id="content" tabindex="-1" data-testid="page-content"><p class="loading">正在读取工作区…</p></main>
-    <footer class="main-footer">阶段资格允许进入下一步；它不代表科学结论已经得到实证。</footer>
+    <header class="topbar">
+      <div class="heading">
+        <div id="breadcrumb" class="eyebrow">E-DARA 科研阅读台</div>
+        <h1 id="page-title">研究报告</h1>
+        <p id="topic-title" class="topic-subtitle"></p>
+      </div>
+      <div class="topbar-actions">
+        <button id="refresh" class="button quiet" aria-label="刷新当前状态">↻ 刷新</button>
+      </div>
+    </header>
+    <div id="status-strip" class="status-strip" aria-label="科学资格、运行与费用"></div>
+    <div id="notice" data-testid="global-notice" role="status" aria-live="polite"></div>
+    <div id="commands-status" data-testid="pending-commands" aria-live="polite"></div>
+    <main id="content" tabindex="-1" data-testid="page-content">
+      <div class="skeleton-sheet"><div class="sk-line sk-title"></div><div class="sk-line sk-sub"></div><div class="sk-line"></div><div class="sk-line"></div><div class="sk-line sk-short"></div></div>
+    </main>
+    <footer class="main-footer">E-DARA 交付经多家族独立评审与原文溯源核验的研究方案与可执行实验计划；实验结论仍需真实运行验证。</footer>
   </div>
+
   <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
-  <aside id="drawer" data-testid="detail-drawer" class="drawer" aria-label="详细信息" hidden><header class="drawer-header"><h2 id="drawer-title">详细信息</h2><button id="drawer-close" data-testid="close-drawer" class="icon-button" aria-label="关闭详情">×</button></header><div id="drawer-content"></div></aside>
-</div><div id="toast" role="status" aria-live="polite" hidden></div>
+  <aside id="drawer" data-testid="detail-drawer" class="drawer" aria-label="详细信息" hidden>
+    <header class="drawer-header">
+      <h2 id="drawer-title">详细信息</h2>
+      <button id="drawer-close" data-testid="close-drawer" class="icon-button" aria-label="关闭详情">×</button>
+    </header>
+    <div id="drawer-content"></div>
+  </aside>
+</div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 <script type="module" src="/static/app.js"></script>
-</body></html>
+</body>
+</html>

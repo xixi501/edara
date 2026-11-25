@@ -32,25 +32,42 @@ def test_cli_zero_arg_defaults_to_workspaces_dir(tmp_path, monkeypatch):
     assert (tmp_path / "auto-root").is_dir()
 
 
-def test_fingerprint_cache_accelerates_reads_and_invalidates_on_write(tmp_path):
+def test_fingerprint_cache_accelerates_reads_and_invalidates_on_write(tmp_path, monkeypatch):
     ws_dir = _workspace(tmp_path)
     ws = Workspace(ws_dir)
     app = create_app([ws_dir])
+    import edara.framework.ui.workbench_api as wb_api
+
+    snap_calls = {"n": 0}
+    orig_snap = wb_api.workbench_snapshot
+
+    def counting_snap(conn, *, review_configured=False):
+        snap_calls["n"] += 1
+        return orig_snap(conn, review_configured=review_configured)
+
+    monkeypatch.setattr(wb_api, "workbench_snapshot", counting_snap)
+
     with TestClient(app) as client:
         r1 = client.get("/api/runs").json()["runs"][0]
         run_id = r1["run_id"]
+        # Rich human-readable metadata present on /api/runs
+        assert r1["display_title"]
+        assert r1["display_status"] in ("delivered", "running", "paused", "in_progress", "draft")
+        assert isinstance(r1["stages_present"], list)
+
         s1 = client.get(f"/api/runs/{run_id}/workbench-state").json()
         s2 = client.get(f"/api/runs/{run_id}/workbench-state").json()
         assert s1 == s2
+        assert snap_calls["n"] == 1
 
-        # Reader bundle returns hydrated markdown, downstream contract, and SSE once=1 works
+        # Reader bundle AND human dossier share Workspace._state_cache -> ZERO additional workbench_snapshot scans!
         bundle = client.get(f"/api/runs/{run_id}/reader-bundle").json()
         assert bundle["schema_version"] == "edara.reader-bundle/v1"
         assert "# " in bundle["markdown_report"]
         assert bundle["downstream_contract"]["schema_version"] == "edara.downstream-experiment-handoff/v1"
         assert len(bundle["stages"]) == 5
+        assert bundle["delivery_summary"]["label"]
 
-        # Human dossier endpoints (JSON, Markdown, print-ready HTML) and background warm-up helper
         hd_json = client.get(f"/api/runs/{run_id}/human-dossier?lang=bilingual&format=json")
         assert hd_json.status_code == 200, hd_json.text
         assert hd_json.json()["schema_version"] == "edara.human-dossier/v1"
@@ -58,9 +75,12 @@ def test_fingerprint_cache_accelerates_reads_and_invalidates_on_write(tmp_path):
         assert hd_md.status_code == 200 and "# " in hd_md.text
         hd_html = client.get(f"/api/runs/{run_id}/human-dossier?lang=en&format=html")
         assert hd_html.status_code == 200 and "@media print" in hd_html.text
+        assert snap_calls["n"] == 1, f"Expected shared snapshot cache (1 call), got {snap_calls['n']}"
+
         warm_t = app.state.start_warmup()
         if warm_t is not None:
             warm_t.join(timeout=5)
+        assert snap_calls["n"] == 1
 
         sse = client.get(f"/api/runs/{run_id}/events?once=1")
         assert sse.status_code == 200
@@ -285,9 +305,10 @@ from tests.framework.test_workbench_browser import browser, page, workbench
 def test_browser_reader_view_and_quickstart_wizard(page, workbench):
     from playwright.sync_api import expect
 
-    # 1. Open Reader View on workbench.alpha and verify instant provenance citation drawer
+    # 1. Default bare root lands directly on Reader View with human-readable topic list and instant citation drawer
     page.goto(workbench.route("reader"))
     expect(page.get_by_test_id("reader-view")).to_be_visible()
+    expect(page.get_by_test_id("workspace-list")).to_be_visible()
     expect(page.get_by_test_id("stage-progress-track")).to_be_visible()
     expect(page.get_by_test_id("reader-article")).to_be_visible()
     chips = page.get_by_test_id("reader-citation-chip")
@@ -296,7 +317,13 @@ def test_browser_reader_view_and_quickstart_wizard(page, workbench):
     expect(page.get_by_test_id("located-quote")).to_be_visible()
     page.locator("#drawer-close").click()
 
-    # 2. Launch a brand-new research topic through the 1-click QuickStart Wizard UI
+    # 1b. Switch to 3-view Process & Evidence page, then back to Reader
+    page.get_by_test_id("pnav-process").click()
+    expect(page.get_by_test_id("process-view")).to_be_visible()
+    page.get_by_test_id("pnav-reader").click()
+    expect(page.get_by_test_id("reader-view")).to_be_visible()
+
+    # 2. Launch a brand-new research topic through the unified New Research Wizard UI (including constraints & exclusions)
     page.locator("#quick-start-btn").click()
     preset_details = page.get_by_test_id("quick-preset-section")
     expect(preset_details).to_be_visible()
@@ -310,6 +337,8 @@ def test_browser_reader_view_and_quickstart_wizard(page, workbench):
     if auto_chk.is_checked():
         auto_chk.uncheck()
     page.get_by_test_id("quickstart-topic-input").fill("Browser End-to-End Compositional Novelty Verification")
+    page.get_by_test_id("quickstart-constraints-input").fill("<= 100 GPU-hours")
+    page.get_by_test_id("quickstart-exclusions-input").fill("Design only, no live cluster training")
     page.get_by_test_id("quickstart-launch-btn").click()
     expect(page.get_by_test_id("reader-view")).to_be_visible()
     expect(page.locator("#topic-title")).to_contain_text("Browser End-to-End Compositional Novelty Verification")

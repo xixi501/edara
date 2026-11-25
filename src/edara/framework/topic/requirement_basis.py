@@ -18,7 +18,9 @@ For every obligation, independently ask whether removing it still permits a fait
 self-contained test of the user's requested claim. Preserve explicitly requested multiple goals.
 '''
 GUIDANCE = '''
-Return requirement_basis keyed by scope, rq:rq-1 ... and validation:val-1 ...,
+Return requirement_basis as a JSON object keyed by scope, rq:rq-1 ... and validation:val-1 ...,
+where EVERY value is a nested JSON object {"origin":"...","source_ref":"...","quote":"...","reason":"..."}
+(never flatten fields with extra colons such as "rq:rq-1:origin"),
 covering the entire problem scope, every proposed question and every validation duty.
 Additional scope clauses may use scope:LABEL; they retain provenance and do not create extra questions or validation duties.
 Do not add keys for optional_extensions (such as optional:*); optional extensions live only in optional_extensions.

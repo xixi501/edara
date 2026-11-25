@@ -316,7 +316,13 @@ def _closed_step_preview(conn, execution):
         return None
     step = row(conn, 'SELECT s.* FROM policy_steps s JOIN policy_runs r ON r.policy_run_id=s.policy_run_id '
         'WHERE r.execution_id=? ORDER BY s.step DESC LIMIT 1', (execution['execution_id'],))
-    if not step or step['status'] not in {'done', 'done_recovered'}:
+    validated_handoff = bool(
+        step
+        and step['status'] in {'validated', 'audited'}
+        and not step.get('action_job_id')
+        and json.loads(step.get('decision_json') or '{}')
+    )
+    if not step or (step['status'] not in {'done', 'done_recovered'} and not validated_handoff):
         return None
     from .failure_recovery import stale_work
     obsolete = stale_work(conn, step['policy_run_id'])
@@ -627,8 +633,12 @@ def continuing(conn, step, decision, view):
                     ('task-preflight-selection:' + step['step_id'],))
     amended = json.loads(amendment['result_json']) if amendment else {}
     binding = task_binding(view, decision.model_dump(mode='json')) if receipt.get('recovery_kind') == 'task_preflight' else scientific_binding(view)
-    valid = (receipt['step_id'] == step['step_id'] and (receipt['decision_sha256'] == digest(decision.model_dump(mode='json')) or
-        amended.get('decision_sha256') == digest(decision.model_dump(mode='json')) and amended.get('preview_id') == receipt['preview_id'])
+    decision_match = (
+        receipt['decision_sha256'] == digest(decision.model_dump(mode='json'))
+        or (amended.get('decision_sha256') == digest(decision.model_dump(mode='json')) and amended.get('preview_id') == receipt['preview_id'])
+        or (receipt.get('diagnostics', {}).get('phase') == 'decision' and receipt['decision_sha256'] == digest({}))
+    )
+    valid = (receipt['step_id'] == step['step_id'] and decision_match
         and receipt['config_sha256'] == execution['config_sha256']
         and receipt['effective_config_sha256'] == digest(effective_config(conn, execution_id=execution['execution_id']))
         and receipt['scientific_binding_sha256'] == digest(binding))

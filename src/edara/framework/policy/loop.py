@@ -306,7 +306,15 @@ class PolicyLoop:
                     require_valid(decision, frozen["observation"], allow_new_version=self.allow_new_version,
                                   remaining_microusd=max(0, self._budget()["available_microusd"]))
                     finish_job(self.db, job_id, result=decision.model_dump(mode="json"))
-                self._update_step(step["step_id"], decision_json=_json(decision.model_dump(mode="json")),
+                step.update(
+                    decision_json=_json(decision.model_dump(mode="json")),
+                    action=decision.action,
+                    role=decision.role,
+                    target=decision.target,
+                    status="validated",
+                    error=None,
+                )
+                self._update_step(step["step_id"], decision_json=step["decision_json"],
                                   action=decision.action, role=decision.role, target=decision.target,
                                   status="validated", error=None)
                 return decision

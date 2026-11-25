@@ -625,3 +625,95 @@ def test_captured_http_error_projected_as_unavailable_under_panel_resilience(tmp
     assert _captured_http_error(db.conn, ["call-200"]) is False
     assert _captured_http_error(db.conn, []) is False
     db.close()
+
+
+def test_retained_panel_resilience_rejection_keeps_hold_without_blocking_unresolved(tmp_path, monkeypatch):
+    from edara.framework.execution import retained_liabilities
+    from edara.framework.execution.store import transaction
+    from edara.framework.p1a.db import Database
+    from edara.framework.research.reviews import PANEL_RESILIENCE_PROTOCOL
+
+    db = Database(tmp_path / "panel_retained.db")
+    with transaction(db.conn):
+        db.conn.execute(
+            "CREATE TABLE research_review_bundles (bundle_id TEXT PRIMARY KEY, policy_json TEXT)"
+        )
+        db.conn.execute(
+            "CREATE TABLE research_review_attempts (attempt_id TEXT PRIMARY KEY, bundle_id TEXT, job_id TEXT, call_ids_json TEXT)"
+        )
+        db.conn.execute(
+            "INSERT INTO research_review_bundles VALUES ('rrb-1', ?)",
+            (json.dumps({"panel_resilience": PANEL_RESILIENCE_PROTOCOL}),),
+        )
+        db.conn.execute(
+            "INSERT INTO research_review_attempts VALUES ('rra-3', 'rrb-1', 'job-rra-3', ?)",
+            (json.dumps(["call-401"]),),
+        )
+
+    fake_op = {
+        "operation_id": "call-401",
+        "job_id": "job-rra-3",
+        "profile": {},
+        "request": {"output_contract": {"role": "research_reviewer"}},
+        "attempts": [
+            {
+                "number": 1,
+                "transport_status": "response_captured",
+                "billing_status": "billing_unknown",
+                "quote_microusd": 108156,
+                "held_microusd": 108156,
+            }
+        ],
+        "raw": {
+            "raw_id": "raw-401",
+            "raw_json": json.dumps({"status_code": 401, "body_base64": "e30="}),
+        },
+        "processing": {
+            "raw_id": "raw-401",
+            "status": "invalid",
+            "error_code": "provider_http_error",
+            "result_json": None,
+        },
+    }
+
+    monkeypatch.setattr(
+        "edara.framework.research.reviews.evaluate_bundle",
+        lambda conn, bundle_id: {
+            "bundle_id": bundle_id,
+            "review_completed": True,
+            "panel_degradation": {
+                "protocol": PANEL_RESILIENCE_PROTOCOL,
+                "mode": "degraded_quorum",
+                "failed_seats": [{"attempt_id": "rra-3", "status": "unavailable"}],
+            },
+        },
+    )
+    assert retained_liabilities.retained_panel_resilience_rejection(db.conn, fake_op) is True
+
+    # If the review bundle has NOT completed, the HTTP 401 liability remains blocking.
+    monkeypatch.setattr(
+        "edara.framework.research.reviews.evaluate_bundle",
+        lambda conn, bundle_id: {"bundle_id": bundle_id, "review_completed": False},
+    )
+    assert retained_liabilities.retained_panel_resilience_rejection(db.conn, fake_op) is False
+
+    # If an attempt is still outcome_unknown / in-flight, it is never exempted.
+    monkeypatch.setattr(
+        "edara.framework.research.reviews.evaluate_bundle",
+        lambda conn, bundle_id: {
+            "bundle_id": bundle_id,
+            "review_completed": True,
+            "panel_resilience": {
+                "protocol": PANEL_RESILIENCE_PROTOCOL,
+                "mode": "standby_failover",
+                "failed_seats": [{"attempt_id": "rra-3", "status": "unavailable"}],
+            },
+        },
+    )
+    assert retained_liabilities.retained_panel_resilience_rejection(db.conn, fake_op) is True
+    inflight_op = {
+        **fake_op,
+        "attempts": [{**fake_op["attempts"][0], "transport_status": "outcome_unknown"}],
+    }
+    assert retained_liabilities.retained_panel_resilience_rejection(db.conn, inflight_op) is False
+    db.close()

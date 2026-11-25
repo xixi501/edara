@@ -255,7 +255,90 @@ def _retention_proof(conn, operation_id):
     from .operations import OperationService
     from .model_recovery import retained_transport
     operation = OperationService(conn).get(operation_id)
-    return retained_transport(conn, operation) or retained_schema_rejection(conn, operation)
+    return (retained_transport(conn, operation)
+            or retained_schema_rejection(conn, operation)
+            or retained_panel_resilience_rejection(conn, operation))
+
+
+def retained_panel_resilience_rejection(conn, operation):
+    """A captured HTTP >=400 error on an absorbed panel-resilience/v1 seat keeps its full hold without blocking routes."""
+    if not operation or operation['profile'].get('effect_type'):
+        return False
+    role = (operation['request'].get('output_contract') or {}).get('role')
+    if role not in {'research_reviewer', 'output_correction'}:
+        return False
+    attempts = operation.get('attempts') or []
+    if not attempts or any(a['transport_status'] in {'dispatching', 'outcome_unknown'} for a in attempts):
+        return False
+    if any(
+        a['billing_status'] == 'billing_unknown'
+        and (a['transport_status'] != 'response_captured' or a['held_microusd'] != a['quote_microusd'])
+        for a in attempts
+    ):
+        return False
+    raw = operation.get('raw') or {}
+    try:
+        response = json.loads(raw.get('raw_json') or '{}')
+    except ValueError:
+        return False
+    status_code = response.get('status_code')
+    processing = operation.get('original_processing') or operation.get('processing') or {}
+    if not (
+        isinstance(status_code, int)
+        and status_code >= 400
+        and processing.get('raw_id') == raw.get('raw_id')
+        and processing.get('status') == 'invalid'
+        and processing.get('error_code') == 'provider_http_error'
+        and processing.get('result_json') is None
+    ):
+        return False
+    if not (has_table(conn, 'research_review_attempts') and has_table(conn, 'research_review_bundles')):
+        return False
+    job_ids = {operation['job_id']}
+    if has_table(conn, 'jobs') and any(r['name'] == 'parent_job_id' for r in rows(conn, 'PRAGMA table_info(jobs)')):
+        ancestors = rows(
+            conn,
+            'WITH RECURSIVE a(job_id, parent_job_id) AS ('
+            'SELECT job_id, parent_job_id FROM jobs WHERE job_id=? '
+            'UNION ALL SELECT j.job_id, j.parent_job_id FROM jobs j JOIN a ON j.job_id=a.parent_job_id'
+            ') SELECT job_id FROM a',
+            (operation['job_id'],),
+        )
+        job_ids.update(item['job_id'] for item in ancestors)
+    marks = ','.join('?' for _ in job_ids)
+    rra_rows = rows(
+        conn,
+        f'SELECT attempt_id, bundle_id, job_id, call_ids_json FROM research_review_attempts WHERE job_id IN ({marks})',
+        tuple(sorted(job_ids)),
+    )
+    if not rra_rows:
+        return False
+    from ..research.reviews import PANEL_RESILIENCE_PROTOCOL, evaluate_bundle
+    for rra in rra_rows:
+        try:
+            call_ids = json.loads(rra.get('call_ids_json') or '[]')
+        except ValueError:
+            call_ids = []
+        if rra['job_id'] != operation['job_id'] and operation['operation_id'] not in call_ids:
+            continue
+        bundle_row = row(conn, 'SELECT policy_json FROM research_review_bundles WHERE bundle_id=?', (rra['bundle_id'],))
+        if not bundle_row:
+            continue
+        try:
+            policy = json.loads(bundle_row['policy_json'] or '{}')
+        except ValueError:
+            continue
+        if policy.get('panel_resilience') != PANEL_RESILIENCE_PROTOCOL:
+            continue
+        verdict = evaluate_bundle(conn, rra['bundle_id'])
+        if not verdict.get('review_completed'):
+            continue
+        panel = verdict.get('panel_resilience') or verdict.get('panel_degradation') or {}
+        if panel.get('protocol') != PANEL_RESILIENCE_PROTOCOL or panel.get('mode') not in {'standby_failover', 'degraded_quorum'}:
+            continue
+        if any(seat.get('attempt_id') == rra['attempt_id'] for seat in panel.get('failed_seats') or ()):
+            return True
+    return False
 
 
 def retained_schema_rejection(conn, operation):

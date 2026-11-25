@@ -83,7 +83,7 @@ function friendlyModelTag(model){
 
 function friendlyRunTag(run){
   const raw=String(run.run_tag||'');
-  const m=raw.match(/\b(v\d+)\b/i);
+  const m=raw.match(/(?:^|[_-])(v\d+)(?:$|[_-])/i);
   const ver=m?m[1]:'';
   const model=friendlyModelTag(run.primary_model);
   const parts=[ver,model].filter(Boolean);
@@ -182,7 +182,7 @@ function runPicker(){
     const st=run.display_status||'draft';
     const present=new Set(run.stages_present||[]);
     const tag=friendlyRunTag(run);
-    const papers=run.counts?.papers||0;
+    const papers=run.total_papers??run.counts?.papers??0;
     const targetPage=state.page==='process'?'process':(AUDIT_PAGES.has(state.page)?state.page:'reader');
     return h('button',{
       type:'button',

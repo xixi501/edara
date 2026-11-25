@@ -469,16 +469,35 @@ def build_reader_bundle(conn, *, run_id: str, state_snap: dict[str, Any]) -> dic
             "version_id": None,
         }
     ]
-    for kind in STAGE_ORDER:
+    has_review_complete: set[str] = set()
+    if has_table(conn, "research_review_bundles") and has_table(conn, "research_review_attempts"):
+        for rrow in rows(
+            conn,
+            "SELECT DISTINCT json_extract(b.binding_json,'$.target_version_id') AS vid "
+            "FROM research_review_bundles b JOIN research_review_attempts a ON a.bundle_id=b.bundle_id "
+            "WHERE a.status='complete'",
+        ):
+            if rrow.get("vid"):
+                has_review_complete.add(str(rrow["vid"]))
+
+    highest_idx = max((i for i, k in enumerate(STAGE_ORDER) if hydrated_chain.get(k)), default=-1)
+    for idx, kind in enumerate(STAGE_ORDER):
         item = hydrated_chain.get(kind)
         if item:
             qual = item["qualification"]
-            effective_done = qual == "eligible" or (is_delivered and qual in ("stale", "eligible", "undetermined"))
+            reviewed_or_advanced = (
+                qual == "eligible"
+                or item["review_completed"]
+                or item["version_id"] in has_review_complete
+                or idx < highest_idx
+                or is_delivered
+            )
+            effective_done = qual == "eligible" or (is_delivered and qual in ("stale", "eligible", "undetermined")) or idx < highest_idx or (item["version_id"] in has_review_complete and not item.get("blocking_reasons"))
             display_qual = (
                 "已交付" if (is_delivered and kind == "experiment_plan")
-                else ("已通过" if effective_done else ("待评审" if not item["review_completed"] else qual))
+                else ("已通过" if effective_done else ("已评审" if reviewed_or_advanced else "待评审"))
             )
-            st = "done" if effective_done else ("reviewing" if not item["review_completed"] else "active")
+            st = "done" if effective_done else ("active" if reviewed_or_advanced else "reviewing")
             stages_bar.append({
                 "id": kind,
                 "label": STAGE_LABELS[kind],

@@ -348,6 +348,10 @@ class Workspace:
                         counts["evidence"] = int(self.one(
                             conn, "SELECT COUNT(*) n FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id "
                                   "WHERE e.status='admitted'")["n"])
+                    total_papers_row = self.one(conn, "SELECT COUNT(*) n FROM papers") if self._has(conn, "papers") else None
+                    total_papers = int(total_papers_row["n"]) if total_papers_row else counts.get("papers", 0)
+                    total_admitted_row = self.one(conn, "SELECT COUNT(*) n FROM evidence WHERE status='admitted'") if self._has(conn, "evidence") else None
+                    total_evidence = int(total_admitted_row["n"]) if total_admitted_row else counts.get("evidence", 0)
                     if proposal:
                         counts["claims"] = int(self.one(conn, "SELECT COUNT(*) n FROM p3_claims WHERE proposal_id=?",
                                                         (proposal["proposal_id"],))["n"])
@@ -441,6 +445,8 @@ class Workspace:
                               "stages_present": stages_present,
                               "primary_model": primary_model,
                               "step_count": step_count,
+                              "total_papers": total_papers,
+                              "total_evidence": total_evidence,
                               "last_error": (last_step or {}).get("error"),
                               "proposal_status": (proposal or {}).get("status") if effective == "eligible" else effective if proposal else None,
                               "proposal_id": (proposal or {}).get("proposal_id"),

@@ -886,8 +886,8 @@ def _compact_v2_read(item):
     return out
 
 
-def compact_bounded_decision_v2(projected):
-    """Apply bounded-decision/v2 wire compression while retaining IDs, blockers, and detail_refs."""
+def compact_bounded_decision_v2(projected, *, multi_paper: bool = False):
+    """Apply bounded-decision/v2 (or multi-paper v3) wire compression while retaining IDs, blockers, and detail_refs."""
     result = projected
     research = result.get("research") or {}
     contract = research.get("topic_contract")
@@ -1132,6 +1132,67 @@ def compact_bounded_decision_v2(projected):
                 ]
             compact_comp["omitted"] = "Downstream candidate selected; full comparison retained in comparison receipt"
             portfolio["comparison"] = compact_comp
+
+    if multi_paper:
+        prc = result.get("plan_reopen_candidates")
+        if isinstance(prc, list) and len(prc) > 12:
+            compact_prc = [
+                _fields(c, ("trigger_ref", "trigger_kind", "target_version", "review_bundle_id")) |
+                ({"summary": _trunc(c["summary"], 80)} if isinstance(c.get("summary"), str) else {})
+                for c in prc[:12] if isinstance(c, dict)
+            ]
+            result["plan_reopen_candidates_total_count"] = len(prc)
+            result["plan_reopen_candidates"] = compact_prc
+        so_mp = result.get("search_obligations")
+        if isinstance(so_mp, dict):
+            ab_mp = so_mp.get("author_basis")
+            if isinstance(ab_mp, dict):
+                ev_map = ab_mp.get("evidence")
+                if isinstance(ev_map, dict) and len(ev_map) > 8:
+                    unready_map = {}
+                    for ek, ev_entry in ev_map.items():
+                        if isinstance(ev_entry, dict) and not ev_entry.get("ready") and ev_entry.get("status") not in {"ready", "complete", "completed"}:
+                            unready_map[ek] = _fields(ev_entry, ("evidence_id", "status", "ready", "blocking_reasons"))
+                            if len(unready_map) >= 8:
+                                break
+                    ab_mp["evidence_count"] = len(ev_map)
+                    ab_mp["evidence"] = unready_map
+                    if not unready_map:
+                        ab_mp["evidence_omitted"] = "All evidence entries ready or indexed in ready_evidence_ids"
+            atoms_mp = so_mp.get("atoms")
+            if isinstance(atoms_mp, dict) and isinstance(atoms_mp.get("targets"), list) and len(atoms_mp["targets"]) > 8:
+                pending_t = [t for t in atoms_mp["targets"] if isinstance(t, dict) and not t.get("completed")]
+                atoms_mp["target_count"] = len(atoms_mp["targets"])
+                atoms_mp["targets"] = pending_t[:8]
+        ev_items = result.get("evidence")
+        if isinstance(ev_items, list):
+            cited_eids = {
+                eid
+                for a in (result.get("research") or {}).get("artifacts", [])
+                if isinstance(a, dict)
+                for eid in (a.get("evidence_refs") or [])
+            }
+            prioritized = [e for e in ev_items if isinstance(e, dict) and e.get("evidence_id") in cited_eids]
+            others = [e for e in ev_items if isinstance(e, dict) and e.get("evidence_id") not in cited_eids]
+            kept_ev = [*prioritized, *others[-max(0, 96 - len(prioritized)):]] if len(ev_items) > 96 else list(ev_items)
+            result["evidence_total_count"] = len(ev_items)
+            result["evidence"] = [
+                {**item, "claim": _trunc(item["claim"], 110)} if isinstance(item.get("claim"), str) else item
+                for item in kept_ev
+            ]
+        needs_mp = result.get("atom_evidence_needs")
+        if isinstance(needs_mp, list) and len(needs_mp) > 8:
+            compacted_needs = []
+            for n in needs_mp:
+                if isinstance(n, dict) and _need_closed(n):
+                    compacted_needs.append({
+                        **_fields(n, ("target", "status", "closed", "completed")),
+                        "history_count": len(n.get("history") or []),
+                        "omitted": "Closed atom need; inspect atom_history for full trace",
+                    })
+                else:
+                    compacted_needs.append(n)
+            result["atom_evidence_needs"] = compacted_needs
     return result
 
 

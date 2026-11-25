@@ -172,7 +172,12 @@ class PolicyModel:
             visible = json.loads(saved["user"])
         else:
             from .guidance import CALIBRATION_VERSION, RESPONSIBILITY_VERSION
-            from .selection_packet import CACHE_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION
+            from .selection_packet import (
+                CACHE_PACKET_VERSION,
+                MULTI_PAPER_PACKET_VERSION,
+                PACKET_VERSION,
+                REVISION_PACKET_VERSION,
+            )
             portfolio_cfg = (observation.get("mandate") or {}).get("idea_portfolio") or {}
             use_cache_packet = (
                 portfolio_cfg.get("supervision_protocol") == "bounded-design/v2"
@@ -184,6 +189,10 @@ class PolicyModel:
                     CALIBRATION_VERSION, RESPONSIBILITY_VERSION} else PACKET_VERSION
             )
             visible = selection_packet(frozen, observation, repair_error, version=packet_ver)
+            if packet_ver == CACHE_PACKET_VERSION:
+                est_bytes = len(json.dumps(visible, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+                if est_bytes > 650_000:
+                    visible = selection_packet(frozen, observation, repair_error, version=MULTI_PAPER_PACKET_VERSION)
         offered_ids = {item["offer_id"] for item in visible["offers"] if item["enabled"]}
 
         def validate(payload):
@@ -198,11 +207,11 @@ class PolicyModel:
         if saved:
             return complete_validated(self.client, saved["system"], saved["user"], job_id=job_id or "policy",
                                       kind="policy_selection", validator=validate)
-        from .selection_packet import CACHE_PACKET_VERSION
+        from .selection_packet import CACHE_PACKET_VERSION, MULTI_PAPER_PACKET_VERSION
         user = json.dumps(
             visible,
             ensure_ascii=False,
-            sort_keys=(visible.get("packet_version") != CACHE_PACKET_VERSION),
+            sort_keys=(visible.get("packet_version") not in {CACHE_PACKET_VERSION, MULTI_PAPER_PACKET_VERSION}),
             separators=(",", ":"),
         )
         return complete_validated(self.client,

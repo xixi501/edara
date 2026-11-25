@@ -717,3 +717,50 @@ def test_retained_panel_resilience_rejection_keeps_hold_without_blocking_unresol
     }
     assert retained_liabilities.retained_panel_resilience_rejection(db.conn, inflight_op) is False
     db.close()
+
+
+def test_bounded_decision_v3_multi_paper_compaction_shrinks_reopen_and_author_basis():
+    from edara.framework.policy.observation_projection import compact_bounded_decision_v2
+
+    obs = {
+        "research": {
+            "artifacts": [
+                {"version_id": "rv-plan", "kind": "experiment_plan", "evidence_refs": ["ev-0", "ev-1"], "payload": {}}
+            ]
+        },
+        "plan_reopen_candidates": [
+            {"trigger_ref": f"dt-{i}", "trigger_kind": "evidence", "target_version": "rv-idea", "summary": "X" * 350, "source_sha256": "a" * 64}
+            for i in range(300)
+        ],
+        "search_obligations": {
+            "author_basis": {
+                "evidence": {
+                    f"ev-{i}": {"evidence_id": f"ev-{i}", "ready": True, "status": "ready", "blob": "Y" * 500}
+                    for i in range(150)
+                }
+            },
+            "atoms": {
+                "targets": [{"atom_id": f"at-{i}", "completed": True, "blob": "Z" * 200} for i in range(40)]
+            },
+        },
+        "evidence": [
+            {"evidence_id": f"ev-{i}", "claim": "C" * 350, "kind": "finding", "paper_id": "p1", "section_id": "s1", "status": "admitted"}
+            for i in range(160)
+        ],
+        "atom_evidence_needs": [
+            {"target": {"atom_id": f"at-{i}"}, "status": "done", "closed": True, "history": [{"job_id": f"j-{i}", "result": {"notes": "N" * 400}}]}
+            for i in range(20)
+        ],
+    }
+    v2_bytes = len(json.dumps(compact_bounded_decision_v2(json.loads(json.dumps(obs)), multi_paper=False)))
+    v3_obs = compact_bounded_decision_v2(json.loads(json.dumps(obs)), multi_paper=True)
+    v3_bytes = len(json.dumps(v3_obs))
+    assert v3_bytes < v2_bytes * 0.25
+    assert v3_obs["plan_reopen_candidates_total_count"] == 300
+    assert len(v3_obs["plan_reopen_candidates"]) == 12
+    assert v3_obs["search_obligations"]["author_basis"]["evidence_count"] == 150
+    assert v3_obs["search_obligations"]["author_basis"]["evidence"] == {}
+    assert v3_obs["evidence_total_count"] == 160
+    assert len(v3_obs["evidence"]) == 96
+    kept_ids = {item["evidence_id"] for item in v3_obs["evidence"]}
+    assert "ev-0" in kept_ids and "ev-1" in kept_ids

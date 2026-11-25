@@ -14,6 +14,8 @@ CURRENT_TASK_PACKET_VERSION = "policy-selection-packet/v4"
 PACKET_VERSION = "policy-selection-packet/v5"
 REVISION_PACKET_VERSION = "policy-selection-packet/v6"
 CACHE_PACKET_VERSION = "policy-selection-packet/v7"
+MULTI_PAPER_PACKET_VERSION = "policy-selection-packet/v8"
+_CACHE_PACKET_VERSIONS = {CACHE_PACKET_VERSION, MULTI_PAPER_PACKET_VERSION}
 ALL_PACKET_VERSIONS = {
     LEGACY_PACKET_VERSION,
     SHARED_PACKET_VERSION,
@@ -22,6 +24,7 @@ ALL_PACKET_VERSIONS = {
     PACKET_VERSION,
     REVISION_PACKET_VERSION,
     CACHE_PACKET_VERSION,
+    MULTI_PAPER_PACKET_VERSION,
 }
 PAGE_SIZE = 12
 
@@ -256,7 +259,7 @@ def order_selection_packet_for_cache(packet):
 
 def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_VERSION,
                      author_handoff_protocol=AUTHOR_HANDOFF_PROTOCOL, user_response_protocol=USER_RESPONSE_PROTOCOL):
-    if version not in {REVISION_PACKET_VERSION, CACHE_PACKET_VERSION} and 'revision_context' in observation:
+    if version not in {REVISION_PACKET_VERSION, *_CACHE_PACKET_VERSIONS} and 'revision_context' in observation:
         # Even a projection's source hash must remain identical for old wires.
         observation = {key: value for key, value in observation.items() if key != 'revision_context'}
     if version == LEGACY_PACKET_VERSION:
@@ -264,18 +267,18 @@ def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_V
     if version not in ALL_PACKET_VERSIONS - {LEGACY_PACKET_VERSION}:
         raise FrameworkError("output_contract_missing", "Unsupported Policy packet projection")
     from .observation_projection import compact_bounded_decision_v2, compact_decision_observation
-    selected = visible_offers(frozen, observation, include_card_history=(version != CACHE_PACKET_VERSION))
+    selected = visible_offers(frozen, observation, include_card_history=(version not in _CACHE_PACKET_VERSIONS))
     catalog = {}
     for offer in frozen:
         for key, item in offer.catalog.items():
             catalog.setdefault(key, item)
     needed = {key for key, item in catalog.items() if item.get("kind") in {"problem", "evidence", "version", "rq", "search", "search_group"}}
     needed.update(ref for entry in catalog.values() for ref in entry.get('returned_source_refs', []))
-    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
+    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, *_CACHE_PACKET_VERSIONS}:
         needed.update(key for key, item in catalog.items() if item.get('kind') == 'design_trigger')
-    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
+    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, *_CACHE_PACKET_VERSIONS}:
         from .review_feedback import current_packet
-        if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
+        if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, *_CACHE_PACKET_VERSIONS}:
             from .current_state import wire_view
             current_view = wire_view(observation)
         else:
@@ -294,40 +297,43 @@ def selection_packet(frozen, observation, repair_error=None, *, version=PACKET_V
         reference = "schema-" + digest(schema)
         schemas[reference] = schema
         offers.append({**public, "task_schema_ref": reference})
-    projected = compact_decision_observation(observation, atom_summary=version in {PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION},
+    projected = compact_decision_observation(observation, atom_summary=version in {PACKET_VERSION, REVISION_PACKET_VERSION, *_CACHE_PACKET_VERSIONS},
                                             author_handoff_protocol=author_handoff_protocol,
                                             user_response_protocol=user_response_protocol)
-    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
+    if version in {FEEDBACK_PACKET_VERSION, CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, *_CACHE_PACKET_VERSIONS}:
         projected.update(current)
         if isinstance(projected.get('science'), dict):
             projected['science'].update(current_packet(projected['science'].get('problems', [])))
-    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
+    if version in {CURRENT_TASK_PACKET_VERSION, PACKET_VERSION, REVISION_PACKET_VERSION, *_CACHE_PACKET_VERSIONS}:
         # Compact legacy history first, then remove every stale narrative route.
         for key in ('current_task','projection','plan_reopen_candidates','qualified_reopen_protocol','historical_context','historical_pending'):
             if key in observation: projected[key] = observation[key]
         projected = wire_view(projected)
-    if version in {REVISION_PACKET_VERSION, CACHE_PACKET_VERSION}:
+    if version in {REVISION_PACKET_VERSION, *_CACHE_PACKET_VERSIONS}:
         from copy import deepcopy
         projected["revision_context"] = deepcopy(observation.get("revision_context", {"protocol": "revision-context/v1", "attempts": [], "complete_history": False}))
     from .supervision import enabled as supervised
-    if supervised(observation) or version == CACHE_PACKET_VERSION:
+    if supervised(observation) or version in _CACHE_PACKET_VERSIONS:
         # Decision navigation keeps claims and identities. Exact quotations and
         # payloads remain in the frozen observation and native item inspections.
-        projected['decision_projection_protocol'] = 'bounded-decision/v2' if version == CACHE_PACKET_VERSION else 'bounded-decision/v1'
+        projected['decision_projection_protocol'] = (
+            'bounded-decision/v3' if version == MULTI_PAPER_PACKET_VERSION else
+            'bounded-decision/v2' if version == CACHE_PACKET_VERSION else 'bounded-decision/v1'
+        )
         projected['evidence'] = [{key: value for key, value in item.items()
             if key in {'evidence_id', 'claim', 'kind', 'paper_id', 'section_id', 'status'}} |
             {'detail_ref': {'action': 'inspect', 'target': item['evidence_id']}}
             for item in projected.get('evidence', [])]
         projected['evidence_body_access'] = 'Evidence entries are claim indexes. Inspect exact evidence for quotes and payloads before judging support.'
-        if version == CACHE_PACKET_VERSION:
-            projected = compact_bounded_decision_v2(projected)
+        if version in _CACHE_PACKET_VERSIONS:
+            projected = compact_bounded_decision_v2(projected, multi_paper=(version == MULTI_PAPER_PACKET_VERSION))
     packet = {"packet_version": version, "offers": offers, "task_schemas": schemas,
               "references": references, "observation": projected,
               "menu": {"total_offers": len(frozen), "visible_offers": len(selected),
                        "omitted_offers": len(frozen) - len(selected),
                        "material_access": "Use the advertised directory pages to reveal exact actions; omitted entries remain stored."},
               "repair_error": repair_error}
-    return order_selection_packet_for_cache(packet) if version == CACHE_PACKET_VERSION else packet
+    return order_selection_packet_for_cache(packet) if version in _CACHE_PACKET_VERSIONS else packet
 
 
 def verify_saved_selection(saved, frozen, observation, repair_error=None):

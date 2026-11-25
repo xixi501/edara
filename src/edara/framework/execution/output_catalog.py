@@ -698,7 +698,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
     plan_packet = kind == 'policy_author_experiment_plan' and packet.get('author_contract_version') in {'experiment-plan-design/v3','experiment-plan-design/v4'}
     return OutputContract(role=kind, schema=schema, semantic_validator=kind + ("/v2" if scoped_startup_audit or kind in {"research_reviewer", "research_candidate_comparator"} or kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL else "/v1"), metadata_echoes=metadata,
                           wire_version="selection-catalog/v1" if kind == "policy_selection" and
-                          packet.get("packet_version") in {"policy-selection-packet/v2", "policy-selection-packet/v3", "policy-selection-packet/v4", "policy-selection-packet/v5", "policy-selection-packet/v7"} else 'packet-schema/v1' if plan_packet else "schema-only/v1", **references,
+                          packet.get("packet_version") in {"policy-selection-packet/v2", "policy-selection-packet/v3", "policy-selection-packet/v4", "policy-selection-packet/v5", "policy-selection-packet/v7", "policy-selection-packet/v8"} else 'packet-schema/v1' if plan_packet else "schema-only/v1", **references,
                           **({"list_note_aliases": CONCLUSION_NOTE_ALIASES} if kind == "policy_selection" else {}),
                           **({'representation_rules': ['unknown_top_level_null', 'frozen_constant_fields']}
                              if kind == 'topic_core_exploration' else {}),

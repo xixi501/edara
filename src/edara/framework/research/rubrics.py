@@ -234,6 +234,9 @@ accounting includes auxiliary probe/routing/verifier overhead and matches compar
 resource bounds; (2) dataset interaction modality matches what the proposed operator manipulates; and (3) primary
 evaluation metrics are non-circular (independent of the method's own internal scoring signal) and establish a
 specific, testable mechanism contrast when multiple related-work papers are supplied in packet.evidence.
+Reference-format rule: in every rubric item, artifact_refs must contain ONLY exact packet:/target/payload/...
+or packet:/upstream/... pointers (never packet:/evidence/..., packet:/materials/..., or packet:/topic/...);
+place cited evidence IDs (ev-...) in evidence_ids.
 """
 
 

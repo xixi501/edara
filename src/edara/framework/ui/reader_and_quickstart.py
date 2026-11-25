@@ -68,9 +68,8 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 },
                 "reviewer_parameters": {
                     "max_tokens": 32768,
-                    "reasoning_effort": "low",
                     "temperature": 0,
-                    "thinking": {"type": "enabled"},
+                    "thinking": {"type": "disabled"},
                 },
                 "fast_parameters": {
                     "max_tokens": 16384,
@@ -197,9 +196,8 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 },
                 "reviewer_parameters": {
                     "max_tokens": 32768,
-                    "reasoning_effort": "low",
                     "temperature": 0,
-                    "thinking": {"type": "enabled"},
+                    "thinking": {"type": "disabled"},
                 },
                 "fast_parameters": {
                     "max_tokens": 16384,

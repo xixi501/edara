@@ -221,7 +221,7 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
             assert resolved_rot["experiment_plan_model_config"]["model_family"] == expected_primary
             assert [s["model_family"] for s in resolved_rot["review_model_configs"]] == expected_panel
             ds_rev = next(s for s in resolved_rot["review_model_configs"] if s["model_family"] == "deepseek")
-            assert ds_rev["parameters"]["reasoning_effort"] == "low"
+            assert ds_rev["parameters"]["thinking"] == {"type": "disabled"}
             assert resolved_rot["review_arbiter_model_config"]["model_family"] == expected_arbiter
             assert resolved_rot["audit_model_config"]["model_family"] == expected_arbiter
             assert resolved_rot["portfolio_review_model_config"]["model_family"] == expected_arbiter

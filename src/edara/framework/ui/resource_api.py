@@ -90,17 +90,24 @@ def register_resource_routes(app, get_workspace, profile_store=None, resume_work
 
     @app.post("/api/runs/{run_id}/resource-inventory/import-model")
     def import_model(run_id: str, request: ImportFrozenModel):
-        from .profiles import MODEL_ROLES, REVIEW_ROLE
+        from .profiles import (
+            MODEL_ROLES,
+            REVIEW_PANEL_ROLE,
+            REVIEW_ROLE,
+            STANDBY_REVIEW_PANEL_ROLE,
+            TIER_ROLES,
+        )
         workspace = get_workspace(run_id)
         require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
         conn = workspace.connect()
         try:
             conn.execute("PRAGMA query_only=ON")
             execution = RuntimeService(conn).get_execution(request.execution_id)
-            if not execution or request.role not in {*MODEL_ROLES, REVIEW_ROLE}:
+            allowed_roles = {*TIER_ROLES, REVIEW_PANEL_ROLE, STANDBY_REVIEW_PANEL_ROLE, *MODEL_ROLES, REVIEW_ROLE}
+            if not execution or request.role not in allowed_roles:
                 raise FrameworkError("profile_not_found", "Choose an existing frozen role")
             value = execution["config"].get(request.role)
-            if request.role == REVIEW_ROLE:
+            if request.role in {REVIEW_ROLE, REVIEW_PANEL_ROLE, STANDBY_REVIEW_PANEL_ROLE}:
                 if not isinstance(value, list) or request.index is None or request.index >= len(value):
                     raise FrameworkError("profile_not_found", "Choose an existing frozen reviewer slot")
                 value = value[request.index]

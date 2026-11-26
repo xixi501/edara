@@ -20,6 +20,7 @@ Layer C (Exporters):
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 import hashlib
 import html as _html
@@ -32,13 +33,26 @@ from typing import Any, Literal
 from urllib.parse import quote as _url_quote
 import urllib.request
 
+from ..domain.epistemic import _CITED_RE, _INTERPRETATION_RE, _OBSERVED_RE
 from ..execution.read_scope import scoped_read
 from ..execution.store import canonical, has_table, now, rows
+from ..policy import tree_store
+from ..research import design_oversight
 from ..research.service import ResearchService
 from ..storage.readonly import is_readonly_workspace
 
 DOSSIER_SCHEMA = "edara.human-dossier/v1"
 TRANSLATION_SCHEMA = "edara.human-dossier-translation/v1"
+
+_UNVERIFIED_EXTERNAL_RE = re.compile(r"\[\s*unverified[\s_]+external[\s_]+feedback\s*\]", re.IGNORECASE)
+_METHOD_PROPOSAL_RE = re.compile(r"\[\s*method[\s_]+proposal\s*\]", re.IGNORECASE)
+_OUTCOME_TO_DISPOSITION = {
+    "supported": "positive_supported",
+    "falsified": "negative_refuted",
+    "inconclusive": "inconclusive_underpowered",
+    "failed_execution": "execution_failed",
+    "infra_error": "execution_failed",
+}
 
 # Matches framework evidence identifiers such as ev-66319c56ba8add1f48ea3d18 or e94-abcdef123456.
 _EVIDENCE_ID_RE = re.compile(r"\b(?:ev|e\d+)-[0-9a-f]{8,64}\b")
@@ -610,6 +624,294 @@ def verify_bilingual_alignment(blocks: list[dict[str, Any]], translations: dict[
     }
 
 
+def _table_columns(conn, table: str) -> set[str]:
+    if not has_table(conn, table):
+        return set()
+    return {item[1] for item in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _count_epistemic_tags(
+    obj: Any,
+    counts: dict[str, int],
+    *,
+    skip_keys: frozenset[str] = frozenset(),
+) -> None:
+    """Recursively count epistemic markers in strings without mutating inputs."""
+    if isinstance(obj, str):
+        if "[" not in obj:
+            return
+        counts["observed_data"] += len(_OBSERVED_RE.findall(obj))
+        counts["cited_literature"] += len(_CITED_RE.findall(obj))
+        counts["interpretation"] += len(_INTERPRETATION_RE.findall(obj))
+        counts["unverified_external_feedback"] += len(_UNVERIFIED_EXTERNAL_RE.findall(obj))
+        counts["method_proposal"] += len(_METHOD_PROPOSAL_RE.findall(obj))
+        return
+    if isinstance(obj, Mapping):
+        for key, value in obj.items():
+            if str(key) in skip_keys:
+                continue
+            _count_epistemic_tags(value, counts, skip_keys=skip_keys)
+        return
+    if isinstance(obj, (list, tuple, set)):
+        for item in obj:
+            _count_epistemic_tags(item, counts, skip_keys=skip_keys)
+
+
+def _compute_epistemic_breakdown(
+    conn,
+    *,
+    research: dict[str, Any],
+    chain: dict[str, dict[str, Any] | None],
+    state_snap: dict[str, Any],
+    evidence_records: dict[str, dict[str, Any]],
+    carried_limits: set[str] | list[str],
+    protocol_appendix: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Strictly read-only in-memory computation of epistemic breakdown, novelty, outcome, and Tier A/B triggers."""
+    counts: dict[str, int] = {
+        "observed_data": 0,
+        "cited_literature": 0,
+        "interpretation": 0,
+        "unverified_external_feedback": 0,
+        "method_proposal": 0,
+    }
+
+    contract = research.get("topic_contract")
+    if contract and isinstance(contract.get("payload"), Mapping):
+        _count_epistemic_tags(contract["payload"], counts)
+
+    idea_ver = chain.get("idea")
+    method_ver = chain.get("method")
+    prop_ver = chain.get("proposal")
+    plan_ver = chain.get("experiment_plan")
+
+    for stage_ver in (idea_ver, method_ver, prop_ver):
+        if stage_ver and isinstance(stage_ver.get("payload"), Mapping):
+            _count_epistemic_tags(stage_ver["payload"], counts)
+    if plan_ver and isinstance(plan_ver.get("payload"), Mapping):
+        _count_epistemic_tags(plan_ver["payload"], counts, skip_keys=frozenset({"protocol"}))
+        for node in protocol_appendix:
+            if isinstance(node, Mapping) and node.get("purpose"):
+                _count_epistemic_tags(node["purpose"], counts)
+
+    for lim in carried_limits:
+        _count_epistemic_tags(lim, counts)
+    for rec in evidence_records.values():
+        if isinstance(rec, Mapping) and rec.get("claim"):
+            _count_epistemic_tags(rec["claim"], counts)
+
+    chain_vids = {
+        v["version_id"]
+        for v in (idea_ver, method_ver, prop_ver, plan_ver)
+        if isinstance(v, Mapping) and v.get("version_id")
+    }
+    all_artifacts = research.get("artifacts") or []
+    linked_assessments: list[dict[str, Any]] = []
+    fallback_assessments: list[dict[str, Any]] = []
+    for art in all_artifacts:
+        if not isinstance(art, Mapping) or art.get("kind") not in {"result_assessment", "study_synthesis"}:
+            continue
+        fallback_assessments.append(dict(art))
+        art_payload = art.get("payload") or {}
+        deps = {
+            d.get("version_id")
+            for d in (art.get("dependencies") or ())
+            if isinstance(d, Mapping) and d.get("version_id")
+        }
+        if (
+            not chain_vids
+            or art_payload.get("plan_version_id") in chain_vids
+            or art_payload.get("proposal_version_id") in chain_vids
+            or bool(deps & chain_vids)
+        ):
+            linked_assessments.append(dict(art))
+    active_assessments = linked_assessments or fallback_assessments
+    for art in active_assessments:
+        if isinstance(art.get("payload"), Mapping):
+            _count_epistemic_tags(art["payload"], counts)
+
+    selected_round = state_snap.get("round_id")
+    try:
+        raw_triggers = tree_store.list_reopen_triggers(conn)
+    except Exception:
+        raw_triggers = []
+    if selected_round:
+        triggers = [
+            t for t in raw_triggers
+            if t.get("round_id") in {selected_round, "default", None, ""}
+        ]
+    else:
+        triggers = raw_triggers
+
+    tier_a_triggers: list[dict[str, Any]] = []
+    tier_b_triggers: list[dict[str, Any]] = []
+    seen_trigger_ids: set[str] = set()
+    for trig in triggers:
+        tid = str(trig.get("trigger_id") or "")
+        if not tid:
+            continue
+        seen_trigger_ids.add(tid)
+        t_payload = trig.get("payload") if isinstance(trig.get("payload"), Mapping) else {}
+        t_summary = t_payload.get("summary") or ""
+        t_reason = t_payload.get("reason") or ""
+        _count_epistemic_tags(t_summary, counts)
+        if t_reason and t_reason != t_summary:
+            _count_epistemic_tags(t_reason, counts)
+        if isinstance(t_payload.get("downstream_feedback"), Mapping):
+            fb_map = dict(t_payload["downstream_feedback"])
+            fb_sum = fb_map.get("summary")
+            skip_fb = (
+                frozenset({"summary"})
+                if isinstance(fb_sum, str) and fb_sum and (fb_sum in str(t_summary) or fb_sum in str(t_reason))
+                else frozenset()
+            )
+            _count_epistemic_tags(fb_map, counts, skip_keys=skip_fb)
+        _count_epistemic_tags(
+            t_payload,
+            counts,
+            skip_keys=frozenset(
+                {
+                    "summary",
+                    "reason",
+                    "downstream_feedback",
+                    "handoff_sha256",
+                    "source_version_id",
+                    "resolved_target_version_id",
+                }
+            ),
+        )
+
+        emp_val = int(trig.get("empirically_validated") or 0)
+        try:
+            confirmed = True if emp_val == 1 else bool(tree_store.is_reopen_trigger_confirmed(conn, tid))
+        except Exception:
+            confirmed = emp_val == 1
+        entry = {
+            "trigger_id": tid,
+            "trigger_kind": trig.get("trigger_kind"),
+            "target_kind": trig.get("target_kind"),
+            "target_version_id": trig.get("target_version_id"),
+            "source_version_id": trig.get("source_version_id"),
+            "failure_attribution": trig.get("failure_attribution"),
+            "affected_fields": list(trig.get("affected_fields") or []),
+            "empirically_validated": emp_val,
+            "confirmed": confirmed,
+            "actor": trig.get("actor"),
+            "summary": str(t_summary or t_reason or ""),
+            "created_at": trig.get("created_at"),
+        }
+        if emp_val == 1:
+            tier_a_triggers.append(entry)
+        else:
+            tier_b_triggers.append(entry)
+
+    feedback_receipts: list[dict[str, Any]] = []
+    if has_table(conn, "research_commands"):
+        try:
+            cmd_rows = rows(
+                conn,
+                "SELECT result_json FROM research_commands WHERE kind='downstream_feedback_receipt' ORDER BY rowid ASC",
+            )
+        except Exception:
+            cmd_rows = []
+        for cmd in cmd_rows:
+            try:
+                rcpt = json.loads(cmd.get("result_json") or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(rcpt, Mapping):
+                continue
+            rcpt_round = rcpt.get("round_id")
+            if selected_round and rcpt_round and rcpt_round not in {selected_round, "default"}:
+                continue
+            rcpt_dict = dict(rcpt)
+            feedback_receipts.append(rcpt_dict)
+            if rcpt_dict.get("trigger_id") and rcpt_dict["trigger_id"] in seen_trigger_ids:
+                continue
+            r_reason = rcpt_dict.get("reason") or ""
+            r_summary = rcpt_dict.get("summary") or ""
+            _count_epistemic_tags(r_reason, counts)
+            if r_summary and r_summary != r_reason:
+                _count_epistemic_tags(r_summary, counts)
+
+    target_version = idea_ver or method_ver or prop_ver or plan_ver
+    novelty_grounding: dict[str, Any] | None = None
+    novelty_verified: bool | None = None
+    if (
+        isinstance(target_version, Mapping)
+        and target_version.get("version_id")
+        and target_version.get("lineage_id")
+    ):
+        try:
+            novelty_grounding = design_oversight.novelty_grounding_status(conn, dict(target_version))
+            if isinstance(novelty_grounding, Mapping) and "novelty_verified" in novelty_grounding:
+                novelty_verified = bool(novelty_grounding["novelty_verified"])
+        except Exception:
+            novelty_grounding = None
+
+    outcome_disposition: str | None = None
+    for kind_name in ("study_synthesis", "result_assessment"):
+        for art in reversed(active_assessments):
+            if art.get("kind") != kind_name:
+                continue
+            disp = (art.get("payload") or {}).get("outcome_disposition")
+            if isinstance(disp, str) and disp.strip():
+                outcome_disposition = disp.strip()
+                break
+        if outcome_disposition:
+            break
+
+    if not outcome_disposition:
+        for rcpt in reversed(feedback_receipts):
+            disp = rcpt.get("outcome_disposition")
+            if isinstance(disp, str) and disp.strip() and (rcpt.get("empirically_validated") or rcpt.get("tier") == "A"):
+                outcome_disposition = disp.strip()
+                break
+
+    if not outcome_disposition and "result_json" in _table_columns(conn, "execution_state"):
+        try:
+            for erow in rows(conn, "SELECT result_json FROM execution_state WHERE result_json IS NOT NULL ORDER BY rowid DESC"):
+                parsed = json.loads(erow.get("result_json") or "{}")
+                if isinstance(parsed, Mapping) and isinstance(parsed.get("outcome_disposition"), str) and parsed["outcome_disposition"].strip():
+                    outcome_disposition = parsed["outcome_disposition"].strip()
+                    break
+        except Exception:
+            pass
+
+    if not outcome_disposition and "score_metrics_json" in _table_columns(conn, "research_tree_checkpoints"):
+        try:
+            for ckrow in rows(conn, "SELECT score_metrics_json FROM research_tree_checkpoints ORDER BY rowid DESC"):
+                sm = json.loads(ckrow.get("score_metrics_json") or "{}")
+                if isinstance(sm, Mapping) and isinstance(sm.get("outcome_disposition"), str) and sm["outcome_disposition"].strip():
+                    outcome_disposition = sm["outcome_disposition"].strip()
+                    break
+        except Exception:
+            pass
+
+    if not outcome_disposition:
+        for trig in reversed(triggers):
+            if int(trig.get("empirically_validated") or 0) != 1:
+                continue
+            t_payload = trig.get("payload") if isinstance(trig.get("payload"), Mapping) else {}
+            disp = t_payload.get("outcome_disposition")
+            if not disp and isinstance(t_payload.get("downstream_feedback"), Mapping):
+                out_val = t_payload["downstream_feedback"].get("outcome")
+                disp = _OUTCOME_TO_DISPOSITION.get(str(out_val or ""))
+            if isinstance(disp, str) and disp.strip():
+                outcome_disposition = disp.strip()
+                break
+
+    return {
+        "counts": counts,
+        "total_tagged": sum(counts.values()),
+        "novelty_grounding": novelty_grounding,
+        "novelty_verified": novelty_verified,
+        "outcome_disposition": outcome_disposition,
+        "tier_a_triggers": tier_a_triggers,
+        "tier_b_triggers": tier_b_triggers,
+    }
+
+
 @scoped_read
 def assemble_canonical_dossier(
     conn,
@@ -1081,6 +1383,16 @@ def assemble_canonical_dossier(
         }
         translation_meta = {"available": False, "model": None, "translated_at": None, "cache_file": None}
 
+    epistemic_breakdown = _compute_epistemic_breakdown(
+        conn,
+        research=research,
+        chain=chain,
+        state_snap=state_snap,
+        evidence_records=evidence_records,
+        carried_limits=seen_limits,
+        protocol_appendix=protocol_appendix,
+    )
+
     return {
         "schema_version": DOSSIER_SCHEMA,
         "run_id": run_id,
@@ -1099,6 +1411,7 @@ def assemble_canonical_dossier(
         "protocol_appendix": protocol_appendix,
         "translation": translation_meta,
         "alignment_audit": alignment_audit,
+        "epistemic_breakdown": epistemic_breakdown,
     }
 
 
@@ -1306,6 +1619,71 @@ def _fmt_cell_md(blk: dict[str, Any], lang: Literal["bilingual", "zh", "en"]) ->
     return _esc_md_cell(zh_txt) + "<br><br>*(EN)* " + _esc_md_cell(en_txt)
 
 
+def _render_epistemic_markdown(eb: Mapping[str, Any] | None) -> list[str]:
+    if not isinstance(eb, Mapping):
+        return []
+    counts = eb.get("counts") if isinstance(eb.get("counts"), Mapping) else {}
+    total = int(eb.get("total_tagged") or sum(int(v or 0) for v in counts.values()))
+    tag_specs = [
+        ("observed_data", "[OBSERVED_DATA]"),
+        ("cited_literature", "[CITED_LITERATURE]"),
+        ("interpretation", "[INTERPRETATION]"),
+        ("unverified_external_feedback", "[UNVERIFIED_EXTERNAL_FEEDBACK]"),
+    ]
+    if int(counts.get("method_proposal") or 0) > 0:
+        tag_specs.append(("method_proposal", "[METHOD_PROPOSAL]"))
+
+    parts = []
+    for key, label in tag_specs:
+        cnt = int(counts.get(key) or 0)
+        pct = (cnt * 100.0 / total) if total > 0 else 0.0
+        parts.append(f"`{label}`: `{cnt}` ({pct:.1f}%)")
+    out: list[str] = [
+        f"- **认识论标签分布 (Epistemic Breakdown · total={total})**: " + " · ".join(parts)
+    ]
+
+    novelty_verified = eb.get("novelty_verified")
+    ng = eb.get("novelty_grounding") if isinstance(eb.get("novelty_grounding"), Mapping) else {}
+    ng_status = str(ng.get("status") or ("VERIFIED_NOVEL" if novelty_verified else "UNVERIFIED"))
+    if novelty_verified is False:
+        out.append(
+            f"- **⚠ 新颖性警示 (Novelty Warning)**: 新颖性未验证 (UNVERIFIED) · `{ng_status}`"
+        )
+    elif novelty_verified is True:
+        out.append(
+            f"- **✓ 新颖性核验 (Novelty Verified)**: `{ng_status}`"
+        )
+
+    outcome_disp = eb.get("outcome_disposition")
+    if outcome_disp:
+        out.append(f"- **实验结论归因 (Outcome Disposition)**: `{outcome_disp}`")
+
+    for trg in eb.get("tier_a_triggers") or []:
+        if not isinstance(trg, Mapping):
+            continue
+        summary = str(trg.get("summary") or "").replace("\n", " ").strip()
+        summary_note = f" — {summary}" if summary else ""
+        out.append(
+            f"- **✓ Tier A 实证触发器 (已验证 · empirically_validated=1)**: "
+            f"`{trg.get('trigger_id')}` (`{trg.get('trigger_kind')}` → `{trg.get('target_kind')}`)"
+            + summary_note
+        )
+
+    for trg in eb.get("tier_b_triggers") or []:
+        if not isinstance(trg, Mapping):
+            continue
+        confirmed = bool(trg.get("confirmed"))
+        summary = str(trg.get("summary") or "").replace("\n", " ").strip()
+        summary_note = f" — {summary}" if summary else ""
+        state_lbl = "已人工确认 (confirmed=True)" if confirmed else "待人工确认 · 隔离 [UNVERIFIED_EXTERNAL_FEEDBACK] (confirmed=False)"
+        out.append(
+            f"- **⚠ Tier B 外部触发器 ({state_lbl})**: "
+            f"`{trg.get('trigger_id')}` (`{trg.get('trigger_kind')}` → `{trg.get('target_kind')}`)"
+            + summary_note
+        )
+    return out
+
+
 def render_dossier_markdown(dossier: dict[str, Any], *, lang: Literal["bilingual", "zh", "en"] = "bilingual") -> str:
     """Render canonical dossier into clean publication-grade Markdown."""
     blocks_by_section: dict[str, list[dict[str, Any]]] = {}
@@ -1347,6 +1725,7 @@ def render_dossier_markdown(dossier: dict[str, Any], *, lang: Literal["bilingual
         )
     else:
         lines.append("- **文本来源**: 100% 确定性原稿组装（零大模型改写 · 尚未生成中文对照层）")
+    lines.extend(_render_epistemic_markdown(dossier.get("epistemic_breakdown")))
     lines.append("")
 
     def sec_heading(sec_def: dict[str, str]) -> str:
@@ -1565,6 +1944,117 @@ def _render_block_html(blk: dict[str, Any]) -> str:
     return f'<div class="bi-block"><div class="bi-en bi-only">{en_html}</div></div>'
 
 
+def _render_epistemic_html(eb: Mapping[str, Any] | None) -> str:
+    if not isinstance(eb, Mapping):
+        return ""
+    counts = eb.get("counts") if isinstance(eb.get("counts"), Mapping) else {}
+    total = int(eb.get("total_tagged") or sum(int(v or 0) for v in counts.values()))
+    tag_defs = [
+        ("observed_data", "[OBSERVED_DATA]", "ep-observed"),
+        ("cited_literature", "[CITED_LITERATURE]", "ep-cited"),
+        ("interpretation", "[INTERPRETATION]", "ep-interp"),
+        ("unverified_external_feedback", "[UNVERIFIED_EXTERNAL_FEEDBACK]", "ep-unverified"),
+    ]
+    if int(counts.get("method_proposal") or 0) > 0:
+        tag_defs.append(("method_proposal", "[METHOD_PROPOSAL]", "ep-method"))
+
+    segments: list[str] = []
+    pills: list[str] = []
+    for key, label, cls in tag_defs:
+        cnt = int(counts.get(key) or 0)
+        pct = (cnt * 100.0 / total) if total > 0 else 0.0
+        esc_label = _html.escape(label, quote=True)
+        if total > 0 and cnt > 0:
+            segments.append(
+                f'<span class="ep-seg {cls}" style="width:{pct:.2f}%" '
+                f'title="{esc_label}: {cnt} ({pct:.1f}%)"></span>'
+            )
+        pills.append(
+            f'<span class="ep-pill {cls}-pill" data-epistemic-tag="{_html.escape(key, quote=True)}">'
+            f'<span class="ep-dot {cls}"></span>'
+            f'<code>{esc_label}</code> <strong>{cnt}</strong> ({pct:.1f}%)</span>'
+        )
+
+    badges: list[str] = []
+    novelty_verified = eb.get("novelty_verified")
+    ng = eb.get("novelty_grounding") if isinstance(eb.get("novelty_grounding"), Mapping) else {}
+    ng_status = str(ng.get("status") or ("VERIFIED_NOVEL" if novelty_verified else "UNVERIFIED"))
+    esc_ng_status = _html.escape(ng_status, quote=True)
+    if novelty_verified is False:
+        badges.append(
+            f'<span class="ep-badge badge-danger" data-testid="novelty-unverified-badge">'
+            f'⚠ 新颖性未验证 (UNVERIFIED · {esc_ng_status})</span>'
+        )
+    elif novelty_verified is True:
+        badges.append(
+            f'<span class="ep-badge badge-pass" data-testid="novelty-verified-badge">'
+            f'✓ 新颖性已核验 ({esc_ng_status})</span>'
+        )
+
+    outcome_disp = eb.get("outcome_disposition")
+    if outcome_disp:
+        disp_str = str(outcome_disp)
+        esc_disp = _html.escape(disp_str, quote=True)
+        if disp_str == "positive_supported":
+            disp_cls = "badge-pass"
+        elif disp_str in {"negative_refuted", "negative_falsified", "execution_failed"}:
+            disp_cls = "badge-danger"
+        else:
+            disp_cls = "badge-warn"
+        badges.append(
+            f'<span class="ep-badge {disp_cls}" data-testid="outcome-disposition-badge">'
+            f'结果归因 (outcome_disposition): <code>{esc_disp}</code></span>'
+        )
+
+    for trg in eb.get("tier_a_triggers") or []:
+        if not isinstance(trg, Mapping):
+            continue
+        tid = _html.escape(str(trg.get("trigger_id") or ""), quote=True)
+        tkind = _html.escape(str(trg.get("trigger_kind") or ""), quote=True)
+        target_k = _html.escape(str(trg.get("target_kind") or ""), quote=True)
+        summary = _html.escape(str(trg.get("summary") or "").strip(), quote=True)
+        title_attr = f' title="{summary}"' if summary else ""
+        badges.append(
+            f'<span class="ep-badge badge-pass" data-testid="tier-a-trigger-badge"{title_attr}>'
+            f'✓ Tier A 已实证验证 · <code>{tid}</code> ({tkind} → {target_k})'
+            + (f' · {summary}' if summary else "")
+            + "</span>"
+        )
+
+    for trg in eb.get("tier_b_triggers") or []:
+        if not isinstance(trg, Mapping):
+            continue
+        confirmed = bool(trg.get("confirmed"))
+        tid = _html.escape(str(trg.get("trigger_id") or ""), quote=True)
+        tkind = _html.escape(str(trg.get("trigger_kind") or ""), quote=True)
+        target_k = _html.escape(str(trg.get("target_kind") or ""), quote=True)
+        summary = _html.escape(str(trg.get("summary") or "").strip(), quote=True)
+        title_attr = f' title="{summary}"' if summary else ""
+        cls = "badge-info" if confirmed else "badge-warn"
+        lbl = "Tier B 已人工确认" if confirmed else "Tier B 待人工确认 (隔离 [UNVERIFIED_EXTERNAL_FEEDBACK])"
+        badges.append(
+            f'<span class="ep-badge {cls}" data-testid="tier-b-trigger-badge" '
+            f'data-confirmed="{"true" if confirmed else "false"}"{title_attr}>'
+            f'{"✓" if confirmed else "⚠"} {lbl} · <code>{tid}</code> ({tkind} → {target_k})'
+            + (f' · {summary}' if summary else "")
+            + "</span>"
+        )
+
+    bar_html = "".join(segments) if segments else '<span class="ep-seg ep-empty" style="width:100%"></span>'
+    badges_html = f'<div class="ep-badges">{"".join(badges)}</div>' if badges else ""
+    return (
+        '<section class="epistemic-panel" data-testid="epistemic-breakdown-bar" aria-label="Epistemic Breakdown">'
+        '<div class="epistemic-header">'
+        '<strong>认识论标签分布与可信度核验 (Epistemic Breakdown)</strong>'
+        f'<span class="epistemic-total">总计标记: <strong>{total}</strong></span>'
+        "</div>"
+        f'<div class="epistemic-bar-track" role="img" aria-label="Epistemic tag proportions">{bar_html}</div>'
+        f'<div class="epistemic-pills">{"".join(pills)}</div>'
+        f"{badges_html}"
+        "</section>"
+    )
+
+
 def render_dossier_html(dossier: dict[str, Any], *, lang: Literal["bilingual", "zh", "en"] = "bilingual") -> str:
     """Render standalone publication-grade HTML with bilingual switcher and @media print PDF support."""
     blocks_by_section: dict[str, list[dict[str, Any]]] = {}
@@ -1781,7 +2271,19 @@ h1.title-zh{{font-size:27px;line-height:1.35;margin:0 0 8px}}
 .audit-badge{{display:inline-block;padding:7px 13px;border-radius:8px;font-size:12.5px;font-weight:600;margin-bottom:20px}}
 .badge-pass{{background:var(--green-bg);color:var(--green);border:1px solid #bde3cf}}
 .badge-warn{{background:var(--warn-bg);color:var(--warn);border:1px solid #f0d3a3}}
+.badge-danger{{background:#fdecec;color:#991b1b;border:1px solid #f5bcbc}}
 .badge-info{{background:var(--accent-soft);color:var(--accent);border:1px solid #c7dafc}}
+.epistemic-panel{{background:#f8fafd;border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:0 0 22px}}
+.epistemic-header{{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13.5px;color:var(--ink)}}
+.epistemic-total{{font-size:12.5px;color:var(--muted)}}
+.epistemic-bar-track{{display:flex;height:10px;border-radius:999px;overflow:hidden;background:#e6ecf5;margin:9px 0 11px}}
+.ep-seg{{display:block;height:100%}}.ep-empty{{background:#dce3ee}}
+.ep-observed{{background:#1c6e4b}}.ep-cited{{background:#1d51b8}}.ep-interp{{background:#6d3bb8}}.ep-unverified{{background:#c2571a}}.ep-method{{background:#0f766e}}
+.epistemic-pills{{display:flex;flex-wrap:wrap;gap:7px}}
+.ep-pill{{display:inline-flex;align-items:center;gap:5px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--ink)}}
+.ep-dot{{width:8px;height:8px;border-radius:50%;display:inline-block}}
+.ep-badges{{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}}
+.ep-badge{{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:7px;font-size:12px;font-weight:600}}
 .toc{{background:#f8fafd;border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:16px 0 32px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px;font-size:13.5px}}
 .toc a{{color:var(--ink);text-decoration:none}}.toc a:hover{{color:var(--accent);text-decoration:underline}}
 .dossier-section{{margin:0 0 36px;padding-top:8px;border-top:1px solid var(--line)}}
@@ -1853,6 +2355,7 @@ code{{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}}
     {stage_pills}
   </div>
   <div class="audit-badge {badge_cls}">{_html.escape(badge_text)}</div>
+  {_render_epistemic_html(dossier.get('epistemic_breakdown'))}
   <nav class="toc" aria-label="目录">{''.join(toc_items)}</nav>
   {''.join(body_sections)}
   {appendix_html}

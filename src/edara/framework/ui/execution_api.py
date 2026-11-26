@@ -15,18 +15,12 @@ from ..execution.service import RuntimeService
 from ..execution.operations import OperationService
 from ..execution.store import has_table
 from ..storage.readonly import is_readonly_workspace
-from .research_api import _http_error
+from .research_api import _http_error, require_writable_app_or_workspace
 
 
-def _require_writable_workspace(workspace) -> None:
-    checker = getattr(workspace, "is_readonly", None)
-    is_ro = (
-        checker()
-        if callable(checker)
-        else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(workspace.path))
-    )
-    if is_ro:
-        raise HTTPException(409, detail="Workspace is read-only")
+def _require_writable_workspace(workspace, app=None) -> None:
+    app_readonly = getattr(app.state, "read_only", None) if app is not None else None
+    require_writable_app_or_workspace(app_readonly=app_readonly, workspace=workspace)
 
 
 class HumanCommand(BaseModel):
@@ -148,9 +142,9 @@ class ReconciliationWorkers:
 
 
 @contextmanager
-def execution_connection(workspace, *, write=False):
+def execution_connection(workspace, *, write=False, app=None):
     if write:
-        _require_writable_workspace(workspace)
+        _require_writable_workspace(workspace, app=app)
         if not workspace.db_path.exists():
             raise HTTPException(404, "workspace research.db missing")
         from ..p1a.db import Database
@@ -264,10 +258,6 @@ def operation_view(conn, operation):
         ):
             data = json.loads(item["result_json"])
             history.append({**data, "created_at": data.get("created_at") or item["created_at"], "result_json": json.dumps(data.get("result")) if data.get("result") is not None else data.get("result_json")})
-    if not history and has_table(conn, "execution_processing"):
-        history = [dict(item) for item in conn.execute(
-            "SELECT * FROM execution_processing WHERE operation_id=? ORDER BY rowid LIMIT 101",
-            (operation["operation_id"],))]
     from ..providers.resilience import state
     transport = None if operation['profile'].get('effect_type') else state(conn,operation)
     return {**operation, 'transport_recovery': transport, "processing_history": [
@@ -291,7 +281,7 @@ def register_execution_routes(app, get_workspace):
         import sqlite3
         from ..experiments.responsibility import adopt
         workspace = get_workspace(run_id)
-        _require_writable_workspace(workspace)
+        _require_writable_workspace(workspace, app=app)
         try:
             with closing(sqlite3.connect(workspace.db_path.as_uri()+'?mode=rw',uri=True)) as conn:
                 conn.row_factory=sqlite3.Row
@@ -301,19 +291,14 @@ def register_execution_routes(app, get_workspace):
 
     @app.get("/api/runs/{run_id}/executions/{execution_id}/technical-recovery-preview")
     def technical_recovery_preview(run_id: str, execution_id: str, policy: Literal['idea-first-evidence/v3'] | None = None):
-        with execution_connection(get_workspace(run_id)) as runtime:
-            return {
-                "status": "retired",
-                "applicable": False,
-                "execution_id": execution_id,
-                "reason": "recovery_retired",
-            }
+        get_workspace(run_id)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy technical recovery has been retired"})
 
     @app.post("/api/runs/{run_id}/executions/{execution_id}/technical-recovery")
     def technical_recover(run_id: str, execution_id: str, request: MainlineRecoveryCommand):
         workspace = get_workspace(run_id)
-        _require_writable_workspace(workspace)
-        raise _http_error(FrameworkError("recovery_retired", "Legacy technical recovery has been retired"))
+        _require_writable_workspace(workspace, app=app)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy technical recovery has been retired"})
 
     @app.get('/api/runs/{run_id}/executions/{execution_id}/model-recovery-preview')
     def model_recovery_preview(run_id: str, execution_id: str):
@@ -327,7 +312,7 @@ def register_execution_routes(app, get_workspace):
         from contextlib import closing
         import sqlite3
         workspace = get_workspace(run_id)
-        _require_writable_workspace(workspace)
+        _require_writable_workspace(workspace, app=app)
         try:
             with closing(sqlite3.connect(workspace.db_path.as_uri()+'?mode=rw',uri=True)) as conn:
                 conn.row_factory=sqlite3.Row
@@ -337,7 +322,7 @@ def register_execution_routes(app, get_workspace):
 
     @app.post("/api/runs/{run_id}/executions", status_code=202)
     def submit_execution(run_id: str, request: ExecutionSubmitCommand):
-        _require_writable_workspace(get_workspace(run_id))
+        _require_writable_workspace(get_workspace(run_id), app=app)
         try:
             return app.state.execution_submitters[request.kind](run_id, request.parameters)
         except ValidationError as error:
@@ -374,20 +359,20 @@ def register_execution_routes(app, get_workspace):
 
     @app.post("/api/runs/{run_id}/budget/open")
     def open_budget(run_id: str, request: BudgetCommand):
-        with execution_connection(get_workspace(run_id), write=True) as runtime:
+        with execution_connection(get_workspace(run_id), write=True, app=app) as runtime:
             return runtime.open_budget(request.amount_microusd, idempotency_key=request.idempotency_key,
                                        actor=request.actor, reason=request.reason)
 
     @app.post("/api/runs/{run_id}/budget/grants")
     def grant(run_id: str, request: BudgetCommand, scope_id: str = "topic"):
-        with execution_connection(get_workspace(run_id), write=True) as runtime:
+        with execution_connection(get_workspace(run_id), write=True, app=app) as runtime:
             return runtime.grant(scope_id, request.amount_microusd, idempotency_key=request.idempotency_key,
                                  actor=request.actor, reason=request.reason)
 
     @app.post("/api/runs/{run_id}/executions/{execution_id}/controls", status_code=202)
     def control(run_id: str, execution_id: str, request: ControlCommand):
         workspace = get_workspace(run_id)
-        with execution_connection(workspace, write=True) as runtime:
+        with execution_connection(workspace, write=True, app=app) as runtime:
             current = runtime.get_execution(execution_id)
             if request.action == "resume" and current:
                 require_http_resume(http_execution_view(runtime.conn, current))
@@ -454,7 +439,7 @@ def register_execution_routes(app, get_workspace):
 
     def submit_reconciliation(run_id, operation_id, request, *, structured=False):
         workspace = get_workspace(run_id)
-        with execution_connection(workspace, write=True) as runtime:
+        with execution_connection(workspace, write=True, app=app) as runtime:
             operation = OperationService(runtime.conn).get(operation_id)
             if operation is None:
                 raise HTTPException(404, "unknown operation")

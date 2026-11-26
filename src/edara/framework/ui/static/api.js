@@ -25,6 +25,14 @@ export async function post(path,body,options={}){
 export const uid = () => 'ui-'+crypto.randomUUID();
 export const human = () => ({source:'human',actor:'user',...(state.data?.round_id?{round_id:state.data.round_id}:{})});
 export const root = run => '/api/runs/'+encodeURIComponent(run);
+export const confirmReopenTrigger = (runId, triggerId, body) =>
+  post(root(runId)+'/reopen-triggers/'+encodeURIComponent(triggerId)+'/confirm', body);
+export const getDownstreamHandoff = (runId, targetVersion=null) => {
+  const qs=targetVersion?'?target_version='+encodeURIComponent(targetVersion):'';
+  return request(root(runId)+'/downstream-handoff'+qs);
+};
+export const postDownstreamFeedback = (runId, body) =>
+  post(root(runId)+'/downstream-feedback', body);
 export function sameData(left,right){
   if(left===right)return true;
   if(!left||!right||typeof left!=='object'||typeof right!=='object'||Array.isArray(left)!==Array.isArray(right))return false;

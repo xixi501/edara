@@ -1,7 +1,7 @@
 import {$,h,replace,button,field,notice,empty,label,money,openDrawer,closeDrawer,toast,errorView} from './dom.js';
 import {request,post,root,uid,human,RequestScope,PageReads,sameData} from './api.js';
 import {state,restoreScroll,rememberScroll,commands,drafts} from './state.js';
-import {primaryPages,pages,AUDIT_PAGES,parseRoute,navigate} from './nav.js';
+import {primaryPages,parseRoute,navigate} from './nav.js';
 import * as views from './views.js';
 import {readerView,openQuickStartWizard} from './reader_view.js';
 import {processView} from './process_view.js';
@@ -28,11 +28,6 @@ const renders={
   reader:readerView,
   process:processView,
   profiles:profileView,
-  overview:views.overview,
-  candidates:views.candidates,
-  design:views.design,
-  reviews:views.reviews,
-  runtime:views.runtime,
   resources:resourcesView,
   batches:batchesView,
 };
@@ -96,62 +91,22 @@ function runStatusLabel(st){
   return ({delivered:'已交付',running:'研究中',paused:'已暂停',in_progress:'进行中',draft:'待启动'})[st]||'研究课题';
 }
 
-function openAuditDrawer(){
-  const items=[
-    ['overview','课题总览（原版）','查看研究轮次、契约摘要、研究链与历史记录'],
-    ['candidates','候选与原子证据','并列对比多个候选 Idea 及完整证据检索表'],
-    ['design','字段级方案编辑器','直接查看与手动修订各阶段结构化字段与草稿'],
-    ['reviews','多席位原始评审票','查看逐条评审准则、仲裁意见与 ReviewPacket'],
-    ['runtime','底层执行与账本','查看原始操作调用、预算冻结与暂停/恢复控制'],
-    ['batches','跨课题批次','查看固定预算多课题批处理清单'],
-    ['resources','全局资源库','登记与查看工作区共享计算与数据资源'],
-  ];
-  const grid=h('div',{class:'audit-menu-grid'},
-    ...items.map(([id,title,desc])=>h('button',{
-      type:'button',
-      class:'audit-menu-item',
-      onclick:()=>{closeDrawer();navigate(id);}
-    },h('strong',{},title),h('small',{},desc)))
-  );
-  openDrawer('高级审计与原始记录',h('div',{class:'stack'},
-    notice('所有底层运行日志、研究契约哈希、评审输入包与预算账本均以只读方式完整保留；此处仅供深度核查与排障。'),
-    grid,
-    h('div',{class:'row'},
-      button('查看当前课题研究契约',()=>{closeDrawer();if(state.data?.research?.topic_contract)views.editContract({run:state.run,data:state.data});else topicForm(state.run);},{class:'button'}),
-      button('手动新建契约课题',()=>{closeDrawer();topicForm();},{class:'button',disabled:!capabilities.can_create_topic})
-    )
-  ));
-}
-
 function navigation(){
-  if(AUDIT_PAGES.has(state.page))state.auditMode=true;
-  else if(state.page==='reader'||state.page==='process')state.auditMode=false;
-  const isAudit=Boolean(state.auditMode||AUDIT_PAGES.has(state.page));
-  document.body.classList.toggle('audit-mode',isAudit);
-
-  // Primary 3-view navigation
+  // Primary 4-route navigation: reader, process, batches, resources (+ profiles in header)
   replace($('#primary-nav'),...primaryPages.map(([id,title,icon])=>button(
     h('span',{style:'display:flex;align-items:center;gap:9px'},h('span',{class:'pnav-icon'},icon),title),
-    ()=>{state.auditMode=false;navigate(id);},
+    ()=>navigate(id),
     {class:'pnav-btn'+(state.page===id?' active':''),'aria-current':state.page===id?'page':null,'data-testid':'pnav-'+id}
   )));
+  const profBtn=$('#profiles-nav');
+  if(profBtn)profBtn.classList.toggle('active',state.page==='profiles');
 
-  // Audit navigation (rendered in #audit-nav-shell, visible in audit mode)
-  replace($('#navigation'),...pages.map(([id,title],i)=>button(
-    h('span',{},h('span',{class:'nav-number'},String(i+1).padStart(2,'0')),title),
-    ()=>navigate(id),
-    {class:'nav-link'+(state.page===id?' active':''),'aria-current':state.page===id?'page':null,'data-testid':'nav-'+id}
-  )));
-  $('#profiles-nav').classList.toggle('active',state.page==='profiles');
-  $('#resources-nav').classList.toggle('active',state.page==='resources');
-
-  const hideStrip=!isAudit||['profiles','resources','batches'].includes(state.page);
+  const hideStrip=!state.run||['profiles','resources','batches'].includes(state.page);
   $('#status-strip').hidden=hideStrip;
   $('#status-strip').style.display=hideStrip?'none':'';
 
   const pageTitle=primaryPages.find(x=>x[0]===state.page)?.[1]
-    ||pages.find(x=>x[0]===state.page)?.[1]
-    ||(state.page==='resources'?'全局资源':'模型配置');
+    ||(state.page==='profiles'?'模型配置':'研究报告');
   $('#page-title').textContent=pageTitle;
 }
 
@@ -183,7 +138,7 @@ function runPicker(){
     const present=new Set(run.stages_present||[]);
     const tag=friendlyRunTag(run);
     const papers=run.total_papers??run.counts?.papers??0;
-    const targetPage=state.page==='process'?'process':(AUDIT_PAGES.has(state.page)?state.page:'reader');
+    const targetPage=state.page==='process'?'process':'reader';
     return h('button',{
       type:'button',
       role:'listitem',
@@ -242,7 +197,7 @@ function header(data){
   $('#topic-title').textContent=research.topic_contract?.payload?.topic||runMeta?.topic_statement||runMeta?.topic||'请选择或新建研究课题';
   const tag=runMeta?friendlyRunTag(runMeta):'';
   $('#breadcrumb').textContent=state.run
-    ? (AUDIT_PAGES.has(state.page)?'高级审计 / '+(runMeta?.run_tag||runMeta?.label||state.run):'研究工作台'+(tag?' · '+tag:''))
+    ? '研究工作台'+(tag?' · '+tag:'')
     : 'E-DARA 科研阅读台';
 
   replace($('#status-strip'),
@@ -250,14 +205,14 @@ function header(data){
       h('span',{class:'label'},'科学资格'),
       h('strong',{},scienceLabel),
       h('small',{},research.current_selection&&!selected
-        ? button('需重审或重新选择 · 查看历史',()=>navigate('design',{version:research.current_selection.version_id}),{class:'button quiet','data-testid':'stale-selection-link'})
+        ? button('需重审或重新选择 · 查看历史',()=>navigate('process',{tab:'design',version:research.current_selection.version_id}),{class:'button quiet','data-testid':'stale-selection-link'})
         : data?.historical ? '历史记录只读，不授予当前轮次资格' : '未宣称实证有效性')
     ),
     h('div',{class:'status-item','data-testid':'runtime-status'},
       h('span',{class:'label'},'运行状态'),
       h('strong',{},ambiguous?'有多项未结束任务':active?label(active.status):(data?.runtime?.execution_count||0)>0?'当前无运行':'尚未运行'),
       h('small',{},ambiguous
-        ? button('核对各执行',()=>navigate('runtime'),{class:'button quiet','data-testid':'ambiguous-executions'})
+        ? button('核对各执行',()=>navigate('process',{tab:'runtime'}),{class:'button quiet','data-testid':'ambiguous-executions'})
         : active?.desired_control&&active.desired_control!=='run' ? '请求：'+label(active.desired_control) : '控制以服务端回执为准')
     ),
     h('div',{class:'status-item','data-testid':'budget-status'},
@@ -360,17 +315,17 @@ async function refresh(force=false,{skipInitialFetch=false}={}){
     if(!current())return;
     if(core&&state.data&&state.round_id===null&&data&&state.data.round_id!==data.round_id){
       state.data=data;state.editor=null;state.readingVersion=null;state.compare.clear();
-      navigate(AUDIT_PAGES.has(page)?'overview':'reader',{run,round_id:null},true);return;
+      navigate(page==='process'?'process':'reader',{run,round_id:null},true);return;
     }
     if(previous&&(previous.data.round_id!==data.round_id||previous.data.historical!==data.historical))previous=null;
     if(previous)await reads.preload(previous.reads);
     if(!current())return;
     state.data=data;state.stale=false;state.lastLoadedAt=new Date().toLocaleTimeString();header(data);
-    if(page==='batches'){$('#breadcrumb').textContent='高级审计 / 跨课题批次';$('#topic-title').textContent='显式清单、固定预算与独立研究路径';}
-    if(page==='resources'){$('#breadcrumb').textContent='高级审计 / 全局资源';$('#topic-title').textContent='可在创建课题前登记；使用资源仍需阶段授权。';}
-    if(page==='profiles'){$('#breadcrumb').textContent='工作台 / 模型配置';$('#topic-title').textContent='管理写作主模型、独立跨家族三评委与预算预设。';}
+    if(page==='batches'){$('#breadcrumb').textContent='研究工作台 / 批量执行';$('#topic-title').textContent='显式清单、固定预算与独立研究路径';}
+    if(page==='resources'){$('#breadcrumb').textContent='研究工作台 / 模型与资源';$('#topic-title').textContent='可在创建课题前登记；使用资源仍需阶段授权。';}
+    if(page==='profiles'){$('#breadcrumb').textContent='研究工作台 / 模型配置';$('#topic-title').textContent='管理四层能力路由（fast_extract / author_reasoning / review_panel / arbiter）与执行策略。';}
     lockWrites(false);replace($('#notice'));
-    const editing=state.editor&&(page==='design'||!$('#drawer').hidden);
+    const editing=state.editor&&((page==='process'&&state.processTab==='design')||!$('#drawer').hidden);
     const focused=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)&&$('#content').contains(document.activeElement);
     const unchanged=previous&&sameData(previous.data,data)&&reads.same(previous.reads)&&sameData(previous.pending,[...state.pendingControls])&&!state.citation;
     if(!editing&&!focused&&!unchanged){
@@ -427,11 +382,18 @@ async function route(){
   const next=parseRoute();
   const nextPage=renders[next.page]?next.page:'reader';
   const nextRun=next.run||state.run||state.runs[0]?.run_id||null;
+  if(next.redirected){
+    const rp=new URLSearchParams();
+    for(const [k,v] of Object.entries({run:nextRun,round_id:next.round_id,version:next.version,citation:next.citation,execution:next.execution,tab:next.tab,scroll:next.scroll})){
+      if(v!==null&&v!==undefined&&v!=='')rp.set(k,v);
+    }
+    history.replaceState(null,'','#/'+nextPage+(rp.size?'?'+rp:''));
+  }
   const sameRunAndRound=(nextRun===state.run&&next.round_id===state.round_id&&state.data!==null);
   if(!sameRunAndRound){state.data=null;state.lastLoadedAt=null;state.compare.clear();}
   state.viewEpoch++;state.editor=null;state.readingVersion=null;state.page=nextPage;
   state.run=nextRun;state.round_id=next.round_id;state.stale=false;
-  if(next.tab)state.processTab=next.tab;
+  if(next.tab)state.processTab=next.tab;else if(nextPage==='process'&&!state.processTab)state.processTab='timeline';
   header(state.data);state.version=next.version;state.citation=next.citation;
   closeDrawer();navigation();runPicker();
   const isCore=nextRun&&!['profiles','resources','batches'].includes(nextPage);
@@ -494,7 +456,7 @@ function topicForm(existingRun=null){
       await post(root(createdRun)+'/topic-contract/versions',{payload,expected_version:null,idempotency_key:uid(),reason:'用户创建研究主题与范围',execution_context:human()});
       toast('课题与契约已保存；尚未启动任何模型调用');
       state.data=null;await loadRuns();
-      navigate('overview',{run:createdRun});
+      navigate('process',{run:createdRun,tab:'timeline'});
     }catch(error){replace(status,notice((createdRun?'课题已经保留；补齐契约时不会重复创建。 ':'')+error.message,'error'));control.disabled=false;}
   },{class:'button primary','data-testid':'create-topic-contract'});
   openDrawer(existingRun?'补齐研究契约':'手动创建契约课题（高级）',h('div',{},notice('这里只创建课题与契约，不调用模型。研究需另行选择配置并授权预算。'),field('研究主题',topic),h('h3',{},'研究问题与范围'),questions,button('添加研究问题',()=>addQuestion()),field('约束',constraints),field('排除范围',exclusions),!existingRun?field('可选 PDF 材料',files):null,save,status));
@@ -519,15 +481,12 @@ window.addEventListener('scroll',()=>{
 $('.skip-link').onclick=event=>{event.preventDefault();$('#content').focus();$('#content').scrollIntoView({behavior:'smooth'});};
 $('#workspace-select').onchange=event=>{
   state.compare.clear();state.data=null;
-  const target=AUDIT_PAGES.has(state.page)?'overview':'reader';
+  const target=state.page==='process'?'process':'reader';
   navigate(target,{run:event.target.value});
 };
 $('#profiles-nav').onclick=()=>navigate('profiles');
-$('#resources-nav').onclick=()=>navigate('resources');
 $('#new-topic').onclick=()=>topicForm();
 const qsBtn=$('#quick-start-btn');if(qsBtn)qsBtn.onclick=()=>launchQuickStart();
-const auditBtn=$('#audit-drawer-btn');if(auditBtn)auditBtn.onclick=()=>openAuditDrawer();
-const exitAuditBtn=$('#exit-audit-btn');if(exitAuditBtn)exitAuditBtn.onclick=()=>navigate('reader');
 $('#refresh').onclick=()=>refresh(true);
 $('#drawer-close').onclick=closeDrawer;$('#drawer-backdrop').onclick=closeDrawer;
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeDrawer();});
@@ -536,6 +495,8 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeo
 
 try{
   [capabilities]=await Promise.all([request('/api/workbench'),loadRuns()]);
+  state.capabilities=capabilities;
+  state.readOnly=Boolean(capabilities?.read_only||(capabilities?.data_root_configured&&!capabilities?.profile_writable));
   $('#new-topic').disabled=!capabilities.can_create_topic;
   if(qsBtn){qsBtn.disabled=!capabilities.can_create_topic;qsBtn.title=capabilities.can_create_topic?'新建并启动研究':'未配置可写 data root';}
   await route();

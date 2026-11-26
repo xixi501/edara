@@ -3321,46 +3321,190 @@ def _ro_policy_plan_projection(conn: sqlite3.Connection) -> dict[str, Any]:
 
 def _ro_research_tree_projection(conn: sqlite3.Connection) -> dict[str, Any]:
     if has_table(conn, "research_tree_branches"):
-        branch_rows = rows(conn, "SELECT * FROM research_tree_branches ORDER BY rowid")
+        branch_rows = rows(conn, "SELECT * FROM research_tree_branches ORDER BY rowid ASC")
         if branch_rows:
-            checkpoints = (
-                rows(conn, "SELECT * FROM research_tree_checkpoints ORDER BY rowid")
-                if has_table(conn, "research_tree_checkpoints")
-                else []
-            )
-            triggers = (
-                rows(conn, "SELECT * FROM reopen_triggers ORDER BY rowid")
+            from ..policy.tree_store import is_reopen_trigger_confirmed
+
+            exec_row = None
+            round_id = _ro_active_round_id(conn)
+            if has_table(conn, "execution_state"):
+                cols = {item[1] for item in conn.execute("PRAGMA table_info(execution_state)")}
+                if "active_branch_id" in cols:
+                    if round_id is not None:
+                        exec_row = row(
+                            conn,
+                            "SELECT * FROM execution_state WHERE active_branch_id IS NOT NULL "
+                            "AND json_extract(config_json,'$.round_id') IS ? ORDER BY rowid DESC LIMIT 1",
+                            (round_id,),
+                        )
+                    if exec_row is None:
+                        exec_row = row(
+                            conn,
+                            "SELECT * FROM execution_state WHERE active_branch_id IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+                        )
+            if exec_row is not None:
+                execution_id = exec_row["execution_id"]
+                config_dict = _safe_json(exec_row.get("config_json"), {})
+                if not isinstance(config_dict, dict):
+                    config_dict = {}
+                branch_round = config_dict.get("round_id") or None
+                scoped_branches = (
+                    [
+                        b for b in branch_rows
+                        if b.get("execution_id") == execution_id
+                        and (branch_round is None or b.get("round_id") == branch_round)
+                    ]
+                    or [b for b in branch_rows if b.get("execution_id") == execution_id]
+                    or branch_rows
+                )
+                active_branch_id = exec_row.get("active_branch_id")
+            else:
+                latest_branch = branch_rows[-1]
+                execution_id = latest_branch.get("execution_id")
+                branch_round = latest_branch.get("round_id")
+                if execution_id is not None and has_table(conn, "execution_state"):
+                    exec_row = row(conn, "SELECT * FROM execution_state WHERE execution_id=?", (execution_id,))
+                config_dict = _safe_json((exec_row or {}).get("config_json"), {})
+                if not isinstance(config_dict, dict):
+                    config_dict = {}
+                scoped_branches = (
+                    [
+                        b for b in branch_rows
+                        if b.get("execution_id") == execution_id
+                        and (branch_round is None or b.get("round_id") == branch_round)
+                    ]
+                    or [b for b in branch_rows if b.get("execution_id") == execution_id]
+                    or branch_rows
+                )
+                active_branch_id = (exec_row or {}).get("active_branch_id")
+
+            if has_table(conn, "research_tree_checkpoints"):
+                ckpt_cols = {item[1] for item in conn.execute("PRAGMA table_info(research_tree_checkpoints)")}
+                ckpt_order = "created_at ASC, rowid ASC" if "created_at" in ckpt_cols else "rowid ASC"
+                raw_checkpoints = rows(conn, f"SELECT * FROM research_tree_checkpoints ORDER BY {ckpt_order}")
+            else:
+                raw_checkpoints = []
+            if execution_id is not None:
+                ckpt_filtered = (
+                    [
+                        c for c in raw_checkpoints
+                        if c.get("execution_id") == execution_id
+                        and (branch_round is None or c.get("round_id") == branch_round)
+                    ]
+                    or [c for c in raw_checkpoints if c.get("execution_id") == execution_id]
+                    or raw_checkpoints
+                )
+            else:
+                ckpt_filtered = raw_checkpoints
+            checkpoints: list[dict[str, Any]] = []
+            for ckpt in ckpt_filtered:
+                decoded = dict(ckpt)
+                decoded["world_state_summary"] = _safe_json(decoded.get("world_state_summary_json"), {})
+                decoded["score_metrics"] = _safe_json(decoded.get("score_metrics_json"), {})
+                checkpoints.append(decoded)
+
+            raw_triggers = (
+                rows(conn, "SELECT * FROM reopen_triggers ORDER BY rowid ASC")
                 if has_table(conn, "reopen_triggers")
                 else []
             )
-            ckpt_by_branch: dict[str, list[dict]] = {}
+            if execution_id is not None:
+                trig_filtered = (
+                    [
+                        t for t in raw_triggers
+                        if t.get("execution_id") == execution_id
+                        and (branch_round is None or t.get("round_id") == branch_round)
+                    ]
+                    or [t for t in raw_triggers if t.get("execution_id") == execution_id]
+                )
+            else:
+                trig_filtered = raw_triggers
+            triggers: list[dict[str, Any]] = []
+            for trig in trig_filtered:
+                decoded_t = dict(trig)
+                decoded_t["affected_fields"] = _safe_json(decoded_t.get("affected_fields_json"), [])
+                decoded_t["payload"] = _safe_json(decoded_t.get("payload_json"), {})
+                decoded_t["empirically_validated"] = int(decoded_t.get("empirically_validated") or 0)
+                decoded_t["confirmed"] = bool(is_reopen_trigger_confirmed(conn, decoded_t["trigger_id"]))
+                triggers.append(decoded_t)
+
+            ckpt_by_branch: dict[str, list[dict[str, Any]]] = {}
             for ckpt in checkpoints:
                 ckpt_by_branch.setdefault(ckpt["branch_id"], []).append(ckpt)
-            active = [b for b in branch_rows if b.get("status") == "active"] or [branch_rows[-1]]
-            active_branch_id = active[-1].get("branch_id")
+
+            enriched_branches: list[dict[str, Any]] = []
+            for index, branch in enumerate(scoped_branches, start=1):
+                b_ckpts = ckpt_by_branch.get(branch["branch_id"], [])
+                latest_ckpt = b_ckpts[-1] if b_ckpts else None
+                version_ids = [c["version_id"] for c in b_ckpts if c.get("version_id")]
+                enriched_branches.append({
+                    **branch,
+                    "parent_id": branch.get("parent_branch_id"),
+                    "status": (latest_ckpt or {}).get("stage_status") or "active",
+                    "version_id": version_ids[-1] if version_ids else branch.get("origin_version_id"),
+                    "version_ids": version_ids,
+                    "priority": index,
+                    "reason": branch.get("fork_reason") or "",
+                })
+
+            if not active_branch_id:
+                active_candidates = [b for b in enriched_branches if b.get("status") == "active"]
+                active_branch_id = (
+                    active_candidates[-1]["branch_id"]
+                    if active_candidates
+                    else enriched_branches[-1].get("branch_id")
+                )
+
+            branch_map = {b["branch_id"]: b for b in enriched_branches if b.get("branch_id")}
+            active_path: list[str] = []
+            seen_b: set[str] = set()
+            cursor = active_branch_id
+            while cursor and cursor in branch_map and cursor not in seen_b:
+                seen_b.add(cursor)
+                active_path.append(cursor)
+                cursor = branch_map[cursor].get("parent_branch_id")
+            active_path.reverse()
+
             active_ids: list[str] = []
             seen_v: set[str] = set()
-            for ckpt in checkpoints:
-                vid = ckpt.get("version_id")
-                if vid and vid not in seen_v:
-                    seen_v.add(vid)
-                    active_ids.append(vid)
+            for bid in active_path:
+                for ckpt in ckpt_by_branch.get(bid, []):
+                    vid = ckpt.get("version_id")
+                    if vid and vid not in seen_v:
+                        seen_v.add(vid)
+                        active_ids.append(vid)
+
             latest_active = (
                 ckpt_by_branch.get(active_branch_id, [])[-1]
                 if active_branch_id and ckpt_by_branch.get(active_branch_id)
                 else (checkpoints[-1] if checkpoints else None)
             )
+            tree_cfg = config_dict.get("research_tree") if isinstance(config_dict.get("research_tree"), dict) else {}
+            execution_profile = (
+                config_dict.get("execution_profile")
+                or tree_cfg.get("execution_profile")
+                or (exec_row or {}).get("execution_profile")
+                or "tree_research"
+            )
             is_completed = (latest_active or {}).get("stage_status") == "completed"
             return {
                 "enabled": True,
-                "protocol": "research-tree/v2",
-                "status": "plan_reviewed" if is_completed else "active",
+                "protocol": "tree-pipeline/v2",
+                "execution_profile": execution_profile,
+                "execution_id": execution_id,
+                "round_id": branch_round,
+                "status": (latest_active or {}).get("stage_status") or (exec_row or {}).get("tree_status") or ("active" if active_branch_id else "selecting"),
+                "completion_target": tree_cfg.get("completion_target") or config_dict.get("completion_target"),
+                "authorization_scope": (exec_row or {}).get("authorization_scope") or config_dict.get("authorization_scope"),
+                "active_branch_id": active_branch_id,
+                "active_path": active_path,
+                "active_path_revision": len(checkpoints),
                 "active_version_ids": active_ids,
                 "final_version_id": (latest_active or {}).get("version_id") if is_completed else None,
-                "branches": branch_rows,
+                "branches": enriched_branches,
                 "checkpoints": checkpoints,
                 "reopen_triggers": triggers,
-                "total_branches": len(branch_rows),
+                "total_branches": len(enriched_branches),
             }
     if has_table(conn, "policy_research_trees"):
         t_row = row(conn, "SELECT * FROM policy_research_trees ORDER BY rowid DESC LIMIT 1")
@@ -3426,6 +3570,17 @@ def _ro_science_observation_projection(conn: sqlite3.Connection, *, include_hist
         resps.extend(_safe_json(r["result_json"], {}) for r in rows(conn, "SELECT result_json FROM execution_commands WHERE kind='research_response' ORDER BY rowid"))
     if rid is not None:
         resps = [r for r in resps if r.get("round_id") == rid]
+
+    resp_by_req = {
+        r.get("request_id"): r
+        for r in resps
+        if isinstance(r, dict) and r.get("request_id")
+    }
+    reqs = [
+        {**r, "answered": bool(resp_by_req.get(r.get("request_id")))}
+        for r in reqs
+        if isinstance(r, dict)
+    ]
 
     outcomes: list[dict] = []
     if has_table(conn, "policy_science_outcomes"):

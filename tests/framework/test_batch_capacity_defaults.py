@@ -129,3 +129,41 @@ def test_defaults_have_no_credential_file_database_network_or_hardware_reads(mon
     assert result['unresolved'] == []
     assert config == original and result['accounts'][0]['capacity'] == 6
     assert 'secret-value-never-projected' not in json.dumps(result)
+
+
+def test_four_tier_canonical_roles_scanned_in_capacity_defaults():
+    fast = model('fast-acct', 'https://fast.example.invalid/v1', 'FAST_KEY')
+    author = model('author-acct', 'https://author.example.invalid/v1', 'AUTHOR_KEY')
+    rev1 = model('rev1-acct', 'https://rev1.example.invalid/v1', 'REV1_KEY')
+    rev2 = model('rev2-acct', 'https://rev2.example.invalid/v1', 'REV2_KEY')
+    standby = model('standby-acct', 'https://standby.example.invalid/v1', 'STANDBY_KEY')
+    arbiter = model('fast-acct', 'https://fast.example.invalid/v1', 'FAST_KEY')  # shares account with fast_extract
+
+    cfg = {
+        'fast_extract': fast,
+        'author_reasoning': author,
+        'review_panel': [rev1, rev2],
+        'standby_review_panel': [standby],
+        'arbiter': arbiter,
+        'experiment': compute(),
+    }
+    result = defaults_for_configs([cfg])
+    assert result['unresolved'] == []
+    assert {(a['account_id'], a['base_url'], a['credential_env']) for a in result['accounts']} == {
+        ('fast-acct', 'https://fast.example.invalid/v1', 'FAST_KEY'),
+        ('author-acct', 'https://author.example.invalid/v1', 'AUTHOR_KEY'),
+        ('rev1-acct', 'https://rev1.example.invalid/v1', 'REV1_KEY'),
+        ('rev2-acct', 'https://rev2.example.invalid/v1', 'REV2_KEY'),
+        ('standby-acct', 'https://standby.example.invalid/v1', 'STANDBY_KEY'),
+    }
+    assert all(a['capacity'] == 6 for a in result['accounts'])
+
+    bad_cfg = {
+        'fast_extract': 'mp-unresolved-ref',
+        'author_reasoning': model('a', credential='bad secret value'),
+        'review_panel': [],
+        'experiment': compute(),
+    }
+    bad = defaults_for_configs([bad_cfg])
+    codes = {item['code'] for item in bad['unresolved']}
+    assert {'model_profile_unresolved', 'credential_reference_invalid'} <= codes

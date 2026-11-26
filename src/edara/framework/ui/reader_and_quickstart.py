@@ -14,7 +14,7 @@ from typing import Any, Literal
 from urllib.parse import quote
 import uuid
 
-from fastapi import File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -26,6 +26,7 @@ from ..storage.legacy_ro_adapter import LegacyReadOnlyAdapter
 from ..storage.readonly import is_readonly_workspace
 from .policy_worker import merge_parser_defaults
 from .research_api import (
+    _FRESH_PROCESSING,
     _http_error,
     _read_service,
     active_round_id_32t,
@@ -297,8 +298,21 @@ class QuickSetupApplyRequest(BaseModel):
     custom_reviewer_model: str | None = None
     credential_env: str | None = None
     session_api_key: str | None = None
+    execution_profile: Literal["linear_fast", "tree_research", "rsi_closed_loop"] = "tree_research"
     completion_target: Literal["plan_reviewed", "plan_delivered"] = "plan_delivered"
     idempotency_key: str = Field(default_factory=lambda: "qs-" + uuid.uuid4().hex[:16], min_length=1, max_length=200)
+
+
+class QuickStartTopicRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    topic: str = Field(min_length=1)
+    execution_profile_version: str = Field(min_length=1)
+    execution_profile: Literal["linear_fast", "tree_research", "rsi_closed_loop"] | None = None
+    budget_usd: float = 1.5
+    constraints: str = ""
+    exclusions: str = ""
+    auto_start: bool = True
+    idempotency_key: str = ""
 
 
 class HumanDossierTranslateRequest(BaseModel):
@@ -729,6 +743,11 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         "profile_id": p["profile_id"],
                         "version_id": p["version_id"],
                         "mode": p["payload"].get("mode"),
+                        "execution_profile": (
+                            p["payload"].get("execution_profile")
+                            or (p["payload"].get("research_tree") or {}).get("execution_profile")
+                            or "tree_research"
+                        ),
                         "ready": bool((p.get("validation") or {}).get("ready")),
                     }
                     for p in store.list_executions()
@@ -765,10 +784,15 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             exec_payload = {
                 "mode": "fake",
                 "roles": {},
+                "execution_profile": req.execution_profile,
                 "settings": {"supplement_source": "arxiv", "min_papers": 3, "max_papers": 10},
                 "evidence_search_policy": "idea-first-evidence/v3",
                 "authorization_scope": "research_plan",
-                "research_tree": {"protocol": "priority-dfs/v1", "completion_target": req.completion_target},
+                "research_tree": {
+                    "protocol": "tree-pipeline/v2",
+                    "execution_profile": req.execution_profile,
+                    "completion_target": req.completion_target,
+                },
                 **(
                     {
                         "final_plan_review_required": True,
@@ -971,54 +995,29 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 )
                 panel_versions = [rev_deep_v, res_r2["version_id"], res_r3["version_id"]]
 
-        routine_eval_roles = {
-            "audit_model_config",
-            "p2_critic_model_config",
-            "p3_reviewer_model_config",
-            "p4b_judge_model_config",
-        }
-        deep_eval_roles = {
-            "coverage_model_config",
-            "review_arbiter_model_config",
-        }
-        low_author_roles = {
-            "topic_model_config",
-            "p2_model_config",
-        }
-        deep_author_roles = {
-            "p3_editor_model_config",
-            "experiment_plan_model_config",
-        }
-        fast_author_roles = {
-            "supplement_admission_model_config",
-            "p4b_generator_model_config",
-        }
-        roles_map: dict[str, Any] = {"policy_model_config": policy_v}
-        for r in low_author_roles:
-            roles_map[r] = primary_v
-        for r in deep_author_roles:
-            roles_map[r] = primary_deep_v
-        for r in fast_author_roles:
-            roles_map[r] = primary_fast_v
-        for r in routine_eval_roles:
-            roles_map[r] = rev_v
-        for r in deep_eval_roles:
-            roles_map[r] = rev_deep_v
         has_independent_comparator = len(preset["models"]) >= 2
-        if has_independent_comparator:
-            roles_map["portfolio_review_model_config"] = rev_deep_v
-        roles_map["review_model_configs"] = panel_versions
+        roles_map: dict[str, Any] = {
+            "fast_extract": primary_fast_v,
+            "author_reasoning": primary_deep_v,
+            "review_panel": panel_versions,
+            "arbiter": rev_deep_v,
+        }
 
         exec_payload = {
             "mode": "live",
             "roles": roles_map,
+            "execution_profile": req.execution_profile,
             "settings": {"supplement_source": "arxiv,openalex,crossref", "min_papers": 3, "max_papers": 10},
             "evidence_search_policy": "idea-first-evidence/v3",
             "authorization_scope": "research_plan",
             "wire_fallback_policy": "wire-channel-downgrade/v1",
             "output_adaptation_policy": "prose-format-adaptation/v1",
             "review_panel_resilience": "panel-resilience/v1",
-            "research_tree": {"protocol": "priority-dfs/v1", "completion_target": req.completion_target},
+            "research_tree": {
+                "protocol": "tree-pipeline/v2",
+                "execution_profile": req.execution_profile,
+                "completion_target": req.completion_target,
+            },
             **(
                 {
                     "idea_portfolio": {
@@ -1058,49 +1057,64 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         }
 
     @app.post("/api/quick-start-topic", status_code=202)
-    async def quick_start_topic(
-        topic: str = Form(...),
-        execution_profile_version: str = Form(...),
-        budget_usd: float = Form(1.5),
-        constraints: str = Form(""),
-        exclusions: str = Form(""),
-        auto_start: bool = Form(True),
-        idempotency_key: str = Form(default=""),
-        files: list[UploadFile] = File(default=[]),
-    ):
+    async def quick_start_topic(request: Request):
         require_writable_app_or_workspace(app_readonly=read_only)
         if topic_root is None:
             raise HTTPException(422, {"code": "data_root_required", "message": "需要可写 --data-root 才能创建并启动课题"})
-        clean_topic = " ".join(topic.split())
+        content_type = (request.headers.get("content-type") or "").lower()
+        upload_items: list[Any] = []
+        if "application/json" in content_type:
+            try:
+                raw_body = await request.json()
+            except (ValueError, TypeError) as error:
+                raise HTTPException(422, {"code": "invalid_request", "message": "Invalid JSON body"}) from error
+            if not isinstance(raw_body, dict):
+                raise HTTPException(422, {"code": "invalid_request", "message": "JSON body must be an object"})
+        else:
+            form = await request.form()
+            raw_body = {k: v for k, v in form.items() if k != "files" and not hasattr(v, "read")}
+            upload_items = [v for k, v in form.multi_items() if k == "files" and hasattr(v, "read")]
+        try:
+            parsed = QuickStartTopicRequest.model_validate(raw_body)
+        except Exception as error:
+            raise HTTPException(422, {"code": "invalid_request", "message": f"Invalid quick-start parameters: {error}"}) from error
+
+        clean_topic = " ".join(parsed.topic.split())
         if len(clean_topic) < 3:
             raise HTTPException(400, {"code": "invalid_topic", "message": "研究主题至少需要 3 个字符"})
         try:
-            resolved_cfg = store.resolve_execution(execution_profile_version, purpose="policy")
+            resolved_cfg = store.resolve_execution(parsed.execution_profile_version, purpose="policy")
         except FrameworkError as error:
             raise _http_error(error) from error
 
+        chosen_execution_profile: Literal["linear_fast", "tree_research", "rsi_closed_loop"] = (
+            parsed.execution_profile
+            or resolved_cfg.get("execution_profile")
+            or (resolved_cfg.get("research_tree") or {}).get("execution_profile")
+            or "tree_research"
+        )
         mode: Literal["fake", "live"] = "live" if resolved_cfg.get("mode") == "live" else "fake"
-        budget_microusd = max(100_000, int(round(float(budget_usd) * 1_000_000))) if mode == "live" else 500_000
-        idem = idempotency_key.strip() or ("quickstart-" + hashlib.sha256(f"{clean_topic}:{time.time_ns()}".encode()).hexdigest()[:16])
-        user_constraints = tuple(x.strip() for x in constraints.splitlines() if x.strip())
-        out_of_scope = tuple(x.strip() for x in exclusions.splitlines() if x.strip())
-
-        topic_root.mkdir(parents=True, exist_ok=True)
-        staged_tmp = Path(tempfile.mkdtemp(prefix="edara-qs-"))
-        upload_paths: list[Path] = []
-        for upload in files:
-            name = Path(upload.filename or "paper.pdf").name
-            if not name.lower().endswith(".pdf"):
-                continue
-            dst = staged_tmp / name
-            dst.write_bytes(await upload.read())
-            upload_paths.append(dst)
+        budget_microusd = max(100_000, int(round(float(parsed.budget_usd) * 1_000_000))) if mode == "live" else 500_000
+        idem = parsed.idempotency_key.strip() or ("quickstart-" + hashlib.sha256(f"{clean_topic}:{time.time_ns()}".encode()).hexdigest()[:16])
+        user_constraints = tuple(x.strip() for x in parsed.constraints.splitlines() if x.strip())
+        out_of_scope = tuple(x.strip() for x in parsed.exclusions.splitlines() if x.strip())
 
         from ..topic.service import slug as topic_slug
         from .server import Workspace
         ws_path = (topic_root / topic_slug(clean_topic)).resolve()
         if ws_path.exists():
             raise HTTPException(409, {"code": "topic_exists", "message": "同名课题已存在，请直接在左侧课题列表中切换或微调标题"})
+
+        topic_root.mkdir(parents=True, exist_ok=True)
+        staged_tmp = Path(tempfile.mkdtemp(prefix="edara-qs-"))
+        upload_paths: list[Path] = []
+        for upload in upload_items:
+            name = Path(getattr(upload, "filename", None) or "paper.pdf").name
+            if not name.lower().endswith(".pdf"):
+                continue
+            dst = staged_tmp / name
+            dst.write_bytes(await upload.read())
+            upload_paths.append(dst)
 
         from ..p1a.db import Database
         workspace = Workspace(ws_path)
@@ -1114,7 +1128,12 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             from ..topic import service as topic_svc
 
             try:
-                planner_prof = resolved_cfg.get("topic_model_config") or resolved_cfg.get("policy_model_config")
+                planner_prof = (
+                    resolved_cfg.get("author_reasoning")
+                    or resolved_cfg.get("author_model_config")
+                    or resolved_cfg.get("topic_model_config")
+                    or resolved_cfg.get("policy_model_config")
+                )
                 ev_policy = resolved_cfg.get("evidence_search_policy") or "idea-first-evidence/v3"
 
                 created = topic_svc.create(
@@ -1133,6 +1152,8 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 w_db = Database(ws_path / "research.db")
                 round_id = None
                 started_scope = None
+                started_round = None
+                proposed: dict[str, Any] = {}
                 try:
                     if mode == "live":
                         w_db.meta_set("research_mode", "live")
@@ -1145,7 +1166,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         from ..p1a.client import LiveModelClient
                         from ..topic.planner import TopicPlanner
 
-                        client = LiveModelClient(planner_prof, db=w_db, budget_microusd=budget_microusd)
+                        client = LiveModelClient(w_db, planner_prof, budget_microusd=budget_microusd, phase="topic")
                         planner_api = TopicPlanner(client, min_papers=3, max_papers=10)
                         plan_obj = planner_api.plan(
                             clean_topic,
@@ -1269,7 +1290,12 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 finally:
                     w_db.close()
 
-                if auto_start and round_id:
+                if parsed.auto_start and round_id:
+                    round_processing_policy = (
+                        started_round["processing_policy"]
+                        if isinstance(started_round, dict) and "processing_policy" in started_round
+                        else (proposed.get("processing_policy") or _FRESH_PROCESSING)
+                    )
                     start_cfg = {k: v for k, v in resolved_cfg.items() if k not in {"max_steps", "auto_continue"}}
                     start_cfg = merge_parser_defaults(start_cfg, getattr(app.state, "policy_defaults", None))
                     start_cfg.update({
@@ -1278,15 +1304,24 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         "budget_microusd": budget_microusd,
                         "allow_new_version": False,
                         "round_id": round_id,
-                        "policy_protocol": "research/offers-v2",
+                        "processing_policy": round_processing_policy,
+                        "policy_protocol": "tree-pipeline/v2",
+                        "engine": "tree",
+                        "execution_profile": chosen_execution_profile,
+                        "research_tree": {
+                            **(resolved_cfg.get("research_tree") or {}),
+                            "protocol": "tree-pipeline/v2",
+                            "execution_profile": chosen_execution_profile,
+                            "completion_target": target_goal,
+                        },
                         "policy_guidance_version": resolved_cfg.get("policy_guidance_version") or "goal-context/v8",
-                        "author_review_routing": "author-review/v1",
                         "rubric_policy": resolved_cfg.get("rubric_policy") or ("stage-rubrics/v10" if mode == "live" else "stage-rubrics/v2"),
                         "supplement_admission_mode": "live" if mode == "live" else "fake",
                         "evidence_search_policy": ev_policy,
                         "require_supplementary_search": True,
                         **({"research_scope": started_scope} if started_scope is not None else {}),
                     })
+                    start_cfg.pop("author_review_routing", None)
                     app.state.policy_workers.start(ws_path, start_cfg, idempotency_key=f"{idem}:policy")
             except Exception as exc:
                 boot_ready.set()
@@ -1311,5 +1346,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             "workspace": str(ws_path),
             "topic": clean_topic,
             "mode": mode,
-            "auto_start": auto_start,
+            "execution_profile": chosen_execution_profile,
+            "policy_protocol": "tree-pipeline/v2",
+            "auto_start": parsed.auto_start,
         }

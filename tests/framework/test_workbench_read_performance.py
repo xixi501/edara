@@ -20,7 +20,7 @@ from tests.framework.test_research_versions import research, idea_request, appro
 
 
 TREE_CONFIG = {"mode": "fake", "authorization_scope": "research_preparation",
-    "research_tree": {"protocol": "priority-dfs/v1", "completion_target": "preparation_ready"}}
+    "research_tree": {"protocol": "tree-pipeline/v2", "completion_target": "preparation_ready"}}
 
 
 def _chain(research, label):

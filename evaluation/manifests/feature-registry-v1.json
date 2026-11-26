@@ -1,0 +1,770 @@
+{
+  "features": [
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_policy_audit_semantics.py::test_semantic_audit_preserves_all_four_groups_and_compiles_exact_aliases"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Retired v1 control-loop artifact; verified against pre-redesign Git snapshot."
+        },
+        "metrics": [
+          {
+            "evidence_field": "retired_snapshot_verified",
+            "metric_id": "retired_snapshot_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/CONTEXT.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "edd33c8e2cc1cfb712253e843fe4ded3e91e126b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "f6a505955a47c67a562d15a3f7828d6f7228712702499aa62c99eae2fd843bbb",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/audit.py",
+            "sha256": "ece224dbff5a3eccb76a96e37d5228489b0feec8a76fa8dc58dae6a21e770221"
+          },
+          {
+            "path": "src/edara/framework/policy/loop.py",
+            "sha256": "64a1454fe4ee92ffb0f43ad06e118a64faf11a0cb5102d0278fdba7927207f77"
+          }
+        ],
+        "observation": "Pre-redesign PolicyLoop and policy_audit modules at edd33c8e2c."
+      },
+      "consumers": [
+        "Historical audit provenance"
+      ],
+      "dependencies": {
+        "components": [
+          "policy/tree_engine.py"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "Retired at edd33c8e2c and replaced by deterministic TreePipelineEngine.",
+      "feature_id": "P333-X901",
+      "implementation": {
+        "boundary": "Retired legacy policy modules verified at pre-redesign savepoint commit.",
+        "commits": [
+          "edd33c8e2cc1cfb712253e843fe4ded3e91e126b"
+        ],
+        "paths": [
+          "src/edara/framework/policy/audit.py",
+          "src/edara/framework/policy/loop.py",
+          "src/edara/framework/policy/offers.py"
+        ]
+      },
+      "non_goals": [
+        "Do not resurrect PolicyLoop or PolicyOffer menus."
+      ],
+      "problem": "Per-step PolicyLoop, PolicyOffer, and policy_audit loops imposed 80-125 calls per run.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "retired",
+      "title": "[RETIRED: policy-audit/v7 & PolicyLoop/PolicyOffer] Superseded by TreePipelineEngine"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_p1b_search.py::test_parse_arxiv_entry",
+          "tests/framework/test_policy_offers.py::test_problem_assessment_waits_for_core_gate_in_new_menus"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Retired stage-package artifact; verified against pre-redesign Git snapshot."
+        },
+        "metrics": [
+          {
+            "evidence_field": "retired_snapshot_verified",
+            "metric_id": "retired_snapshot_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "edd33c8e2cc1cfb712253e843fe4ded3e91e126b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "6ebc649f25d14c6baf4983bfc84ae36a8580ae64f4b516dc4a9a94c303e05d3f",
+        "inputs": [
+          {
+            "path": "src/edara/framework/p1a/db.py",
+            "sha256": "997d1779a2176f42f3aaeaf9da06d62231386f4a126a53ff49be539987026593"
+          },
+          {
+            "path": "src/edara/framework/p1b/search.py",
+            "sha256": "595b0396a763600738cbbf297572e4f341d2e14bd535bda699428897751b406d"
+          }
+        ],
+        "observation": "Pre-redesign p1b search and 148-table schema at edd33c8e2c."
+      },
+      "consumers": [
+        "Historical schema provenance"
+      ],
+      "dependencies": {
+        "components": [
+          "p1a/db.py",
+          "policy/tree_engine.py"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "Retired in Phase 3 in favor of <=32 core tables and TreePipelineEngine.",
+      "feature_id": "P333-X902",
+      "implementation": {
+        "boundary": "Retired stage-package modules verified at pre-redesign savepoint commit.",
+        "commits": [
+          "edd33c8e2cc1cfb712253e843fe4ded3e91e126b"
+        ],
+        "paths": [
+          "src/edara/framework/p1b/search.py",
+          "src/edara/framework/policy/offers.py"
+        ]
+      },
+      "non_goals": [
+        "Do not restore p1b-p4b/flow entrypoints."
+      ],
+      "problem": "Fragmented p1b-p4b/flow packages and 148-table schema caused O(N^2) overhead and drift.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "retired",
+      "title": "[RETIRED: p1b-p4b/flow & 148-table schema] Converged to 32-table core & TreePipelineEngine"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_downstream_handoff.py::test_downstream_handoff_export_and_feedback_unlocks_qualified_reopen",
+          "tests/framework/test_ui_server.py::test_ui_human_action_is_audited_and_does_not_change_review"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Retired /v1 handoff/UI artifact; verified against pre-redesign Git snapshot."
+        },
+        "metrics": [
+          {
+            "evidence_field": "retired_snapshot_verified",
+            "metric_id": "retired_snapshot_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "edd33c8e2cc1cfb712253e843fe4ded3e91e126b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "149b6a21d15910f0b36d481dc2296ed0c350ff7bf85de46365e8d15ff08ef7ad",
+        "inputs": [
+          {
+            "path": "src/edara/framework/experiments/downstream_handoff.py",
+            "sha256": "e08aaa7c49ecc2b9b9d8b5f5355de2581fa417e9dcacb1efd89bfda33fe6ad98"
+          },
+          {
+            "path": "src/edara/framework/ui/current.py",
+            "sha256": "f5d9e51add2a74d137c2eb885ebbd270d22365049de9566e5459b61b8c66c4ed"
+          }
+        ],
+        "observation": "Pre-redesign downstream handoff v1 and UI current payload at edd33c8e2c."
+      },
+      "consumers": [
+        "Historical UI and handoff provenance"
+      ],
+      "dependencies": {
+        "components": [
+          "experiments/downstream_handoff.py",
+          "ui/current.py"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "Retired in Phase 3-4; replaced by /v2 handoff contracts and 4-tier Workbench UI.",
+      "feature_id": "P333-X903",
+      "implementation": {
+        "boundary": "Retired /v1 handoff and UI audit behavior verified at pre-redesign commit.",
+        "commits": [
+          "edd33c8e2cc1cfb712253e843fe4ded3e91e126b"
+        ],
+        "paths": [
+          "src/edara/framework/experiments/downstream_handoff.py",
+          "src/edara/framework/ui/current.py"
+        ]
+      },
+      "non_goals": [
+        "Do not re-enable unguarded /v1 UI audit write routes."
+      ],
+      "problem": "Unverified /v1 downstream feedback and v1 audit UI lacked cryptographic tiering and RO guards.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "cross-stage"
+      ],
+      "status": "retired",
+      "title": "[RETIRED: downstream-handoff/v1 & workbench/v1] Replaced by /v2 contracts and 4-tier UI"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_phase3_schema_budget.py::test_fresh_32_table_schema_budget"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Verified via offline synthetic schema-budget and RO tests."
+        },
+        "metrics": [
+          {
+            "evidence_field": "schema_budget_32_enforced",
+            "metric_id": "schema_budget_32_enforced",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/CONTEXT.md",
+        "SECURITY.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "edd33c8e2cc1cfb712253e843fe4ded3e91e126b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "b90b1e63f9193468ea465e0728e8a2231eb1591e1160008d819a3a5bb7917af9",
+        "inputs": [
+          {
+            "path": "src/edara/framework/experiments/store.py",
+            "sha256": "47d980feab99af82183fea69f818cf4405d78f7c83ee9b4a53c8488d35fbd2a5"
+          },
+          {
+            "path": "src/edara/framework/p1a/db.py",
+            "sha256": "997d1779a2176f42f3aaeaf9da06d62231386f4a126a53ff49be539987026593"
+          }
+        ],
+        "observation": "Pre-redesign schema definitions at edd33c8e2c."
+      },
+      "consumers": [
+        "All framework storage and runtime callers"
+      ],
+      "dependencies": {
+        "components": [
+          "storage/readonly.py",
+          "p1a/db.py",
+          "experiments/store.py"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "Fresh DB converges to <=32 physical core tables with immutable triggers and RO URI defense.",
+      "feature_id": "P400-X1",
+      "implementation": {
+        "boundary": "Core SQLite schema, immutability triggers, and readonly opening primitives.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/storage/readonly.py",
+          "src/edara/framework/p1a/db.py",
+          "src/edara/framework/experiments/store.py"
+        ]
+      },
+      "non_goals": [
+        "No in-place migration of historical read-only research DBs."
+      ],
+      "problem": "Legacy 148-table schema and unguarded connections risked silent RO DB mutations and drift.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "[CORE-STORAGE-V2] 32-table research.db convergence, immutable triggers & readonly SQLite defense"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_tree_pipeline_engine.py::test_execution_profile_limits_matrix_and_validation"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Verified via offline deterministic TreePipelineEngine tests."
+        },
+        "metrics": [
+          {
+            "evidence_field": "tree_engine_limits_enforced",
+            "metric_id": "tree_engine_limits_enforced",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "edd33c8e2cc1cfb712253e843fe4ded3e91e126b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "e092f807b2b1bc4d3d7147fafc45fe2ed5916557b9babfe1361ece4352e1850c",
+        "inputs": [
+          {
+            "path": "src/edara/framework/policy/reopening.py",
+            "sha256": "e23849b4f344a5d6c8ccd24a6f2f2b025396e858c0bf59af5d5efa2e18778a5e"
+          },
+          {
+            "path": "src/edara/framework/policy/research_tree.py",
+            "sha256": "744c2b32eb5aa67bc531be7d257900f7c60ea12fd60cea8203cfaf6f239867b4"
+          }
+        ],
+        "observation": "Pre-redesign research_tree and reopening modules at edd33c8e2c."
+      },
+      "consumers": [
+        "CLI, Quickstart, and Downstream Wakeup"
+      ],
+      "dependencies": {
+        "components": [
+          "policy/tree_engine.py",
+          "policy/tree_store.py"
+        ],
+        "feature_ids": [
+          "P400-X1"
+        ]
+      },
+      "expected_behavior": "Fork-only SQLite Checkpoint DAG with 3 execution profiles, 4D caps, and RuntimeService leases.",
+      "feature_id": "P400-X2",
+      "implementation": {
+        "boundary": "Bounded checkpoint-tree engine, tree store, and ledger verification.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/policy/tree_engine.py",
+          "src/edara/framework/policy/tree_store.py",
+          "src/edara/framework/policy/verify_ledger.py"
+        ]
+      },
+      "non_goals": [
+        "No destructive rewind_workflow mutations."
+      ],
+      "problem": "Linear or unbounded policy loops lacked bounded checkpoint branching and long-horizon leases.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "[TREE-PIPELINE-ENGINE-V21] Bounded fork-only TreePipelineEngine, 3 profiles & RuntimeService lifecycle"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_phase2_m1_schemas_and_epistemic.py::test_model_json_schemas_have_no_non_linear_combinators"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Verified via offline schema flattening and epistemic unit tests."
+        },
+        "metrics": [
+          {
+            "evidence_field": "epistemic_gates_enforced",
+            "metric_id": "epistemic_gates_enforced",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "edd33c8e2cc1cfb712253e843fe4ded3e91e126b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "cad06b13063deee2b2d174db13024a1811494676ef8d953992f6a0d4fc473e0f",
+        "inputs": [
+          {
+            "path": "src/edara/framework/experiments/science.py",
+            "sha256": "b6c3b9ace4ce11c8be85a39c8cc7e70d02cdcd727673403a44cb9e8099430b72"
+          },
+          {
+            "path": "src/edara/framework/research/design_oversight.py",
+            "sha256": "7a2ee75a706888f27ab695fcd42e16ea5e6f7ed4df419fad731434e3c635c5ca"
+          },
+          {
+            "path": "src/edara/framework/research/preflight.py",
+            "sha256": "4b6b00f743276e0b3ca04102ccd5bad0596e28f5c4abc8bba9a33177d55a7fa0"
+          }
+        ],
+        "observation": "Pre-redesign preflight, design oversight, and science modules at edd33c8e2c."
+      },
+      "consumers": [
+        "TreePipelineEngine and ResearchService"
+      ],
+      "dependencies": {
+        "components": [
+          "domain/epistemic.py",
+          "p1a/entailment.py",
+          "research/ideation.py",
+          "research/preflight.py"
+        ],
+        "feature_ids": [
+          "P400-X1"
+        ]
+      },
+      "expected_behavior": "Enforces 3-tag epistemic rules, EntailmentVerifier, ContraCrow/Elo, preflight v2, and split anti-leakage.",
+      "feature_id": "P400-X3",
+      "implementation": {
+        "boundary": "Epistemic, entailment, ideation, preflight, and unified-evidence gates.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/epistemic.py",
+          "src/edara/framework/p1a/entailment.py",
+          "src/edara/framework/research/ideation.py",
+          "src/edara/framework/research/preflight.py",
+          "src/edara/framework/policy/unified_evidence.py"
+        ]
+      },
+      "non_goals": [
+        "No live external LLM calls in offline test gates."
+      ],
+      "problem": "Prospective stages risked [OBSERVED_DATA] HARKing, same-family reviews, and split leakage.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-2",
+        "stage-3",
+        "stage-4",
+        "stage-5"
+      ],
+      "status": "in_progress",
+      "title": "[EPISTEMIC-GATES-V1] Stage 0-6 epistemic separation, entailment, ideation & confirmatory anti-leakage"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_downstream_handoff.py::test_tier_a_hmac_pubkey_ro_store_attestation_and_decimal_numeric_lock"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Verified via offline Tier A/B handoff and wakeup tests."
+        },
+        "metrics": [
+          {
+            "evidence_field": "downstream_v2_trust_enforced",
+            "metric_id": "downstream_v2_trust_enforced",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "SECURITY.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "edd33c8e2cc1cfb712253e843fe4ded3e91e126b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "945ade9453869abcc8928f9e25ac2f993836a75731bbb1871aa6e51ce86bc90b",
+        "inputs": [
+          {
+            "path": "src/edara/framework/experiments/downstream_handoff.py",
+            "sha256": "e08aaa7c49ecc2b9b9d8b5f5355de2581fa417e9dcacb1efd89bfda33fe6ad98"
+          }
+        ],
+        "observation": "Pre-redesign downstream_handoff v1 at edd33c8e2c."
+      },
+      "consumers": [
+        "CLI, Workbench API, and TreePipelineEngine"
+      ],
+      "dependencies": {
+        "components": [
+          "experiments/downstream_handoff.py",
+          "domain/numeric_lock.py"
+        ],
+        "feature_ids": [
+          "P400-X1",
+          "P400-X2",
+          "P400-X3"
+        ]
+      },
+      "expected_behavior": "Tier A host-signed manifests + Decimal lock trigger 8-step wakeup; Tier B stays quarantined.",
+      "feature_id": "P400-X4",
+      "implementation": {
+        "boundary": "Downstream handoff/v2, feedback/v2, Tier A/B verification, and Decimal numeric lock.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/experiments/downstream_handoff.py",
+          "src/edara/framework/domain/numeric_lock.py"
+        ]
+      },
+      "non_goals": [
+        "Does not execute external GPU training loops."
+      ],
+      "problem": "Unverified external metrics could overwrite upstream artifacts without cryptographic trust boundaries.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "[DOWNSTREAM-HANDOFF-V2] Dual-tier downstream-handoff/v2 & feedback/v2 with Decimal lock & 8-step wakeup"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_legacy_ro_adapter.py::test_adapter_opens_path_and_str_strictly_readonly_without_sidecars_or_mtime_change"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Verified via offline zero-sidecar and mtime parity tests."
+        },
+        "metrics": [
+          {
+            "evidence_field": "legacy_ro_zero_writes",
+            "metric_id": "legacy_ro_zero_writes",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "SECURITY.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "edd33c8e2cc1cfb712253e843fe4ded3e91e126b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "685cb4b75fcd0a4490b0a83ab388afe92e12ccc5cb86e8286340e4c70e8ce53a",
+        "inputs": [
+          {
+            "path": "src/edara/framework/p1a/db.py",
+            "sha256": "997d1779a2176f42f3aaeaf9da06d62231386f4a126a53ff49be539987026593"
+          },
+          {
+            "path": "src/edara/framework/ui/current.py",
+            "sha256": "f5d9e51add2a74d137c2eb885ebbd270d22365049de9566e5459b61b8c66c4ed"
+          }
+        ],
+        "observation": "Pre-redesign DB and UI current projections at edd33c8e2c."
+      },
+      "consumers": [
+        "Workbench UI and read-only CLI inspectors"
+      ],
+      "dependencies": {
+        "components": [
+          "storage/legacy_ro_adapter.py",
+          "storage/readonly.py"
+        ],
+        "feature_ids": [
+          "P400-X1"
+        ]
+      },
+      "expected_behavior": "Auto-detects schema eras and projects read-only views with zero byte/mtime modification.",
+      "feature_id": "P400-X5",
+      "implementation": {
+        "boundary": "Read-only schema-era detection and projection adapter.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/storage/legacy_ro_adapter.py",
+          "src/edara/framework/storage/readonly.py"
+        ]
+      },
+      "non_goals": [
+        "Never writes to or upgrades legacy SQLite databases."
+      ],
+      "problem": "Inspecting historical v21-v25 DBs risked creating WAL sidecars or OperationalError on retired tables.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "[LEGACY-RO-ADAPTER-V1] Zero-write LegacyReadOnlyAdapter for core_v2, r1_policy_v1 & legacy_p3"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_workbench_profiles.py::test_canonical_four_tier_execution_profiles_and_api_v2_metadata",
+          "tests/framework/test_workbench_quickstart_and_reader.py::test_quick_start_topic_converges_on_tree_pipeline_v2_and_preserves_downstream_ro",
+          "tests/framework/test_human_dossier.py::test_epistemic_breakdown_counts_all_tags_and_renders_proportions"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Verified via offline M4.1 Workbench and Playwright browser tests."
+        },
+        "metrics": [
+          {
+            "evidence_field": "workbench_ui_v2_converged",
+            "metric_id": "workbench_ui_v2_converged",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "edd33c8e2cc1cfb712253e843fe4ded3e91e126b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "928eee7c5e2d2b1527d0d62208bc499b8ba56ede5c0457367a1482a27ce31f34",
+        "inputs": [
+          {
+            "path": "src/edara/framework/ui/current.py",
+            "sha256": "f5d9e51add2a74d137c2eb885ebbd270d22365049de9566e5459b61b8c66c4ed"
+          },
+          {
+            "path": "src/edara/framework/ui/human_dossier.py",
+            "sha256": "6b1fa39b785c4765c45107bd70d5e9e31fd76dda3577eb7127f7aaf2462a53ca"
+          },
+          {
+            "path": "src/edara/framework/ui/profiles.py",
+            "sha256": "cc77f98d96ca82c776a43f443818da472e316068132a1e8151ea648911393de7"
+          },
+          {
+            "path": "src/edara/framework/ui/reader_and_quickstart.py",
+            "sha256": "73804c675756fde61c460698d7cd24820e26cfbfb3aa6664cd0ea608289c5860"
+          }
+        ],
+        "observation": "Pre-redesign UI profiles, current, dossier, and quickstart modules at edd33c8e2c."
+      },
+      "consumers": [
+        "Human reviewers and Workbench browser users"
+      ],
+      "dependencies": {
+        "components": [
+          "ui/profiles.py",
+          "ui/current.py",
+          "ui/human_dossier.py",
+          "ui/reader_and_quickstart.py"
+        ],
+        "feature_ids": [
+          "P400-X2",
+          "P400-X4",
+          "P400-X5"
+        ]
+      },
+      "expected_behavior": "4-tier profiles with legacy fallback, TreePipelineEngine quickstart, Branch Lineage Graph, and Epistemic Breakdown Bar.",
+      "feature_id": "P400-X6",
+      "implementation": {
+        "boundary": "Workbench 4-tier routing, tree/epistemic projections, and quickstart convergence.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/ui/profiles.py",
+          "src/edara/framework/ui/current.py",
+          "src/edara/framework/ui/human_dossier.py",
+          "src/edara/framework/ui/reader_and_quickstart.py"
+        ]
+      },
+      "non_goals": [
+        "No live external LLM calls during offline UI tests."
+      ],
+      "problem": "Legacy 19+2 role slots, v1 audit pages, and unguarded quickstarts diverged from TreePipelineEngine.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "[CANONICAL-STAGE-PAYLOAD-V2] Workbench UI 4-tier routing, Branch Lineage Graph & Epistemic Breakdown Bar"
+    }
+  ],
+  "registry_id": "edara-public-features",
+  "schema_version": "edara.feature-registry/v1",
+  "status_values": [
+    "planned",
+    "in_progress",
+    "blocked",
+    "accepted",
+    "retired"
+  ]
+}

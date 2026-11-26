@@ -30,7 +30,6 @@ HISTORY_COLLECTIONS = (
     'versions',
     'decisions',
     'operations',
-    'calls',
 )
 
 
@@ -58,7 +57,7 @@ def history_index(conn):
         {'collection': name, 'total': _history_total(conn, name),
          'url': base+'/workbench-history?collection='+name+'&cursor=0&limit=20'}
         for name in HISTORY_COLLECTIONS],
-        'full_view_url': base+'/workbench-state?view=full', 'experiment_url': base+'/experiment-state',
+        'experiment_url': base+'/experiment-state',
         'tree_url': base+'/research-tree', 'atom_evidence_url': base+'/atom-evidence',
         'research_requests_url':base+'/research-requests', 'contract_versions_url':base+'/topic-contract/versions',
         'ledger_url':base+'/ledger'}
@@ -76,76 +75,13 @@ def history_detail(conn, collection, identity):
 
 def _tree(conn):
     if has_table(conn, 'research_tree_branches') and row(conn, 'SELECT 1 FROM research_tree_branches LIMIT 1'):
-        from ..policy import tree_store
-        exec_row = None
-        round_id = scope_round_id_32t(conn) if active_round_id_32t(conn) is not None else None
-        if has_table(conn, 'execution_state'):
-            cols = {item[1] for item in conn.execute('PRAGMA table_info(execution_state)')}
-            if 'active_branch_id' in cols:
-                if round_id is not None:
-                    exec_row = row(
-                        conn,
-                        "SELECT execution_id, active_branch_id, config_json FROM execution_state "
-                        "WHERE active_branch_id IS NOT NULL AND json_extract(config_json,'$.round_id') IS ? "
-                        "ORDER BY rowid DESC LIMIT 1",
-                        (round_id,),
-                    )
-                if exec_row is None:
-                    exec_row = row(
-                        conn,
-                        "SELECT execution_id, active_branch_id, config_json FROM execution_state "
-                        "WHERE active_branch_id IS NOT NULL ORDER BY rowid DESC LIMIT 1",
-                    )
-        if exec_row is not None:
-            execution_id = exec_row['execution_id']
-            config_dict = json.loads(exec_row.get('config_json') or '{}')
-            branch_round = config_dict.get('round_id') or None
-            branches = tree_store.list_branches(conn, execution_id, round_id=branch_round)
-            if not branches:
-                branches = tree_store.list_branches(conn, execution_id)
-            active_branch_id = exec_row.get('active_branch_id')
-        else:
-            latest_branch = row(conn, 'SELECT execution_id, round_id FROM research_tree_branches ORDER BY rowid DESC LIMIT 1')
-            execution_id = latest_branch['execution_id']
-            branch_round = latest_branch.get('round_id')
-            branches = tree_store.list_branches(conn, execution_id, round_id=branch_round)
-            active_branch_id = branches[-1]['branch_id'] if branches else None
-            config_dict = {}
-        if branches:
-            path_branches = tree_store.active_path(conn, execution_id, active_branch_id, round_id=branch_round) if active_branch_id else []
-            path = [b['branch_id'] for b in path_branches]
-            checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id, round_id=branch_round if branch_round is not None else None)
-            if not checkpoints:
-                checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id)
-            by_branch = {}
-            for ckpt in checkpoints:
-                by_branch.setdefault(ckpt['branch_id'], []).append(ckpt)
-            versions, seen_versions = [], set()
-            for bid in path:
-                for ckpt in by_branch.get(bid, []):
-                    vid = ckpt.get('version_id')
-                    if vid and vid not in seen_versions:
-                        seen_versions.add(vid)
-                        versions.append(vid)
-            latest_active = by_branch.get(active_branch_id, [])[-1] if active_branch_id and by_branch.get(active_branch_id) else None
-            tree_cfg = config_dict.get('research_tree') if isinstance(config_dict.get('research_tree'), dict) else {}
-            return {
-                'enabled': True,
-                'protocol': 'tree-pipeline/v2',
-                'status': (latest_active or {}).get('stage_status') or ('active' if active_branch_id else 'selecting'),
-                'active_version_ids': versions,
-                'completion_target': tree_cfg.get('completion_target') or config_dict.get('completion_target'),
-                'authorization_scope': config_dict.get('authorization_scope'),
-                'active_branch_id': active_branch_id,
-                'active_path_revision': len(checkpoints),
-                'final_version_id': (latest_active or {}).get('version_id') if (latest_active or {}).get('stage_status') == 'completed' else None,
-                'detail_url': prefix(conn) + '/research-tree',
-            }
+        from .policy_api import _v2_tree_read_view
+        projected = _v2_tree_read_view(conn)
+        if projected is not None:
+            return projected
 
     tree = LegacyReadOnlyAdapter(conn).research_tree_projection()
-    if not tree:
-        return None
-    return {**tree, 'detail_url': prefix(conn) + '/research-tree'}
+    return tree or None
 
 
 def _plan(conn, observation):
@@ -411,9 +347,6 @@ def _execution_failure(conn, execution):
             if proc_cmd:
                 pdata = json.loads(proc_cmd['result_json'])
                 processed = {'processing_status': pdata.get('status'), 'error_code': pdata.get('error_code')}
-        if processed is None and has_table(conn, 'execution_processing'):
-            processed = row(conn, "SELECT status AS processing_status,error_code FROM execution_processing "
-                "WHERE operation_id=? ORDER BY rowid DESC LIMIT 1", (operation['operation_id'],))
         operation.update(processed or {})
         if has_table(conn, 'execution_raw_responses'):
             response = row(conn, "SELECT json_extract(raw_json,'$.status_code') AS http_status FROM execution_raw_responses "

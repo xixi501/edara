@@ -1668,3 +1668,114 @@ def test_ro_adapter_http_write_routes_return_409_across_ui_surface(tmp_path: Pat
         assert not (ro_data_root_2 / ".workbench").exists()
     finally:
         _unfreeze_dir(ws_core)
+
+
+def test_science_observation_projection_marks_answered_vs_unanswered_requests(tmp_path: Path):
+    from edara.framework.experiments.responsibility import (
+        read_mandate,
+        write_research_request,
+        write_research_response,
+    )
+    from edara.framework.ui.current import snapshot as current_snapshot
+
+    # 1. core_v2 32-table DB: answered request in execution_commands/research_commands
+    ws_v2 = tmp_path / "ro_science_requests_v2"
+    db_v2_path = _setup_core_v2_db(ws_v2, wal=False)
+    db = Database(db_v2_path, initialize=False)
+    try:
+        svc = ResearchService(db.conn)
+        contract = svc.register_contract(
+            {
+                "topic": "Science observation answered flag probe",
+                "rq_ids": ["rq-1"],
+                "research_questions": ["Does the mechanism hold?"],
+                "scope_rq_ids": ["rq-1"],
+                "required_rq_ids_by_stage": {s: ["rq-1"] for s in ("idea", "method", "proposal")},
+            }
+        )
+        _ensure_mandate(db.conn, contract["version_id"])
+        mandate_version = read_mandate(db.conn)["mandate_version"]
+        with db.transaction() as conn:
+            req_answered = write_research_request(
+                conn,
+                {
+                    "status": "needs_user_decision",
+                    "question": "Which baseline should be retained?",
+                    "reason": "Answered decision probe",
+                    "expected_mandate_version": mandate_version,
+                    "idempotency_key": "ro-sci-req-answered",
+                    "options": ["Baseline A"],
+                },
+            )
+            req_pending = write_research_request(
+                conn,
+                {
+                    "status": "needs_user_decision",
+                    "question": "Which follow-up ablation should run?",
+                    "reason": "Pending decision probe",
+                    "expected_mandate_version": mandate_version,
+                    "idempotency_key": "ro-sci-req-pending",
+                    "options": ["Ablation B"],
+                },
+            )
+        write_research_response(
+            db.conn,
+            req_answered["request_id"],
+            expected_mandate_version=mandate_version,
+            idempotency_key="ro-sci-resp-answered",
+            answer="Keep Baseline A.",
+            actor="fixture",
+        )
+    finally:
+        db.close()
+
+    _freeze_dir(ws_v2)
+    try:
+        with open_readonly_sqlite(db_v2_path) as ro_conn:
+            proj = LegacyReadOnlyAdapter(ro_conn).science_observation_projection(include_history=False)
+            by_id = {r["request_id"]: r for r in proj["requests"]}
+            assert by_id[req_answered["request_id"]]["answered"] is True
+            assert by_id[req_pending["request_id"]]["answered"] is False
+            snap = current_snapshot(ro_conn)
+            pending_ids = [r["request_id"] for r in snap["policy"]["requests"]]
+            assert req_answered["request_id"] not in pending_ids
+            assert pending_ids == [req_pending["request_id"]]
+    finally:
+        _unfreeze_dir(ws_v2)
+
+    # 2. Legacy policy_science_requests / policy_science_responses tables
+    ws_leg = tmp_path / "ro_science_requests_legacy"
+    ws_leg.mkdir(parents=True, exist_ok=True)
+    db_leg_path = _make_sqlite_with_ddl(
+        ws_leg / "research.db",
+        (
+            "CREATE TABLE policy_science_requests (request_id TEXT PRIMARY KEY, data_json TEXT NOT NULL, created_at TEXT NOT NULL)",
+            "CREATE TABLE policy_science_responses (response_id TEXT PRIMARY KEY, request_id TEXT NOT NULL, data_json TEXT NOT NULL, created_at TEXT NOT NULL)",
+        ),
+    )
+    conn = sqlite3.connect(str(db_leg_path))
+    try:
+        conn.execute(
+            "INSERT INTO policy_science_requests VALUES (?,?,?)",
+            ("leg-req-1", json.dumps({"status": "needs_user_decision", "question": "Answered legacy?"}), "2026-01-01T00:00:00Z"),
+        )
+        conn.execute(
+            "INSERT INTO policy_science_requests VALUES (?,?,?)",
+            ("leg-req-2", json.dumps({"status": "needs_user_decision", "question": "Pending legacy?"}), "2026-01-01T00:00:01Z"),
+        )
+        conn.execute(
+            "INSERT INTO policy_science_responses VALUES (?,?,?,?)",
+            ("leg-resp-1", "leg-req-1", json.dumps({"answer": "Yes"}), "2026-01-01T00:00:02Z"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    _freeze_dir(ws_leg)
+    try:
+        proj_leg = LegacyReadOnlyAdapter(db_leg_path).science_observation_projection(include_history=False)
+        leg_by_id = {r["request_id"]: r for r in proj_leg["requests"]}
+        assert leg_by_id["leg-req-1"]["answered"] is True
+        assert leg_by_id["leg-req-2"]["answered"] is False
+    finally:
+        _unfreeze_dir(ws_leg)

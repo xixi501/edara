@@ -547,3 +547,595 @@ def test_ui_translate_endpoint_writes_cache_to_data_root_not_readonly_workspace(
         os.chmod(deliveries, 0o755)
 
 
+def test_epistemic_breakdown_counts_all_tags_and_renders_proportions(research, tmp_path):
+    from edara.framework.execution.service import RuntimeService
+    from edara.framework.experiments import store as exp_store
+    from edara.framework.experiments.responsibility import save_mandate
+    from edara.framework.policy import tree_store
+    from edara.framework.policy.bootstrap import _ensure_mandate
+
+    db, service, contract = research
+    stamp = now()
+    ev1 = "ev-aaaa11111111111111111111"
+    ev2 = "ev-bbbb22222222222222222222"
+    with db.transaction() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            ("paper-e1", "Epistemic Paper 1", "fixture", "sha-e1", "fixture", "fake", "parsed", stamp),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            ("paper-e2", "Epistemic Paper 2", "fixture", "sha-e2", "fixture", "fake", "parsed", stamp),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+            ("paper-e1:sec:1", "paper-e1", 1, "Results", "Baseline drops 12% under eviction.", "he1", stamp),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+            ("paper-e2:sec:1", "paper-e2", 1, "Results", "2-bit quantization preserves 98% accuracy.", "he2", stamp),
+        )
+        conn.execute(
+            "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (ev1, "paper-e1", "paper-e1:sec:1", "atom", "Baseline drops 12%.", "{}", "Baseline drops 12% under eviction.", "admitted", "accepted", stamp),
+        )
+        conn.execute(
+            "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (ev2, "paper-e2", "paper-e2:sec:1", "atom", "2-bit preserves 98%.", "{}", "2-bit quantization preserves 98% accuracy.", "admitted", "accepted", stamp),
+        )
+
+    ctx = ExecutionContext(source="test", actor="author")
+    tc_ver = contract["version_id"]
+    base_mandate = _ensure_mandate(db.conn, tc_ver)
+    with db.transaction():
+        mandate = save_mandate(
+            db.conn,
+            {
+                **{k: v for k, v in base_mandate.items() if k not in {"mandate_version", "version_id", "previous_version", "created_at"}},
+                "target_stage": "experiment_plan",
+                "allowed_artifact_kinds": ["idea", "method", "proposal", "experiment_plan", "result_assessment"],
+            },
+            base_mandate["mandate_version"],
+        )
+
+    idea = service.create_version(
+        VersionRequest(
+            artifact_id="idea-ep",
+            kind="idea",
+            expected_head=None,
+            topic_contract_version=tc_ver,
+            idempotency_key="ep-idea-1",
+            reason="Idea with epistemic tags",
+            execution_context=ctx,
+            payload={
+                "title": "Epistemic Idea",
+                "gap_id": "g",
+                "operator": "combine",
+                "mechanism": f"[CITED_LITERATURE] Eviction drops 12% ({ev1}). [INTERPRETATION] Escrow preserves dormant keys.",
+                "mechanism_ids": [],
+                "prediction": "[INTERPRETATION] Rehydration recovers >= 5% exact match.",
+                "falsifier": "Reject if recall gain < 3%.",
+                "rq_ids": ["rq-1"],
+                "evidence_ids": [ev1, ev2],
+            },
+        )
+    )
+    approve(db, service, idea, key="ep-idea-rev")
+    service.promote(promotion(service, idea, key="ep-promote"))
+
+    method = service.create_version(
+        VersionRequest(
+            artifact_id="method-ep",
+            kind="method",
+            expected_head=None,
+            dependency_version_ids=(idea["version_id"],),
+            topic_contract_version=tc_ver,
+            idempotency_key="ep-method-1",
+            reason="Method with method_proposal tag",
+            execution_context=ctx,
+            payload={
+                "title": "Epistemic Method",
+                "steps": [f"[METHOD_PROPOSAL] Maintain a 2-bit escrow buffer ({ev2})."],
+                "validation": ["Compare on SCBench."],
+                "risks": ["Latency overhead > 10%."],
+                "required_evidence": [ev1, ev2],
+            },
+        )
+    )
+    approve(db, service, method, key="ep-method-rev")
+
+    proposal = service.create_version(
+        VersionRequest(
+            artifact_id="proposal-ep",
+            kind="proposal",
+            expected_head=None,
+            dependency_version_ids=(method["version_id"],),
+            topic_contract_version=tc_ver,
+            idempotency_key="ep-prop-1",
+            reason="Proposal with epistemic tags",
+            execution_context=ctx,
+            payload={
+                "title": "Epistemic Proposal",
+                "problem": f"Pure eviction drops recall ({ev1}).",
+                "gap": f"Existing quantization lacks selective rehydration ({ev2}).",
+                "idea": "Escrow rehydration restores dormant tokens.",
+                "method": [f"Reserve 2-bit escrow ({ev2})."],
+                "claims": [{"section": "Gap", "text": "[CITED_LITERATURE] Eviction drops 12%.", "evidence_ids": [ev1]}],
+                "validation": ["Paired exact-match on SCBench."],
+                "risks": ["Quantization noise."],
+                "unknowns": ["Optimal k_r."],
+                "rq_coverage": {"rq-1": "Addresses dormant recall."},
+            },
+        )
+    )
+    approve(db, service, proposal, key="ep-prop-rev")
+
+    plan = service.create_version(
+        VersionRequest(
+            artifact_id="plan-ep",
+            kind="experiment_plan",
+            expected_head=None,
+            dependency_version_ids=(proposal["version_id"],),
+            topic_contract_version=tc_ver,
+            idempotency_key="ep-plan-1",
+            reason="Plan with method_proposal tag",
+            execution_context=ctx,
+            payload={
+                "proposal_version_id": proposal["version_id"],
+                "mandate_version": mandate["mandate_version"],
+                "rq_ids": ["rq-1"],
+                "purpose": "confirmatory",
+                "objective": f"[METHOD_PROPOSAL] Benchmark escrow rehydration ({ev2}).",
+                "hypothesis": "Rehydration improves exact match by >= 5 percentage points.",
+                "falsification": "Reject if 95% CI lower bound <= 0.",
+                "conditions": ["Escrow: 2-bit escrow.", "Control: no rehydration."],
+                "alternative_explanations": ["Extra compute drives gain; matched FLOPs control."],
+                "independent_unit": "scbench_instance_id",
+                "units": ["scbench_instance_id"],
+                "sampling_plan": f"Evaluate 200 instances ({ev2}).",
+                "sample_size_rationale": "200 instances give >90% power.",
+                "randomization": "Hash ordering.",
+                "seeds": [20261125],
+                "analysis": {
+                    "estimand": "Paired exact-match diff.",
+                    "metrics": ["exact_match"],
+                    "independent_unit": "scbench_instance_id",
+                    "aggregation": "Mean diff.",
+                    "missing_rule": "report",
+                    "uncertainty_method": "Paired bootstrap.",
+                    "interpretation_rules": ["Support if lower 95% CI > 0."],
+                },
+                "limitations": ["8B model only."],
+                "decision_rules": ["Require calibration recall >= 0.70."],
+                "stop_conditions": ["Stop if calibration recall < 0.70."],
+                "resource_requirements": {
+                    "compute": [{"need_id": "gpu", "kind": "compute", "count": 1, "minimum": {"gpu_count": 1, "gpu_hours": 10}, "reason": "10h GPU"}],
+                    "access": [],
+                    "model_api": [],
+                },
+                "protocol": [
+                    {
+                        "node_id": "prep_ep",
+                        "kind": "compute",
+                        "purpose": "Verify split",
+                        "dependencies": [],
+                        "system": "sys",
+                        "user": "usr",
+                    }
+                ],
+            },
+        )
+    )
+    approve(db, service, plan, key="ep-plan-rev")
+
+    RuntimeService(db.conn).initialize()
+    with db.transaction():
+        exp_store.initialize(db.conn)
+        tree_store.ensure_tree_schema(db.conn)
+        impl = exp_store.put(db.conn, "implementations", plan["version_id"], None, {"plan_version_id": plan["version_id"]})
+        res_fact = exp_store.put(
+            db.conn,
+            "result_manifests",
+            plan["version_id"],
+            None,
+            {"plan_version_id": plan["version_id"], "execution_status": "succeeded", "metrics": {"exact_match": 0.41}},
+        )
+        ana_fact = exp_store.put(
+            db.conn,
+            "analysis_results",
+            plan["version_id"],
+            None,
+            {
+                "plan_version_id": plan["version_id"],
+                "result_id": res_fact["id"],
+                "implementation_id": impl["id"],
+                "verification": {"status": "verified"},
+            },
+        )
+
+    assessment = service.create_version(
+        VersionRequest(
+            artifact_id="assess-ep",
+            kind="result_assessment",
+            expected_head=None,
+            dependency_version_ids=(plan["version_id"],),
+            topic_contract_version=tc_ver,
+            idempotency_key="ep-assess-1",
+            reason="Assessment with observed data and negative_refuted disposition",
+            execution_context=ctx,
+            payload={
+                "plan_version_id": plan["version_id"],
+                "rq_ids": ["rq-1"],
+                "result_ids": [res_fact["id"]],
+                "analysis_ids": [ana_fact["id"]],
+                "claims": [
+                    {
+                        "claim_id": "c-1",
+                        "rq_ids": ["rq-1"],
+                        "text": "[OBSERVED_DATA] Exact match reached 0.41 vs 0.44 control.",
+                        "relation": "contradicts",
+                        "result_ids": [res_fact["id"]],
+                    }
+                ],
+                "deviations": ["[OBSERVED_DATA] Gain was -0.03 below falsification threshold."],
+                "outcome_disposition": "negative_refuted",
+                "recommended_action": "revise_method",
+            },
+        )
+    )
+    assert assessment["kind"] == "result_assessment"
+
+    tier_a = tree_store.insert_reopen_trigger(
+        db.conn,
+        trigger_id="trg-tier-a-1",
+        execution_id="exec-ep",
+        source_version_id=plan["version_id"],
+        target_version_id=method["version_id"],
+        target_kind="method",
+        trigger_kind="experiment_feedback",
+        trigger_ref="manifest-ref-1",
+        source_sha256="a" * 64,
+        affected_fields=["steps"],
+        failure_attribution="method_design",
+        empirically_validated=1,
+        payload={"summary": "Host-attested falsification on SCBench", "reason": "Host-attested falsification on SCBench"},
+        actor="host_sandbox",
+    )
+    tier_b = tree_store.insert_reopen_trigger(
+        db.conn,
+        trigger_id="trg-tier-b-1",
+        execution_id="exec-ep",
+        source_version_id=plan["version_id"],
+        target_version_id=plan["version_id"],
+        target_kind="experiment_plan",
+        trigger_kind="user_change",
+        trigger_ref="downstream-fb:unverified-1",
+        source_sha256="b" * 64,
+        affected_fields=["sampling_plan"],
+        failure_attribution="plan_protocol",
+        empirically_validated=0,
+        payload={
+            "summary": "[UNVERIFIED_EXTERNAL_FEEDBACK] External run suggests expanding sampling_plan",
+            "reason": "[UNVERIFIED_EXTERNAL_FEEDBACK] External run suggests expanding sampling_plan",
+        },
+        actor="downstream-experiment",
+    )
+    with db.transaction():
+        db.conn.execute(
+            "INSERT INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+            (
+                "downstream-fb:standalone-b",
+                "c" * 64,
+                "downstream_feedback_receipt",
+                plan["version_id"],
+                json.dumps(
+                    {
+                        "status": "awaiting_user_confirmation",
+                        "tier": "B",
+                        "empirically_validated": False,
+                        "reason": "[UNVERIFIED_EXTERNAL_FEEDBACK] Standalone external observation",
+                    }
+                ),
+                stamp,
+            ),
+        )
+
+    dossier = assemble_canonical_dossier(db.conn, run_id="run-epistemic", state_snap={}, workspace_path=tmp_path)
+    eb = dossier["epistemic_breakdown"]
+    assert eb["counts"] == {
+        "observed_data": 2,
+        "cited_literature": 2,
+        "interpretation": 2,
+        "unverified_external_feedback": 2,
+        "method_proposal": 2,
+    }
+    assert eb["total_tagged"] == 10
+    assert eb["outcome_disposition"] == "negative_refuted"
+    assert len(eb["tier_a_triggers"]) == 1
+    assert eb["tier_a_triggers"][0]["trigger_id"] == tier_a["trigger_id"]
+    assert eb["tier_a_triggers"][0]["empirically_validated"] == 1
+    assert eb["tier_a_triggers"][0]["confirmed"] is True
+    assert len(eb["tier_b_triggers"]) == 1
+    assert eb["tier_b_triggers"][0]["trigger_id"] == tier_b["trigger_id"]
+    assert eb["tier_b_triggers"][0]["empirically_validated"] == 0
+    assert eb["tier_b_triggers"][0]["confirmed"] is False
+
+    html_before = render_dossier_html(dossier, lang="en")
+    assert 'data-testid="epistemic-breakdown-bar"' in html_before
+    assert "width:20.00%" in html_before
+    assert "[OBSERVED_DATA]" in html_before and "[METHOD_PROPOSAL]" in html_before
+    assert 'data-testid="outcome-disposition-badge"' in html_before and "negative_refuted" in html_before
+    assert 'data-testid="tier-a-trigger-badge"' in html_before
+    assert 'data-testid="tier-b-trigger-badge" data-confirmed="false"' in html_before
+
+    md_before = render_dossier_markdown(dossier, lang="en")
+    assert "`[OBSERVED_DATA]`: `2` (20.0%)" in md_before
+    assert "`[METHOD_PROPOSAL]`: `2` (20.0%)" in md_before
+    assert "`negative_refuted`" in md_before
+    assert "Tier A 实证触发器" in md_before
+    assert "confirmed=False" in md_before
+
+    # Confirm Tier B trigger via immutable execution_commands receipt
+    tree_store.confirm_reopen_trigger(
+        db.conn,
+        trigger_id=tier_b["trigger_id"],
+        actor="human",
+        reason="Reviewed and confirmed sampling_plan change",
+    )
+    dossier_confirmed = assemble_canonical_dossier(db.conn, run_id="run-epistemic", state_snap={}, workspace_path=tmp_path)
+    eb2 = dossier_confirmed["epistemic_breakdown"]
+    assert eb2["tier_b_triggers"][0]["confirmed"] is True
+
+    html_after = render_dossier_html(dossier_confirmed, lang="en")
+    assert 'data-testid="tier-b-trigger-badge" data-confirmed="true"' in html_after
+    md_after = render_dossier_markdown(dossier_confirmed, lang="en")
+    assert "confirmed=True" in md_after
+
+
+def test_epistemic_breakdown_novelty_badges_and_xss_escaping(research, tmp_path, monkeypatch):
+    from edara.framework.research import design_oversight
+
+    db, _service, _prop, _plan = _seed_delivered_chain(research)
+    dossier_unverified = assemble_canonical_dossier(db.conn, run_id="run-nov", state_snap={}, workspace_path=tmp_path)
+    eb = dossier_unverified["epistemic_breakdown"]
+    assert eb["novelty_grounding"] is not None
+    assert eb["novelty_grounding"]["status"] == "UNVERIFIED_EXHAUSTION"
+    assert eb["novelty_verified"] is False
+
+    html_unv = render_dossier_html(dossier_unverified, lang="en")
+    assert 'data-testid="novelty-unverified-badge"' in html_unv
+    assert "UNVERIFIED_EXHAUSTION" in html_unv
+    md_unv = render_dossier_markdown(dossier_unverified, lang="en")
+    assert "UNVERIFIED" in md_unv and "UNVERIFIED_EXHAUSTION" in md_unv
+
+    # Verified novelty state
+    monkeypatch.setattr(
+        design_oversight,
+        "novelty_grounding_status",
+        lambda conn, version: {"protocol": "research-design/v4", "status": "VERIFIED_NOVEL", "novelty_verified": True, "satisfied": True},
+    )
+    dossier_ver = assemble_canonical_dossier(db.conn, run_id="run-nov", state_snap={}, workspace_path=tmp_path)
+    assert dossier_ver["epistemic_breakdown"]["novelty_verified"] is True
+    html_ver = render_dossier_html(dossier_ver, lang="en")
+    assert 'data-testid="novelty-verified-badge"' in html_ver
+    assert 'data-testid="novelty-unverified-badge"' not in html_ver
+    md_ver = render_dossier_markdown(dossier_ver, lang="en")
+    assert "VERIFIED_NOVEL" in md_ver
+
+    # XSS escaping in rendered HTML
+    xss_dossier = {
+        **dossier_ver,
+        "epistemic_breakdown": {
+            "counts": {
+                "observed_data": 1,
+                "cited_literature": 0,
+                "interpretation": 0,
+                "unverified_external_feedback": 1,
+                "method_proposal": 0,
+            },
+            "total_tagged": 2,
+            "novelty_grounding": {"status": '<script>alert("ng")</script>'},
+            "novelty_verified": False,
+            "outcome_disposition": '<img src=x onerror="alert(1)">',
+            "tier_a_triggers": [
+                {
+                    "trigger_id": 'trg-" onclick="alert(2)',
+                    "trigger_kind": "experiment_feedback",
+                    "target_kind": "method",
+                    "empirically_validated": 1,
+                    "confirmed": True,
+                    "summary": "<script>alert('tierA')</script>",
+                }
+            ],
+            "tier_b_triggers": [
+                {
+                    "trigger_id": "trg-b-<xss>",
+                    "trigger_kind": "user_change",
+                    "target_kind": "experiment_plan",
+                    "empirically_validated": 0,
+                    "confirmed": False,
+                    "summary": '<b>" onmouseover="alert(3)</b>',
+                }
+            ],
+        },
+    }
+    xss_html = render_dossier_html(xss_dossier, lang="en")
+    assert "<script>alert(" not in xss_html
+    assert '<img src=x onerror=' not in xss_html
+    assert '" onclick="alert(2)' not in xss_html
+    assert '" onmouseover="alert(3)' not in xss_html
+    assert "&lt;script&gt;alert(&#x27;tierA&#x27;)&lt;/script&gt;" in xss_html
+
+
+def test_epistemic_breakdown_legacy_db_without_reopen_triggers_table(tmp_path):
+    import sqlite3
+    from edara.framework.storage.readonly import open_readonly_sqlite
+
+    db_path = tmp_path / "legacy_no_triggers.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE papers (paper_id TEXT PRIMARY KEY, title TEXT, source_path TEXT, raw_sha256 TEXT, raw_path TEXT, mode TEXT, status TEXT, created_at TEXT);
+            CREATE TABLE evidence (evidence_id TEXT PRIMARY KEY, paper_id TEXT, section_id TEXT, kind TEXT, claim TEXT, payload TEXT, quote TEXT, status TEXT, review_status TEXT, created_at TEXT);
+            CREATE TABLE research_contracts (version_id TEXT PRIMARY KEY, payload_json TEXT, content_hash TEXT, created_at TEXT);
+            CREATE TABLE research_heads (artifact_id TEXT PRIMARY KEY, version_id TEXT);
+            CREATE TABLE research_versions (
+                version_id TEXT PRIMARY KEY, artifact_id TEXT, kind TEXT, revision_number INTEGER,
+                lineage_id TEXT, topic_contract_version TEXT, payload_json TEXT, dependencies_json TEXT,
+                evidence_json TEXT, materials_json TEXT, requirements_json TEXT, provenance_json TEXT,
+                content_hash TEXT, created_at TEXT
+            );
+            CREATE TABLE research_selection (singleton INTEGER PRIMARY KEY, selection_revision INTEGER, version_id TEXT, decision_id TEXT);
+            CREATE TABLE research_promotions (decision_id TEXT PRIMARY KEY, version_id TEXT, selection_revision INTEGER, job_id TEXT, receipt_json TEXT, created_at TEXT);
+            CREATE TABLE research_rollbacks (decision_id TEXT PRIMARY KEY, version_id TEXT, selection_revision INTEGER, job_id TEXT, receipt_json TEXT, created_at TEXT);
+            """
+        )
+        conn.execute(
+            "INSERT INTO research_contracts VALUES('tc-leg', ?, 'h-tc', '2026-01-01T00:00:00Z')",
+            (
+                json.dumps(
+                    {
+                        "topic": "Legacy Topic",
+                        "questions": [{"rq_id": "rq-1", "question": "Q1?"}],
+                        "scope_rq_ids": ["rq-1"],
+                        "required_rq_ids_by_stage": {
+                            "idea": ["rq-1"],
+                            "method": ["rq-1"],
+                            "proposal": ["rq-1"],
+                            "experiment_plan": ["rq-1"],
+                        },
+                    }
+                ),
+            ),
+        )
+        conn.execute("INSERT INTO research_heads VALUES('@contract', 'tc-leg')")
+        conn.execute(
+            "INSERT INTO research_versions VALUES('ver-prop-leg','prop-leg','proposal',1,'lin-leg','tc-leg',?,?,?,?,?,?, 'h-prop', '2026-01-01T00:01:00Z')",
+            (
+                json.dumps({"title": "Legacy Proposal", "problem": "[CITED_LITERATURE] Legacy gap.", "idea": "[INTERPRETATION] Legacy idea."}),
+                "[]",
+                "[]",
+                "[]",
+                "[]",
+                "{}",
+            ),
+        )
+        conn.execute("INSERT INTO research_heads VALUES('prop-leg', 'ver-prop-leg')")
+        conn.commit()
+
+    with open_readonly_sqlite(db_path) as ro_conn:
+        dossier = assemble_canonical_dossier(ro_conn, run_id="legacy-run", state_snap={}, workspace_path=tmp_path, read_only=True)
+        eb = dossier["epistemic_breakdown"]
+        assert eb["counts"]["cited_literature"] == 1
+        assert eb["counts"]["interpretation"] == 1
+        assert eb["total_tagged"] == 2
+        assert eb["tier_a_triggers"] == []
+        assert eb["tier_b_triggers"] == []
+        md = render_dossier_markdown(dossier, lang="en")
+        html = render_dossier_html(dossier, lang="en")
+        assert "`[CITED_LITERATURE]`: `1`" in md
+        assert 'data-testid="epistemic-breakdown-bar"' in html
+
+
+def test_http_human_dossier_epistemic_badges_and_strict_ro_zero_writes(research, tmp_path):
+    fastapi = pytest.importorskip("fastapi")
+    _ = fastapi
+    from fastapi.testclient import TestClient
+    from edara.framework.execution.service import RuntimeService
+    from edara.framework.policy import tree_store
+    from edara.framework.storage.legacy_ro_adapter import LegacyReadOnlyAdapter
+    from edara.framework.storage.readonly import open_readonly_sqlite
+    from edara.framework.ui.server import create_app
+
+    db, _service, _prop, plan = _seed_delivered_chain(research)
+    RuntimeService(db.conn).initialize()
+    tree_store.ensure_tree_schema(db.conn)
+    tree_store.insert_reopen_trigger(
+        db.conn,
+        trigger_id="trg-http-b",
+        execution_id="exec-http",
+        source_version_id=plan["version_id"],
+        target_version_id=plan["version_id"],
+        target_kind="experiment_plan",
+        trigger_kind="user_change",
+        trigger_ref="downstream-fb:http-1",
+        source_sha256="d" * 64,
+        affected_fields=["sampling_plan"],
+        failure_attribution="plan_protocol",
+        empirically_validated=0,
+        payload={"summary": "[UNVERIFIED_EXTERNAL_FEEDBACK] HTTP quarantine test"},
+        actor="downstream-experiment",
+    )
+    with db.transaction():
+        db.conn.execute(
+            "INSERT INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+            (
+                "downstream-fb:http-tier-a",
+                "e" * 64,
+                "downstream_feedback_receipt",
+                plan["version_id"],
+                json.dumps({"tier": "A", "empirically_validated": True, "outcome_disposition": "inconclusive_underpowered"}),
+                now(),
+            ),
+        )
+    db_path = Path(db.path)
+    db.close()
+
+    ws_dir = db_path.parent
+    deliveries = ws_dir / "deliveries"
+    deliveries.mkdir(exist_ok=True)
+    (ws_dir / ".readonly").write_text("", encoding="utf-8")
+    data_root = tmp_path / "wb_data_ro"
+    data_root.mkdir()
+
+    db_bytes_before = db_path.read_bytes()
+    db_stat_before = (db_path.stat().st_size, db_path.stat().st_mtime_ns)
+    os.chmod(deliveries, 0o555)
+    os.chmod(db_path, 0o444)
+    os.chmod(ws_dir, 0o555)
+    try:
+        with open_readonly_sqlite(db_path) as ro_conn:
+            summary = LegacyReadOnlyAdapter(ro_conn).summary_projection(run_id="ro-run", label="ro-run", workspace_path=str(ws_dir))
+            assert summary["schema_era"]
+
+        app = create_app([ws_dir], data_root=data_root, read_only=True)
+        with TestClient(app) as client:
+            runs = client.get("/api/runs").json()["runs"]
+            run_id = runs[0]["run_id"]
+
+            r_json = client.get(f"/api/runs/{run_id}/human-dossier?format=json")
+            assert r_json.status_code == 200, r_json.text
+            eb = r_json.json()["epistemic_breakdown"]
+            assert eb["counts"]["unverified_external_feedback"] == 1
+            assert eb["novelty_verified"] is False
+            assert eb["outcome_disposition"] == "inconclusive_underpowered"
+            assert len(eb["tier_b_triggers"]) == 1
+            assert eb["tier_b_triggers"][0]["confirmed"] is False
+
+            r_html = client.get(f"/api/runs/{run_id}/human-dossier?lang=en&format=html")
+            assert r_html.status_code == 200, r_html.text
+            assert 'data-testid="epistemic-breakdown-bar"' in r_html.text
+            assert 'data-testid="novelty-unverified-badge"' in r_html.text
+            assert 'data-testid="outcome-disposition-badge"' in r_html.text
+            assert "inconclusive_underpowered" in r_html.text
+            assert 'data-testid="tier-b-trigger-badge" data-confirmed="false"' in r_html.text
+
+            r_md = client.get(f"/api/runs/{run_id}/human-dossier?lang=en&format=markdown")
+            assert r_md.status_code == 200, r_md.text
+            assert "[UNVERIFIED_EXTERNAL_FEEDBACK]" in r_md.text
+            assert "inconclusive_underpowered" in r_md.text
+            assert "UNVERIFIED_EXHAUSTION" in r_md.text
+
+        assert db_path.read_bytes() == db_bytes_before
+        assert (db_path.stat().st_size, db_path.stat().st_mtime_ns) == db_stat_before
+        assert not db_path.with_name(db_path.name + "-wal").exists()
+        assert not db_path.with_name(db_path.name + "-shm").exists()
+        assert list(deliveries.iterdir()) == []
+    finally:
+        os.chmod(ws_dir, 0o755)
+        os.chmod(db_path, 0o644)
+        os.chmod(deliveries, 0o755)
+
+
+

@@ -25,7 +25,8 @@ def seed_history(topic):
     db.execute(
         "CREATE TABLE IF NOT EXISTS policy_steps ("
         "step_id TEXT PRIMARY KEY, policy_run_id TEXT, step INTEGER, idempotency_key TEXT, "
-        "observation_sha256 TEXT, action TEXT, decision_json TEXT, status TEXT, created_at TEXT)"
+        "observation_sha256 TEXT, action TEXT, role TEXT, decision_json TEXT, status TEXT, error TEXT, "
+        "cost_microusd INTEGER DEFAULT 0, action_job_id TEXT, result_json TEXT, observation_json TEXT, created_at TEXT)"
     )
     prefix='{\n  "observation": {\n    "full_original_text": "'
     # Put a Unicode pair at the nominal first display-page boundary.
@@ -37,16 +38,16 @@ def seed_history(topic):
                     "VALUES(?,?,?,?,?,'inspect',?,'done',?,?,'fixture')",(f'lazy-step-{number:02}','lazy-history',number,f'lazy-{number:02}',
                     'fixed-sha',json.dumps({'action':'inspect','reason':'Saved historical decision '+str(number)}),
                     json.dumps({'saved_result':number}),json.dumps({'full_original_text':marker,'ordinal':number})))
-        return marker,db.fetchone('SELECT COUNT(*) n FROM calls')['n']
+        return marker,db.fetchone('SELECT COUNT(*) n FROM execution_operations')['n']
     finally:db.close()
 
 
 def test_overview_never_prefetches_history_and_explicit_pages_keep_original_detail(page,workbench):
-    marker,call_count=seed_history(workbench.alpha)
+    marker,op_count=seed_history(workbench.alpha)
     seen=reads(page)
     with page.expect_response(lambda response: response.url.endswith('/workbench-state')) as first:
-        page.goto(workbench.route('overview'))
-    expect(page.get_by_test_id('continue-reading')).to_be_visible()
+        page.goto(workbench.route('process'))
+    expect(page.get_by_test_id('workbench-history')).to_be_visible()
     snapshot=first.value.json()
     assert snapshot['schema_version']=='workbench/v2'
     if not snapshot['runtime']['executions'] and snapshot['runtime']['execution_count']:
@@ -103,7 +104,7 @@ def test_overview_never_prefetches_history_and_explicit_pages_keep_original_deta
     assert len([p for p in seen if '/policy/decisions/lazy-step-' in p])==1
     db=Database(workbench.alpha['path']/'research.db')
     try:
-        assert db.fetchone('SELECT COUNT(*) n FROM calls')['n']==call_count
+        assert db.fetchone('SELECT COUNT(*) n FROM execution_operations')['n']==op_count
         saved=db.fetchone("SELECT observation_json FROM policy_steps WHERE step_id='lazy-step-23'")
         assert json.loads(saved['observation_json'])['full_original_text']==marker
     finally:db.close()
@@ -111,7 +112,7 @@ def test_overview_never_prefetches_history_and_explicit_pages_keep_original_deta
 
 def test_experiment_details_are_requested_only_after_expansion(page,workbench):
     seen=reads(page)
-    page.goto(workbench.route('overview'))
+    page.goto(workbench.route('process'))
     expect(page.get_by_test_id('open-experiment-history')).to_be_visible()
     assert not any(p.endswith('/experiment-state') for p in seen)
     page.get_by_test_id('open-experiment-history').click()
@@ -128,18 +129,18 @@ def test_full_diagnostic_snapshot_is_only_loaded_by_explicit_history_button(page
     requested=[]
     page.on('request',lambda item:requested.append(item.url) if item.method=='GET' else None)
     with page.expect_response(lambda response: response.url.endswith('/workbench-state')) as current:
-        page.goto(workbench.route('overview'))
-    expect(page.get_by_test_id('open-full-history')).to_be_visible()
-    path=current.value.json()['history']['full_view_url']
-    endpoint=workbench.url+path
-    assert endpoint not in requested
-    with page.expect_response(lambda response: response.url==endpoint) as full:
-        page.get_by_test_id('open-full-history').click()
-    assert full.value.json()['schema_version']=='workbench/v1'
-    expect(page.locator('#drawer-content')).to_contain_text('workbench/v1')
+        page.goto(workbench.route('process'))
+    expect(page.get_by_test_id('open-full-history')).to_have_count(0)
+    assert 'full_view_url' not in current.value.json()['history']
+    retired = page.request.get(workbench.url + f"/api/runs/{workbench.alpha['run']}/workbench-state?view=full")
+    assert retired.status == 410
+    ledger_endpoint = workbench.url + current.value.json()['history']['ledger_url']
+    assert ledger_endpoint not in requested
+    with page.expect_response(lambda response: response.url == ledger_endpoint) as ledger_resp:
+        page.get_by_test_id('open-ledger-history').click()
     assert page.locator('#drawer-content pre').count()==0
-    expect(page.get_by_test_id('history-field')).to_have_count(len(full.value.json()))
-    assert requested.count(endpoint)==1
+    expect(page.get_by_test_id('history-field')).to_have_count(len(ledger_resp.value.json()))
+    assert requested.count(ledger_endpoint)==1
 
 
 def test_answered_request_and_contract_history_stay_available_without_prefetch(page,workbench):
@@ -186,7 +187,7 @@ def test_candidate_summaries_open_exact_science_and_execution_config_is_lazy(pag
     details=[p for p in seen if '/versions/' in p]
     assert len(details)==2 and max(Counter(details).values())==1
     assert not any(p.endswith(('/research-tree','/atom-evidence')) for p in seen)
-    page.get_by_test_id('nav-runtime').click()
+    page.get_by_test_id('process-tab-runtime').click()
     expect(page.get_by_test_id('execution-config').first).to_be_visible()
     assert not any(p.endswith('/executions/'+execution['execution_id']) for p in seen)
     page.get_by_test_id('execution-config').first.click()

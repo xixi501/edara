@@ -544,18 +544,20 @@ def test_core_workflows_on_32_table_db_no_missing_tables(tmp_path: Path, monkeyp
             "/pipeline",
             "/evidence",
             "/ledger",
-            "/actions",
+            "/research-tree",
             "/research-requests",
             "/reader-bundle",
             "/human-dossier?format=json",
         ):
             resp = client.get(f"/api/runs/{run_id}{suffix}")
             assert resp.status_code == 200, f"GET {suffix} failed: {resp.text}"
-        act = client.post(
+        retired_get = client.get(f"/api/runs/{run_id}/actions")
+        assert retired_get.status_code == 410, retired_get.text
+        retired_post = client.post(
             f"/api/runs/{run_id}/actions",
-            json={"action": "annotate", "actor": "tester", "reason": "Verify 32-table UI action"},
+            json={"action": "annotate", "actor": "tester", "reason": "Verify retired 32-table UI action"},
         )
-        assert act.status_code == 200, act.text
+        assert retired_post.status_code == 410, retired_post.text
 
     with sqlite3.connect(ws / "research.db") as conn:
         assert _physical_tables(conn) == EXPECTED_32_TABLES

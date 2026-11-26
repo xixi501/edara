@@ -51,8 +51,21 @@ def _validate_tree_config(config):
         raise FrameworkError("research_tree_authorization_invalid", "Final Plan Review constraint must be an explicit boolean")
     settings = config.get("research_tree")
     scope = config.get("authorization_scope")
-    is_v2 = config.get("protocol") == "tree-pipeline/v2" or (isinstance(settings, dict) and settings.get("protocol") == "tree-pipeline/v2")
+    is_v2 = (
+        config.get("protocol") == "tree-pipeline/v2"
+        or config.get("policy_protocol") == "tree-pipeline/v2"
+        or (isinstance(settings, dict) and settings.get("protocol") == "tree-pipeline/v2")
+    )
     if is_v2:
+        if isinstance(settings, dict):
+            exec_profile = settings.get("execution_profile")
+            if exec_profile is not None and exec_profile not in {"linear_fast", "tree_research", "rsi_closed_loop"}:
+                raise FrameworkError("research_tree_authorization_invalid", f"Unknown execution_profile: {exec_profile!r}")
+            target = settings.get("completion_target")
+            if scope == "research_plan" and target not in (None, "plan_reviewed", "plan_delivered"):
+                raise FrameworkError("research_tree_authorization_invalid", "Research Plan cannot target execution or preparation")
+            if scope == "research_preparation" and target not in (None, "preparation_ready"):
+                raise FrameworkError("research_tree_authorization_invalid", "Research Preparation requires preparation_ready target")
         if scope == "research_plan" and any(config.get(key) for key in
                 ("preparation", "experiment", "experiment_config", "resource_grants", "preparation_resources", "preparation_sources")):
             raise FrameworkError("research_plan_authorization_invalid",
@@ -149,9 +162,12 @@ def freeze_runtime_config(config: dict) -> dict:
     for key, value in config.items():
         if value is None:
             frozen[key] = None
-        elif (key.endswith("model_config") and key != "alignment_model_config") or key in {"model_config", "critic_config"}:
+        elif (
+            key in {"fast_extract", "author_reasoning", "arbiter", "model_config", "critic_config"}
+            or (key.endswith("model_config") and key != "alignment_model_config")
+        ):
             frozen[key] = load_profile(value).model_dump(mode="json")
-        elif key.endswith("model_configs") or key == "alignment_model_config":
+        elif key in {"review_panel", "standby_review_panel", "alignment_model_config"} or key.endswith("model_configs"):
             frozen[key] = [load_profile(item).model_dump(mode="json") for item in value]
         elif key == "experiment_config":
             frozen["experiment"] = dict(value) if isinstance(value, dict) else json.loads(Path(value).read_text(encoding="utf-8"))
@@ -164,7 +180,7 @@ def freeze_runtime_config(config: dict) -> dict:
         else:
             frozen[key] = value
     frozen["runtime_config_schema"] = "execution-config/v1"
-    if frozen.get('policy_protocol') == 'research/offers-v2' or frozen.get('entrypoint_kind') == 'policy':
+    if frozen.get('policy_protocol') in {'research/offers-v2', 'tree-pipeline/v2'} or frozen.get('entrypoint_kind') == 'policy':
         frozen.setdefault('atom_evidence_limits', {
             "max_rounds": 3, "max_no_progress_rounds": 2, "max_queries": 24,
             "max_reads": 12, "max_candidates": 4, "max_results_per_query": 20,
@@ -181,12 +197,12 @@ def stage_author_family(config: dict, stage: str | None) -> str | None:
     if not stage or not isinstance(config, dict):
         return None
     keys = {
-        "idea": ("p2_model_config",),
-        "method": ("p2_model_config",),
-        "proposal": ("p3_editor_model_config", "p2_model_config"),
-        "experiment_plan": ("experiment_plan_model_config", "p3_editor_model_config", "p2_model_config"),
-        "result_assessment": ("result_assessment_model_config", "experiment_plan_model_config", "p2_model_config"),
-        "study_synthesis": ("study_synthesis_model_config", "p3_editor_model_config", "p2_model_config"),
+        "idea": ("author_reasoning", "p2_model_config", "author_model_config"),
+        "method": ("author_reasoning", "p2_model_config", "author_model_config"),
+        "proposal": ("author_reasoning", "p3_editor_model_config", "p2_model_config", "author_model_config"),
+        "experiment_plan": ("author_reasoning", "experiment_plan_model_config", "p3_editor_model_config", "p2_model_config", "author_model_config"),
+        "result_assessment": ("author_reasoning", "result_assessment_model_config", "experiment_plan_model_config", "p2_model_config", "author_model_config"),
+        "study_synthesis": ("author_reasoning", "study_synthesis_model_config", "p3_editor_model_config", "p2_model_config", "author_model_config"),
     }.get(stage, ())
     for key in keys:
         entry = config.get(key)
@@ -221,12 +237,19 @@ def build_reviewers(db, config: dict, *, mode: str, budget_microusd: int,
         return select_reviewers(reviewers, required) if required else reviewers, None if light and stage else arbiter
     if mode != "live":
         raise FrameworkError("invalid_review_mode", "Review mode must be fake or live")
-    choices = [config[key] for key in ("review_model_configs", "alignment_model_config",
-                                      "alignment_model_configs") if config.get(key)]
-    if len(choices) > 1 and any(list(value) != list(choices[0]) for value in choices[1:]):
-        raise FrameworkError("review_config_conflict", "Review profile keys specify different suites")
-    paths = list(choices[0]) if choices else []
-    arbiter_path = config.get("review_arbiter_model_config") or config.get("alignment_arbiter_model_config")
+    if config.get("review_panel"):
+        paths = list(config["review_panel"])
+    else:
+        choices = [config[key] for key in ("review_model_configs", "alignment_model_config",
+                                          "alignment_model_configs") if config.get(key)]
+        if len(choices) > 1 and any(list(value) != list(choices[0]) for value in choices[1:]):
+            raise FrameworkError("review_config_conflict", "Review profile keys specify different suites")
+        paths = list(choices[0]) if choices else []
+    arbiter_path = (
+        config.get("arbiter")
+        or config.get("review_arbiter_model_config")
+        or config.get("alignment_arbiter_model_config")
+    )
     if (light and (len(paths) not in {1, 3} or (required and len(paths) < required))) or (
             not light and (len(paths) != 3 or not arbiter_path)):
         raise FrameworkError("review_config_required", "Review profiles do not satisfy this frozen stage policy")
@@ -263,7 +286,7 @@ def build_standby_reviewers(db, config: dict, *, mode: str, budget_microusd: int
 
     if mode != "live":
         return []
-    paths = list(config.get("standby_review_model_configs") or [])
+    paths = list(config.get("standby_review_panel") or config.get("standby_review_model_configs") or [])
     result = []
     for index, path in enumerate(paths):
         try:
@@ -295,7 +318,7 @@ def build_portfolio_reviewer(db, config: dict, *, mode: str, budget_microusd: in
             "config_hash": hashlib.sha256(b"fixture-idea-portfolio/v1").hexdigest(),
         }
         return client, descriptor
-    path = config.get("portfolio_review_model_config")
+    path = config.get("portfolio_review_model_config") or config.get("arbiter")
     if not path and config.get("idea_portfolio", {}).get("protocol") == "candidate-comparison/v2":
         return None, None  # The comparison job records unavailability; scientific Review remains independent.
     if not path:
@@ -304,7 +327,7 @@ def build_portfolio_reviewer(db, config: dict, *, mode: str, budget_microusd: in
             "Idea portfolio mode requires portfolio_review_model_config",
         )
     profile = load_profile(path)
-    author_path = config.get("p2_model_config")
+    author_path = config.get("author_reasoning") or config.get("p2_model_config") or config.get("author_model_config")
     if author_path:
         author = load_profile(author_path)
         if author.model_family == profile.model_family:
@@ -522,18 +545,60 @@ def build_tree_engine(
 
     memory = None
     if mode == "live":
+        from ..ui.profiles import resolve_legacy_roles
+        resolved_roles = resolve_legacy_roles(cfg)
         memory = Database(workspace / "research.db")
         try:
-            def _live_client(key: str, phase: str):
-                entry = cfg.get(key)
+            def _live_entry(entry, phase: str):
                 if not entry:
                     return None
                 return LiveModelClient(memory, load_profile(entry), budget_microusd=budget, phase=phase)
 
-            author_client = _live_client("author_model_config", "author") or _live_client("p2_model_config", "author")
-            fast_extract_client = _live_client("fast_extract_model_config", "extract") or _live_client("coverage_model_config", "extract")
-            verifier_client = _live_client("verifier_model_config", "verify") or _live_client("audit_model_config", "verify")
-            review_keys = ("review_model_configs", "review_arbiter_model_config", "alignment_model_configs", "alignment_arbiter_model_config")
+            def _live_client(key: str, phase: str):
+                return _live_entry(cfg.get(key), phase)
+
+            author_client = (
+                _live_entry(resolved_roles.get("author_reasoning"), "author")
+                or _live_client("author_model_config", "author")
+                or _live_client("p2_model_config", "author")
+            )
+            fast_extract_client = (
+                _live_entry(resolved_roles.get("fast_extract"), "extract")
+                or _live_client("fast_extract_model_config", "extract")
+                or _live_client("coverage_model_config", "extract")
+            )
+            fast_family = str(getattr(getattr(fast_extract_client, "profile", None), "model_family", "") or "").casefold()
+
+            def _pick_verifier():
+                candidates = [
+                    cfg.get("verifier_model_config"),
+                    cfg.get("audit_model_config"),
+                    resolved_roles.get("arbiter"),
+                    *(list(resolved_roles.get("review_panel") or ())),
+                ]
+                fallback_entry = None
+                for candidate in candidates:
+                    if not candidate:
+                        continue
+                    if fallback_entry is None:
+                        fallback_entry = candidate
+                    profile = load_profile(candidate)
+                    cand_family = str(profile.model_family or "").casefold()
+                    if not fast_family or (cand_family and cand_family != fast_family):
+                        return LiveModelClient(memory, profile, budget_microusd=budget, phase="verify")
+                if fallback_entry is not None:
+                    return _live_entry(fallback_entry, "verify")
+                return _live_entry(resolved_roles.get("fast_extract"), "verify")
+
+            verifier_client = _pick_verifier()
+            review_keys = (
+                "review_panel",
+                "arbiter",
+                "review_model_configs",
+                "review_arbiter_model_config",
+                "alignment_model_configs",
+                "alignment_arbiter_model_config",
+            )
             if any(cfg.get(k) for k in review_keys):
                 reviewers, arbiter = build_reviewers(memory, cfg, mode="live", budget_microusd=budget)
             search_client = _search(cfg, conn=memory.conn)

@@ -464,3 +464,69 @@ def test_real_git_tree_cannot_impersonate_commit_under_ambient_redirection(tmp_p
     assert registry._git_file_bytes_batch(root, [(commit, "README.md")]) == {(commit, "README.md"): original}
     with pytest.raises(registry.FeatureRegistryError, match="existing local Git commit"):
         registry._git_file_bytes_batch(root, [(tree, "README.md")])
+
+
+def test_closed_docset_manifest_and_docs_directory_have_zero_unregistered_markdown():
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    docset = json.loads((repo_root / "docs" / "docset.json").read_text(encoding="utf-8"))
+
+    assert docset["schema_version"] == "edara.public-docset/v2"
+    assert docset["target_manual_document_count"] == 13
+    assert docset["policies"]["manual_markdown_set"] == "closed"
+
+    documents = docset["documents"]
+    assert len(documents) == 13
+    registered_paths = [item["path"] for item in documents]
+    assert len(set(registered_paths)) == 13
+
+    for rel_path in registered_paths:
+        assert (repo_root / rel_path).is_file(), f"Missing registered doc: {rel_path}"
+
+    docs_markdown = {
+        path.relative_to(repo_root).as_posix()
+        for path in (repo_root / "docs").rglob("*.md")
+    }
+    unregistered_docs_md = sorted(docs_markdown - set(registered_paths))
+    assert unregistered_docs_md == [], f"Unregistered markdown under docs/: {unregistered_docs_md}"
+
+
+def test_repository_feature_registry_manifest_validates_all_paths_tests_and_docs():
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    manifest_path = repo_root / "evaluation" / "manifests" / "feature-registry-v1.json"
+    assert manifest_path.is_file()
+
+    summary = {}
+    loaded = registry.load_feature_registry(manifest_path, repo_root=repo_root, validation=summary)
+    assert "validation_scope" not in loaded
+    assert len(loaded["features"]) >= 9
+
+    feature_ids = {feature["feature_id"] for feature in loaded["features"]}
+    expected_ids = {
+        "P333-X901",
+        "P333-X902",
+        "P333-X903",
+        "P400-X1",
+        "P400-X2",
+        "P400-X3",
+        "P400-X4",
+        "P400-X5",
+        "P400-X6",
+    }
+    assert expected_ids <= feature_ids
+
+    docset = json.loads((repo_root / "docs" / "docset.json").read_text(encoding="utf-8"))
+    docset_paths = {item["path"] for item in docset["documents"]}
+    test_trees = {}
+
+    for feature in loaded["features"]:
+        assert set(feature["authoritative_docs"]) <= docset_paths
+        if feature["status"] != "retired":
+            for impl_path in feature["implementation"]["paths"]:
+                assert (repo_root / impl_path).is_file(), f"Missing implementation path: {impl_path}"
+            for node in feature["acceptance"]["fixed_tests"]:
+                registry._verify_test_node(repo_root, node, test_trees)
+

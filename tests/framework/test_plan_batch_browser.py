@@ -10,9 +10,10 @@ def test_plan_profile_scope_is_explicit_and_clears_executable_authority(page, wo
     saved = workbench.app.state.profile_store.save_execution("old-preparation",
         {key:value for key,value in preparation_config().items() if key != "budget_microusd"},
         expected_version=None, idempotency_key="old-preparation")
-    page.goto(workbench.route("overview"))
+    page.goto(workbench.route("reader"))
     page.get_by_test_id("profiles-nav").click()
     page.locator(".card").filter(has=page.get_by_role("heading", name="old-preparation", exact=True)).get_by_role("button", name="查看 / 编辑组合", exact=True).click()
+    expect(page.get_by_test_id("profile-execution-profile")).to_be_visible()
     page.get_by_label("研究推进范围", exact=True).select_option("research_plan")
     expect(page.get_by_label("配置自主准备范围", exact=True)).not_to_be_visible()
     expect(page.get_by_label("配置实验执行环境", exact=True)).not_to_be_visible()
@@ -24,6 +25,7 @@ def test_plan_profile_scope_is_explicit_and_clears_executable_authority(page, wo
         page.get_by_test_id("save-profile").click()
     result = written.value.json()
     assert result["payload"]["authorization_scope"] == "research_plan"
+    assert result["payload"]["research_tree"]["protocol"] == "tree-pipeline/v2"
     assert result["payload"]["research_tree"]["completion_target"] == "plan_reviewed"
     assert not result["payload"].get("preparation") and not result["payload"].get("experiment")
     assert result["version_id"] != saved["version_id"]
@@ -39,7 +41,7 @@ def test_plan_batch_preview_shows_target_and_needs_no_compute_configuration(page
     page.goto(workbench.route("batches"))
     page.get_by_test_id("create-batch").click()
     topic = workbench.alpha
-    page.get_by_label("加入批次 alpha", exact=True).check()
+    page.get_by_label("加入批次 " + topic["topic"], exact=True).check()
     amount = _json(page, workbench.url+"/api/runs/"+topic["run"]+"/budget")["limit_microusd"]
     page.get_by_label("课题预算 "+topic["run"], exact=True).fill(str(amount/1000000))
     page.get_by_label("批次授权总额 USD", exact=True).fill(str(amount/1000000))

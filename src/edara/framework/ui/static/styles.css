@@ -143,31 +143,11 @@ code{background:#f2eee6;color:#3d3730;padding:1.5px 5px;border-radius:4px}
 .status-badge.paused{background:var(--warn-bg);color:var(--warn)}
 .status-badge.in_progress,.status-badge.draft{background:#ece7dd;color:#5d564c}
 
-/* Audit Shell (Hidden in Reading Mode, Auto-shown in Audit Mode) */
-.audit-nav-shell{display:none;flex-direction:column;gap:8px;padding-top:10px;border-top:1px dashed var(--line-strong)}
-body.audit-mode .audit-nav-shell{display:flex}
-body.audit-mode .topic-list,body.audit-mode .side-topics-head{max-height:165px}
-.audit-divider{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:650;color:var(--warn)}
-.link-btn{border:0;background:transparent;color:var(--accent);font-size:12px;font-weight:600;padding:2px 4px}
-.link-btn:hover{text-decoration:underline}
+/* Sidebar select & bottom */
+.side-select-wrap{display:flex;flex-direction:column;gap:4px}
 .sidebar select{width:100%;font-size:12.5px;background:var(--surface);padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;color:var(--ink)}
-#navigation{display:flex;flex-direction:column;gap:2px}
-.nav-link{width:100%;text-align:left;padding:7px 10px;border:0;background:transparent;color:#534d45;border-radius:7px;font-size:13px}
-.nav-link:hover{background:var(--side-hover);text-decoration:none;color:var(--ink)}
-.nav-link.active{background:var(--surface);color:var(--accent);font-weight:650}
-.nav-number{color:var(--muted-soft);font-size:11px;margin-right:8px}
-.audit-extra-links{display:flex;gap:6px}
-.audit-extra-links .nav-link{text-align:center;background:rgba(255,255,255,.5);font-size:12px;padding:6px}
 .quiet-outline{background:transparent;border:1px dashed var(--line-strong);color:var(--muted);font-size:12.5px;padding:7px 10px}
-
 .side-bottom{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
-.audit-trigger{
-  display:flex;align-items:center;justify-content:space-between;
-  width:100%;padding:8px 10px;border:1px solid transparent;border-radius:8px;
-  background:transparent;color:var(--muted);font-size:12.5px;font-weight:550;text-align:left;
-}
-.audit-trigger:hover{background:var(--side-hover);color:var(--ink)}
-.audit-arrow{font-size:15px;opacity:.6}
 .local-note{font-size:10.5px;color:var(--muted-soft);text-align:center}
 
 /* Main Workspace Canvas */
@@ -548,6 +528,60 @@ td small{display:block}
   .workspace{padding:20px 16px 32px}
   .reader-article{padding:24px 20px}
   .stage-track{grid-template-columns:1fr 1fr}
-  .status-strip,.grid-two,.grid-three,.conflict-values,.audit-menu-grid{grid-template-columns:1fr}
+  .status-strip,.grid-two,.grid-three,.conflict-values,.audit-menu-grid,.v2-manifest-grid{grid-template-columns:1fr}
   .drawer{width:100%;max-width:100%}
 }
+
+/* Epistemic Breakdown Bar & Badges */
+.epistemic-bar-card{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+  padding:14px 18px;box-shadow:var(--shadow-card);
+}
+.epistemic-progress{
+  display:flex;height:10px;border-radius:99px;overflow:hidden;
+  background:#ece7dd;gap:1px;margin-bottom:10px;
+}
+.epistemic-seg{height:100%;transition:width .2s ease}
+.epistemic-seg.seg-observed{background:#1f6b48}
+.epistemic-seg.seg-cited{background:#245b54}
+.epistemic-seg.seg-interp{background:#4f5d75}
+.epistemic-seg.seg-unverified{background:#b45309}
+.epistemic-seg.seg-method{background:#6d4c7d}
+.epistemic-seg.seg-empty{background:#ddd6ca}
+.epistemic-legend{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.epistemic-pill{
+  display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;
+  font-size:11.5px;font-weight:600;border:1px solid var(--line);
+  background:var(--surface-warm);color:var(--ink);
+}
+.epistemic-pill.seg-observed{background:#e7f4ed;border-color:#bce0cd;color:#175237}
+.epistemic-pill.seg-cited{background:#e8f2f0;border-color:#bdd8d3;color:#1b4741}
+.epistemic-pill.seg-interp{background:#eef1f6;border-color:#cfd7e3;color:#2c3a4f}
+.epistemic-pill.seg-unverified{background:#fdf3e1;border-color:#efd2a2;color:#78450f}
+.epistemic-pill.seg-method{background:#f3eef6;border-color:#d8cbe0;color:#4a3058}
+.epistemic-badges{display:flex;flex-wrap:wrap;gap:7px;padding-top:6px;border-top:1px dashed var(--line)}
+
+/* Branch Lineage Graph */
+.branch-lineage-graph{background:var(--surface)}
+.branch-tree-list{display:flex;flex-direction:column;gap:10px}
+.branch-node{
+  border:1px solid var(--line);border-radius:10px;padding:13px 15px;
+  background:var(--surface-warm);color:var(--ink);
+}
+.branch-node.active-branch{
+  border-color:var(--accent);background:#f3f9f8;
+  box-shadow:0 0 0 1px var(--accent-line);
+}
+.branch-node.archived-branch{background:#f7f5f0;border-color:var(--line-strong)}
+.branch-parent-ref{display:flex;align-items:center;gap:6px;margin-bottom:6px;color:var(--muted)}
+.branch-connector{flex:0 0 auto;color:var(--accent)}
+.checkpoint-strip{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ckpt-chip{
+  display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;
+  font-size:11.5px;font-weight:580;background:var(--surface);border:1px solid var(--line-strong);color:var(--ink);
+}
+.trigger-chip-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+
+/* /v2 Downstream Handoff Panel */
+.downstream-v2-panel{padding:16px 20px}
+.v2-manifest-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}

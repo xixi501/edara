@@ -7,29 +7,37 @@
 ## 1. 支持版本与维护范围
 
 - 安全修复面向本仓库默认分支 **`main`** 发布的最新源码。
-- 归档标签（如 `archive/*`）与外部实验快照仅用于科研可复现性审计，不作为活跃运行环境提供安全更新。
+- 归档标签（如 `archive/*`、`savepoint/*`）与历史实验快照仅用于科研可复现性审计，不作为活跃运行环境提供安全更新。
 
 ---
 
-## 2. 系统安全与隔离边界
+## 2. 系统安全、只读防线与可信隔离边界
 
 1. **本地工作台与网络绑定边界（`edara-ui`）**：
    - `edara-ui` 设计定位为**单机/受信任内网研究工作台**，默认仅绑定回环地址 `127.0.0.1:8765`，不包含面向公网的多租户身份认证。请勿在无反向代理鉴权的情况下将其直接暴露至公网。
-   - **密钥零落盘原则**：持久化模型配置（`.workbench/model-profiles/*.json`）仅记录环境变量名（如 `DASHSCOPE_API_KEY`），并主动拦截 URL 内嵌口令；通过「一键配置向导」输入的临时会话 API Key 仅驻留当前 Python 进程内存环境变量，**绝不写入 SQLite 数据库、配置文件或日志**。
-2. **不可变审计账本与未决调用保护（R1/R2）**：
-   - 外部文献、PDF 原文与模型响应均被视为**不可信待核验输入**（前端 DOM 渲染全程使用纯文本节点与受控转义，防止论文摘要或引文注入执行脚本）。
-   - 所有模型与外部动作遵循“先记账预占、后发起请求”；对于网络超时或连接中断导致的 `outcome_unknown` 状态，账本冻结预占额度并**禁止静默自动重发**，防止重复扣费或状态分裂。
-3. **实验执行容器隔离（`experiments/`）**：
+   - **密钥零落盘原则**：持久化模型配置（`.workbench/model-profiles/*.json`）仅记录环境变量名（如 `DASHSCOPE_API_KEY`），并主动拦截 URL 内嵌口令与秘密字段；通过「一键配置向导」输入的临时会话 API Key 仅驻留当前 Python 进程内存环境变量，**绝不写入 SQLite 数据库、配置文件或日志**。
+2. **只读 SQLite 防线与历史工作区写保护（`storage/readonly.py`, `LegacyReadOnlyAdapter`）**：
+   - 读取只读或历史研究工作区时，统一通过 `open_readonly_sqlite` 强制使用 `?mode=ro` URI 与 `PRAGMA query_only=ON`（带 `-wal`/`-shm` 的只读静态库自动经由隔离临时快照读取，源目录零字节、零时间戳修改）；
+   - `LegacyReadOnlyAdapter` 为纯 `SELECT` 只读投影，任何针对 `.readonly` 标记工作区、未授权外部工作区或存在 `rubric_policy_changed` 漂移的历史库的写请求均由服务端统一拦截并返回 **`409 Conflict`**；
+   - 人类阅读器译文缓存重定向至可写 `translation_cache/` 目录，严禁向只读 `<workspace>/deliveries/` 写入侧车文件。
+3. **RSI 下游实验双轨信任边界（`downstream-handoff/v2` & `feedback/v2`）**：
+   - **Tier A（宿主可信边界）**：仅当反馈绑定只读宿主 `artifact_store_root` 下的 `metrics_manifest.json`、通过 `raw_stdout_sha256` 与 HMAC/RSA-2048/Ed25519 签章校验、且经 `domain/numeric_lock.py` `Decimal` 精确数值锁校验全部观测锚点后，方置 `empirically_validated=True` 并允许自动触发 `TreePipelineEngine` 8 步上游唤醒。
+   - **Tier B（未签章外部反馈隔离）**：任何缺少宿主签章、数值锁不匹配或来自自由字典 `observed_metrics` 的反馈一律强制降级隔离为 `empirically_validated=False`（标注 `[UNVERIFIED_EXTERNAL_FEEDBACK]`），写入不可变 `reopen_triggers`，禁止自动篡改上游 `Idea`/`Method`，必须经由工作台或 CLI 落库人工确认收据（`execution_commands(kind='reopen_trigger_confirmed')`）后方可触发受控重开。
+4. **认识论防注入、确认性防泄漏与不可变账本（32 表 + 36 触发器）**：
+   - 外部文献、PDF 原文、模型响应与下游指标均被视为**不可信待核验输入**；前端 DOM 渲染全程使用纯文本节点与受控转义，防止论文摘要、引文或认识论徽章注入执行脚本；
+   - `domain/epistemic.py` 在 `idea..experiment_plan` 及重开草案硬禁 `[OBSERVED_DATA]`；`experiments/science.py` 通过谱系级 `experiment_inventory`、`external_exposure_receipts` 与 `dataset_split_id` 防止确认性数据泄漏；全阶段强制 `require_cross_family=True` 独立评审；
+   - 新建 `research.db` 的核心版本、账本、树分支/检查点与重开触发器受 **36 个 `BEFORE UPDATE/DELETE` `RAISE(ABORT, ...)`** 触发器保护；网络未知状态 `outcome_unknown` 冻结所属分支与预占额度，严禁静默盲目重发。
+5. **实验执行容器隔离（`experiments/`）**：
    - 默认研究闭环止步于经独立评审的 `Proposal` 或 `Experiment Plan` 设计交付，不会自动执行任意生成代码。
    - 仅当显式授予实验执行权限时，代码验证与分析才会在固定镜像、禁外网、只读挂载输入与受限资源的隔离环境中运行，且容器内不注入任何模型 API 凭据（模型节点调用由宿主机 `APIBridge` 按冻结槽位受控代理）。
-4. **Git 仓库卫生**：
+6. **Git 仓库卫生**：
    - API 密钥、本机凭据（`credentials*.json` / `.env*`）、研究数据库（`*.db` / `*.sqlite*`）、缓存、PDF 原文及真实运行目录均在 `.gitignore` 中排除，严禁提交入库。
 
 ---
 
 ## 3. 报告安全漏洞
 
-如发现潜在安全问题（如工作区路径穿越、凭据泄漏、前端 XSS 或容器逃逸风险）：
+如发现潜在安全问题（如工作区路径穿越、凭据泄漏、只读旁路写入、数值锁绕过、前端 XSS 或容器逃逸风险）：
 
 - **请勿在公开 GitHub Issue 或 Pull Request 中直接披露漏洞细节或真实凭据**。
 - 请通过仓库维护者的私下渠道（GitHub Security Advisories 私密报告或维护者联系邮箱）提交复现步骤、受影响模块路径与最小离线验证样例，维护者将在核实后尽快修复并同步至 `main` 与 [CHANGELOG.md](CHANGELOG.md)。

@@ -36,6 +36,7 @@ def experiment_browser(research, tmp_path, monkeypatch, browser):
     async def no_live(*args, **kwargs):
         raise AssertionError("Browser acceptance must not send a live model call")
     monkeypatch.setattr("edara.framework.providers.live.send_raw", no_live)
+    (db.path.parent / ".writable").write_text("", encoding="utf-8")
     root = tmp_path / "configuration"
     profile = ProfileStore(root).save_execution("离线实验固定配置", {"mode": "fake", "roles": {}},
         expected_version=None, idempotency_key="experiment-fixture-profile")
@@ -48,8 +49,10 @@ def experiment_browser(research, tmp_path, monkeypatch, browser):
             "execution_profile_version": profile["version_id"], "reason": "Prepare the bounded browser fixture", **extra}
     with TestClient(app) as client:
         created = client.post(f"/api/runs/{run}/experiment-commands", json=command("implement_experiment", "prepare-implementation"))
+        assert created.status_code == 202, created.text
         implementation = _wait(client, run, created.json()["execution_id"])["result"]
         checked = client.post(f"/api/runs/{run}/experiment-commands", json=command("verify_implementation", "prepare-verification", implementation_id=implementation["id"]))
+        assert checked.status_code == 202, checked.text
         assert _wait(client, run, checked.json()["execution_id"])["result"]["status"] == "ready"
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
@@ -74,6 +77,7 @@ def experiment_browser(research, tmp_path, monkeypatch, browser):
     context.route("**/*", local_only)
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     env = {"page": page, "db": db, "scientific": scientific, "experiments": experiments,
            "backend": backend, "plan": plan, "run": run, "profile": profile, "url": f"http://127.0.0.1:{port}"}
     try:
@@ -87,8 +91,10 @@ def experiment_browser(research, tmp_path, monkeypatch, browser):
         assert errors == []
 
 
-def _url(env, page, version=None):
+def _url(env, page, version=None, *, tab=None):
     params = {"run": env["run"]}
+    if tab:
+        params["tab"] = tab
     if version:
         params["version"] = version
     return env["url"] + "/#/" + page + "?" + urlencode(params)
@@ -96,9 +102,10 @@ def _url(env, page, version=None):
 
 def test_plan_editor_preserves_typed_local_draft_and_preview_does_not_execute(experiment_browser):
     env, page = experiment_browser, experiment_browser["page"]
-    calls = env["db"].fetchone("SELECT COUNT(*) n FROM calls")["n"]
+    operations = env["db"].fetchone("SELECT COUNT(*) n FROM execution_operations")["n"]
+    events = env["db"].fetchone("SELECT COUNT(*) n FROM events")["n"]
     versions = env["db"].fetchone("SELECT COUNT(*) n FROM research_versions")["n"]
-    page.goto(_url(env, "design", env["plan"]["version_id"]))
+    page.goto(_url(env, "process", env["plan"]["version_id"], tab="design"))
     objective = page.get_by_test_id("edit-objective")
     expect(objective).to_be_visible()
     objective.fill("A revised prospective objective that requires fresh independent review")
@@ -109,13 +116,14 @@ def test_plan_editor_preserves_typed_local_draft_and_preview_does_not_execute(ex
     page.get_by_test_id("preview-version").click()
     expect(page.get_by_test_id("publish-version")).to_be_visible()
     assert env["db"].fetchone("SELECT COUNT(*) n FROM research_versions")["n"] == versions
-    assert env["db"].fetchone("SELECT COUNT(*) n FROM calls")["n"] == calls
+    assert env["db"].fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == operations
+    assert env["db"].fetchone("SELECT COUNT(*) n FROM events")["n"] == events
     assert not any(request["task_kind"] == "experiment" for request in env["backend"].requests)
 
 
 def test_browser_execute_requires_preview_and_reanalysis_does_not_claim_scientific_acceptance(experiment_browser):
     env, page = experiment_browser, experiment_browser["page"]
-    page.goto(_url(env, "runtime"))
+    page.goto(_url(env, "process", tab="runtime"))
     page.get_by_test_id("experiment-action-execute_experiment").click()
     page.get_by_test_id("experiment-profile").select_option(env["profile"]["version_id"])
     page.get_by_test_id("experiment-command-reason").fill("Execute this exact reviewed plan in the isolated fixture")

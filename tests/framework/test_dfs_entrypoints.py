@@ -49,7 +49,8 @@ def test_dfs_profile_resolves_frozen_new_protocol_and_original_budget(tmp_path, 
     frozen = store.resolve_execution(saved['version_id'], purpose='policy')
     assert frozen['research_tree'] == config()['research_tree']
     assert frozen['authorization_scope'] == 'research_preparation'
-    assert frozen['policy_protocol'] == 'research/offers-v2'
+    assert frozen['policy_protocol'] == 'tree-pipeline/v2'
+    assert frozen['execution_profile'] == 'tree_research'
     assert frozen['atom_evidence_limits']['max_rounds'] == 3
     launches = []
     manager = PolicyWorkerManager()

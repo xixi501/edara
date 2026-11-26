@@ -96,22 +96,33 @@ def test_live_plan_start_requires_research_and_three_reviewers_but_no_implementa
     monkeypatch.setenv('EDARA_PROFILE_TEST_CREDENTIAL', 'fixture-only')
     store = ProfileStore(tmp_path / 'profiles')
     model = _model(store)['version_id']
-    roles = {role: model for role in research_role_requirements('research_plan') if role != 'review_model_configs'}
-    roles['review_model_configs'] = [model] * 3
+    assert set(research_role_requirements('research_plan')) == {'fast_extract', 'author_reasoning', 'review_panel'}
+    roles = {role: model for role in research_role_requirements('research_plan') if role != 'review_panel'}
+    roles['review_panel'] = [model] * 3
     payload = config(mode='live', roles=roles)
     assert store.validate_execution(payload)['ready']
     saved = store.save_execution('plan-live', payload, expected_version=None, idempotency_key='plan-live')
     frozen = store.resolve_execution(saved['version_id'])
     validate_research_preparation(frozen)
+    assert all(frozen.get(role) for role in ('fast_extract', 'author_reasoning', 'review_panel',
+                                             'fast_extract_model_config', 'author_model_config', 'review_model_configs'))
     assert all(not frozen.get(role) for role in ('implementation_model_config', 'reference_analyst_model_config',
                                                'implementation_verifier_model_config', 'experiment', 'preparation'))
-    insufficient = deepcopy(payload); insufficient['roles']['review_model_configs'] = [model]
+    insufficient = deepcopy(payload); insufficient['roles']['review_panel'] = [model]
     assert 'reviewer_slots:3' in store.validate_execution(insufficient)['missing_roles']
+    for role in ('fast_extract', 'author_reasoning'):
+        omitted = deepcopy(payload); omitted['roles'].pop(role)
+        assert role in store.validate_execution(omitted)['missing_roles']
     with pytest.raises(FrameworkError) as failure:
-        validate_research_preparation({**frozen, 'review_model_configs': frozen['review_model_configs'][:1]})
+        validate_research_preparation({**frozen, 'review_panel': frozen['review_panel'][:1]})
     assert failure.value.code == 'review_config_required'
+    canonical_live = {
+        k: frozen[k]
+        for k in ('mode', 'authorization_scope', 'research_tree', *research_role_requirements('research_plan'))
+    }
+    validate_research_preparation(canonical_live)
     for role in research_role_requirements('research_plan'):
-        missing = dict(frozen); missing.pop(role)
+        missing = dict(canonical_live); missing.pop(role)
         with pytest.raises(FrameworkError):validate_research_preparation(missing)
 
 

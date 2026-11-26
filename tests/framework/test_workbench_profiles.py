@@ -205,3 +205,249 @@ def test_ui_cli_defaults_to_local_workspaces_or_accepts_explicit_flags(tmp_path,
     assert captured["data_root"] == (tmp_path / "workspaces").resolve()
     assert _parser().parse_args(["--data-root", "explicit-root"]).workspace is None
     assert _parser().parse_args(["--workspace", "existing-topic"]).data_root is None
+
+
+def test_canonical_four_tier_execution_profiles_and_api_v2_metadata(tmp_path, monkeypatch):
+    monkeypatch.setenv("EDARA_PROFILE_TEST_CREDENTIAL", "fixture-configured")
+    store = ProfileStore(tmp_path)
+    client = _client(store)
+
+    author_m = store.save_model(
+        "author-m",
+        {**_payload("author-m"), "model_family": "deepseek", "model": "deepseek-reasoner"},
+        expected_version=None,
+        idempotency_key="m-author",
+    )
+    fast_m = store.save_model(
+        "fast-m",
+        {**_payload("fast-m"), "model_family": "deepseek", "model": "deepseek-fast"},
+        expected_version=None,
+        idempotency_key="m-fast",
+    )
+    rev1_m = store.save_model(
+        "rev1-m",
+        {**_payload("rev1-m"), "model_family": "glm", "model": "glm-rev"},
+        expected_version=None,
+        idempotency_key="m-rev1",
+    )
+    rev2_m = store.save_model(
+        "rev2-m",
+        {**_payload("rev2-m"), "model_family": "qwen", "model": "qwen-rev"},
+        expected_version=None,
+        idempotency_key="m-rev2",
+    )
+    rev3_m = store.save_model(
+        "rev3-m",
+        {**_payload("rev3-m"), "model_family": "minimax", "model": "minimax-rev"},
+        expected_version=None,
+        idempotency_key="m-rev3",
+    )
+    arbiter_m = store.save_model(
+        "arbiter-m",
+        {**_payload("arbiter-m"), "model_family": "glm", "model": "glm-arbiter"},
+        expected_version=None,
+        idempotency_key="m-arbiter",
+    )
+
+    list_resp = client.get("/api/execution-profiles")
+    assert list_resp.status_code == 200
+    list_body = list_resp.json()
+    assert list_body["schema"] == "execution-config/v2"
+    assert list_body["tiers"] == ["fast_extract", "author_reasoning", "review_panel", "arbiter"]
+
+    payload = {
+        "mode": "live",
+        "execution_profile": "tree_research",
+        "authorization_scope": "research_plan",
+        "research_tree": {
+            "protocol": "tree-pipeline/v2",
+            "execution_profile": "tree_research",
+            "completion_target": "plan_reviewed",
+        },
+        "roles": {
+            "fast_extract": fast_m["version_id"],
+            "author_reasoning": author_m["version_id"],
+            "review_panel": [rev1_m["version_id"], rev2_m["version_id"], rev3_m["version_id"]],
+            "arbiter": arbiter_m["version_id"],
+        },
+    }
+    val_resp = client.post("/api/execution-profiles/validate", json={"payload": payload, "purpose": "policy"})
+    assert val_resp.status_code == 200
+    val_body = val_resp.json()
+    assert val_body["schema"] == "execution-config/v2"
+    assert val_body["tiers"] == ["fast_extract", "author_reasoning", "review_panel", "arbiter"]
+    assert "roles" in val_body and "purposes" in val_body
+    assert val_body["valid"] is True and val_body["ready"] is True
+    assert val_body["purposes"]["tree_pipeline"]["ready"] is True
+    assert val_body["purposes"]["review_proposal"]["ready"] is True
+    assert val_body["purposes"]["review_legacy"]["ready"] is True
+
+    save_resp = client.post(
+        "/api/execution-profiles",
+        json={"profile_id": "v2-four-tier", "payload": payload, "expected_version": None, "idempotency_key": "ep-4tier"},
+    )
+    assert save_resp.status_code == 200
+    saved = save_resp.json()
+    assert saved["schema"] == "execution-config/v2"
+
+    resolved = store.resolve_execution(saved["version_id"], purpose="policy")
+    assert resolved["policy_protocol"] == "tree-pipeline/v2"
+    assert resolved["execution_profile"] == "tree_research"
+    assert resolved["fast_extract"]["model"] == "deepseek-fast"
+    assert resolved["author_reasoning"]["model"] == "deepseek-reasoner"
+    assert [s["model"] for s in resolved["review_panel"]] == ["glm-rev", "qwen-rev", "minimax-rev"]
+    assert resolved["arbiter"]["model"] == "glm-arbiter"
+    assert resolved["author_model_config"]["model"] == "deepseek-reasoner"
+    assert resolved["fast_extract_model_config"]["model"] == "deepseek-fast"
+    assert resolved["p2_model_config"]["model"] == "deepseek-reasoner"
+    assert resolved["p3_editor_model_config"]["model"] == "deepseek-reasoner"
+    assert resolved["experiment_plan_model_config"]["model"] == "deepseek-reasoner"
+    assert resolved["policy_model_config"]["model"] == "deepseek-reasoner"
+    assert [s["model"] for s in resolved["review_model_configs"]] == ["glm-rev", "qwen-rev", "minimax-rev"]
+    assert resolved["review_arbiter_model_config"]["model"] == "glm-arbiter"
+    for exp_key in (
+        "implementation_model_config",
+        "reference_analyst_model_config",
+        "implementation_verifier_model_config",
+        "result_assessment_model_config",
+        "study_synthesis_model_config",
+    ):
+        assert exp_key not in resolved
+
+    # Non-research_plan scope emits synchronized experiment role aliases too
+    full_payload = {
+        "mode": "live",
+        "execution_profile": "rsi_closed_loop",
+        "roles": payload["roles"],
+    }
+    full_saved = store.save_execution("v2-full", full_payload, expected_version=None, idempotency_key="ep-full")
+    full_resolved = store.resolve_execution(full_saved["version_id"], purpose="policy")
+    assert full_resolved["policy_protocol"] == "tree-pipeline/v2"
+    assert full_resolved["execution_profile"] == "rsi_closed_loop"
+    assert full_resolved["implementation_model_config"]["model"] == "deepseek-reasoner"
+    assert full_resolved["reference_analyst_model_config"]["model"] == "deepseek-fast"
+    assert full_resolved["implementation_verifier_model_config"]["model"] == "deepseek-fast"
+
+    # Validation constraints: arbiter without review_panel, 2-slot panel, invalid execution_profile
+    assert not store.validate_execution({"mode": "live", "roles": {"arbiter": arbiter_m["version_id"]}})["valid"]
+    assert not store.validate_execution({"mode": "live", "roles": {"review_panel": [rev1_m["version_id"]] * 2}})["valid"]
+    assert not store.validate_execution({"mode": "fake", "execution_profile": "invalid_profile"})["valid"]
+
+
+def test_resolve_legacy_roles_precedence_and_phase2_aliases():
+    from edara.framework.ui.profiles import resolve_legacy_roles
+
+    # 1. Legacy 19+2 and Phase 2 intermediate keys map cleanly
+    legacy_mapped = resolve_legacy_roles({
+        "p2_model_config": "p2-id",
+        "coverage_model_config": "cov-id",
+        "review_model_configs": ["r1", "r2", "r3"],
+        "standby_review_model_configs": ["sr1"],
+        "review_arbiter_model_config": "arb-id",
+    })
+    assert legacy_mapped == {
+        "fast_extract": "cov-id",
+        "author_reasoning": "p2-id",
+        "review_panel": ["r1", "r2", "r3"],
+        "standby_review_panel": ["sr1"],
+        "arbiter": "arb-id",
+    }
+
+    phase2_mapped = resolve_legacy_roles({
+        "fast_extract_model_config": "fe-id",
+        "author_model_config": "au-id",
+        "alignment_model_configs": ["a1", "a2", "a3"],
+        "alignment_arbiter_model_config": "aa-id",
+    })
+    assert phase2_mapped == {
+        "fast_extract": "fe-id",
+        "author_reasoning": "au-id",
+        "review_panel": ["a1", "a2", "a3"],
+        "arbiter": "aa-id",
+    }
+
+    # 2. Canonical 4-tier keys ALWAYS override legacy keys when both are present
+    overridden = resolve_legacy_roles({
+        "fast_extract": "canon-fast",
+        "fast_extract_model_config": "legacy-fast",
+        "author_reasoning": "canon-author",
+        "p2_model_config": "legacy-author",
+        "review_panel": ["canon-r1"],
+        "review_model_configs": ["legacy-r1", "legacy-r2", "legacy-r3"],
+        "standby_review_panel": ["canon-sr1"],
+        "standby_review_model_configs": ["legacy-sr1"],
+        "arbiter": "canon-arb",
+        "review_arbiter_model_config": "legacy-arb",
+    })
+    assert overridden == {
+        "fast_extract": "canon-fast",
+        "author_reasoning": "canon-author",
+        "review_panel": ["canon-r1"],
+        "standby_review_panel": ["canon-sr1"],
+        "arbiter": "canon-arb",
+    }
+
+
+def test_resource_inventory_import_model_accepts_canonical_four_tiers(tmp_path, monkeypatch):
+    from edara.framework.execution.context import execution_scope
+    from edara.framework.p1a.db import Database
+    from edara.framework.ui.resource_api import register_resource_routes
+    from edara.framework.ui.server import Workspace
+
+    monkeypatch.setenv("EDARA_PROFILE_TEST_CREDENTIAL", "fixture")
+    ws_dir = tmp_path / "topic"
+    ws_dir.mkdir()
+    db = Database(ws_dir / "research.db")
+    try:
+        fast_p = {**_payload("fast-tier"), "model": "fast-model"}
+        auth_p = {**_payload("auth-tier"), "model": "auth-model"}
+        rev_p = {**_payload("rev-tier"), "model": "rev-model"}
+        arb_p = {**_payload("arb-tier"), "model": "arb-model"}
+        with execution_scope(
+            db,
+            kind="policy",
+            config={
+                "mode": "fake",
+                "fast_extract": fast_p,
+                "author_reasoning": auth_p,
+                "review_panel": [rev_p],
+                "arbiter": arb_p,
+            },
+            budget_microusd=10,
+        ) as exec_rec:
+            exec_id = exec_rec["execution_id"]
+    finally:
+        db.close()
+
+    store = ProfileStore(tmp_path / "profiles")
+    app = FastAPI()
+    app.state.profile_store = store
+    register_resource_routes(app, lambda run_id: Workspace(ws_dir), store)
+    client = TestClient(app)
+
+    for idx, (role, slot_idx, expected_model) in enumerate(
+        (
+            ("fast_extract", None, "fast-model"),
+            ("author_reasoning", None, "auth-model"),
+            ("review_panel", 0, "rev-model"),
+            ("arbiter", None, "arb-model"),
+        )
+    ):
+        resp = client.post(
+            "/api/runs/topic/resource-inventory/import-model",
+            json={
+                "execution_id": exec_id,
+                "role": role,
+                **({"index": slot_idx} if slot_idx is not None else {}),
+                "expected_version": None,
+                "idempotency_key": f"import-4tier-{idx}",
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["profile"]["payload"]["model"] == expected_model
+
+    bad = client.post(
+        "/api/runs/topic/resource-inventory/import-model",
+        json={"execution_id": exec_id, "role": "fast_extract", "index": 0, "expected_version": None, "idempotency_key": "bad-idx"},
+    )
+    assert bad.status_code == 422

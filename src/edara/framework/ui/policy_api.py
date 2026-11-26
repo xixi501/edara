@@ -30,6 +30,13 @@ class ResearchResponse(BaseModel):
     actor: str = Field(default="user", min_length=1, max_length=80)
 
 
+class ReopenConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actor: str = Field(default="human", min_length=1, max_length=80)
+    reason: str = Field(min_length=1, max_length=2000)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+
+
 @contextmanager
 def _read(workspace):
     from ..execution.read_scope import read_scope
@@ -46,17 +53,18 @@ def _read(workspace):
 
 
 def _v2_tree_read_view(conn):
-    from ..execution.store import row, rows
+    from ..execution.store import row
     from ..policy import tree_store
     exec_row = None
     round_id = scope_round_id_32t(conn) if active_round_id_32t(conn) is not None else None
-    if has_table(conn, "execution_state"):
+    has_exec_state = has_table(conn, "execution_state")
+    if has_exec_state:
         cols = {item[1] for item in conn.execute("PRAGMA table_info(execution_state)")}
         if "active_branch_id" in cols:
             if round_id is not None:
                 exec_row = row(
                     conn,
-                    "SELECT execution_id, active_branch_id, config_json FROM execution_state "
+                    "SELECT * FROM execution_state "
                     "WHERE active_branch_id IS NOT NULL AND json_extract(config_json,'$.round_id') IS ? "
                     "ORDER BY rowid DESC LIMIT 1",
                     (round_id,),
@@ -64,7 +72,7 @@ def _v2_tree_read_view(conn):
             if exec_row is None:
                 exec_row = row(
                     conn,
-                    "SELECT execution_id, active_branch_id, config_json FROM execution_state "
+                    "SELECT * FROM execution_state "
                     "WHERE active_branch_id IS NOT NULL ORDER BY rowid DESC LIMIT 1",
                 )
     if exec_row is None:
@@ -73,25 +81,50 @@ def _v2_tree_read_view(conn):
             return None
         execution_id = latest_branch["execution_id"]
         branch_round = latest_branch.get("round_id")
-        branches = tree_store.list_branches(conn, execution_id, round_id=branch_round)
-        active_branch_id = branches[-1]["branch_id"] if branches else None
-        config_dict = {}
-    else:
-        execution_id = exec_row["execution_id"]
-        config_dict = json.loads(exec_row.get("config_json") or "{}")
-        branch_round = config_dict.get("round_id") or None
+        if has_exec_state:
+            exec_row = row(conn, "SELECT * FROM execution_state WHERE execution_id=?", (execution_id,))
+        try:
+            config_dict = json.loads((exec_row or {}).get("config_json") or "{}")
+            if not isinstance(config_dict, dict):
+                config_dict = {}
+        except (TypeError, ValueError):
+            config_dict = {}
+        used_round = branch_round
         branches = tree_store.list_branches(conn, execution_id, round_id=branch_round)
         if not branches:
+            used_round = None
+            branches = tree_store.list_branches(conn, execution_id)
+        active_branch_id = (exec_row or {}).get("active_branch_id")
+    else:
+        execution_id = exec_row["execution_id"]
+        try:
+            config_dict = json.loads(exec_row.get("config_json") or "{}")
+            if not isinstance(config_dict, dict):
+                config_dict = {}
+        except (TypeError, ValueError):
+            config_dict = {}
+        branch_round = config_dict.get("round_id") or None
+        used_round = branch_round
+        branches = tree_store.list_branches(conn, execution_id, round_id=branch_round)
+        if not branches:
+            used_round = None
             branches = tree_store.list_branches(conn, execution_id)
         active_branch_id = exec_row.get("active_branch_id")
     if not branches:
         return None
-    checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id, round_id=branch_round if branch_round is not None else None)
+    checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id, round_id=used_round if used_round is not None else None)
     if not checkpoints:
         checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id)
-    triggers = tree_store.list_reopen_triggers(conn, execution_id, round_id=branch_round if branch_round is not None else None)
-    path_branches = tree_store.active_path(conn, execution_id, active_branch_id, round_id=branch_round) if active_branch_id else []
-    active_path = [b["branch_id"] for b in path_branches]
+    triggers = tree_store.list_reopen_triggers(conn, execution_id, round_id=used_round if used_round is not None else None)
+    if not triggers and used_round is not None:
+        triggers = tree_store.list_reopen_triggers(conn, execution_id)
+    enriched_triggers = [
+        {
+            **t,
+            "confirmed": bool(tree_store.is_reopen_trigger_confirmed(conn, t["trigger_id"])),
+        }
+        for t in triggers
+    ]
     ckpts_by_branch = {}
     for ckpt in checkpoints:
         ckpts_by_branch.setdefault(ckpt["branch_id"], []).append(ckpt)
@@ -109,6 +142,15 @@ def _v2_tree_read_view(conn):
             "priority": index,
             "reason": branch.get("fork_reason") or "",
         })
+    if not active_branch_id:
+        active_candidates = [b for b in enriched_branches if b.get("status") == "active"]
+        active_branch_id = (
+            active_candidates[-1]["branch_id"]
+            if active_candidates
+            else enriched_branches[-1]["branch_id"]
+        )
+    path_branches = tree_store.active_path(conn, execution_id, active_branch_id, round_id=used_round) if active_branch_id else []
+    active_path = [b["branch_id"] for b in path_branches]
     latest_active = ckpts_by_branch.get(active_branch_id, [])[-1] if active_branch_id and ckpts_by_branch.get(active_branch_id) else None
     active_version_ids = []
     seen_versions = set()
@@ -119,14 +161,21 @@ def _v2_tree_read_view(conn):
                 seen_versions.add(vid)
                 active_version_ids.append(vid)
     tree_cfg = config_dict.get("research_tree") if isinstance(config_dict.get("research_tree"), dict) else {}
+    execution_profile = (
+        config_dict.get("execution_profile")
+        or tree_cfg.get("execution_profile")
+        or (exec_row or {}).get("execution_profile")
+        or "tree_research"
+    )
     return {
         "enabled": True,
         "protocol": "tree-pipeline/v2",
+        "execution_profile": execution_profile,
         "execution_id": execution_id,
         "round_id": branch_round,
-        "status": (latest_active or {}).get("stage_status") or ("active" if active_branch_id else "selecting"),
+        "status": (latest_active or {}).get("stage_status") or (exec_row or {}).get("tree_status") or ("active" if active_branch_id else "selecting"),
         "completion_target": tree_cfg.get("completion_target") or config_dict.get("completion_target"),
-        "authorization_scope": config_dict.get("authorization_scope"),
+        "authorization_scope": (exec_row or {}).get("authorization_scope") or config_dict.get("authorization_scope"),
         "active_branch_id": active_branch_id,
         "active_path": active_path,
         "active_path_revision": len(checkpoints),
@@ -134,7 +183,7 @@ def _v2_tree_read_view(conn):
         "final_version_id": (latest_active or {}).get("version_id") if (latest_active or {}).get("stage_status") == "completed" else None,
         "branches": enriched_branches,
         "checkpoints": checkpoints,
-        "reopen_triggers": triggers,
+        "reopen_triggers": enriched_triggers,
         "total_branches": len(enriched_branches),
     }
 
@@ -191,7 +240,10 @@ def register_policy_routes(app, get_workspace):
         from ..execution.service import RuntimeService
         from ..execution.context import execution_scope
         workspace = get_workspace(run_id)
-        require_writable_app_or_workspace(workspace=workspace)
+        require_writable_app_or_workspace(
+            app_readonly=getattr(app.state, "read_only", None),
+            workspace=workspace,
+        )
         db = Database(workspace.db_path)
         try:
             runtime = RuntimeService(db.conn)
@@ -235,6 +287,36 @@ def register_policy_routes(app, get_workspace):
                     result = {**result, 'resumed_execution_id': origin['execution_id']}
             return result
         except FrameworkError as error:
+            raise _http_error(error) from error
+        finally:
+            db.close()
+
+    @app.post("/api/runs/{run_id}/reopen-triggers/{trigger_id}/confirm")
+    def confirm_reopen_trigger(run_id: str, trigger_id: str, request: ReopenConfirmRequest):
+        from ..execution.service import RuntimeService
+        from ..p1a.db import Database
+        from ..policy import tree_store
+
+        workspace = get_workspace(run_id)
+        require_writable_app_or_workspace(
+            app_readonly=getattr(app.state, "read_only", None),
+            workspace=workspace,
+        )
+        if not workspace.db_path.exists():
+            raise HTTPException(404, "workspace research.db missing")
+        db = Database(workspace.db_path)
+        try:
+            RuntimeService(db.conn).initialize()
+            return tree_store.confirm_reopen_trigger(
+                db.conn,
+                trigger_id=trigger_id,
+                actor=request.actor,
+                reason=request.reason,
+                idempotency_key=request.idempotency_key,
+            )
+        except FrameworkError as error:
+            if error.code == "reopen_trigger_missing":
+                raise HTTPException(404, {"code": error.code, "message": str(error)}) from error
             raise _http_error(error) from error
         finally:
             db.close()

@@ -34,6 +34,7 @@ from .research_api import (
     historical_scope_32t,
     list_rounds_32t,
     read_mandate_32t,
+    require_writable_app_or_workspace,
     round_allows_evidence_32t,
     round_preview_32t,
     round_start_32t,
@@ -273,12 +274,12 @@ def _review_configured(app):
     from ..research.policy import LIGHT_POLICY, reviewer_count
     from .profiles import validate_model
     try:
-        profiles = config.get("review_model_configs", [])
+        profiles = config.get("review_panel") or config.get("review_model_configs") or []
         checks = [validate_model(load_profile(value).model_dump(mode="json"))["ready"] for value in profiles]
         for stage in ("idea", "method", "proposal"):
             count = reviewer_count(stage, LIGHT_POLICY)
             ready[stage] |= len(checks) >= count and all(checks[:count])
-        arbiter = config.get("review_arbiter_model_config")
+        arbiter = config.get("arbiter") or config.get("review_arbiter_model_config")
         ready["legacy"] |= bool(len(checks) == 3 and all(checks) and arbiter and
                                 validate_model(load_profile(arbiter).model_dump(mode="json"))["ready"])
     except (FrameworkError, OSError, ValueError, TypeError):
@@ -440,10 +441,9 @@ def _browse_evidence(service, *, rq_id=None, version_id=None, relation=None, sta
         values.extend(sorted(constrained))
     if relation:
         parts = []
-        for table, left, right in (("relations", "atom_id", "statement_id"), ("p2_cross_edges", "src_evidence", "dst_evidence")):
-            if has_table(conn, table):
-                parts.append(f"EXISTS(SELECT 1 FROM {table} r WHERE r.relation=? AND r.status='admitted' AND (r.{left}=e.evidence_id OR r.{right}=e.evidence_id))")
-                values.append(relation)
+        if has_table(conn, "relations"):
+            parts.append("EXISTS(SELECT 1 FROM relations r WHERE r.relation=? AND r.status='admitted' AND (r.atom_id=e.evidence_id OR r.statement_id=e.evidence_id))")
+            values.append(relation)
         if related:
             parts.append("e.evidence_id IN (" + ",".join("?" for _ in related) + ")")
             values.extend(sorted(related))
@@ -477,6 +477,8 @@ def get_cached_workbench_snapshot(
     selected_round: str | None = None,
 ) -> dict:
     """Thread-safe shared snapshot cache reused by /workbench-state, /reader-bundle, and /human-dossier."""
+    if view == "full":
+        raise HTTPException(410, {"code": "route_retired", "message": "workbench/v1 full view has been retired"})
     lock = getattr(workspace, "_cache_lock", None)
     if lock is not None:
         lock.acquire()
@@ -489,8 +491,7 @@ def get_cached_workbench_snapshot(
             return copy.deepcopy(cached_map[cache_key][1])
         with _read_service(workspace) as service:
             fp = workspace.db_fingerprint(service.conn)
-            project = full_workbench_snapshot if view == "full" else workbench_snapshot
-            value = project(service.conn, review_configured=review_configured)
+            value = workbench_snapshot(service.conn, review_configured=review_configured)
             from .current import round_metadata
             value = {**value, **round_metadata(service.conn)}
             if value["historical"]:
@@ -519,14 +520,15 @@ def register_workbench_routes(app, get_workspace):
 
     @app.get(prefix + "/workbench-state")
     def state(run_id: str, view: Literal['current', 'full'] = 'current'):
+        if view == 'full':
+            raise HTTPException(410, {"code": "route_retired", "message": "workbench/v1 full view has been retired"})
         from .research_api import read_round_selector
         workspace = get_workspace(run_id)
-        rev_cfg = _review_configured(app) if view == 'full' else False
         selected_round = read_round_selector.get()
         return get_cached_workbench_snapshot(
             workspace,
-            view=view,
-            review_configured=rev_cfg,
+            view='current',
+            review_configured=False,
             selected_round=selected_round,
         )
 
@@ -575,7 +577,9 @@ def register_workbench_routes(app, get_workspace):
     def round_start(run_id: str, request: RoundStartCommand):
         from ..execution.context import current_context
         _require_human_command(request)
-        with _write_service(get_workspace(run_id)) as (service, db):
+        workspace = get_workspace(run_id)
+        require_writable_app_or_workspace(app_readonly=getattr(app.state, "read_only", None), workspace=workspace)
+        with _write_service(workspace) as (service, db):
             def perform():
                 context = current_context(db.conn) or {}
                 return round_start_32t(db.conn, request.preview, idempotency_key=request.idempotency_key,
@@ -585,18 +589,8 @@ def register_workbench_routes(app, get_workspace):
 
     @app.get(prefix + '/topic-core')
     def topic_core_detail(run_id: str):
-        with _read_service(get_workspace(run_id)) as service:
-            return {
-                'protocol': 'idea-first-evidence/v3',
-                'round_id': scope_round_id_32t(service.conn),
-                'core_set_id': None,
-                'status': 'retired',
-                'stage': 'retired',
-                'usable_for_idea': False,
-                'members': [],
-                'operations': [],
-                'blocking_reasons': [],
-            }
+        get_workspace(run_id)
+        raise HTTPException(410, {"code": "route_retired", "message": "topic-core endpoint has been retired"})
 
     @app.get(prefix + '/workbench-history')
     def history(run_id: str, collection: str = 'decisions', cursor: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
@@ -687,7 +681,9 @@ def register_workbench_routes(app, get_workspace):
     def save_contract(run_id: str, request: TopicContractCommand):
         from ..execution.context import current_context, require_job
         _require_human_command(request)
-        with _write_service(get_workspace(run_id)) as (service, db):
+        workspace = get_workspace(run_id)
+        require_writable_app_or_workspace(app_readonly=getattr(app.state, "read_only", None), workspace=workspace)
+        with _write_service(workspace) as (service, db):
             command = request.model_dump(mode="json")
             key = "workbench-contract:" + request.idempotency_key
             def perform():

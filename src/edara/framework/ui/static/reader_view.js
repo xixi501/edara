@@ -1,8 +1,19 @@
 import {h,replace,button,card,field,notice,empty,pill,money,short,openDrawer,closeDrawer,toast} from './dom.js';
-import {request,post,root,uid} from './api.js';
+import {request,post,root,uid,confirmReopenTrigger,getDownstreamHandoff,postDownstreamFeedback} from './api.js';
 import {state} from './state.js';
 import {navigate} from './nav.js';
 import {showEvidence} from './views.js';
+
+function isReadOnly(ctx){
+  return Boolean(
+    state.readOnly
+    || ctx?.historical
+    || ctx?.data?.historical
+    || ctx?.data?.read_only
+    || state.capabilities?.read_only
+    || (state.capabilities?.data_root_configured && !state.capabilities?.profile_writable)
+  );
+}
 
 function downloadText(filename, content, mime='text/markdown;charset=utf-8'){
   const url=URL.createObjectURL(new Blob([content],{type:mime}));
@@ -195,6 +206,7 @@ export async function readerView(ctx){
           }
           langMode='zh';
           renderToolbar();
+          renderEpistemicBar();
           renderViewBody();
           toast(dossier?.alignment_audit?.passed?'1:1 中文版已生成，引文与定量锚点全部通过校验！':'中文版已生成，请查看对齐核验标识');
         }catch(err){
@@ -251,8 +263,78 @@ export async function readerView(ctx){
   renderToolbar();
   host.append(toolbar);
 
+  const ebHost=h('div');
+  host.append(ebHost);
+
   const stageHost=h('div');
   host.append(stageHost);
+
+  function renderEpistemicBar(){
+    replace(ebHost);
+    const eb=dossier?.epistemic_breakdown;
+    if(!eb)return;
+    const counts=eb.counts||{};
+    const segments=[
+      ['observed_data','[OBSERVED_DATA]','seg-observed',counts.observed_data||0],
+      ['cited_literature','[CITED_LITERATURE]','seg-cited',counts.cited_literature||0],
+      ['interpretation','[INTERPRETATION]','seg-interp',counts.interpretation||0],
+      ['unverified_external_feedback','[UNVERIFIED_EXTERNAL_FEEDBACK]','seg-unverified',counts.unverified_external_feedback||0],
+    ];
+    if((counts.method_proposal||0)>0){
+      segments.push(['method_proposal','[METHOD_PROPOSAL]','seg-method',counts.method_proposal]);
+    }
+    const total=eb.total_tagged||segments.reduce((s,x)=>s+x[3],0);
+
+    const bar=h('div',{class:'epistemic-progress',role:'img','aria-label':'认识论标签分布'});
+    if(total>0){
+      for(const [,lbl,cls,cnt] of segments){
+        if(cnt<=0)continue;
+        const pct=Math.max(2,(cnt/total)*100);
+        bar.append(h('div',{class:'epistemic-seg '+cls,style:`width:${pct.toFixed(2)}%`,title:`${lbl}: ${cnt} (${Math.round((cnt/total)*100)}%)`}));
+      }
+    }else{
+      bar.append(h('div',{class:'epistemic-seg seg-empty',style:'width:100%'}));
+    }
+
+    const legend=h('div',{class:'epistemic-legend'},
+      ...segments.map(([,lbl,cls,cnt])=>h('span',{class:'epistemic-pill '+cls},`${lbl}: ${cnt}`))
+    );
+
+    const badges=h('div',{class:'epistemic-badges'});
+    if(eb.novelty_verified===false){
+      const ngStatus=eb.novelty_grounding?.status||'UNVERIFIED';
+      badges.append(h('span',{class:'pill bad','data-testid':'novelty-unverified-badge'},`⚠ 新颖性未验证 (${ngStatus})`));
+    }else if(eb.novelty_verified===true){
+      const ngStatus=eb.novelty_grounding?.status||'VERIFIED_NOVEL';
+      badges.append(h('span',{class:'pill good','data-testid':'novelty-verified-badge'},`✓ 新颖性已验证 (${ngStatus})`));
+    }
+    if(eb.outcome_disposition){
+      const dispTone=eb.outcome_disposition==='positive_supported'?'good':eb.outcome_disposition==='execution_failed'?'bad':'warn';
+      badges.append(h('span',{class:'pill '+dispTone,'data-testid':'outcome-disposition-badge'},`实证归属: ${eb.outcome_disposition}`));
+    }
+    for(const t of (eb.tier_a_triggers||[])){
+      badges.append(h('span',{class:'pill good','data-testid':'tier-a-trigger-badge'},`Tier A 已实证验证 · ${short(t.trigger_id)}`));
+    }
+    for(const t of (eb.tier_b_triggers||[])){
+      const confirmed=Boolean(t.confirmed);
+      badges.append(h('span',{
+        class:'pill '+(confirmed?'blue':'warn'),
+        'data-testid':'tier-b-trigger-badge',
+        'data-confirmed':confirmed?'true':'false',
+      },`${confirmed?'Tier B 已人工确认':'Tier B 待人工确认 (隔离)'} · ${short(t.trigger_id)}`));
+    }
+
+    ebHost.append(h('section',{class:'epistemic-bar-card','data-testid':'epistemic-breakdown-bar'},
+      h('div',{class:'row spread',style:'margin-bottom:8px'},
+        h('strong',{style:'font-size:13.5px'},'认识论标签分布与科学验证徽章'),
+        h('span',{class:'muted small'},`总标签数: ${total}`)
+      ),
+      bar,
+      legend,
+      badges.childNodes.length?badges:null
+    ));
+  }
+  renderEpistemicBar();
 
   function renderDossierArticle(){
     const blocksBySec=new Map();
@@ -574,6 +656,210 @@ export async function readerView(ctx){
   }
 
   renderViewBody();
+
+  // Collapsible /v2 Downstream Handoff & Empirical Feedback Panel
+  const ro=isReadOnly(ctx);
+  const v2Body=h('div',{class:'stack',style:'margin-top:12px'},h('p',{class:'muted small'},'展开后按需加载 /v2 下游交接清单与 Tier A/B 触发器状态…'));
+  const v2Panel=h('details',{class:'card disclosure downstream-v2-panel','data-testid':'downstream-v2-panel'},
+    h('summary',{'data-testid':'downstream-v2-summary'},'下游交接与实证反馈 (/v2)'),
+    v2Body
+  );
+  let v2Loaded=false;
+  async function loadV2Panel(){
+    replace(v2Body,h('p',{class:'loading'},'正在读取 /v2 下游交接清单…'));
+    try{
+      const handoff=await getDownstreamHandoff(ctx.run);
+      const eb=dossier?.epistemic_breakdown||{};
+      const treeTriggers=ctx.data?.policy?.research_tree?.reopen_triggers||[];
+      const tierATriggers=eb.tier_a_triggers||treeTriggers.filter(t=>t.empirically_validated===1||t.empirically_validated===true);
+      const tierBTriggers=eb.tier_b_triggers||treeTriggers.filter(t=>!t.empirically_validated);
+
+      const manifestId=handoff.handoff_id||handoff.handoff_sha256||'—';
+      const noveltyVal=handoff.novelty_verified??eb.novelty_verified;
+      const outcomeVal=handoff.outcome_disposition??eb.outcome_disposition??'—';
+
+      const summaryCard=h('div',{class:'v2-manifest-grid'},
+        h('div',{class:'dossier-card-item',style:'margin:0'},h('div',{class:'eyebrow'},'Schema 版本'),h('code',{},handoff.schema_version||'—')),
+        h('div',{class:'dossier-card-item',style:'margin:0'},h('div',{class:'eyebrow'},'Handoff 标识 / 摘要'),h('code',{},short(manifestId))),
+        h('div',{class:'dossier-card-item',style:'margin:0'},h('div',{class:'eyebrow'},'新颖性验证 (novelty_verified)'),h('strong',{},noveltyVal===true?'true (已验证)':noveltyVal===false?'false (未验证)':'—')),
+        h('div',{class:'dossier-card-item',style:'margin:0'},h('div',{class:'eyebrow'},'实证结论归属 (outcome_disposition)'),h('strong',{},String(outcomeVal)))
+      );
+
+      const triggerSection=h('div',{class:'stack'});
+      if(tierBTriggers.some(t=>!t.confirmed)){
+        triggerSection.append(notice('检测到未确认的 Tier B 外部反馈 ([UNVERIFIED_EXTERNAL_FEEDBACK])：已隔离存储，未人工确认前严禁自动改写上游 Idea / Method / Proposal。','warning'));
+      }
+      for(const t of tierATriggers){
+        triggerSection.append(h('div',{class:'trigger-chip-row'},
+          h('span',{class:'pill good','data-testid':'v2-tier-a-badge'},`Tier A 已实证验证 · ${t.trigger_kind||'downstream'} · ${short(t.trigger_id)}`)
+        ));
+      }
+      for(const t of tierBTriggers){
+        const confirmed=Boolean(t.confirmed);
+        const row=h('div',{class:'trigger-chip-row'},
+          h('span',{class:'pill '+(confirmed?'blue':'warn'),'data-testid':'v2-tier-b-badge'},`${confirmed?'Tier B 已人工确认':'Tier B 待人工确认 (隔离)'} · ${short(t.trigger_id)}`)
+        );
+        if(!confirmed){
+          row.append(button('确认 Tier B 触发器',async event=>{
+            const btn=event.currentTarget;btn.disabled=true;
+            try{
+              await confirmReopenTrigger(ctx.run,t.trigger_id,{actor:'human',reason:'读者视图确认 Tier B 触发器',idempotency_key:uid()});
+              toast('已确认 Tier B 触发器');
+              await ctx.refresh();
+            }catch(err){
+              toast(err.message||'确认失败');
+              btn.disabled=ro;
+            }
+          },{class:'button',disabled:ro,'data-write':'true','data-testid':'confirm-tier-b-trigger'}));
+        }
+        triggerSection.append(row);
+      }
+
+      const execStatus=h('select',{'aria-label':'下游执行状态',disabled:ro},
+        ...['succeeded','failed','partial','resource_blocked','infra_error'].map(v=>h('option',{value:v},v)));
+      const attribution=h('select',{'aria-label':'失败归因级别',disabled:ro},
+        ...['none','plan_protocol','method_design','core_hypothesis','execution_infra'].map(v=>h('option',{value:v},v)));
+      const recAction=h('select',{'aria-label':'建议后续动作',disabled:ro},
+        ...['complete','conclude_design','revise_plan','revise_proposal','revise_method','revise_idea','retry_infra'].map(v=>h('option',{value:v},v)));
+      const affectedFieldsInput=h('input',{
+        value:'',
+        'aria-label':'受影响字段（逗号分隔）',
+        'data-testid':'downstream-feedback-affected-fields',
+        placeholder:'科学重开必填，如 sampling_plan / steps / method / mechanism',
+        disabled:ro,
+      });
+      const lineageByKind=Object.fromEntries((handoff.upstream_lineage||[]).map(item=>[item.kind,item]));
+      const CANONICAL_FIELD_DEFAULTS={
+        experiment_plan:['sampling_plan','protocol','conditions','hypothesis','analysis'],
+        method:['steps','validation','risks','title'],
+        proposal:['method','validation','problem','gap','idea'],
+        idea:['mechanism','prediction','falsifier','title'],
+      };
+      const COMPATIBLE_ACTIONS={
+        none:['complete','conclude_design'],
+        plan_protocol:['revise_plan'],
+        method_design:['revise_method','revise_proposal'],
+        core_hypothesis:['revise_idea'],
+        execution_infra:['retry_infra'],
+      };
+      function resolveTargetKind(attr,action){
+        if(!attr||attr==='none'||attr==='execution_infra')return null;
+        if(attr==='plan_protocol'){
+          return handoff.source_stage==='experiment_plan'?'experiment_plan':(handoff.source_stage||'experiment_plan');
+        }
+        if(attr==='method_design'){
+          if(action==='revise_proposal'&&lineageByKind.proposal)return 'proposal';
+          if(lineageByKind.method)return 'method';
+          if(lineageByKind.proposal)return 'proposal';
+          return action==='revise_proposal'?'proposal':'method';
+        }
+        if(attr==='core_hypothesis')return 'idea';
+        return null;
+      }
+      function resolveDefaultAffected(attr,action){
+        const targetKind=resolveTargetKind(attr,action);
+        if(!targetKind)return '';
+        const allowed=lineageByKind[targetKind]?.editable_fields;
+        const prefs=CANONICAL_FIELD_DEFAULTS[targetKind]||[];
+        if(Array.isArray(allowed)&&allowed.length){
+          const match=prefs.find(f=>allowed.includes(f));
+          return match||allowed[0];
+        }
+        return prefs[0]||'';
+      }
+      let affectedCustomized=false;
+      let lastAutoAffected='';
+      affectedFieldsInput.addEventListener('input',()=>{
+        affectedCustomized=affectedFieldsInput.value.trim()!==lastAutoAffected;
+      });
+      function syncDefaults({attributionChanged=false}={}){
+        const attr=attribution.value;
+        const compat=COMPATIBLE_ACTIONS[attr]||[];
+        if(attributionChanged&&compat.length&&!compat.includes(recAction.value)){
+          recAction.value=compat[0];
+        }
+        const nextDefault=resolveDefaultAffected(attr,recAction.value);
+        if(!affectedCustomized||attributionChanged){
+          affectedFieldsInput.value=nextDefault;
+          lastAutoAffected=nextDefault;
+          affectedCustomized=false;
+        }
+      }
+      attribution.addEventListener('change',()=>syncDefaults({attributionChanged:true}));
+      recAction.addEventListener('change',()=>syncDefaults({attributionChanged:false}));
+
+      const fbSummary=h('textarea',{'aria-label':'实证反馈摘要',rows:2,disabled:ro,placeholder:'描述下游实验观察结果与失败归因（至少 3 个字符）'});
+      const fbMetrics=h('input',{value:'{}','aria-label':'观测指标 JSON',disabled:ro});
+      const fbResult=h('div');
+      const submitBtn=button('提交下游实证反馈 (/v2)',async event=>{
+        const btn=event.currentTarget;
+        if(fbSummary.value.trim().length<3){toast('请填写至少 3 个字符的反馈摘要');fbSummary.focus();return;}
+        let parsedMetrics={};
+        try{parsedMetrics=JSON.parse(fbMetrics.value.trim()||'{}');}catch{toast('观测指标需为合法 JSON');return;}
+        const parsedAffected=affectedFieldsInput.value.split(',').map(s=>s.trim()).filter(Boolean);
+        btn.disabled=true;
+        try{
+          const res=await postDownstreamFeedback(ctx.run,{
+            feedback:{
+              schema_version:'edara.downstream-result-feedback/v2',
+              run_id:ctx.run,
+              handoff_sha256:handoff.handoff_sha256||('0'.repeat(64)),
+              target_version_id:handoff.source_version_id||bundle.chain?.experiment_plan?.version_id||bundle.chain?.proposal?.version_id||'',
+              branch_id:handoff.branch_id||null,
+              checkpoint_id:handoff.checkpoint_id||null,
+              lineage_id:handoff.lineage_id||null,
+              execution_status:execStatus.value,
+              failure_attribution:attribution.value,
+              recommended_action:recAction.value,
+              affected_fields:parsedAffected,
+              summary:fbSummary.value.trim(),
+              observed_metrics:parsedMetrics,
+            },
+            idempotency_key:uid(),
+            actor:'human',
+          });
+          replace(fbResult,notice(`反馈已写入 (${res.empirically_validated?'Tier A 实证通过':'Tier B 已隔离待确认'})`));
+          toast('已提交下游反馈');
+          btn.disabled=ro;
+          await ctx.refresh();
+        }catch(err){
+          replace(fbResult,notice(err.message||'提交反馈失败','error'));
+          btn.disabled=ro;
+        }
+      },{class:'button primary',disabled:ro,'data-write':'true','data-testid':'submit-downstream-feedback'});
+
+      replace(v2Body,
+        ro?notice('当前处于只读模式：可查看 /v2 交接清单，Tier B 确认与反馈提交已禁用。','warning'):null,
+        summaryCard,
+        h('div',{class:'row'},
+          button('导出 /v2 Handoff JSON',()=>{
+            downloadText(`edara-handoff-v2-${bundle.run_id}.json`,JSON.stringify(handoff,null,2),'application/json;charset=utf-8');
+            toast('已导出 /v2 下游交接清单');
+          },{class:'button quiet','data-testid':'export-v2-handoff-json'})
+        ),
+        triggerSection.childNodes.length?triggerSection:null,
+        h('div',{class:'card compact',style:'margin:0'},
+          h('h4',{style:'margin:0 0 10px'},'提交结构化下游反馈 (edara.downstream-result-feedback/v2)'),
+          h('div',{class:'grid-three'},field('执行状态',execStatus),field('失败归因',attribution),field('建议动作',recAction)),
+          field('受影响字段 (逗号分隔)',affectedFieldsInput),
+          field('反馈摘要',fbSummary),
+          field('观测指标 (JSON)',fbMetrics),
+          submitBtn,
+          fbResult
+        )
+      );
+    }catch(err){
+      replace(v2Body,notice('无法读取 /v2 下游交接信息：'+err.message,'warning'));
+    }
+  }
+  v2Panel.addEventListener('toggle',()=>{
+    if(v2Panel.open&&!v2Loaded){
+      v2Loaded=true;
+      loadV2Panel();
+    }
+  });
+  host.append(v2Panel);
+
   return host;
 }
 
@@ -613,6 +899,12 @@ export async function openQuickStartWizard(onLaunched){
     const customModel=h('input',{placeholder:'留空使用模板推荐主模型','aria-label':'自定义主模型名称'});
     const sessionKey=h('input',{type:'password',placeholder:'若环境变量已配置可留空；填写仅存当前进程内存，不写入磁盘','aria-label':'当前会话临时 API Key'});
     const profileSelect=h('select',{'aria-label':'用于本次研究的执行配置'});
+    const execProfileSelect=h('select',{'aria-label':'研究执行策略','data-testid':'quickstart-execution-profile'},
+      h('option',{value:'tree_research'},'tree_research · 树形回溯研究（推荐默认）'),
+      h('option',{value:'linear_fast'},'linear_fast · 线性快速通道（最低模型调用）'),
+      h('option',{value:'rsi_closed_loop'},'rsi_closed_loop · 闭环自进化研究（高预算）')
+    );
+    execProfileSelect.value='tree_research';
 
     const refreshProfileSelect=(selectedVersion=null)=>{
       replace(profileSelect,...(readyProfiles.length
@@ -636,6 +928,7 @@ export async function openQuickStartWizard(onLaunched){
           custom_primary_model:customModel.value.trim()||null,
           credential_env:chosen?.credential_env||null,
           session_api_key:sessionKey.value.trim()||null,
+          execution_profile:execProfileSelect.value,
           completion_target:'plan_delivered',
           idempotency_key:uid()
         });
@@ -680,6 +973,7 @@ export async function openQuickStartWizard(onLaunched){
         const form=new FormData();
         form.set('topic',topicInput.value.trim());
         form.set('execution_profile_version',profileSelect.value);
+        form.set('execution_profile',execProfileSelect.value);
         form.set('budget_usd',String(Number(budgetInput.value)||2.5));
         form.set('constraints',constraintsInput.value);
         form.set('exclusions',exclusionsInput.value);
@@ -711,6 +1005,7 @@ export async function openQuickStartWizard(onLaunched){
           field('预算上限 (USD)',budgetInput),
           field('参考论文 PDF（可选）',filesInput)
         ),
+        field('执行策略 (TreePipelineEngine)',execProfileSelect),
         field('使用模型配置',profileSelect),
         h('label',{class:'check',style:'margin-bottom:14px'},autoStartCheck,'创建后立即在后台自动推进完整研究闭环'),
         launchBtn

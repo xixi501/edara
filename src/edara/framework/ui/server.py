@@ -76,7 +76,9 @@ class PolicyStartRequest(BaseModel):
     allow_new_version: bool = False
     idempotency_key: str = Field(min_length=1, max_length=200)
     execution_profile_version: str | None = None
+    execution_profile: Literal["linear_fast", "tree_research", "rsi_closed_loop"] | None = None
     round_id: str | None = None
+    processing_policy: str | None = None
 
 
 def _run_id(path: Path) -> str:
@@ -385,18 +387,14 @@ class Workspace:
             ("ideas", "Gap / Idea", c["gaps"] + c["ideas"], "gaps/ideas"),
             ("method", "Method / Plan", c["methods"], "methods"),
             ("proposal", "Proposal", c["claims"], "claims"),
-            ("review", "14-Rubric Review", 1 if s["review_verdict"] else 0, s["review_verdict"] or "missing"),
-            ("baseline", "P4b Baseline", s["p4b_reports"], "reports"),
         ]
         result = [{"id": a, "label": b, "count": d, "detail": e,
                    "state": "done" if d > 0 else "missing"} for a, b, d, e in stages]
         for item in result:
-            kind = {"ideas": "idea", "method": "method", "proposal": "proposal", "review": "proposal"}.get(item["id"])
+            kind = {"ideas": "idea", "method": "method", "proposal": "proposal"}.get(item["id"])
             if kind and item["count"]:
                 qualification = s["research_stage_states"][kind]
                 item["state"] = "done" if qualification == "eligible" else qualification
-            if item["id"] == "review":
-                item["label"] = "Stage Review"
         return result
 
     def evidence(self) -> dict:
@@ -697,6 +695,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     app.state.profile_store = ProfileStore(data_root)
     app.state.data_root = data_root
     app.state.translation_cache_root = cache_root
+    app.state.read_only = read_only
     register_profile_routes(app, app.state.profile_store, read_only=read_only)
     app.state.policy_workers = PolicyWorkerManager()
     app.state.policy_defaults = policy_defaults or {}
@@ -775,21 +774,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.get("/api/comparison")
     def comparison():
-        rows = [w.comparison() for w in registry.values()]
-        overall = {}
-        for label in ("B1", "B2", "B3"):
-            wins = sum(int((row[label] or {}).get("wins", 0)) for row in rows)
-            losses = sum(int((row[label] or {}).get("losses", 0)) for row in rows)
-            ties = sum(int((row[label] or {}).get("ties", 0)) for row in rows)
-            n = wins + losses + ties
-            overall[label] = {"wins": wins, "losses": losses, "ties": ties, "n": n,
-                              "preference": round((wins + 0.5 * ties) / n, 3) if n else None}
-        return {"topics": rows, "overall": {
-            "topics": len(rows),
-            "positive": sum(1 for row in rows if row["verdict"] == "provisional_positive"),
-            "negative": sum(1 for row in rows if row["verdict"] == "provisional_negative"),
-            "inconclusive": sum(1 for row in rows if row["verdict"] == "inconclusive"),
-            "by_baseline": overall, "human_eval": "deferred"}}
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy P4b comparison endpoint has been retired"})
 
     @app.get("/api/runs/{run_id}")
     def run_summary(run_id: str):
@@ -813,15 +798,19 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.get("/api/runs/{run_id}/baseline")
     def run_baseline(run_id: str):
-        return get(run_id).baseline()
+        get(run_id)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy P4b baseline endpoint has been retired"})
 
     @app.get("/api/runs/{run_id}/actions")
     def run_actions(run_id: str):
-        return {"actions": get(run_id).actions()}
+        get(run_id)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy human actions endpoint has been retired"})
 
     @app.post("/api/runs/{run_id}/actions")
     def record_action(run_id: str, request: ActionRequest):
-        return {"action": get(run_id).record_action(request)}
+        workspace = get(run_id)
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy human actions endpoint has been retired"})
 
     @app.get("/api/runs/{run_id}/policy-runs")
     def run_policy_runs(run_id: str):
@@ -829,8 +818,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     def policy_start_inputs(run_id: str, request: PolicyStartRequest):
         workspace = get(run_id)
-        if workspace.is_readonly():
-            raise HTTPException(409, detail="Workspace is read-only")
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
         try:
             from .research_api import _read_service
             with _read_service(workspace) as research:
@@ -840,10 +828,24 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                       if request.execution_profile_version else dict(app.state.policy_defaults))
             config = {key: value for key, value in config.items() if key not in {"max_steps", "auto_continue"}}
             config = merge_parser_defaults(config, getattr(app.state, "policy_defaults", None))
+            if config.get("author_reasoning") and not config.get("author_model_config"):
+                config["author_model_config"] = config["author_reasoning"]
+            if config.get("fast_extract") and not config.get("fast_extract_model_config"):
+                config["fast_extract_model_config"] = config["fast_extract"]
+            if config.get("review_panel") and not config.get("review_model_configs"):
+                config["review_model_configs"] = config["review_panel"]
+            if config.get("arbiter") and not config.get("review_arbiter_model_config"):
+                config["review_arbiter_model_config"] = config["arbiter"]
             if request.execution_profile_version and config.get("mode") != request.mode:
                 raise FrameworkError("profile_mode_mismatch", "The execution mode must match its selected profile")
             from .policy_worker import validate_research_preparation
             validate_research_preparation({**config, 'mode': request.mode})
+            resolved_profile = (
+                request.execution_profile
+                or config.get("execution_profile")
+                or (config.get("research_tree") or {}).get("execution_profile")
+                or "tree_research"
+            )
             with _read_service(workspace) as research:
                 from ..execution.store import has_table
                 topic_policy = topic_service.read(workspace.path).get("evidence_search_policy")
@@ -857,13 +859,17 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                         config.update(evidence_search_policy=policy, require_supplementary_search=True)
                 mandate = read_mandate_32t(research.conn) or {}
                 if config.get('authorization_scope') == TREE_PLAN_SCOPE:
-                    config['policy_protocol'] = 'research/offers-v2'
+                    config['policy_protocol'] = 'tree-pipeline/v2'
+                    config['engine'] = 'tree'
+                    config['execution_profile'] = resolved_profile
                 elif mandate.get("preparation_plan_version_id") or config.get('research_tree'):
                     if config.get("preparation", {}).get("schema_version") != "experiment-preparation/v1":
                         raise FrameworkError("preparation_policy_missing", "Choose an explicit bounded preparation profile")
                     if not config.get('research_tree'):
                         config["authorization_scope"] = "preparation"
-                    config["policy_protocol"] = "research/offers-v2"
+                    config["policy_protocol"] = "tree-pipeline/v2"
+                    config["engine"] = "tree"
+                    config["execution_profile"] = resolved_profile
                     replay = (has_table(research.conn, 'execution_commands') and research.conn.execute(
                         'SELECT e.config_json FROM execution_commands c JOIN execution_state e ON e.execution_id=c.execution_id '
                         'WHERE c.idempotency_key=?', (request.idempotency_key,)).fetchone())
@@ -877,16 +883,41 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                             config['preparation']['responsibility_policy'] = original['responsibility_policy']
                         else:
                             config['preparation'].pop('responsibility_policy', None)
-                    for role in ("implementation", "reference_analyst", "implementation_verifier", "experiment_plan"):
-                        if request.mode == "live" and not config.get(role + "_model_config"):
+                    prep_role_keys = {
+                        "implementation": ("implementation_model_config", "author_reasoning", "author_model_config"),
+                        "reference_analyst": ("reference_analyst_model_config", "fast_extract", "fast_extract_model_config"),
+                        "implementation_verifier": ("implementation_verifier_model_config", "fast_extract", "fast_extract_model_config"),
+                        "experiment_plan": ("experiment_plan_model_config", "author_reasoning", "author_model_config"),
+                    }
+                    for role, keys in prep_role_keys.items():
+                        if request.mode == "live" and not any(config.get(k) for k in keys):
                             raise FrameworkError("preparation_role_missing", "Preparation requires the configured role: " + role)
+                else:
+                    config["policy_protocol"] = "tree-pipeline/v2"
+                    config["engine"] = "tree"
+                    config["execution_profile"] = resolved_profile
+            if request.processing_policy is not None:
+                config["processing_policy"] = request.processing_policy
             if request.round_id is not None:
                 with _read_service(workspace) as selected_research:
                     if request.round_id != active_round_id_32t(selected_research.conn):
                         raise FrameworkError("research_round_inactive", "Select the actual active round before dispatch")
                     stored_round = get_round_32t(selected_research.conn, request.round_id)
                     config["retained_billing_liabilities"] = (stored_round or {}).get("retained_billing_liabilities")
+                    if (
+                        request.processing_policy is None
+                        and config.get("processing_policy") is None
+                        and stored_round
+                        and stored_round.get("processing_policy") is not None
+                    ):
+                        config["processing_policy"] = stored_round["processing_policy"]
                 config["round_id"] = request.round_id
+            elif request.processing_policy is None and config.get("processing_policy") is None:
+                with _read_service(workspace) as selected_research:
+                    target_round_id = config.get("round_id") or active_round_id_32t(selected_research.conn)
+                    stored_round = get_round_32t(selected_research.conn, target_round_id) if target_round_id else None
+                    if stored_round and stored_round.get("processing_policy") is not None:
+                        config["processing_policy"] = stored_round["processing_policy"]
             if config.get("evidence_search_policy") in {"topic-core-first-atom/v2", "idea-first-evidence/v3"} and not request.round_id:
                 raise FrameworkError("research_round_required", "Preview and start a round before submitting Topic-core research")
             config.update({"mode": request.mode, "execute": request.execute,
@@ -899,8 +930,8 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.post("/api/runs/{run_id}/policy-runs/start", status_code=202)
     def start_policy_run(run_id: str, request: PolicyStartRequest):
-        if get(run_id).is_readonly():
-            raise HTTPException(409, detail="Workspace is read-only")
+        workspace = get(run_id)
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
         workspace, config = policy_start_inputs(run_id, request)
         try:
             return app.state.policy_workers.start(workspace.path, config, idempotency_key=request.idempotency_key)
@@ -912,31 +943,42 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/budget")
     def budget_policy_run(run_id: str, policy_run_id: str, request: BudgetRequest):
-        return get(run_id).policy_budget(policy_run_id, request)
+        workspace = get(run_id)
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
+        return workspace.policy_budget(policy_run_id, request)
 
     @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/skip-optional")
     def skip_optional_policy_run(run_id: str, policy_run_id: str):
-        return get(run_id).policy_skip_optional(policy_run_id)
+        workspace = get(run_id)
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy skip-optional endpoint has been retired"})
 
     @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/switch-profile")
     def switch_profile_policy_run(run_id: str, policy_run_id: str, request: ProfileSwitchRequest):
-        return get(run_id).policy_switch_profile(policy_run_id, request)
+        workspace = get(run_id)
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy switch-profile endpoint has been retired"})
 
     @app.get("/api/runs/{run_id}/review-inbox")
     def review_inbox(run_id: str):
-        return get(run_id).review_inbox()
+        get(run_id)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy review-inbox endpoint has been retired"})
 
     @app.get("/api/runs/{run_id}/statepoints")
     def policy_statepoints(run_id: str):
-        return get(run_id).policy_statepoints()
+        get(run_id)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy statepoints endpoint has been retired"})
 
     @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/rollback")
     def rollback_policy_run(run_id: str, policy_run_id: str, request: RollbackRequest):
-        return get(run_id).policy_rollback(policy_run_id, request)
+        workspace = get(run_id)
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy policy-run rollback endpoint has been retired"})
 
     @app.post("/api/runs/{run_id}/policy-runs/{policy_run_id}/{action}", status_code=202)
     def control_policy_run(run_id: str, policy_run_id: str, action: str, request: ControlCommand):
         workspace = get(run_id)
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
         result = workspace.policy_control(policy_run_id, action, request)
         if action == "resume":
             resume_worker(app, workspace, workspace.policy_execution(policy_run_id))
@@ -956,11 +998,14 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.get("/api/runs/{run_id}/rubrics")
     def run_rubrics(run_id: str):
-        return get(run_id).rubrics()
+        get(run_id)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy rubrics endpoint has been retired"})
 
     @app.post("/api/runs/{run_id}/rubric-actions")
     def rubric_action(run_id: str, request: RubricActionRequest):
-        return {"action": get(run_id).rubric_action(request)}
+        workspace = get(run_id)
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
+        raise HTTPException(410, {"code": "route_retired", "message": "Legacy rubric-actions endpoint has been retired"})
 
     from .research_api import register_research_routes
     register_research_routes(app, get)

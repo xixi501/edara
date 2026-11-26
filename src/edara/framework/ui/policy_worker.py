@@ -16,7 +16,7 @@ from ..execution.store import canonical, digest, has_table, now, row, transactio
 from ..p1a.db import Database
 from ..policy.runtime import build_tree_engine, freeze_runtime_config
 from ..storage.readonly import is_readonly_workspace, readonly_connection
-from .profiles import TREE_PLAN_SCOPE, TREE_SCOPE, validate_tree_config
+from .profiles import REVIEW_PANEL_ROLE, TREE_PLAN_SCOPE, TREE_SCOPE, resolve_legacy_roles, validate_tree_config
 from .research_api import active_round_id_32t, read_mandate_32t, read_requests_32t
 
 
@@ -40,12 +40,7 @@ def merge_parser_defaults(config: dict, defaults: dict | None) -> dict:
 
 
 def research_role_requirements(scope):
-    roles = ('policy_model_config', 'p2_model_config', 'p2_critic_model_config',
-             'p3_editor_model_config', 'experiment_plan_model_config', 'review_model_configs')
-    if scope == 'research_plan':
-        return roles + ('audit_model_config',)
-    return roles + ('implementation_model_config', 'reference_analyst_model_config',
-                    'implementation_verifier_model_config')
+    return ('fast_extract', 'author_reasoning', REVIEW_PANEL_ROLE)
 
 
 def validate_research_preparation(config):
@@ -62,12 +57,18 @@ def validate_research_preparation(config):
         from ..experiments.acquisition import validate_preparation_policy
         validate_preparation_policy(config.get('preparation') or {})
     if config.get('mode', 'fake') == 'live':
+        normalized = resolve_legacy_roles(config)
         for role in research_role_requirements(config.get('authorization_scope')):
-            if not config.get(role):
-                code = ('review_config_required' if role == 'review_model_configs' else
+            if not normalized.get(role):
+                code = ('review_config_required' if role in {REVIEW_PANEL_ROLE, 'review_model_configs'} else
                         'research_plan_role_missing' if config.get('authorization_scope') == TREE_PLAN_SCOPE else 'preparation_role_missing')
                 raise FrameworkError(code, 'Research requires the configured role: ' + role)
-        if config.get('authorization_scope') == TREE_PLAN_SCOPE and (not isinstance(config['review_model_configs'], (list, tuple)) or len(config['review_model_configs']) != 3):
+        panel = normalized.get(REVIEW_PANEL_ROLE)
+        requires_three = (
+            config.get('authorization_scope') == TREE_PLAN_SCOPE
+            or config.get('execution_profile') in {'tree_research', 'rsi_closed_loop'}
+        )
+        if requires_three and (not isinstance(panel, (list, tuple)) or len(panel) != 3):
             raise FrameworkError('review_config_required', 'The Topic-to-Plan chain requires three Proposal reviewer slots')
 
 

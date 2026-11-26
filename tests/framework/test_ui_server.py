@@ -168,6 +168,7 @@ def test_ui_api_reads_proposal_and_evidence(tmp_path):
     assert summary["counts"]["evidence"] > 0
     pipeline = client.get(f"/api/runs/{run_id}/pipeline").json()["stages"]
     assert any(stage["id"] == "proposal" and stage["state"] == "done" for stage in pipeline)
+    assert not any(stage["id"] in {"review", "baseline"} for stage in pipeline)
     evidence = client.get(f"/api/runs/{run_id}/evidence").json()
     assert evidence["papers"]
     assert evidence["evidence"]
@@ -177,7 +178,7 @@ def test_ui_api_reads_proposal_and_evidence(tmp_path):
     assert proposal["review"]["verdict"] == "accepted_with_limits"
     ledger = client.get(f"/api/runs/{run_id}/ledger").json()
     assert ledger["calls"]
-    assert client.get(f"/api/runs/{run_id}/baseline").json()["available"] is False
+    assert client.get(f"/api/runs/{run_id}/baseline").status_code == 410
 
 
 def test_ui_does_not_publish_legacy_accepted_after_selected_idea_revision(tmp_path):
@@ -242,88 +243,69 @@ def test_ui_index_and_read_only(tmp_path):
     assert before == after
 
 
-def test_ui_human_action_is_audited_and_does_not_change_review(tmp_path):
+def test_ui_retired_legacy_audit_and_write_routes_return_410(tmp_path):
     workspace = _workspace(tmp_path)
     client = TestClient(create_app([workspace]))
     run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
     proposal = client.get(f"/api/runs/{run_id}/proposal").json()
-    response = client.post(f"/api/runs/{run_id}/actions", json={
-        "action": "approve_proposal", "actor": "reviewer-1", "reason": "evidence chain checked",
-        "target_kind": "proposal", "target_sha": proposal["hash"]})
-    assert response.status_code == 200
-    action = response.json()["action"]
-    assert action["action"] == "approve_proposal"
-    assert action["prev_sha"] == "genesis"
-    second = client.post(f"/api/runs/{run_id}/actions", json={
-        "action": "annotate", "actor": "reviewer-1", "reason": "watch RL boundary",
-        "target_kind": "proposal", "target_sha": proposal["hash"]})
-    assert second.status_code == 200
-    actions = client.get(f"/api/runs/{run_id}/actions").json()["actions"]
-    assert len(actions) == 2
-    assert actions[0]["prev_sha"] == actions[1]["payload_sha"]
-    updated = client.get(f"/api/runs/{run_id}/proposal").json()
-    assert updated["human_decision"]["action"] == "annotate"
-    assert updated["status"] == "accepted_with_limits"
 
+    assert client.get("/api/comparison").status_code == 410
+    for route in (
+        "/actions",
+        "/rubrics",
+        "/baseline",
+        "/review-inbox",
+        "/statepoints",
+        "/topic-core",
+        "/workbench-state?view=full",
+        "/executions/exec-1/technical-recovery-preview",
+    ):
+        resp = client.get(f"/api/runs/{run_id}{route}")
+        assert resp.status_code == 410, f"GET {route} -> {resp.status_code}"
 
-def test_ui_human_action_rejects_stale_hash(tmp_path):
-    workspace = _workspace(tmp_path)
-    client = TestClient(create_app([workspace]))
-    run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
-    response = client.post(f"/api/runs/{run_id}/actions", json={
-        "action": "approve_proposal", "actor": "reviewer-1", "reason": "checked",
-        "target_kind": "proposal", "target_sha": "stale"})
-    assert response.status_code == 409
-
-
-def test_ui_comparison_aggregates_runs(tmp_path):
-    workspace = _workspace(tmp_path)
-    report = {
-        "schema_version": "p4b-baseline/v1",
-        "topic": "Test topic",
-        "claims": 2,
-        "verdict": "provisional_positive",
-        "summary": {"B1": {"n": 2, "wins": 1, "losses": 1}},
-    }
-    (workspace / "p4b_baseline_report.json").write_text(json.dumps(report), encoding="utf-8")
-    client = TestClient(create_app([workspace]))
-    data = client.get("/api/comparison").json()
-    assert data["overall"]["topics"] == 1
-    assert data["topics"][0]["claims"] > 0
-    assert data["topics"][0]["verdict"] in {"provisional_positive", "inconclusive"}
-    assert data["overall"]["by_baseline"]["B1"]["n"] == 2
-
-
-def test_ui_rubric_candidate_and_reject(tmp_path):
-    workspace = _workspace(tmp_path)
-    db = Database(workspace / "research.db")
-    with db.transaction() as conn:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS rubric_versions ("
-            "version TEXT PRIMARY KEY, scope_key TEXT NOT NULL, parent_version TEXT, criteria_json TEXT NOT NULL, "
-            "rationale TEXT NOT NULL, supporting_runs_json TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL)"
-        )
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS rubric_assignments (scope_key TEXT PRIMARY KEY, version TEXT NOT NULL, updated_at TEXT NOT NULL)"
-        )
-        version = "v2-sandbox-candidate"
-        conn.execute(
-            "INSERT INTO rubric_versions VALUES(?,?,?,?,?,?,?,?)",
-            (version, "sandbox", "v1", "[]", "ui test candidate", '["ui-test"]', "draft", now()),
-        )
-    db.close()
-    client = TestClient(create_app([workspace]))
-    run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
-    data = client.get(f"/api/runs/{run_id}/rubrics").json()
-    assert any(item["version"] == version and item["status"] == "draft" for item in data["versions"])
-    response = client.post(f"/api/runs/{run_id}/rubric-actions", json={
-        "action": "reject_candidate", "version": version, "actor": "reviewer-1",
-        "reason": "not enough held-out validation"})
-    assert response.status_code == 200
-    data = client.get(f"/api/runs/{run_id}/rubrics").json()
-    assert any(item["version"] == version and item["status"] == "rejected" for item in data["versions"])
-    actions = client.get(f"/api/runs/{run_id}/actions").json()["actions"]
-    assert actions[0]["target_kind"] == "rubric_version"
+    post_410_cases = [
+        (
+            f"/api/runs/{run_id}/actions",
+            {
+                "action": "approve_proposal",
+                "actor": "reviewer-1",
+                "reason": "retired action",
+                "target_kind": "proposal",
+                "target_sha": proposal["hash"],
+            },
+        ),
+        (
+            f"/api/runs/{run_id}/rubric-actions",
+            {
+                "action": "reject_candidate",
+                "version": "v1",
+                "actor": "reviewer-1",
+                "reason": "retired rubric action",
+            },
+        ),
+        (f"/api/runs/{run_id}/policy-runs/pol-1/skip-optional", {}),
+        (
+            f"/api/runs/{run_id}/policy-runs/pol-1/switch-profile",
+            {"policy_model_config": "p1"},
+        ),
+        (
+            f"/api/runs/{run_id}/policy-runs/pol-1/rollback",
+            {"statepoint": "sp-1"},
+        ),
+        (
+            f"/api/runs/{run_id}/executions/exec-1/technical-recovery",
+            {
+                "expected_preview_id": "p-1",
+                "expected_control_revision": 0,
+                "idempotency_key": "ret-tr",
+                "actor": "user",
+                "reason": "retired technical recovery",
+            },
+        ),
+    ]
+    for url, payload in post_410_cases:
+        resp = client.post(url, json=payload)
+        assert resp.status_code == 410, f"POST {url} -> {resp.status_code}: {resp.text}"
 
 
 def test_ui_references_are_marked_reference_only(tmp_path):
@@ -438,6 +420,8 @@ def test_ui_policy_start_fake_worker(tmp_path):
     assert current["historical_policy_status"] == "waiting"
     assert current["execution"]["status"] == "waiting"
     assert current["execution"]["config"]["policy_protocol"] == "tree-pipeline/v2"
+    assert current["execution"]["config"]["engine"] == "tree"
+    assert current["execution"]["config"]["execution_profile"] == "tree_research"
     assert "resume" in current["execution"]["available_actions"]
 
 
@@ -476,7 +460,7 @@ def test_ui_budget_and_skip_optional(tmp_path):
     run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
     assert client.post(f"/api/runs/{run_id}/policy-runs/policy-budget-ui/budget",
                        json={"amount_microusd": 1000, "actor": "test", "reason": "continue", "idempotency_key": "grant"}).status_code == 422
-    assert client.post(f"/api/runs/{run_id}/policy-runs/policy-budget-ui/skip-optional").status_code == 422
+    assert client.post(f"/api/runs/{run_id}/policy-runs/policy-budget-ui/skip-optional").status_code == 410
 
 
 def test_ui_write_connect_and_actions_blocked_on_readonly_workspaces(tmp_path):
@@ -649,6 +633,14 @@ def test_ui_all_write_routes_return_409_on_readonly_workspace(tmp_path, ro_mode)
                         "idempotency_key": "ro-resp",
                         "answer": "blocked",
                         "actor": "user",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/reopen-triggers/trg-1/confirm",
+                    {
+                        "actor": "human",
+                        "reason": "blocked reopen trigger confirm",
+                        "idempotency_key": "ro-trg-confirm",
                     },
                 ),
                 # experiment_api.py (all 5 write routes)
@@ -946,3 +938,181 @@ def test_ui_cli_readonly_flag_passes_read_only_true(tmp_path, monkeypatch):
     captured.clear()
     assert cli.main(["--workspace", str(tmp_path)]) == 0
     assert "read_only" not in captured["kwargs"]
+
+
+def test_ui_policy_start_accepts_four_tier_defaults_and_sets_tree_v2(tmp_path, monkeypatch):
+    from tests.framework.test_p1a_live_ledger import _profile
+
+    workspace = _workspace(tmp_path)
+    model = _profile().model_dump(mode="json")
+    monkeypatch.setenv(model["credential_env"], "offline-private-credential")
+    defaults = {
+        "mode": "live",
+        "authorization_scope": "research_preparation",
+        "preparation": {
+            "schema_version": "experiment-preparation/v1",
+            "public_sources": True,
+            "max_download_bytes": 2_000_000,
+            "max_storage_bytes": 2_000_000,
+            "max_item_bytes": 100_000,
+            "timeout_seconds": 30,
+        },
+        "fast_extract": model,
+        "author_reasoning": model,
+        "review_panel": [model, model, model],
+        "arbiter": model,
+        "research_tree": {"protocol": "tree-pipeline/v2", "completion_target": "preparation_ready"},
+    }
+    app = create_app([workspace], policy_defaults=defaults)
+    monkeypatch.setattr(app.state.policy_workers, "_start_thread", lambda *args: None)
+    with TestClient(app) as client:
+        run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+        resp = client.post(
+            f"/api/runs/{run_id}/policy-runs/start",
+            json={
+                "mode": "live",
+                "budget_microusd": 1000,
+                "execution_profile": "linear_fast",
+                "idempotency_key": "start-4tier",
+            },
+        )
+        assert resp.status_code == 202, resp.text
+        execution = client.get(f"/api/runs/{run_id}/executions/{resp.json()['execution_id']}").json()
+        cfg = execution["config"]
+        assert cfg["policy_protocol"] == "tree-pipeline/v2"
+        assert cfg["engine"] == "tree"
+        assert cfg["execution_profile"] == "linear_fast"
+        assert cfg["author_reasoning"]["model"] == model["model"]
+        assert cfg["fast_extract"]["model"] == model["model"]
+        assert len(cfg["review_panel"]) == 3
+        assert cfg["arbiter"]["model"] == model["model"]
+        assert cfg["author_model_config"]["model"] == model["model"]
+        assert cfg["fast_extract_model_config"]["model"] == model["model"]
+        assert len(cfg["review_model_configs"]) == 3
+        assert cfg["review_arbiter_model_config"]["model"] == model["model"]
+
+
+def test_ui_policy_start_and_executions_propagate_round_processing_policy_unmocked(tmp_path):
+    import time
+
+    data_root = tmp_path / "ui_round_policy_data"
+    data_root.mkdir()
+    app = create_app([], data_root=data_root)
+    with TestClient(app) as client:
+        demo_res = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "offline_demo",
+                "profile_name": "ui-round-demo",
+                "execution_profile": "linear_fast",
+                "idempotency_key": "ui-round-demo",
+            },
+        )
+        assert demo_res.status_code == 200, demo_res.text
+        ep_ver = demo_res.json()["execution_profile"]["version_id"]
+
+        qs_res = client.post(
+            "/api/quick-start-topic",
+            json={
+                "topic": "Unmocked Policy Start Processing Policy Propagation",
+                "execution_profile_version": ep_ver,
+                "auto_start": False,
+                "idempotency_key": "ui-round-qs",
+            },
+        )
+        assert qs_res.status_code == 202, qs_res.text
+        run_id = qs_res.json()["run_id"]
+        wb_state = client.get(f"/api/runs/{run_id}/workbench-state").json()
+        round_id = wb_state["round_id"]
+        assert round_id
+
+        # 1. POST /executions (kind="policy") without processing_policy succeeds
+        exec_res = client.post(
+            f"/api/runs/{run_id}/executions",
+            json={
+                "kind": "policy",
+                "parameters": {
+                    "mode": "fake",
+                    "execution_profile_version": ep_ver,
+                    "budget_microusd": 1000,
+                    "round_id": round_id,
+                    "idempotency_key": "unmocked-exec-round",
+                },
+            },
+        )
+        assert exec_res.status_code == 202, exec_res.text
+        exec_detail = client.get(f"/api/runs/{run_id}/executions/{exec_res.json()['execution_id']}").json()
+        assert exec_detail["config"]["processing_policy"] == "fresh-derived/v1"
+        assert exec_detail["config"]["round_id"] == round_id
+
+        # 2. POST /policy-runs/start without processing_policy succeeds
+        pol_res = client.post(
+            f"/api/runs/{run_id}/policy-runs/start",
+            json={
+                "mode": "fake",
+                "execution_profile_version": ep_ver,
+                "budget_microusd": 1000,
+                "round_id": round_id,
+                "idempotency_key": "unmocked-pol-round",
+            },
+        )
+        assert pol_res.status_code == 202, pol_res.text
+        pol_detail = client.get(f"/api/runs/{run_id}/executions/{pol_res.json()['execution_id']}").json()
+        assert pol_detail["config"]["processing_policy"] == "fresh-derived/v1"
+        assert pol_detail["config"]["round_id"] == round_id
+
+        # 3. Explicitly passing a conflicting processing_policy still returns 422 research_round_policy_conflict
+        conflict_pol = client.post(
+            f"/api/runs/{run_id}/policy-runs/start",
+            json={
+                "mode": "fake",
+                "execution_profile_version": ep_ver,
+                "budget_microusd": 1000,
+                "round_id": round_id,
+                "processing_policy": "conflicting-policy/v0",
+                "idempotency_key": "unmocked-pol-conflict",
+            },
+        )
+        assert conflict_pol.status_code == 422, conflict_pol.text
+        assert conflict_pol.json()["detail"]["code"] == "research_round_policy_conflict"
+
+        conflict_exec = client.post(
+            f"/api/runs/{run_id}/executions",
+            json={
+                "kind": "policy",
+                "parameters": {
+                    "mode": "fake",
+                    "execution_profile_version": ep_ver,
+                    "budget_microusd": 1000,
+                    "round_id": round_id,
+                    "processing_policy": "conflicting-policy/v0",
+                    "idempotency_key": "unmocked-exec-conflict",
+                },
+            },
+        )
+        assert conflict_exec.status_code == 422, conflict_exec.text
+        assert conflict_exec.json()["detail"]["code"] == "research_round_policy_conflict"
+
+        # Wait cleanly for background worker threads to finish or stop
+        threads = list(app.state.policy_workers.jobs.values())
+        deadline = time.monotonic() + 15.0
+        while any(t.is_alive() for t in threads) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        for eid in (exec_res.json()["execution_id"], pol_res.json()["execution_id"]):
+            if not any(t.is_alive() for t in threads):
+                break
+            ex_view = client.get(f"/api/runs/{run_id}/executions/{eid}").json()
+            if ex_view["status"] not in {"completed", "failed", "stopped"}:
+                client.post(
+                    f"/api/runs/{run_id}/executions/{eid}/controls",
+                    json={
+                        "action": "stop",
+                        "expected_control_revision": ex_view["control_revision"],
+                        "idempotency_key": f"stop-{eid}",
+                        "actor": "test",
+                        "reason": "Clean shutdown after unmocked verification",
+                    },
+                )
+        for t in threads:
+            t.join(timeout=10.0)
+        assert not any(t.is_alive() for t in threads)

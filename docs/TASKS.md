@@ -2,17 +2,25 @@
 
 ## 已完成核心里程碑
 
-- [x] **五层闭环协议合流**：完成开题契约与范围审计（`startup-contract/v2`、`minimal-scope-audit/v2`）、全局语料候选比较（`candidate-comparison/v2` + `corpus_evidence`）、跨阶段监督与返修路由（`research-design/v3`、`design-repair-routing/v4`）、分阶段评审准则（`stage-rubrics/v9`）及控制成本护栏（`control-cost/v1`）。
-- [x] **KV 前缀缓存压缩与单题闭环贯通（2026-11-15）**：上线 `policy-selection-packet/v7`（`bounded-decision/v2` 前缀排序）；在 KDD IdeaBench 公开课题上全自主走通 `Idea → Method → Proposal → Experiment Plan` 并达成 `plan_delivered`（`\$0.8855`）。
-- [x] **确定性预检、锚点保留与去偏评估接入（2026-11-19）**：保持历史契约兼容，新增可选 `stage-rubrics/v10` + `preflight-audit/v1`、`design-preservation/v1` 修订锚点护栏及 `decomposed-pairwise-eval/v1` 五维双向去偏评估器。
-- [x] **极速交互式工作台、闭环修复、下游联调与开源文档体系重构（2026-11-22）**：
-  - 修复 `ExperimentPlan` 评审 `source:*` 引用域与已覆盖预占收尾放行，支持可配置单账号并发容量；
-  - 完成 `edara-ui` 零参数启动、SQLite 指纹毫秒级缓存、瞬时切页、SSE 进度流、一键配模/开题向导与杂志级 **成果阅读器（Reader View）**；
-  - 完成 `edara.downstream-experiment-handoff/v1` 与 `edara.downstream-result-feedback/v1` 下游自动实验解耦接口，并全面重写仓库开源门面与技术文档。
+- [x] **五层闭环协议初建（2026-11-12 – 2026-11-22）**：完成 `startup-contract/v2`、`minimal-scope-audit/v2`、`candidate-comparison/v2`、`stage-rubrics/v9..v10`、`design-preservation/v1`、`decomposed-pairwise-eval/v1` 与初期工作台/下游 `/v1` 契约原型。
+- [x] **v2.1 Phase 0 — 只读防线与基线夹具**：落地 `storage/readonly.py`（`open_readonly_sqlite` `?mode=ro` + `PRAGMA query_only=ON` + `Database` 只读守卫）、自包含合成 Golden 测试夹具，以及 `ui/human_dossier.py` 只读安全译文缓存重定向。
+- [x] **v2.1 Phase 1 — 热路径 CPU 止血与异步并发底座**：落地写时一次性收据校验（`verified_receipt_sha256`）根除 $O(N^2)$ 全历史回放、`StateProjectionCache` 取代全局 `deepcopy`、`DoclingParser.parse` Cache-First、`ProviderRegistry` HTTP/2 连接池、`AsyncMultiSearchClient` + 自适应 arXiv 查询、`reviews.py` WAL 三段式 3 席异步并发与 `SharedCapacity`（`AsyncAccountLimiter`）。
+- [x] **v2.1 Phase 2 — Schema 压平、`TreePipelineEngine`、控制税清理与科学门禁**：
+  - 压平核心 Pydantic Schema，精简 `execution/correction.py`（至多 1 次有界修复）与 `providers/resilience.py`（`EndpointCircuitBreaker`），整块删除 `PolicyLoop` / `Offers` / `policy_audit` 与 7 个冗余恢复模块；
+  - 落地 **`TreePipelineEngine`**（`tree-pipeline/v2`，支持 `linear_fast` / `tree_research` / `rsi_closed_loop` 三档配置、`fork`-only SQLite 检查点 DAG、4 维硬熔断、DGM/LATS、ShinkaEvolve 2-Stage 新颖性拒绝采样、`<=16KB` `WorldStateSummary`、Stage 0–2 内容寻址复用），完整集成 `reopening.py` / `repair_routing.py` / `RuntimeService` 长程租约（30s 心跳、`draining_backtrack`、`waiting_*` 租约释放、`reconcile()`、`superseded_by_upstream`）；
+  - 落地 Stage 0–6 硬门禁：`unified-evidence/v1`、RCS 混合重排、跨家族 `EntailmentVerifier`、`ContraCrow` + 并发发散 Ideation + `Proximity` + 随机翻转 Pairwise Elo + `Evolution`、`preflight-audit/v2`、`domain/epistemic.py` 三标签硬隔离、`degraded_after_exhaustion` 三态修复、`outcome_disposition` 一等阴性通道、全阶段 `require_cross_family=True` 与 `dataset_split_id` 家族防泄漏。
+- [x] **v2.1 Phase 3 — 32 表存储收敛、RSI `/v2` 契约与 `LegacyReadOnlyAdapter`**：
+  - 新建 `research.db` 严格收敛至 **32 张物理核心表**（含 **36 个不可变触发器**），彻底迁移直查旧表 SQL 并退役 `p1b..p4b/flow/`；
+  - 上线 `edara.downstream-experiment-handoff/v2` 与 `edara.downstream-result-feedback/v2`（Tier A 宿主签章 `metrics_manifest.json` + `Decimal` 数值锁 vs Tier B 隔离确认 + 8 步唤醒）；
+  - 上线 `LegacyReadOnlyAdapter` 零写入兼容 `core_v2`、`r1_policy_v1`（含 `v21..v25`）与 `legacy_p3` 历史库。
+- [x] **v2.1 Phase 4 — 工作台收敛、4 层能力路由与闭集治理**：
+  - `ui/profiles.py` 收敛为 `fast_extract` / `author_reasoning` / `review_panel` / `arbiter` 4 层路由（保留 `resolve_legacy_roles()`），`reader_and_quickstart.py` 对接 `TreePipelineEngine`（支持 `execution_profile`）；
+  - 工作台收敛为 `reader` / `process` / `batches` / `resources` 4 主路由，落地 **Branch Lineage Graph**、**Epistemic Breakdown Bar**、`POST /api/runs/{run_id}/reopen-triggers/{trigger_id}/confirm`、闭集 13 篇文档与 Feature Registry 对齐，以及 `pyproject.toml`/`tools/` 卫生清理。
 
 ---
 
 ## 当前推进待办
 
-- [ ] **跨 10 领域 `Benchmark-50` 多宿主分波次评测**：在 `Direct`、`AI-Scientist-v2`、`EvoScientist` 与 `E-DARA` 四类宿主上完成分波次对照与三评委交叉盲评，汇总可信度、新颖度与成本收益表。
-- [ ] **上下游自动实验全闭环联调**：基于 `downstream-export` / `downstream-feedback` 与外部代码实验执行系统开展多轮实证迭代验证。
+- [ ] **§7.3 全量验收门禁与 6 项红队可证伪探针**：完成端到端性能、跨阶段 0 重复检索回溯、Ping-Pong 熔断与 `superseded_by_upstream` 解死锁、Tier A/B 防作弊与防泄漏、长程崩溃租约恢复及 `v21..v25` 只读零变更实证并收口提交。
+- [ ] **跨 10 领域 `Benchmark-50` 多宿主评测**：在 `Direct`、`AI-Scientist-v2`、`EvoScientist` 与原生 `E-DARA` (`tree-pipeline/v2`) 上完成分波次对照与三评委交叉盲评。
+- [ ] **上下游自动化代码实验沙箱实跑验证**：将 `downstream-handoff/v2` & `feedback/v2` 对接真实隔离实验执行器，开展多轮实证迭代评测。

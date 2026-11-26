@@ -18,7 +18,7 @@ export function experimentProfileFields(payload,change,models=[]){
     const publicSources=h('input',{type:'checkbox',checked:value.public_sources!==false,'aria-label':'允许公开来源获取'});publicSources.onchange=()=>{value.public_sources=publicSources.checked;change();};
     prepareBody.append(h('label',{class:'check'},publicSources,'允许公开来源获取'),...inputs(value,[['max_download_bytes','累计下载额度（字节）','number'],['max_storage_bytes','材料存储额度（字节）','number'],['max_item_bytes','单项材料额度（字节）','number'],['timeout_seconds','单次获取时限（秒）','number'],['max_attempts','确认失败后的最多尝试次数','number'],['max_corrections','同一技术问题最多纠正次数','number']],change),listInput(value,'source_hosts','可选来源域名限制（逗号分隔，留空为公开来源）',change));};
   const newPreparation=()=>({schema_version:'experiment-preparation/v1',responsibility_policy:'system-preparation/v1',public_sources:true,max_download_bytes:null,max_storage_bytes:null,max_item_bytes:null,timeout_seconds:60,max_attempts:3,max_corrections:2});
-  const preparationScope=()=>{payload.authorization_scope=route.value;if(route.value==='research_preparation')payload.research_tree={protocol:'priority-dfs/v1',completion_target:'preparation_ready'};else delete payload.research_tree;};
+  const preparationScope=()=>{payload.authorization_scope=route.value;if(route.value==='research_preparation')payload.research_tree={protocol:'tree-pipeline/v2',...(payload.execution_profile?{execution_profile:payload.execution_profile}:{}),completion_target:'preparation_ready'};else delete payload.research_tree;};
   prepareEnabled.onchange=()=>{if(prepareEnabled.checked){if(!route.value)route.value='preparation';payload.preparation=newPreparation();preparationScope();}else{delete payload.preparation;delete payload.research_tree;if(['preparation','research_preparation'].includes(payload.authorization_scope))delete payload.authorization_scope;route.value='';}change();renderPreparation();};
   preparation.append(h('label',{class:'check'},prepareEnabled,'配置自主准备范围'),notice('你提供 API、算力和访问权限；系统细化计划、获取或生成材料、构建环境并完成合成验证。保存配置不启动任务，准备完成后仍等待实验授权。'),prepareBody);renderPreparation();
   const backend=h('section',{class:'structured-field'},h('h3',{},'实验执行环境'));
@@ -42,7 +42,7 @@ export function experimentProfileFields(payload,change,models=[]){
     for(const section of [preparation,backend,sources,grants])section.hidden=planOnly;};
   route.onchange=()=>{
     if(['research_plan','plan_delivered'].includes(route.value)){
-      payload.authorization_scope='research_plan';payload.research_tree={protocol:'priority-dfs/v1',completion_target:route.value==='plan_delivered'?'plan_delivered':'plan_reviewed'};
+      payload.authorization_scope='research_plan';payload.research_tree={protocol:'tree-pipeline/v2',...(payload.execution_profile?{execution_profile:payload.execution_profile}:{}),completion_target:route.value==='plan_delivered'?'plan_delivered':'plan_reviewed'};
       for(const key of ['preparation','experiment','preparation_sources','preparation_resources'])delete payload[key];
       payload.resource_grants=[];prepareEnabled.checked=false;enable.checked=false;
     }else{

@@ -63,7 +63,7 @@ def test_runtime_parallel_reads_unchanged_dom_and_current_authority(page, workbe
     for route in held.values():
         route.fulfill(response=route.fetch())
     expect(page.get_by_test_id('budget-hold-explanation')).to_be_visible()
-    assert len(reads)==5 and max(Counter(reads).values())==1
+    assert len(reads)==6 and max(Counter(reads).values())==1
     assert not any(path.endswith('/policy/observation') for path in reads)
     assert page.locator('#content details:not([open]) pre').count()==0
     history = page.locator('#content details').filter(has=page.get_by_text('授权与费用历史', exact=True))
@@ -79,7 +79,7 @@ def test_runtime_parallel_reads_unchanged_dom_and_current_authority(page, workbe
     }""")
     reads.clear()
     refresh(page)
-    assert len(reads)==5 and max(Counter(reads).values())==1
+    assert len(reads)==6 and max(Counter(reads).values())==1
     assert page.evaluate("window.__retainedContent===document.querySelector('#content').firstElementChild")
     assert page.evaluate('window.__contentRebuilds')==0
     expect(history).to_have_attribute('open','')
@@ -91,7 +91,7 @@ def test_runtime_parallel_reads_unchanged_dom_and_current_authority(page, workbe
     assert response.ok, response.text()
     authority = page.request.get(workbench.url + '/api/runs/' + workbench.alpha['run'] + '/budget?scope_id=topic').json()
     reads.clear(); refresh(page)
-    assert len(reads)==5 and max(Counter(reads).values())==1
+    assert len(reads)==6 and max(Counter(reads).values())==1
     expect(page.get_by_test_id('budget-status')).to_contain_text(f"${authority['available_microusd'] / 1e6:.4f}")
     expect(page.get_by_label('筛选调用阶段', exact=True)).to_have_value('research_review')
     expect(history).to_have_attribute('open','')
@@ -124,7 +124,7 @@ def test_review_detail_read_once_and_lazy_serialization(page, workbench):
     expect(page.get_by_test_id('reviewer-vote').first).to_be_visible()
     detail = '/api/runs/' + workbench.alpha['run'] + '/versions/' + identity
     assert Counter(reads)[detail]==1
-    assert len(reads)==4 and max(Counter(reads).values())==1
+    assert len(reads)==5 and max(Counter(reads).values())==1
     result = page.evaluate("""async()=>{
       const {details}=await import('/static/dom.js');let reads=0;
       const value={get body(){reads++;return 'Saved body '.repeat(10000);}};
@@ -137,10 +137,10 @@ def test_review_detail_read_once_and_lazy_serialization(page, workbench):
     page.wait_for_function('window.__lazyProbe.reads===1')
     assert page.evaluate('window.__lazyProbe.node.querySelectorAll("pre").length')==1
     reads.clear(); refresh(page)
-    assert len(reads)==4 and Counter(reads)[detail]==1
+    assert len(reads)==5 and Counter(reads)[detail]==1
     assert page.evaluate('window.__lazyProbe.node.isConnected')
     assert page.evaluate('window.__lazyProbe.reads')==1
-    print(json.dumps({'review_reads_per_refresh':4,'version_detail_reads':1,'closed_detail_serializations':0,
+    print(json.dumps({'review_reads_per_refresh':5,'version_detail_reads':1,'closed_detail_serializations':0,
                       'first_open_serializations':1,'unchanged_refresh_reserializations':0}))
 
 
@@ -163,13 +163,14 @@ def test_current_prepared_path_header_is_distinct_from_recommendation(page, work
         route.fulfill(response=response,json=data)
     page.route('**/workbench-state', prepared_projection)
     page.route('**/research-tree', lambda route: route.fulfill(json=tree))
-    page.goto(workbench.route('candidates'))
+    page.goto(workbench.route('process'))
     expect(page.get_by_test_id('scientific-status')).to_contain_text('实验准备已完成，等待执行授权')
-    expect(page.get_by_test_id('research-branch')).to_have_count(0)
-    page.get_by_test_id('open-research-tree').click()
-    expect(page.get_by_test_id('research-branch').first).to_have_attribute('data-branch-id','current')
+    graph = page.get_by_test_id('branch-lineage-graph')
+    expect(graph).to_be_visible()
+    expect(graph.get_by_test_id('research-branch').first).to_have_attribute('data-branch-id','current')
+    expect(graph).to_contain_text('未探索')
+    page.get_by_test_id('process-tab-evidence').click()
     expect(page.get_by_test_id('page-content')).to_contain_text('当前推荐')
-    expect(page.locator('#drawer-content')).to_contain_text('未探索')
 
 
 def test_inline_answer_restored_after_changed_snapshot_submits_the_retained_value(page, workbench):

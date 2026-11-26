@@ -209,23 +209,24 @@ def test_first_response_is_small_and_does_not_build_full_histories(research, mon
     assert list(db.conn.iterdump()) == before
 
 
-def test_current_review_requirements_unknown_and_controls_match_full_view(research):
+def test_current_review_requirements_unknown_and_retires_view_full(research):
     db, _, _, execution_id, _ = current_fixture(research, unknown=True, history_count=3)
     prefix = '/api/runs/'+Workspace(db.path.parent).run_id
     before = list(db.conn.iterdump())
     with TestClient(create_app([db.path.parent])) as client:
-        full = client.get(prefix+'/workbench-state?view=full').json()
+        full_resp = client.get(prefix+'/workbench-state?view=full')
+        assert full_resp.status_code == 410
         current = client.get(prefix+'/workbench-state').json()
-    assert full['schema_version'] == 'workbench/v1' and current['schema_version'] == 'workbench/v2'
-    assert current['budget'] == {key: value for key, value in full['budget'].items() if key != 'remaining_microusd'}
+    assert current['schema_version'] == 'workbench/v2'
     assert current['budget']['unknown_hold_microusd'] > 0
-    task = current['policy']['current_task']; original = full['policy']['current_task']
+    assert 'full_view_url' not in current['history']
+    assert 'calls' not in [c['collection'] for c in current['history']['collections']]
+    task = current['policy']['current_task']
     for key in ('plan_version_id','artifact_id','dependency_version_ids','qualification','requirements','current_findings','research_goals','output_pending','technical_pending'):
-        assert task[key] == original[key], key
-    old_execution = next(e for e in full['runtime']['executions'] if e['execution_id']==execution_id)
+        assert key in task, key
     new_execution = next(e for e in current['runtime']['executions'] if e['execution_id']==execution_id)
-    for key in ('status','desired_control','control_revision','pending_control','available_actions','blocking_reasons'):
-        assert new_execution[key] == old_execution[key], key
+    assert new_execution['desired_control'] == 'pause'
+    assert new_execution['status'] == 'paused'
     assert list(db.conn.iterdump()) == before
 
 
@@ -253,8 +254,7 @@ def test_history_pages_and_details_retain_failures_and_original_content(research
         decision = client.get(prefix+'/policy/decisions/'+records[0]['step_id']).json()
         assert decision['error']=='Original retained failure' and decision['cost_microusd']==17
         assert decision['result']==records[0]['result']
-        full = client.get(prefix+'/workbench-state?view=full').json()
-        assert MARKER in json.dumps(full)
+        assert client.get(prefix+'/workbench-state?view=full').status_code == 410
     assert list(db.conn.iterdump()) == before
 
 
@@ -299,11 +299,10 @@ def test_exact_non_head_dependency_retains_its_original_pending_review(research)
         execution_context={'source':'test','actor':'fixture'},payload={**method['payload'],'steps':[*method['payload']['steps'],'Recheck the prospective contrast']}))
     prefix = '/api/runs/'+Workspace(db.path.parent).run_id
     with TestClient(create_app([db.path.parent])) as client:
-        original = client.get(prefix+'/workbench-state?view=full').json()
+        assert client.get(prefix+'/workbench-state?view=full').status_code == 410
         current = client.get(prefix+'/workbench-state').json()
-    expected = original['policy']['current_task']['technical_pending']
-    assert any(item.get('bundle_id')==bundle['bundle_id'] for item in expected)
-    assert current['policy']['current_task']['technical_pending'] == expected
+    pending = current['policy']['current_task']['technical_pending']
+    assert any(item.get('bundle_id')==bundle['bundle_id'] for item in pending)
 
 
 def test_unrelated_newer_execution_does_not_take_ownership_of_current_plan(research):
@@ -379,3 +378,129 @@ def test_legacy_empty_current_and_history_reads_do_not_initialize_database(tmp_p
         assert list(db.conn.iterdump())==before
     finally:
         db.close()
+
+
+def test_unified_research_tree_projection_matches_across_workbench_state_tree_endpoint_and_ro_adapter(research):
+    from edara.framework.policy import tree_store
+    from edara.framework.storage.legacy_ro_adapter import LegacyReadOnlyAdapter
+
+    db, svc, plan, execution_id, _ = current_fixture(research, history_count=0)
+    proposal = svc.get_version(plan['dependencies'][0]['version_id'])
+    tree_store.ensure_tree_schema(db.conn)
+    root_br = tree_store.insert_branch(
+        db.conn,
+        branch_id='br-root',
+        execution_id=execution_id,
+        artifact_id=proposal['artifact_id'],
+        kind='proposal',
+        fork_reason='initial',
+        origin_version_id=proposal['version_id'],
+    )
+    cp_root = tree_store.insert_checkpoint(
+        db.conn,
+        checkpoint_id='cp-root',
+        execution_id=execution_id,
+        branch_id=root_br['branch_id'],
+        stage='stage_5',
+        stage_status='invalidated',
+        version_id=proposal['version_id'],
+        stage_dependency_digest='dig-root',
+        score_metrics={'review_score': 4.2, 'elo_score': 1510.0},
+    )
+    trg_confirmed = tree_store.insert_reopen_trigger(
+        db.conn,
+        trigger_id='trg-tier-b-confirmed',
+        execution_id=execution_id,
+        source_version_id=plan['version_id'],
+        target_version_id=proposal['version_id'],
+        target_kind='proposal',
+        trigger_kind='user_change',
+        trigger_ref='ref-confirmed',
+        source_sha256='sha-confirmed',
+        affected_fields=['method'],
+        failure_attribution='method_design',
+        empirically_validated=False,
+    )
+    tree_store.confirm_reopen_trigger(
+        db.conn,
+        trigger_id=trg_confirmed['trigger_id'],
+        actor='human',
+        reason='Confirmed Tier B trigger',
+        idempotency_key='confirm-tier-b-1',
+    )
+    trg_unconfirmed = tree_store.insert_reopen_trigger(
+        db.conn,
+        trigger_id='trg-tier-b-pending',
+        execution_id=execution_id,
+        source_version_id=plan['version_id'],
+        target_version_id=proposal['version_id'],
+        target_kind='proposal',
+        trigger_kind='user_change',
+        trigger_ref='ref-pending',
+        source_sha256='sha-pending',
+        affected_fields=['validation'],
+        failure_attribution='method_design',
+        empirically_validated=False,
+    )
+    child_br = tree_store.insert_branch(
+        db.conn,
+        branch_id='br-child',
+        execution_id=execution_id,
+        parent_branch_id=root_br['branch_id'],
+        origin_checkpoint_id=cp_root['checkpoint_id'],
+        origin_version_id=plan['version_id'],
+        artifact_id=plan['artifact_id'],
+        kind='experiment_plan',
+        fork_reason='user_change',
+    )
+    tree_store.insert_checkpoint(
+        db.conn,
+        checkpoint_id='cp-child',
+        execution_id=execution_id,
+        branch_id=child_br['branch_id'],
+        parent_checkpoint_id=cp_root['checkpoint_id'],
+        stage='stage_5b',
+        stage_status='completed',
+        version_id=plan['version_id'],
+        stage_dependency_digest='dig-child',
+        reopen_trigger_id=trg_confirmed['trigger_id'],
+        score_metrics={'review_score': 4.8, 'novelty_verified': True},
+    )
+    with db.transaction() as conn:
+        conn.execute(
+            "UPDATE execution_state SET active_branch_id=?, active_checkpoint_id=?, execution_profile='tree_research' WHERE execution_id=?",
+            (child_br['branch_id'], 'cp-child', execution_id),
+        )
+
+    before = list(db.conn.iterdump())
+    ro_proj = LegacyReadOnlyAdapter(db.conn).research_tree_projection()
+    prefix = '/api/runs/' + Workspace(db.path.parent).run_id
+    with TestClient(create_app([db.path.parent], read_only=True)) as client:
+        wb_tree = client.get(prefix + '/workbench-state').json()['policy']['research_tree']
+        ep_tree = client.get(prefix + '/research-tree').json()
+
+    assert wb_tree == ep_tree == json.loads(json.dumps(ro_proj))
+    assert ep_tree['enabled'] is True
+    assert ep_tree['protocol'] == 'tree-pipeline/v2'
+    assert ep_tree['execution_profile'] == 'tree_research'
+    assert ep_tree['execution_id'] == execution_id
+    assert ep_tree['status'] == 'completed'
+    assert ep_tree['active_branch_id'] == 'br-child'
+    assert ep_tree['active_path'] == ['br-root', 'br-child']
+    assert ep_tree['active_version_ids'] == [proposal['version_id'], plan['version_id']]
+    assert ep_tree['final_version_id'] == plan['version_id']
+    by_id = {b['branch_id']: b for b in ep_tree['branches']}
+    assert by_id['br-root']['status'] == 'invalidated'
+    assert by_id['br-root']['parent_id'] is None
+    assert by_id['br-root']['reason'] == 'initial'
+    assert by_id['br-root']['version_ids'] == [proposal['version_id']]
+    assert by_id['br-child']['status'] == 'completed'
+    assert by_id['br-child']['parent_id'] == 'br-root'
+    assert by_id['br-child']['reason'] == 'user_change'
+    assert by_id['br-child']['version_id'] == plan['version_id']
+    assert by_id['br-child']['priority'] == 2
+    assert len(ep_tree['checkpoints']) == 2
+    trg_map = {t['trigger_id']: t for t in ep_tree['reopen_triggers']}
+    assert trg_map[trg_confirmed['trigger_id']]['confirmed'] is True
+    assert trg_map[trg_unconfirmed['trigger_id']]['confirmed'] is False
+    assert list(db.conn.iterdump()) == before

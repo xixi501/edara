@@ -112,6 +112,9 @@ def test_policy_start_freezes_the_selected_profile_and_rejects_idempotency_confl
     execution_id = first.json()["execution_id"]
     frozen = client.get(f"/api/runs/{run}/executions/{execution_id}").json()["config"]
     assert frozen["policy_model_config"]["model"] == model["model"]
+    assert frozen["policy_protocol"] == "tree-pipeline/v2"
+    assert frozen["engine"] == "tree"
+    assert frozen["execution_profile"] == "tree_research"
     assert "max_steps" not in frozen and "auto_continue" not in frozen
     newer_model = store.save_model(model["profile_id"], {**model, "model": "different-configured-model"},
                                   expected_version=first_model["version_id"], idempotency_key="new-model")
@@ -122,4 +125,33 @@ def test_policy_start_freezes_the_selected_profile_and_rejects_idempotency_confl
     assert client.post(url, json={**command, "idempotency_key": "mode-conflict", "mode": "fake"}).status_code == 422
     assert client.get(f"/api/runs/{run}/executions/{execution_id}").json()["config"] == frozen
     assert "offline-private-credential" not in str(frozen)
+
+
+def test_review_configured_reads_four_tier_and_legacy_defaults(tmp_path, monkeypatch):
+    from edara.framework.ui.workbench_api import _review_configured
+
+    mounted = _legacy(tmp_path)
+    model = _profile().model_dump(mode="json")
+    monkeypatch.setenv(model["credential_env"], "offline-private-credential")
+    app_4tier = create_app(
+        [mounted],
+        policy_defaults={
+            "fast_extract": model,
+            "author_reasoning": model,
+            "review_panel": [model, model, model],
+            "arbiter": model,
+        },
+    )
+    ready_4tier = _review_configured(app_4tier)
+    assert ready_4tier == {"idea": True, "method": True, "proposal": True, "legacy": True}
+
+    app_legacy = create_app(
+        [mounted],
+        policy_defaults={
+            "review_model_configs": [model, model, model],
+            "review_arbiter_model_config": model,
+        },
+    )
+    ready_legacy = _review_configured(app_legacy)
+    assert ready_legacy == {"idea": True, "method": True, "proposal": True, "legacy": True}
 

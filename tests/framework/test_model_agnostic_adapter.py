@@ -499,3 +499,71 @@ def test_panel_resilience_standby_failover_on_light_one_seat_plan(db):
     res_fail = run_bundle(db, bundle_fail, [primary], arbiter=None, standby_reviewers=[standby_fail])
     assert res_fail["status"] == "unavailable"
     assert res_fail["review_completed"] is False
+
+
+def test_freeze_runtime_config_resolves_canonical_four_tier_profiles_and_v2_protocol(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-4tier")
+    fast_path = tmp_path / "fast.json"
+    auth_path = tmp_path / "author.json"
+    rev_path = tmp_path / "rev.json"
+    arb_path = tmp_path / "arb.json"
+    fast_path.write_text(json.dumps({**_profile().model_dump(mode="json"), "model": "fast-m", "model_family": "deepseek"}), encoding="utf-8")
+    auth_path.write_text(json.dumps({**_profile().model_dump(mode="json"), "model": "auth-m", "model_family": "deepseek"}), encoding="utf-8")
+    rev_path.write_text(json.dumps({**_profile().model_dump(mode="json"), "model": "rev-m", "model_family": "glm"}), encoding="utf-8")
+    arb_path.write_text(json.dumps({**_profile().model_dump(mode="json"), "model": "arb-m", "model_family": "qwen"}), encoding="utf-8")
+
+    frozen = freeze_runtime_config({
+        "mode": "live",
+        "policy_protocol": "tree-pipeline/v2",
+        "execution_profile": "tree_research",
+        "fast_extract": str(fast_path),
+        "author_reasoning": str(auth_path),
+        "review_panel": [str(rev_path), str(rev_path), str(rev_path)],
+        "standby_review_panel": [str(arb_path)],
+        "arbiter": str(arb_path),
+    })
+    assert frozen["runtime_config_schema"] == "execution-config/v1"
+    assert frozen["fast_extract"]["model"] == "fast-m"
+    assert frozen["author_reasoning"]["model"] == "auth-m"
+    assert [s["model"] for s in frozen["review_panel"]] == ["rev-m", "rev-m", "rev-m"]
+    assert [s["model"] for s in frozen["standby_review_panel"]] == ["arb-m"]
+    assert frozen["arbiter"]["model"] == "arb-m"
+    assert frozen["atom_evidence_limits"]["max_rounds"] == 3
+
+
+def test_build_tree_engine_prefers_canonical_four_tier_keys_over_legacy(tmp_path, monkeypatch):
+    from edara.framework.policy.runtime import build_tree_engine
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-tree-4tier")
+    ws = tmp_path / "tree_ws"
+    ws.mkdir()
+
+    canon_fast = {**_profile().model_dump(mode="json"), "model": "canon-fast", "model_family": "deepseek"}
+    canon_auth = {**_profile().model_dump(mode="json"), "model": "canon-auth", "model_family": "deepseek"}
+    canon_rev = {**_profile().model_dump(mode="json"), "model": "canon-rev", "model_family": "glm"}
+    canon_arb = {**_profile().model_dump(mode="json"), "model": "canon-arb", "model_family": "qwen"}
+    legacy_fast = {**_profile().model_dump(mode="json"), "model": "legacy-fast", "model_family": "minimax"}
+    legacy_auth = {**_profile().model_dump(mode="json"), "model": "legacy-auth", "model_family": "minimax"}
+
+    engine = build_tree_engine(
+        ws,
+        config={
+            "mode": "live",
+            "policy_protocol": "tree-pipeline/v2",
+            "execution_profile": "tree_research",
+            "fast_extract": canon_fast,
+            "author_reasoning": canon_auth,
+            "review_panel": [canon_rev, canon_rev, canon_rev],
+            "arbiter": canon_arb,
+            "fast_extract_model_config": legacy_fast,
+            "author_model_config": legacy_auth,
+        },
+    )
+    try:
+        assert engine.author_client.profile.model == "canon-auth"
+        assert engine.fast_extract_client.profile.model == "canon-fast"
+        assert engine.verifier_client.profile.model_family != engine.fast_extract_client.profile.model_family
+        assert [r.client.profile.model for r in engine.reviewers] == ["canon-rev", "canon-rev", "canon-rev"]
+        assert engine.arbiter.client.profile.model == "canon-arb"
+    finally:
+        engine.close()

@@ -1,31 +1,34 @@
 import {state,rememberScroll} from './state.js';
 export const primaryPages=[
   ['reader','研究报告','📖'],
-  ['process','研究过程与证据','🧭'],
-  ['profiles','模型配置','⚙'],
+  ['process','树演进与过程','🧭'],
+  ['batches','批量执行','🗂'],
+  ['resources','模型与资源','🧰'],
 ];
-export const pages=[
-  ['overview','概览'],
-  ['reader','成果阅读'],
-  ['candidates','候选与证据'],
-  ['design','方案'],
-  ['reviews','审核'],
-  ['runtime','运行'],
-  ['batches','批次'],
-];
-export const AUDIT_PAGES=new Set(['overview','candidates','design','reviews','runtime','batches','resources']);
+export const LEGACY_REDIRECTS={
+  overview:'timeline',
+  candidates:'evidence',
+  design:'design',
+  reviews:'reviews',
+  runtime:'runtime',
+};
 export function parseRoute(){
   const [path,query='']=location.hash.replace(/^#/,'').split('?');
   const params=new URLSearchParams(query);
-  const rawPage=path.replace(/^\//,'');
+  const rawPage=path.replace(/^\//,'')||'reader';
+  const redirected=Object.hasOwn(LEGACY_REDIRECTS,rawPage);
+  const page=redirected?'process':rawPage;
+  const tab=params.get('tab')||(redirected?LEGACY_REDIRECTS[rawPage]:null);
   return {
-    page:rawPage||'reader',
+    page,
+    rawPage,
+    redirected,
     run:params.get('run'),
     round_id:params.get('round_id'),
     version:params.get('version'),
     citation:params.get('citation'),
     execution:params.get('execution'),
-    tab:params.get('tab'),
+    tab,
     scroll:params.has('scroll')?Math.max(0,Number(params.get('scroll'))||0):null,
   };
 }

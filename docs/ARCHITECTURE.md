@@ -1,23 +1,23 @@
-# E-DARA 系统架构规范（Architecture Specification）
+# E-DARA 系统架构规范（Architecture Specification, v2.1）
 
-E-DARA 是一个以**不可变证据链、视角隔离独立评审与可审计执行账本**为核心的科研设计智能体框架。系统不将单一生成模型的流利文本等同于科学有效性，而是通过五层正交架构将“课题定义、证据准入、候选对比、独立审查与执行交付”彻底解耦。
+E-DARA 是一个以**不可变证据链、跨家族视角隔离独立评审、有界检查点树编排与 32 表可审计账本**为核心的科研设计智能体框架。系统采用 **Option C：有界检查点树 + 作用域受限重开 + 三配置执行（`TreePipelineEngine`, `tree-pipeline/v2`）**，将“课题定义、证据准入、构思与预检、独立审查、树形编排与实验交付”彻底解耦。
 
 ---
 
 ## 1. 四大核心不变量（System Invariants）
 
 1. **角色与视角严格分离（Separation of Powers）**：
-   生成作者（Author）、候选比较器（Comparator）、独立审稿人与仲裁员（Reviewer / Arbiter）以及调度控制器（Policy）各自拥有受控视野。作者不能自评晋升，Comparator 只提供重复排查与优先级参考，Policy 只调度合法动作，唯有 R1 `research` 层的独立 Review 具备授予阶段科学资格（`eligible`）的权限。
-2. **不可变版本谱系（Immutable Lineage）**：
-   所有 `Idea → Method → Proposal → Experiment Plan` 版本、评审选票、原始模型响应与微美元费用一旦写入 SQLite 即不可覆盖。任何修改必须创建绑定精确父版本（`dependencies`）的新修订版。
-3. **证据先准入、后引用（Admission Before Citation）**：
-   外部学术检索命中（`literature_hit`）必须先通过时间截止（Cutoff）与目标防泄漏检查，并经解析准入生成段落级 `evidence_id` 后，方可在制品正文或评审检查项中作为事实依据引用。
-4. **不确定调用不静默重发（Safe Unknown Handling）**：
-   所有外部调用在发送前先落库预占额度（`hold`）；若因网络中断或超时导致结果未知（`outcome_unknown`），系统冻结该笔预占并禁止自动盲目重发，仅允许通过有审计回执的恢复协议继续。
+   生成作者（Author）、对抗构思与排序器（ContraCrow / Proximity / Pairwise Elo）、独立审稿人与仲裁员（Reviewer / Arbiter）以及确定性调度引擎（`TreePipelineEngine`）各自拥有受控视野。作者不能自评晋升，排序/比较器仅提供优先级参考，调度由确定性检查点状态机驱动（已永久移除每步 LLM `PolicyLoop` / `Offers` / `policy_audit` 控制循环），唯有 `research` 层的独立 Review 具备授予阶段科学资格（`eligible`）的权限。
+2. **不可变版本谱系与 `fork`-Only 树形账本（Immutable Lineage & 32-Table Budget）**：
+   新建 `research.db` 严格收敛至 **32 张物理核心表** 并受 **36 个 `BEFORE UPDATE` / `BEFORE DELETE` `RAISE(ABORT, ...)` 不可变触发器** 保护。所有 `Idea → Method → Proposal → Experiment Plan` 版本、评审选票、原始模型响应、微美元费用、树分支（`research_tree_branches`）、检查点（`research_tree_checkpoints`）与重开触发器（`reopen_triggers`）一旦写入即不可覆盖。任何跨阶段回溯必须通过非破坏性 `fork` 创建新分支，严禁 DBOS 式原地 `rewind`。
+3. **证据先准入、蕴含校验与认识论分层（Admission, Entailment & Epistemic Separation）**：
+   外部检索命中须经时间截止与目标防泄漏过滤，经 `unified-evidence/v1` + RCS 混合重排 + 跨家族 `EntailmentVerifier` 核验后生成 `evidence_id`。`domain/epistemic.py` 强制三标签隔离（`[OBSERVED_DATA]`、`[CITED_LITERATURE]`、`[INTERPRETATION]`），在 `idea..experiment_plan` 及重开草案中硬禁 `[OBSERVED_DATA]`；真实阴性/零效应结果通过 `outcome_disposition` 一等通道记录，严禁 `degraded_after_exhaustion` 静默放行。
+4. **不确定调用与 RSI 双轨信任边界（Safe Unknown & Dual-Tier Attestation）**：
+   所有外部调用遵循写时一次性收据校验（`verified_receipt_sha256`）与预占冻结；网络未知状态 `outcome_unknown` 仅隔离所属分支与未结算资金而不连坐兄弟分支，严禁盲目自动重发。下游实验反馈（`downstream-result-feedback/v2`）严格区分 **Tier A（宿主不可写签章 `metrics_manifest.json` + `Decimal` 数值锁 → `empirically_validated=True`）** 与 **Tier B（未签章指标 → 隔离为 `[UNVERIFIED_EXTERNAL_FEEDBACK]`，须经人工确认收据方可重开）**。
 
 ---
 
-## 2. 五层闭环数据流
+## 2. 五层闭环数据流（`tree-pipeline/v2`）
 
 ```mermaid
 flowchart LR
@@ -27,36 +27,36 @@ flowchart LR
         TC --- SA
     end
 
-    subgraph L2["L2 文献获取与准入 (scout/, p1a/, p1b/)"]
-        SC["多源检索 + 时间/防泄漏边界"]
-        AD["段落切分与证据准入<br/>evidence_id / atom_id"]
+    subgraph L2["L2 文献获取、重排与蕴含核验 (scout/, p1a/, policy/)"]
+        SC["AsyncMultiSearchClient + 防泄漏边界<br/>RCS 混合重排"]
+        AD["Cache-First Docling + EntailmentVerifier<br/>unified-evidence/v1 (evidence_bundle_sha256)"]
         SC --> AD
     end
 
-    subgraph L3["L3 候选构思与设计监督 (research/)"]
-        GEN["多方向候选生成<br/>Idea / Method / Proposal / Plan"]
-        CMP["全局语料比较器<br/>candidate-comparison/v2 + corpus_evidence"]
-        PF["确定性预检与锚点保护<br/>preflight_audit + design-preservation/v1"]
-        GEN --> CMP --> PF
+    subgraph L3["L3 构思演进、预检与防泄漏门禁 (research/, domain/, experiments/)"]
+        ID["ContraCrow + 并发发散 Ideation<br/>Proximity + 随机翻转 Pairwise Elo + Evolution"]
+        PF["preflight-audit/v2 + epistemic 3-Tag<br/>dataset_split_id + novelty_grounding_status"]
+        ID --> PF
     end
 
-    subgraph L4["L4 视野隔离独立评审 (design/, reviews.py)"]
-        PKT["ReviewPacket 视野投影"]
-        PNL["异源单评 / 三评委 + Arbiter<br/>stage-rubrics v9 / v10"]
-        RT["缺陷责任路由<br/>design-repair-routing/v4"]
+    subgraph L4["L4 跨家族独立评审与归因路由 (design/, research/)"]
+        PKT["ReviewPacket 视野投影 + Substance-before-Style"]
+        PNL["全阶段 require_cross_family=True<br/>3-Seat 异步并发 (WAL 3-Phase) + Arbiter"]
+        RT["4 级确定性 failure_attribution + repair_routing"]
         PKT --> PNL --> RT
     end
 
-    subgraph L5["L5 账本、极速工作台与下游联调 (policy/, execution/, ui/, experiments/)"]
-        PL["PolicyLoop + KV 前缀压缩 (v7)"]
-        WB["edara-ui 工作台 & Reader View"]
-        DH["下游实验联调契约<br/>downstream-handoff / feedback v1"]
-        PL --- WB --- DH
+    subgraph L5["L5 树引擎、32 表账本、4 路由工作台与 RSI 闭环"]
+        TE["TreePipelineEngine (linear_fast / tree_research / rsi_closed_loop)<br/>RuntimeService (30s 心跳 / draining / reconcile)"]
+        ST["32 表 SQLite + 36 触发器<br/>storage/readonly.py + LegacyReadOnlyAdapter"]
+        UI["4-Tier profiles.py + 4-Route Workbench UI<br/>Branch Lineage Graph + Epistemic Breakdown Bar"]
+        DH["downstream-handoff/v2 & feedback/v2<br/>Tier A Decimal 锁 / Tier B 隔离确认"]
+        TE --- ST --- UI --- DH
     end
 
     L1 --> L2 --> L3 --> L4 --> L5
-    RT -- "局部修订 / 补检索 / 受控重开" --> L3
-    DH -- "qualified-research-reopen/v1" --> L3
+    RT -- "fork-only 检查点回溯 (Stage 0-2 零重复检索)" --> L3
+    DH -- "8 步 wakeup / 确认 reopen_triggers" --> L3
 ```
 
 ---
@@ -64,50 +64,68 @@ flowchart LR
 ## 3. 分层模块与协议详解
 
 ### L1：开题与范围约束（`edara.framework.topic`）
-- **`startup-contract/v2`（`topic/models.py`, `topic/planner.py`）**：将用户课题拆解为机制中立的 `problem_scope`、`problem_questions`、`validation_requirements` 与 `optional_extensions`，防止在开题阶段过早写死特定实现机制。
-- **`minimal-scope-audit/v2`（`topic/scope_audit.py`）**：独立审计开题契约是否满足可证伪性与泛化校验义务，通过后冻结为不可变 `TopicContract`。
+- **`startup-contract/v2`（`topic/models.py`, `topic/planner.py`）**：将课题拆解为机制中立的 `problem_scope`、`problem_questions`、`validation_requirements` 与 `optional_extensions`。
+- **`minimal-scope-audit/v2`（`topic/scope_audit.py`）**：独立审计可证伪性与泛化校验义务，通过后冻结为不可变 `TopicContract`。
 
-### L2：文献获取与证据准入（`edara.framework.scout`, `p1a`, `p1b`, `policy`）
-- **多源边界过滤（`scout/boundary.py`, `scout/sources.py`）**：支持 OpenAlex、Semantic Scholar、Crossref、arXiv 与本地种子 PDF，强制执行发布截止日期与目标论文哈希剔除。
-- **段落级证据化（`p1a/ingest.py`, `policy/atom_evidence.py`）**：将核验文献切分为带原文偏移量与 SHA-256 摘要的原子证据（`evidence_id`），支持 `topic-core-first-atom/v2` 与 `idea-first-evidence/v3` 检索策略。
+### L2：证据获取、解析与语义蕴含核验（`edara.framework.scout`, `p1a`, `policy`）
+- **异步多源检索与边界过滤（`scout/sources.py`, `scout/boundary.py`, `scout/query.py`, `scout/models.py`）**：`AsyncMultiSearchClient` 并发调度 OpenAlex、Semantic Scholar、Crossref 与自适应短查询 `ArxivSearchClient`（基于 `WorkItem` 契约），执行发布截止日期与目标哈希剔除；`scout/rerank.py` 提供 RCS 混合重排与动态章节分诊。
+- **Cache-First 解析与跨家族蕴含核验（`p1a/ingest.py`, `p1a/entailment.py`）**：`DoclingParser.parse` 先命中缓存再按需起子进程解析；`EntailmentVerifier`（`p1a-entailment/v1`）执行跨家族 Claim-to-Quote 语义蕴含校验（`entailed | hedged_overclaim | contradicts_quote | unsupported`）。
+- **统一证据流水线（`policy/unified_evidence.py`）**：以 `unified-evidence/v1` 完成广度检索 + 并发准入 + 蕴含校验，并计算内容寻址 `evidence_bundle_sha256` 供下游分支零成本复用。
 
-### L3：候选比较与设计监督（`edara.framework.research`）
-- **自适应多方向比较（`candidate-comparison/v2` & `idea-portfolio/v1`）**：默认先生成两个机制实质区分的 Idea 候选并由独立 Comparator 出具对比回执；同时将当前轮次已准入但未被候选直接引用的 `corpus_evidence` 注入比较包，防止靠漏引近邻工作伪造新颖性。
-- **跨阶段监督与有界查新精读门控（`research-design/v3` / `research-design/v4`, `design-repair-routing/v4`）**：将评审阻塞原因精确归类为 `plan_local`、`evidence_search`、`upstream_change`、`external_limit` 或 `user_scope`。`research-design/v4` 在选定候选前强制要求对 `unconfirmed` 候选执行有界反例 `novelty_search` 并自动全文准入最邻近开放获取 PDF（`novelty_evidence_source`），配额耗尽时携带显式限制披露优雅降级。仅在证据明确指向祖先缺陷时，才按 `qualified-research-reopen/v1` 受控重开上游已通过版本。
-- **确定性预检与设计防退化护栏（`research/preflight.py`, `research/review_changes.py`, `policy/design_preservation.py`）**：提供领域无关的外部未核验命名实体扫描、跨字段定量阈值与证伪判据一致性检查、同源对照臂覆盖核验，以及修订前后的引用锚点/机制特异性保护、多文献对比挂钩与实验算力上限硬校验（`design-preservation/v1`，违约触发 `correctable=True` 有界局部补修）。
+### L3：构思演进、预检、认识论与防泄漏护栏（`edara.framework.research`, `domain`, `experiments`）
+- **对抗性构思与成对锦标赛（`research/ideation.py`, `research/candidate_comparison.py`）**：`ContraCrow` 从已准入证据抽取科学矛盾三元组 → 并发发散 `P2IdeaDraft` 构思 → `Proximity` 去重（`DEFAULT_PROXIMITY_THRESHOLD = 0.82`）→ 随机位置翻转 Pairwise Elo 锦标赛 → `Evolution` 精炼；保留 `candidate-comparison/v2`（注入未引用 `corpus_evidence`）。
+- **确定性预检与新颖度三态（`research/preflight.py`, `research/design_oversight.py`）**：`preflight-audit/v2` 执行 0-LLM 阻断校验（GPU-hour 上限、定量证伪判据、退化 Jaccard 拦截、前后字段/极性阈值一致性、未核实进程宣称、混淆臂覆盖、`VRAM`/`independent_unit`/`dataset_split_id` 检查，并将未核验命名实体降级为非阻断建议）；`design_oversight.py` 显式区分 `novelty_grounding_status` 三态（`VERIFIED_NOVEL`、`UNVERIFIED_EXHAUSTION`、`DUPLICATE_FOUND`）与 `outcome_disposition`。
+- **认识论标签与确认性防泄漏（`domain/epistemic.py`, `experiments/science.py`）**：`validate_epistemic_tags()` 硬禁 `idea..experiment_plan` 及重开草案出现 `[OBSERVED_DATA]`；`experiments/science.py` 通过 `experiment_facts` 记录谱系级 `experiment_inventory` 与 `external_exposure_receipts`，按 `dataset_split_id` 拦截跨分支确认性数据泄漏。
 
-### L4：独立评审与仲裁（`edara.framework.design`, `research/reviews.py`）
-- **分阶段评分准则（`stage-rubrics/v9` 及可选 `v10`）**：锁定 `grounding`、`alignment`、`constraints`、`consistency`、`falsifiability`、`experimental_design` 等核心门禁，支持非阻塞局限作为 `carried_limits` 向下游显式传递（保留 `v1..v9` 历史数据库完整回放兼容）。
-- **视野投影与评审团（`ReviewPacket`）**：仅向 Reviewer 暴露当前待审版本及合法依赖范围（含包内准入 `evidence_ids`），Idea/Method 默认采用跨模型家族异源单评，Proposal/Experiment Plan 采用三独立评委加 `Arbiter` 仲裁。
+### L4：独立评审、三段式并发与返修路由（`edara.framework.design`, `research`）
+- **分阶段准则与强制跨家族隔离（`research/rubrics.py`, `research/policy.py`, `research/reviews.py`）**：锁定 `stage-rubrics/v9` / `v10` 核心门禁，所有阶段及评审策略（含单审稿模式）强制 `require_cross_family=True` 并执行 Substance-before-Style Gate；`run_bundle` / `arun_bundle` 采用 SQLite WAL 三段式异步并发（短事务预占位 → 无锁异步 I/O → 串行微事务落库 + `busy_timeout=30000`），配合 `panel-resilience/v1` 处理席位故障。
+- **返修与重开约束（`research/repair_routing.py`, `policy/reopening.py`）**：区分 4 级确定性 `failure_attribution`（`execution_infra | plan_protocol | method_design | core_hypothesis`），严守 `LOCKED_FIELDS`、`authorization_scope`（如 `research_plan` 下 `deny_plan_execution`）与单触发单消费 `reopen_triggers`。
 
-### L5：执行控制、交互工作台与下游实验桥接（`policy`, `execution`, `ui`, `experiments`）
-- **Policy 循环与 KV 前缀缓存优化（`policy/loop.py`, `selection_packet.py`）**：`policy-selection-packet/v7`（`bounded-decision/v2`）精简历史冗余正文并将静态/半静态上下文固定前置，最大化长程运行中的大模型 KV Cache 命中率。
-- **微美元账本与有界纠错（`execution/service.py`, `operations.py`, `correction.py`）**：统一管理 `settled_cost_microusd` 与 `outstanding_hold_microusd`（含经 `retained_billing_liabilities` 核验覆盖的历史预占识别）、可配置单账号并发容量，以及绑定原 `raw_id` 的 JSON 语法/结构有界纠错。
-- **极速交互式研究工作台（`ui/`）**：
-  - 后端基于 SQLite 文件头与 `-wal`/`-shm` 元组构建零查询指纹缓存（外部进程写入立即失效），开启 GZip 压缩与 `/api/events/{run_id}` SSE 实时状态推送；
-  - 前端提供 `0ms` Stale-While-Revalidate 瞬时切页、一键模型预设与开题启动向导（`reader_and_quickstart.py`），以及面向人类阅读的 **成果阅读器（Reader View）**（5 阶段进度条、杂志排版正文、即时原文引文抽屉与 Markdown/JSON 导出）。
-- **下游实验准备与解耦联调（`experiments/`）**：既支持受控容器/SSH 实验准备桥接，也通过 `experiments/downstream_handoff.py` 提供轻量级 JSON 导出（`edara.downstream-experiment-handoff/v1`）与实验结果回传（`edara.downstream-result-feedback/v1`），无缝驱动下一轮假设修订。
+### L5：树引擎、32 表存储、只读兼容、工作台与 RSI 闭环
+- **`TreePipelineEngine`（`policy/tree_engine.py`, `policy/tree_store.py`, `policy/verify_ledger.py`）**：
+  - 支持 3 档配置：`linear_fast`（`1/0/0` 上限，Stage 0–5 严格保持 `24–29` 次模型调用 / 上限 `<=44`）、`tree_research`（`6/2/2`）、`rsi_closed_loop`（默认 `6/2/2`，显式 `high_budget_authorized=True` 时 `10/3/2`）；
+  - 4 维硬熔断上限（含已放弃/失效在内的总分支数、`max_backtrack_depth`、`per_lineage_reopen_limit`、预算检查）、DGM/LATS 父代选择、ShinkaEvolve 2-Stage 新颖性拒绝采样（对 `PLAN_PROTOCOL_EXEMPT_FIELDS` 数值/资源调整做结构豁免）、`<=16,384B` `WorldStateSummary` + `failed_branch_constraints` 压缩继承、基于 `stage_dependency_digest` 的 `dependency_repair()` 与 `evidence_bundle_sha256` 零成本复用；
+  - `policy/verify_ledger.py` 提供严格只读离线账本与树约束核验（`edara-policy verify-ledger --full`）。
+- **长程运行时、热路径性能与传输韧性（`execution/`, `providers/`）**：
+  - `RuntimeService` 集成 `claim_owner(ttl_seconds=120)`、30s 异步 `heartbeat()`、`draining` / `draining_backtrack` 在途排空、`waiting_design` / `waiting_downstream` 租约释放、启动前置 `reconcile()`、`superseded_by_upstream` 解除 `needs_design` 死锁，以及 `outcome_unknown` 分支级隔离；
+  - `OperationService` 落地写时一次性收据哈希（`verified_receipt_sha256`）消除 $O(N^2)$ 历史回放；进程内 `StateProjectionCache` 取代全局失效 `deepcopy`；压平 Pydantic Schema 后 `execution/correction.py` 收敛为至多 1 次有界修复；`providers/live.py` + `providers/resilience.py`（`EndpointCircuitBreaker`、`classify_transport_outcome`、`invoke_with_resilience`、`model-transport-recovery/v1`）与 `SharedCapacity`（`default_account_capacity=6` + `AsyncAccountLimiter`）保障高并发稳定传输。
+- **32 表收敛与只读兼容（`storage/readonly.py`, `storage/legacy_ro_adapter.py`）**：
+  - `storage/readonly.py`（`open_readonly_sqlite`, `readonly_connection`, `is_readonly_workspace`）强制 `?mode=ro` + `PRAGMA query_only=ON`，禁止对只读库初始化或写 WAL/侧车；
+  - `LegacyReadOnlyAdapter` 统一只读投影 `core_v2`、`r1_policy_v1`（含 `v21..v25`）、`survey_08_*`（`historical_rubric_drift=True`，写路径严格 `rubric_policy_changed`）与 `legacy_p3`，所有写路由返回 `409 Conflict`。
+- **RSI 下游联调 v2（`experiments/downstream_handoff.py`, `domain/numeric_lock.py`）**：
+  - 导出 `edara.downstream-experiment-handoff/v2`，接收 `edara.downstream-result-feedback/v2`（兼容转换 `/v1`）；
+  - Tier A 验证只读 `artifact_store_root` 下的 `metrics_manifest.json`（`raw_stdout_sha256` + HMAC/RSA-2048/Ed25519 签章 + `domain/numeric_lock.py` `Decimal` 递归数值锁）后置 `empirically_validated=True` 并触发 8 步 `TreePipelineEngine` 唤醒；Tier B 隔离为 `[UNVERIFIED_EXTERNAL_FEEDBACK]`（`empirically_validated=False`），写入 `reopen_triggers(trigger_kind='user_change')` 等待 `execution_commands(kind='reopen_trigger_confirmed')` 确认；2 次连续 `execution_infra` 触发非科学熔断。
+- **收敛式工作台与 4 层路由（`ui/`）**：
+  - `ui/profiles.py` 将模型槽位收敛为 `fast_extract`、`author_reasoning`、`review_panel`、`arbiter`（加可选 `standby_review_panel`），并通过 `resolve_legacy_roles()` 兼容历史 19+2 键；
+  - `ui/reader_and_quickstart.py` 直接对接 `TreePipelineEngine`（支持 `execution_profile`）；`ui/server.py`、`ui/current.py`、`ui/policy_api.py` 与静态前端收敛为 **4 个主路由**（`reader`、`process`、`batches`、`resources`），退役旧 `AUDIT_PAGES` 与历史写入口，在 `process` 视图落地 **Branch Lineage Graph** 与 `POST /api/runs/{run_id}/reopen-triggers/{trigger_id}/confirm`，在 `human_dossier.py` 与 `reader` 视图落地 **Epistemic Breakdown Bar** 与 `outcome_disposition`/新颖性徽章（译文缓存重定向至可写 `translation_cache/` 目录）。
 
 ---
 
-## 4. 源码包拓扑
+## 4. 32 表存储拓扑与源码包结构
+
+新建 `research.db` 严格保持 **32 张物理核心表**（含 **36 个不可变触发器** 与 `idx_ckpt_unique_trigger` 部分唯一索引）：
+- **`p1a/db.py` (7)**：`meta`, `papers`, `sections`, `evidence`, `relations`, `jobs`, `events`（`events` 不可变）
+- **`scout/db.py` (2)**：`scout_queries`, `scout_hits`
+- **`research/store.py` & `reviews.py` (9)**：`research_contracts`, `research_heads`, `research_versions`, `research_selection`, `research_promotions`, `research_commands`, `research_rollbacks`, `research_review_bundles`, `research_review_attempts`（其中 7 张账本/版本/评审表不可变）
+- **`execution/store.py` & `operations.py` (9)**：`execution_state`, `execution_commands`, `execution_scopes`, `execution_grants`, `execution_owner`, `execution_control_events`, `execution_operations`, `execution_attempts`, `execution_raw_responses`（其中 5 张收据/授权/控制事件/操作/原文表不可变）
+- **`policy/tree_store.py` (3)**：`research_tree_branches`, `research_tree_checkpoints`, `reopen_triggers`（3 张全部不可变）
+- **`experiments/store.py` & `resources.py` (2)**：`experiment_facts`, `experiment_resources`（2 张全部不可变）
 
 ```text
 src/edara/
 ├── artifacts.py / errors.py / path_utils.py   # 通用路径、异常与制品辅助
 └── framework/
-    ├── topic/         # L1: 开题契约、独立范围审计与 RQ 绑定
-    ├── scout/         # L2: 多源学术检索与时间/防泄漏边界过滤
-    ├── p1a/ p1b/ p2/  # L2: 文档解析、检索客户端与原子证据共享层
-    ├── p3/ p4a/ p4b/  # 阶段基础模型与多课题对比共享组件
-    ├── flow/          # 分阶段串联辅助入口
-    ├── design/        # L4: stage_rubrics (v2..v10) 分阶段评审准则
-    ├── research/      # L3/L4: 版本谱系、Review、Preflight、候选对比与返修路由
-    ├── domain/        # 核心 Pydantic 数据契约与校验原语
-    ├── policy/        # L5: PolicyLoop、Offers 投影、Selection Packet v7、恢复与 CLI
-    ├── execution/     # L5: RuntimeService、操作账本、格式纠错与共享容量控制
-    ├── providers/     # HTTP 模型传输与并发限流适配
-    ├── experiments/   # L5: 实验准备、安全桥接与下游实验联调契约 (downstream_handoff.py)
-    ├── bench/         # KDD IdeaBench、AI Idea Bench 与去偏成对评估适配器
-    └── ui/            # FastAPI 极速研究工作台服务端与静态前端模块
+    ├── domain/         # 核心 Pydantic 契约、epistemic.py 3 标签校验、numeric_lock.py
+    ├── topic/          # L1: 开题契约、独立范围审计与 RQ 绑定
+    ├── scout/          # L2: 异步多源检索、Query 规划、RCS 混合重排与防泄漏边界
+    ├── p1a/            # L2: Cache-First Docling 解析、段落准入与 EntailmentVerifier
+    ├── research/       # L3/L4: 版本谱系、ContraCrow/Elo 构思、Preflight v2、Review 与返修路由
+    ├── design/         # L4: stage_rubrics (v2..v10) 分阶段评审准则
+    ├── policy/         # L5: TreePipelineEngine (tree-pipeline/v2)、3 表 DAG、unified_evidence、verify_ledger & CLI
+    ├── execution/      # L5: RuntimeService、OperationService、StateProjectionCache、correction & SharedCapacity
+    ├── providers/      # HTTP/2 连接池、EndpointCircuitBreaker 与 resilience.py
+    ├── storage/        # readonly.py 只读原语与 legacy_ro_adapter.py 历史库只读兼容
+    ├── experiments/    # L5: experiment_facts/resources、dataset_split_id 防泄漏与 downstream_handoff v2
+    ├── bench/          # KDD IdeaBench、AI Idea Bench 与去偏成对评估适配器
+    └── ui/             # 4 主路由 FastAPI 服务端、4 层 profiles.py、Branch Lineage Graph & Epistemic Bar
 ```

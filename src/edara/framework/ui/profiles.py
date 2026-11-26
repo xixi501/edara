@@ -15,7 +15,7 @@ import re
 import stat
 import tempfile
 import threading
-from typing import Literal
+from typing import Any, Literal, Mapping
 from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import Field, ValidationError, field_validator, model_validator
@@ -25,18 +25,115 @@ from ..domain.live import ModelProfile
 from ..execution.store import canonical, digest, now
 
 
+TIER_ROLES = ("fast_extract", "author_reasoning", "arbiter")
+REVIEW_PANEL_ROLE = "review_panel"
+STANDBY_REVIEW_PANEL_ROLE = "standby_review_panel"
+CANONICAL_EXECUTION_TIERS = ("fast_extract", "author_reasoning", "review_panel", "arbiter")
 MODEL_ROLES = ("policy_model_config", "audit_model_config", "p2_model_config", "p2_critic_model_config",
                "p3_editor_model_config", "p3_reviewer_model_config", "coverage_model_config", "topic_model_config",
                "supplement_admission_model_config", "p4b_generator_model_config", "p4b_judge_model_config",
                "review_arbiter_model_config", "portfolio_review_model_config", "experiment_plan_model_config",
                "result_assessment_model_config", "study_synthesis_model_config", "implementation_model_config",
                "implementation_verifier_model_config", "reference_analyst_model_config")
+LEGACY_MODEL_ROLES = MODEL_ROLES
 REVIEW_ROLE = "review_model_configs"
 STANDBY_REVIEW_ROLE = "standby_review_model_configs"
 VERSION_PATTERN = re.compile(r"^(mp|ep)-[0-9a-f]{64}$")
 ENV_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _locks = {}
 _locks_guard = threading.Lock()
+
+
+def _first_present(roles: Mapping[str, Any], *keys: str) -> Any:
+    for key in keys:
+        if key in roles and roles[key] is not None and roles[key] != "" and roles[key] != []:
+            return roles[key]
+    return None
+
+
+def resolve_legacy_roles(roles: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize canonical 4-tier keys, Phase 2 intermediate keys, and 19+2 legacy role keys.
+
+    Canonical 4-tier keys (fast_extract, author_reasoning, review_panel, arbiter,
+    standby_review_panel) ALWAYS take precedence over legacy keys when present.
+    """
+    if not isinstance(roles, Mapping):
+        return {}
+    normalized: dict[str, Any] = {}
+
+    if "fast_extract" in roles and roles["fast_extract"] is not None:
+        normalized["fast_extract"] = roles["fast_extract"]
+    else:
+        val = _first_present(
+            roles,
+            "fast_extract_model_config",
+            "coverage_model_config",
+            "supplement_admission_model_config",
+            "p2_critic_model_config",
+            "audit_model_config",
+            "verifier_model_config",
+            "reference_analyst_model_config",
+            "implementation_verifier_model_config",
+        )
+        if val is not None:
+            normalized["fast_extract"] = val
+
+    if "author_reasoning" in roles and roles["author_reasoning"] is not None:
+        normalized["author_reasoning"] = roles["author_reasoning"]
+    else:
+        val = _first_present(
+            roles,
+            "author_model_config",
+            "topic_model_config",
+            "p2_model_config",
+            "p3_editor_model_config",
+            "experiment_plan_model_config",
+            "policy_model_config",
+            "implementation_model_config",
+            "result_assessment_model_config",
+            "study_synthesis_model_config",
+            "p4b_generator_model_config",
+        )
+        if val is not None:
+            normalized["author_reasoning"] = val
+
+    if REVIEW_PANEL_ROLE in roles and roles[REVIEW_PANEL_ROLE] is not None:
+        panel_val = roles[REVIEW_PANEL_ROLE]
+        normalized[REVIEW_PANEL_ROLE] = list(panel_val) if isinstance(panel_val, (list, tuple)) else panel_val
+    else:
+        panel_val = _first_present(
+            roles,
+            REVIEW_ROLE,
+            "alignment_model_configs",
+            "alignment_model_config",
+        )
+        if panel_val is not None:
+            normalized[REVIEW_PANEL_ROLE] = list(panel_val) if isinstance(panel_val, (list, tuple)) else [panel_val]
+        elif roles.get("p3_reviewer_model_config") is not None:
+            normalized[REVIEW_PANEL_ROLE] = [roles["p3_reviewer_model_config"]]
+
+    if STANDBY_REVIEW_PANEL_ROLE in roles and roles[STANDBY_REVIEW_PANEL_ROLE] is not None:
+        standby_val = roles[STANDBY_REVIEW_PANEL_ROLE]
+        normalized[STANDBY_REVIEW_PANEL_ROLE] = list(standby_val) if isinstance(standby_val, (list, tuple)) else standby_val
+    else:
+        standby_val = _first_present(roles, STANDBY_REVIEW_ROLE)
+        if standby_val is not None:
+            normalized[STANDBY_REVIEW_PANEL_ROLE] = list(standby_val) if isinstance(standby_val, (list, tuple)) else [standby_val]
+
+    if "arbiter" in roles and roles["arbiter"] is not None:
+        normalized["arbiter"] = roles["arbiter"]
+    else:
+        arbiter_val = _first_present(
+            roles,
+            "review_arbiter_model_config",
+            "alignment_arbiter_model_config",
+            "portfolio_review_model_config",
+            "p4b_judge_model_config",
+        )
+        if arbiter_val is not None:
+            normalized["arbiter"] = arbiter_val
+
+    return normalized
 
 
 class ExecutionSettings(Contract):
@@ -72,8 +169,21 @@ def validate_tree_config(config: dict) -> bool:
         raise FrameworkError('research_tree_authorization_invalid', 'Final Plan Review constraint must be an explicit boolean')
     settings = config.get('research_tree')
     scope = config.get('authorization_scope')
-    is_v2 = config.get('protocol') == TREE_V2_PROTOCOL or (isinstance(settings, dict) and settings.get('protocol') == TREE_V2_PROTOCOL)
+    is_v2 = (
+        config.get('protocol') == TREE_V2_PROTOCOL
+        or config.get('policy_protocol') == TREE_V2_PROTOCOL
+        or (isinstance(settings, dict) and settings.get('protocol') == TREE_V2_PROTOCOL)
+    )
     if is_v2:
+        if isinstance(settings, dict):
+            exec_profile = settings.get('execution_profile')
+            if exec_profile is not None and exec_profile not in {'linear_fast', 'tree_research', 'rsi_closed_loop'}:
+                raise FrameworkError('research_tree_authorization_invalid', f'Unknown execution_profile: {exec_profile!r}')
+            target = settings.get('completion_target')
+            if scope == TREE_PLAN_SCOPE and target not in (None, 'plan_reviewed', 'plan_delivered'):
+                raise FrameworkError('research_tree_authorization_invalid', 'Research Plan cannot target execution or preparation')
+            if scope == TREE_SCOPE and target not in (None, 'preparation_ready'):
+                raise FrameworkError('research_tree_authorization_invalid', 'Research Preparation requires preparation_ready target')
         if scope == TREE_PLAN_SCOPE and any(
             config.get(key)
             for key in ('preparation', 'experiment', 'experiment_config', 'resource_grants', 'preparation_resources', 'preparation_sources')
@@ -107,6 +217,7 @@ def validate_tree_config(config: dict) -> bool:
 class ExecutionProfile(Contract):
     mode: str = "live"
     roles: dict[str, str | list[str]] = Field(default_factory=dict)
+    execution_profile: Literal["linear_fast", "tree_research", "rsi_closed_loop"] | None = Field(default=None, exclude_if=lambda value: value is None)
     settings: ExecutionSettings = Field(default_factory=ExecutionSettings)
     evidence_search_policy: Literal["topic-first-atom/v1", "topic-core-first-atom/v2", "idea-first-evidence/v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
     resource_grants: tuple[dict, ...] = ()
@@ -191,21 +302,31 @@ class ExecutionProfile(Contract):
 
     @model_validator(mode="after")
     def known_roles(self):
-        if self.mode not in {"live", "fake"} or not set(self.roles) <= {*MODEL_ROLES, REVIEW_ROLE, STANDBY_REVIEW_ROLE}:
+        allowed_roles = {
+            *TIER_ROLES,
+            REVIEW_PANEL_ROLE,
+            STANDBY_REVIEW_PANEL_ROLE,
+            *MODEL_ROLES,
+            REVIEW_ROLE,
+            STANDBY_REVIEW_ROLE,
+        }
+        if self.mode not in {"live", "fake"} or not set(self.roles) <= allowed_roles:
             raise ValueError("Use explicit supported runtime role names")
         for role, value in self.roles.items():
             values = value if isinstance(value, list) else [value]
-            if role == REVIEW_ROLE:
+            if role in {REVIEW_ROLE, REVIEW_PANEL_ROLE}:
                 if not isinstance(value, list) or len(value) not in {1, 3}:
                     raise ValueError("Configure one or three reviewer profiles; the target stage checks the required count")
-            elif role == STANDBY_REVIEW_ROLE:
+            elif role in {STANDBY_REVIEW_ROLE, STANDBY_REVIEW_PANEL_ROLE}:
                 if not isinstance(value, list) or not value:
                     raise ValueError("Standby reviewers must be a non-empty list of model profile versions")
             elif not isinstance(value, str):
                 raise ValueError("A single runtime role requires one profile version")
             if any(not re.fullmatch(r"mp-[0-9a-f]{64}", identity) for identity in values):
                 raise ValueError("Roles reference stored model versions, never paths or caller-supplied clients")
-        if self.roles.get("review_arbiter_model_config") and not self.roles.get(REVIEW_ROLE):
+        has_arbiter = bool(self.roles.get("arbiter") or self.roles.get("review_arbiter_model_config"))
+        has_review = bool(self.roles.get(REVIEW_PANEL_ROLE) or self.roles.get(REVIEW_ROLE))
+        if has_arbiter and not has_review:
             raise ValueError("An arbiter requires a reviewer suite")
         if len(set(self.experiment_model_profiles)) != len(self.experiment_model_profiles) or any(
                 not re.fullmatch(r"mp-[0-9a-f]{64}", identity) for identity in self.experiment_model_profiles):
@@ -436,18 +557,23 @@ class ProfileStore:
     def validate_execution(self, payload, purpose="policy", *, _index=None):
         errors = _secret_fields(payload)
         index = self._index() if _index is None else _index
-        requirements = {"policy": ("policy_model_config", "audit_model_config"),
-                        "review": (REVIEW_ROLE,),
-                        "review_idea": (REVIEW_ROLE,), "review_method": (REVIEW_ROLE,),
-                        "review_proposal": (REVIEW_ROLE,),
-                        "review_experiment_plan": (REVIEW_ROLE,),
-                        "review_legacy": (REVIEW_ROLE, "review_arbiter_model_config"),
-                        "experiment": (),
-                        "implementation": ("implementation_model_config", "reference_analyst_model_config"),
-                        "implementation_verifier": ("implementation_verifier_model_config",),
-                        "preparation": ("implementation_model_config", "reference_analyst_model_config", "implementation_verifier_model_config"),
-                        **{kind: (kind + "_model_config",) for kind in
-                           ("experiment_plan", "result_assessment", "study_synthesis")}}
+        requirements = {
+            "policy": ("author_reasoning", "fast_extract"),
+            "tree_pipeline": ("fast_extract", "author_reasoning", REVIEW_PANEL_ROLE),
+            "review": (REVIEW_PANEL_ROLE,),
+            "review_idea": (REVIEW_PANEL_ROLE,),
+            "review_method": (REVIEW_PANEL_ROLE,),
+            "review_proposal": (REVIEW_PANEL_ROLE,),
+            "review_experiment_plan": (REVIEW_PANEL_ROLE,),
+            "review_legacy": (REVIEW_PANEL_ROLE, "arbiter"),
+            "experiment": (),
+            "implementation": ("author_reasoning", "fast_extract"),
+            "implementation_verifier": ("fast_extract",),
+            "preparation": ("author_reasoning", "fast_extract"),
+            "experiment_plan": ("author_reasoning",),
+            "result_assessment": ("author_reasoning",),
+            "study_synthesis": ("author_reasoning",),
+        }
         if purpose not in requirements:
             errors.append(_error("invalid_profile_purpose", "purpose", "Select a supported execution purpose."))
         try:
@@ -461,21 +587,24 @@ class ProfileStore:
         role_validation = {}
         for role, value in models.items():
             role_validation[role] = ([validate_model(item) for item in value] if isinstance(value, list) else validate_model(value))
+        normalized_models = resolve_legacy_roles(models)
+        normalized_validation = resolve_legacy_roles(role_validation)
         if execution and execution.experiment_model_profiles:
             role_validation["experiment_model_profiles"] = [validate_model(self._read(identity, "model", index)["payload"])
                                                             for identity in execution.experiment_model_profiles]
+            normalized_validation["experiment_model_profiles"] = role_validation["experiment_model_profiles"]
             requirements["experiment"] = ("experiment_model_profiles",)
-            models["experiment_model_profiles"] = execution.experiment_model_profiles
-        if execution and execution.research_tree:
+            normalized_models["experiment_model_profiles"] = execution.experiment_model_profiles
+        if execution and (execution.research_tree or execution.execution_profile):
             from .policy_worker import research_role_requirements
             requirements['policy'] = tuple(dict.fromkeys((*requirements['policy'], *research_role_requirements(execution.authorization_scope))))
         purposes = {}
         for name, required in requirements.items():
-            missing = [role for role in required if role not in models] if not execution or execution.mode == "live" else []
+            missing = [role for role in required if role not in normalized_models] if not execution or execution.mode == "live" else []
             unready = []
             if execution and execution.mode == "live":
                 for role in required:
-                    checks = role_validation.get(role, [])
+                    checks = normalized_validation.get(role, [])
                     checks = checks if isinstance(checks, list) else [checks]
                     if any(not check["ready"] for check in checks):
                         unready.append(role)
@@ -484,12 +613,17 @@ class ProfileStore:
                     stage = name.removeprefix("review_")
                     count = reviewer_count("proposal" if stage == "legacy" else stage,
                                            LEGACY_POLICY if stage == "legacy" else PLAN_POLICY if stage == "experiment_plan" else LIGHT_POLICY)
-                    if len(models.get(REVIEW_ROLE, [])) < count:
+                    if len(normalized_models.get(REVIEW_PANEL_ROLE, [])) < count:
                         missing.append("reviewer_slots:" + str(count))
             plan_only = bool(execution and execution.authorization_scope == 'research_plan')
             forbidden = plan_only and name in {'experiment', 'implementation', 'implementation_verifier',
                                                'preparation', 'result_assessment', 'study_synthesis'}
-            if plan_only and name == 'policy' and execution.mode == 'live' and len(models.get(REVIEW_ROLE, [])) < 3:
+            requires_three_slots = (
+                execution is not None
+                and execution.mode == "live"
+                and (plan_only or execution.execution_profile in {"tree_research", "rsi_closed_loop"})
+            )
+            if requires_three_slots and name in {"policy", "tree_pipeline"} and len(normalized_models.get(REVIEW_PANEL_ROLE, [])) < 3:
                 missing.append('reviewer_slots:3')
             purposes[name] = {"ready": not errors and not missing and not unready and not forbidden,
                               "missing_roles": missing, "unready_roles": unready,
@@ -568,8 +702,55 @@ class ProfileStore:
             raise FrameworkError("profile_not_ready", "The selected execution purpose lacks ready roles: " +
                                  ", ".join([*validation["missing_roles"], *validation["unready_roles"]]))
         execution, models = self._execution(value["payload"], index)
+        normalized = resolve_legacy_roles(models)
+        resolved_roles: dict[str, Any] = {}
+        # 1. Preserve explicit legacy roles when present (unless overridden by canonical keys)
+        for key, entry in models.items():
+            resolved_roles[key] = copy.deepcopy(entry)
+        # 2. Canonical 4-tier keys (+ standby_review_panel) always take precedence
+        for key, entry in normalized.items():
+            resolved_roles[key] = copy.deepcopy(entry)
+        # 3. Emit synchronized runtime/legacy aliases for TreePipelineEngine, ExperimentService, and bench/
+        if "fast_extract" in normalized:
+            for alias in ("fast_extract_model_config", "verifier_model_config", "coverage_model_config", "audit_model_config"):
+                if "fast_extract" in models or alias not in resolved_roles:
+                    resolved_roles[alias] = copy.deepcopy(normalized["fast_extract"])
+        if "author_reasoning" in normalized:
+            for alias in ("author_model_config", "topic_model_config", "p2_model_config",
+                          "p3_editor_model_config", "experiment_plan_model_config", "policy_model_config"):
+                if "author_reasoning" in models or alias not in resolved_roles:
+                    resolved_roles[alias] = copy.deepcopy(normalized["author_reasoning"])
+        if REVIEW_PANEL_ROLE in normalized:
+            if REVIEW_PANEL_ROLE in models or REVIEW_ROLE not in resolved_roles:
+                resolved_roles[REVIEW_ROLE] = copy.deepcopy(normalized[REVIEW_PANEL_ROLE])
+        if STANDBY_REVIEW_PANEL_ROLE in normalized:
+            if STANDBY_REVIEW_PANEL_ROLE in models or STANDBY_REVIEW_ROLE not in resolved_roles:
+                resolved_roles[STANDBY_REVIEW_ROLE] = copy.deepcopy(normalized[STANDBY_REVIEW_PANEL_ROLE])
+        if "arbiter" in normalized:
+            for alias in ("review_arbiter_model_config", "portfolio_review_model_config"):
+                if "arbiter" in models or alias not in resolved_roles:
+                    resolved_roles[alias] = copy.deepcopy(normalized["arbiter"])
+        if execution.authorization_scope != TREE_PLAN_SCOPE:
+            if "author_reasoning" in normalized:
+                for alias in ("implementation_model_config", "result_assessment_model_config", "study_synthesis_model_config"):
+                    if "author_reasoning" in models or alias not in resolved_roles:
+                        resolved_roles[alias] = copy.deepcopy(normalized["author_reasoning"])
+            if "fast_extract" in normalized:
+                for alias in ("reference_analyst_model_config", "implementation_verifier_model_config"):
+                    if "fast_extract" in models or alias not in resolved_roles:
+                        resolved_roles[alias] = copy.deepcopy(normalized["fast_extract"])
+
+        has_tree = bool(execution.research_tree or execution.execution_profile)
+        resolved_execution_profile = (
+            execution.execution_profile
+            or (execution.research_tree or {}).get("execution_profile")
+            or ("tree_research" if execution.research_tree else None)
+        )
         from ..policy.runtime import freeze_runtime_config
-        return freeze_runtime_config({"mode": execution.mode, "policy_protocol": "research/offers-v2" if execution.research_tree else "research/v1", **models,
+        return freeze_runtime_config({"mode": execution.mode,
+                                      "policy_protocol": TREE_V2_PROTOCOL if has_tree else "research/v1",
+                                      **({"execution_profile": resolved_execution_profile} if resolved_execution_profile else {}),
+                                      **resolved_roles,
                                       **execution.settings.model_dump(mode="json"),
                                       **({"evidence_search_policy": execution.evidence_search_policy,
                                           "require_supplementary_search": True} if execution.evidence_search_policy else {}),

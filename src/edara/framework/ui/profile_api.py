@@ -68,24 +68,40 @@ def register_profile_routes(app, store, *, read_only: bool | None = None):
 
     @app.get("/api/execution-profiles")
     def execution_profiles():
+        from .profiles import CANONICAL_EXECUTION_TIERS
         try:
-            return {"profiles": store.list_executions(), "writable": False if read_only is True else store.writable}
+            return {
+                "schema": "execution-config/v2",
+                "tiers": list(CANONICAL_EXECUTION_TIERS),
+                "profiles": store.list_executions(),
+                "writable": False if read_only is True else store.writable,
+            }
         except FrameworkError as error:
             raise _failure(error) from error
 
     @app.post("/api/execution-profiles/validate")
     async def validate_execution(request: Request):
+        from .profiles import CANONICAL_EXECUTION_TIERS
         body = await _body(request, ProfileValidation)
         try:
-            return store.validate_execution(body.payload, body.purpose)
+            return {
+                "schema": "execution-config/v2",
+                "tiers": list(CANONICAL_EXECUTION_TIERS),
+                **store.validate_execution(body.payload, body.purpose),
+            }
         except FrameworkError as error:
             raise _failure(error) from error
 
     @app.post("/api/execution-profiles")
     async def save_execution(request: Request):
+        from .profiles import CANONICAL_EXECUTION_TIERS
         require_writable_app_or_workspace(app_readonly=read_only)
         body = await _body(request, ProfileWrite)
         try:
-            return store.save_execution(body.profile_id, body.payload, expected_version=body.expected_version, idempotency_key=body.idempotency_key)
+            return {
+                "schema": "execution-config/v2",
+                "tiers": list(CANONICAL_EXECUTION_TIERS),
+                **store.save_execution(body.profile_id, body.payload, expected_version=body.expected_version, idempotency_key=body.idempotency_key),
+            }
         except FrameworkError as error:
             raise _failure(error) from error

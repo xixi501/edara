@@ -231,7 +231,7 @@ def page(browser, workbench):
         assert not errors, "Unhandled browser JavaScript errors: " + repr(errors)
 
 
-def _ready(page, workbench, name="overview", topic=None, version=None):
+def _ready(page, workbench, name="reader", topic=None, version=None):
     page.goto(workbench.route(name, topic, version))
     expect(page.get_by_test_id("workspace-select")).to_have_value((topic or workbench.alpha)["run"])
     expect(page.locator("#topic-title")).to_have_text((topic or workbench.alpha)["topic"])
@@ -255,13 +255,17 @@ def _screen(page, tmp_path, name):
 @pytest.mark.parametrize("width,height", [(1440, 900), (1280, 800), (390, 844)])
 def test_workbench_viewport_smoke_and_screenshots(page, workbench, tmp_path, width, height):
     page.set_viewport_size({"width": width, "height": height})
-    _ready(page, workbench)
-    expect(page.get_by_test_id("nav-overview")).to_be_visible()
+    _ready(page, workbench, "reader")
+    for nav_id in ("pnav-reader", "pnav-process", "pnav-batches", "pnav-resources"):
+        expect(page.get_by_test_id(nav_id)).to_be_visible()
+    expect(page.get_by_test_id("nav-overview")).to_have_count(0)
     expect(page.get_by_test_id("budget-status")).to_contain_text("$0.2500")
-    expect(page.get_by_test_id("page-content")).to_contain_text("研究问题")
+    expect(page.get_by_test_id("epistemic-breakdown-bar")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "The page overflows the viewport horizontally"
-    _screen(page, tmp_path, f"overview-{width}x{height}")
-    page.get_by_test_id("nav-candidates").click()
+    _screen(page, tmp_path, f"reader-{width}x{height}")
+    page.get_by_test_id("pnav-process").click()
+    expect(page.get_by_test_id("branch-lineage-graph")).to_be_visible()
+    page.get_by_test_id("process-tab-evidence").click()
     expect(page.get_by_test_id("candidate-card")).to_have_count(2)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     _screen(page, tmp_path, f"candidates-{width}x{height}")
@@ -348,6 +352,10 @@ def test_network_failure_keeps_draft_and_last_known_budget(page, workbench):
 
 def test_evidence_drawer_renders_verified_quote_as_safe_text_and_restores_focus(page, workbench, tmp_path):
     _ready(page, workbench, "candidates")
+    hist = page.get_by_test_id("historical-candidates")
+    expect(hist).to_be_visible()
+    if hist.get_attribute("open") is None:
+        hist.locator("summary").click()
     trigger = page.get_by_test_id("evidence-link").first
     trigger.focus()
     trigger.press("Enter")
@@ -584,10 +592,14 @@ _CONTRAST_SCRIPT = r"""() => {
 
 
 def test_main_text_notices_and_footer_meet_wcag_contrast(page, workbench):
-    _ready(page, workbench)
-    expect(page.get_by_test_id("page-content")).to_contain_text("研究问题")
+    _ready(page, workbench, "reader")
+    expect(page.get_by_test_id("epistemic-breakdown-bar")).to_be_visible()
     samples = page.evaluate(_CONTRAST_SCRIPT)
     assert len(samples) >= 12 and any("main-footer" in item["className"] for item in samples)
+    assert all(item["ratio"] >= 4.5 for item in samples), [item for item in samples if item["ratio"] < 4.5]
+    _ready(page, workbench, "process")
+    expect(page.get_by_test_id("branch-lineage-graph")).to_be_visible()
+    samples = page.evaluate(_CONTRAST_SCRIPT)
     assert all(item["ratio"] >= 4.5 for item in samples), [item for item in samples if item["ratio"] < 4.5]
     path = f"**/api/runs/{workbench.alpha['run']}/workbench-state"
     page.route(path, lambda route: route.abort("failed"))
@@ -597,3 +609,25 @@ def test_main_text_notices_and_footer_meet_wcag_contrast(page, workbench):
     assert notices
     samples = page.evaluate(_CONTRAST_SCRIPT)
     assert all(item["ratio"] >= 4.5 for item in samples), [item for item in samples if item["ratio"] < 4.5]
+
+
+def test_retired_audit_pages_redirect_cleanly_with_zero_console_errors(page, workbench):
+    console_errors = []
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+    run_id = workbench.alpha["run"]
+    ver_id = workbench.alpha["good"]["version_id"]
+    for legacy_page, expected_tab, extra_ver in (
+        ("overview", "timeline", None),
+        ("candidates", "evidence", None),
+        ("design", "design", ver_id),
+        ("reviews", "reviews", workbench.alpha["blocked"]["version_id"]),
+        ("runtime", "runtime", None),
+    ):
+        page.goto(workbench.route(legacy_page, version=extra_ver))
+        expect(page.get_by_test_id("process-view")).to_be_visible()
+        expect(page.get_by_test_id("process-tab-" + expected_tab)).to_have_class(re.compile(r"\bactive\b"))
+        assert "#/process?" in page.url
+        assert f"run={run_id}" in page.url
+        if extra_ver:
+            assert f"version={extra_ver}" in page.url
+    assert console_errors == []

@@ -1,6 +1,6 @@
-# E-DARA 操作、工作台与恢复手册（Operations Manual）
+# E-DARA 操作、工作台与恢复手册（Operations Manual, v2.1）
 
-本手册说明如何启动交互式研究工作台、配置模型通道、使用命令行运维与 Benchmark 工具、对接下游自动实验系统，以及安全处理中断恢复。
+本手册说明如何启动收敛后的交互式研究工作台、装配 4 层能力模型通道、使用 `edara-policy` 与 `edara-bench` 运维、对接 `/v2` 下游自动实验系统，以及在只读安全边界下处理恢复与离线诊断。
 
 ---
 
@@ -9,83 +9,105 @@
 ### 1.1 启动方式
 
 ```bash
-# 方式 A：零参数启动（推荐新用户，自动创建并挂载 ./workspaces 或读取 EDARA_DATA_ROOT）
+# 方式 A：零参数启动（自动创建并挂载 ./workspaces 或读取 EDARA_DATA_ROOT）
 edara-ui
 
-# 方式 B：指定自定义多课题数据根目录与端口（支持在界面内一键配模与新建课题）
+# 方式 B：指定自定义多课题数据根目录与端口（支持界面内一键配模与新建课题）
 edara-ui --data-root /path/to/workbench_data --host 127.0.0.1 --port 8765
 
-# 方式 C：只读查看/管理单个或多个已有课题工作区
+# 方式 C：挂载已有课题工作区（若位于 data_root 之外且未标记 .writable，自动以只读保护挂载）
 edara-ui --workspace /path/to/topic_run_1 --workspace /path/to/topic_run_2
 ```
 
-### 1.2 工作台核心工作流
+### 1.2 收敛后的四大主视图与工作流
 
-1. **一键装配模型通道（Quick Setup）**：
-   点击侧边栏顶部 **「🚀 快速启动研究」**，在步骤 1 中选择预设模板：
-   - **阿里云百炼 DashScope 推荐组合**：使用 `DASHSCOPE_API_KEY` 自动装配跨模型家族的生成作者与三独立评委；
-   - **通用 OpenAI 兼容网关**：支持自定义 `Base URL` 与主/评委模型名；
-   - **离线快速体验模式（Fake 夹具）**：无需任何 API 密钥、零费用秒级体验完整五阶段流程。
-   *(注：若服务器未预先导出环境变量，可在向导中填入临时会话 API Key，该密钥仅驻留当前服务进程内存，绝不落盘。)*
-2. **一键开题与自动推进（Quick Start）**：
-   填写研究主题、可选实验约束、预算上限（USD）及可选种子 PDF，勾选自动推进后点击启动。系统自动完成 `bootstrap（开题契约与范围审计）→ research_round_start（首轮初始化）→ PolicyLoop 后台探索`，并跳转至 **「成果阅读（`#/reader`）」** 实时展示进度。
-3. **阅读与导出成果（Reader View）**：
-   - 顶部展示 5 阶段可视化进度条（文献证据 → Idea → Method → Proposal → Experiment Plan）；
-   - 正文以人类友好的结构化章节呈现各阶段核心假说、方法协议、最小对照实验与证伪判据，点击任意文献引用芯片即可即时打开原文摘录抽屉；
-   - 工具栏支持一键下载完整 `.md` 研究报告、复制全文或导出下游实验联调 `.json` 契约。
+工作台已从早期碎片化审计墙收敛为 **4 个主路由**（`reader`、`process`、`batches`、`resources`；历史 `#/overview`、`#/candidates`、`#/design`、`#/reviews`、`#/runtime` 自动重定向至 `#/process?tab=...`）：
+
+1. **一键装配 4 层通道与执行档位（Quick Setup & Quickstart）**：
+   点击侧边栏顶部 **「🚀 快速启动研究」**，选择预设模板（百炼 + AutoDL 三异构跨家族组合、OpenAI 兼容网关，或**零费用离线体验模式**），并选择 `execution_profile`：
+   - **`linear_fast`**（`1/0/0` 上限）：日常单假设默认档位，24–29 次模型调用快速直达 `Proposal`；
+   - **`tree_research`**（`6/2/2` 上限）：开启受控跨阶段 `fork` 回溯与人工设计等待（`waiting_design`）；
+   - **`rsi_closed_loop`**（默认 `6/2/2`，显式授权高预算时 `10/3/2`）：开启下游实验闭环长程等待（`waiting_downstream`）。
+   *(注：临时会话 API Key 仅驻留当前服务进程内存，绝不落盘；译文侧车缓存写往 `<data_root>/.workbench/translation_cache/` 或系统临时缓存，绝不污染 `<workspace>/deliveries/`。)*
+2. **「研究报告（`#/reader`）」**：
+   - 展示 5 阶段进度条、**认识论占比条（Epistemic Breakdown Bar：`[OBSERVED_DATA]` / `[CITED_LITERATURE]` / `[INTERPRETATION]`）**、`outcome_disposition`（含一等阴性结果标识）与新颖性验证徽章（`VERIFIED_NOVEL` / `UNVERIFIED_EXHAUSTION` / `DUPLICATE_FOUND`）；
+   - 点击任意文献引用芯片即时滑出原文高亮摘录抽屉；工具栏支持导出 `.md`、独立 HTML 或 `edara.downstream-experiment-handoff/v2` JSON。
+3. **「树演进与过程（`#/process`）」**：
+   - 顶部呈现 **分支演进谱系（Branch Lineage Graph）**，展示 `research_tree_branches` 父子分叉关系、检查点度量、`active` / `abandoned` / `invalidated` 状态与 Tier A/B `reopen_triggers`；
+   - 对于 Tier B（未签章外部反馈）生成的 `reopen_triggers`，可通过「确认重开」按钮调用 `POST /api/runs/{run_id}/reopen-triggers/{trigger_id}/confirm` 落库不可变确认收据后触发重开；
+   - 下方标签页分别提供候选与证据检索（`evidence`）、方案编辑（`design`）、多家族独立评审（`reviews`）与运行/预算控制（`runtime`）。
+4. **「批量执行（`#/batches`）」与「模型与资源（`#/resources`）」**：
+   - 统一管理多课题受控批处理调度、4 层能力角色配置组合、资源清单登记与授权范围核验。
 
 ---
 
-## 2. 运行配置冻结与推荐协议
+## 2. 运行配置冻结、4 层路由与主线协议
 
-通过 CLI 或工作台发起的每次正式运行都会经 `edara.framework.policy.runtime.freeze_runtime_config` 校验并冻结为不可变 `execution-config/v1` 快照：
+每次运行经 `edara.framework.policy.runtime.freeze_runtime_config` 校验并冻结为不可变 `execution-config/v1` 快照：
 
-- **角色模型隔离**：显式绑定 Policy、Topic Planner、Audit、Author、Reviewer 与 Arbiter 的冻结 Profile，禁止隐式回退到未声明模型。Idea/Method 轻量评审要求异源模型家族（`model_family`），Proposal 与 Experiment Plan 要求 3 名独立 Reviewer + 1 名 Arbiter。
+- **4 层语义能力路由（`ui/profiles.py`）**：
+  - `fast_extract`：检索查询规划、PDF 段落提炼与快速结构化提取；
+  - `author_reasoning`：课题规划、Idea/Method/Proposal/Plan 撰写与实现生成；
+  - `review_panel`（1 或 3 席独立模型，全阶段强制 `require_cross_family=True`）+ 可选 `standby_review_panel`；
+  - `arbiter`：Proposal / Plan 分歧裁决与跨家族校验后备。
+  - 通过 `resolve_legacy_roles()` 自动兼容读取历史 19+2 角色键名，标准 4 层键优先级始终高于旧键。
 - **主线协议组合**：
   - 开题：`startup-contract/v2` + `minimal-scope-audit/v2`
-  - 候选探索与监督：`candidate-comparison/v2`（含 `corpus_evidence`）+ `research-design/v4`（有界反例查新与最邻近开放 PDF 自动全文准入，向下兼容 `v1..v3`）+ `design-repair-routing/v4`
-  - 评审与写作防退化准则：`stage-rubrics/v10`（含 `preflight_audit`、辅助算力全量核算、交互模态兼容与指标非循环门禁，兼容 `v1..v9`）+ `design-preservation/v1` + `goal-context/v7`
-  - 模型无关传输与评审韧性：`wire-channel-downgrade/v1` + `prose-format-adaptation/v1` + `output-correction/v13` / `output-correction/v14` + `panel-resilience/v1`
-  - 上下文与预算护栏：`policy-selection-packet/v7`（KV 前缀缓存对齐）+ `budget_microusd` 硬上限 + `budget-reserve/v1` + 可选 `control-cost/v1`
+  - 证据与构思：`unified-evidence/v1`（RCS 重排 + `EntailmentVerifier` `p1a-entailment/v1`）+ `candidate-comparison/v2` + `preflight-audit/v2` + 3 标签认识论校验
+  - 树编排与评审：`tree-pipeline/v2` + `stage-rubrics/v10`（兼容历史 `v1..v9` 只读回放）+ `design-preservation/v1` + `panel-resilience/v1`
+  - 传输韧性与 RSI：`model-transport-recovery/v1`（`providers/resilience.py`）+ `edara.downstream-experiment-handoff/v2` + `edara.downstream-result-feedback/v2`
 
 ---
 
-## 3. CLI 常用运维与下游联调（`edara-policy`）
+## 3. CLI 常用运维、离线核验与下游联调（`edara-policy`）
 
-### 3.1 只读进度交付与状态检查
+### 3.1 树流水线运行、状态查看与交付
 
 ```bash
-# 查看当前工作区状态摘要（不调模型、不改库）
+# 使用 TreePipelineEngine 启动指定档位（--engine policy 已退役）
+edara-policy run --workspace /path/to/run_dir \
+  --engine tree --execution-profile linear_fast --execute
+
+# 查看当前工作区状态、预算与分支快照（严格只读，不改库）
 edara-policy state --workspace /path/to/run_dir
 
-# 导出内容寻址的 JSON + 独立 HTML 研究交付包
+# 查看执行列表与单次运行检查点详情
+edara-policy runs --workspace /path/to/run_dir
+edara-policy show --workspace /path/to/run_dir --run <execution_id>
+
+# 离线只读一致性核验（校验执行态、预算未结算预占、树分支/检查点/WorldStateSummary）
+edara-policy verify-ledger --workspace /path/to/run_dir --full
+
+# 导出内容寻址 JSON + 独立 HTML 研究交付包
 edara-policy deliver --workspace /path/to/run_dir --output /path/to/export_dir
 ```
 
-### 3.2 下游自动实验系统解耦联调（`downstream-*`）
+### 3.2 下游自动实验系统解耦联调（`downstream-*` v2）
 
 ```bash
-# 1. 导出当前合格/最新 ExperimentPlan 或 Proposal 为标准 JSON 契约 (edara.downstream-experiment-handoff/v1)
+# 1. 只读导出合格 ExperimentPlan / Proposal 契约 (edara.downstream-experiment-handoff/v2)
 edara-policy downstream-export --workspace /path/to/run_dir --output handoff.json
 
-# 2. 回传外部实验结果反馈 (edara.downstream-result-feedback/v1)，登记 R1/R2 审计回执并解锁受控重开
+# 2. 回传外部实验结果 (edara.downstream-result-feedback/v2，兼容转换 v1)
+#    Tier A（宿主签章 metrics_manifest.json + Decimal 锁）自动置 empirically_validated=true 并执行 8 步唤醒；
+#    Tier B（未签章指标）隔离为 [UNVERIFIED_EXTERNAL_FEEDBACK]，写入 reopen_triggers 等待人工确认
 edara-policy downstream-feedback \
   --workspace /path/to/run_dir \
   --feedback-file feedback.json \
   --idempotency-key exp-feedback-001
 ```
 
-### 3.3 中断恢复与预检命令
+### 3.3 传输恢复与预算命令
 
 ```bash
-# 技术故障或连接中断恢复（先只读 preview，核对无误后显式 recover）
-edara-policy technical-recovery-preview --workspace /path/to/run_dir --execution-id <exec_id>
-edara-policy technical-recover --workspace /path/to/run_dir --execution-id <exec_id> \
+# 模型传输层故障预览与恢复（仅针对确认未发送/可恢复传输错；原 technical-recovery-* 已退役）
+edara-policy model-recovery-preview --workspace /path/to/run_dir --execution-id <exec_id>
+edara-policy model-recover --workspace /path/to/run_dir --execution-id <exec_id> \
   --expected-preview-id <pid> --expected-control-revision <rev> \
-  --idempotency-key <key> --reason "Recover after transient provider timeout"
+  --idempotency-key <key> --reason "Recover after confirmed transient provider error"
 
 # 预算追加授权
-edara-policy budget --workspace /path/to/run_dir --run <policy_run_id> \
+edara-policy budget --workspace /path/to/run_dir --run <execution_id> \
   --amount-microusd 500000 --reason "Authorize ExperimentPlan review completion"
 ```
 
@@ -95,17 +117,18 @@ edara-policy budget --workspace /path/to/run_dir --run <policy_run_id> \
 
 - **KDD IdeaBench**：
   - `ideabench-prepare` / `ideabench-comparison-prepare`：从校验通过的公开数据生成严格防泄漏课题包；
-  - `ideabench-run` / `ideabench-direct` / `ideabench-import-external`：运行完整闭环臂、单轮直出基线或导入外部 Agent（`evoscientist`、`ai-scientist-v2`）结果；
+  - `ideabench-run` / `ideabench-direct` / `ideabench-import-external`：运行完整闭环臂、单轮直出基线或导入外部 Agent 结果；
   - `ideabench-export` / `ideabench-freeze-evaluation`：只读导出产物并冻结语义与盲评报告。
 - **AI Idea Bench (`aiib`)**：
   - `aiib-prepare` → `aiib-run-batch` → `aiib-export`：校验种子文献 SHA-256，在预算帽与受控并发下批量运行并导出脱敏账本统计。
 
 ---
 
-## 5. 安全恢复边界与性能诊断
+## 5. 只读保护、崩溃恢复边界与离线诊断
 
-1. **`outcome_unknown` 预占保护**：请求超时或进程异常退出产生 `unknown` 状态时，系统保留该笔费用预占并禁止自动盲目重发同一付费操作；若经核验由后续恢复契约（`retained_billing_liabilities`）合法覆盖，计划交付收尾检查会自动识别而不篡改原始账本。
-2. **输出格式有界纠错**：偶发 JSON 截断先由 `execution/json_syntax.py` 做确定性语法闭合；若字段或引用仍不满足契约，在严格绑定原 `raw_id` 的前提下最多执行一次有界格式纠错。
-3. **离线测试与单步剖析**：
-   - 受控回归测试：`python tools/test_runner.py run -- tests/framework/ -q`
-   - SQLite 单步性能剖析：`python tools/framework_profile_step.py`（针对只读副本做零网络开销耗时诊断）。
+1. **历史库只读防线与 `409 Conflict`**：`storage/readonly.py` 对只读/历史目录强制 `?mode=ro` + `PRAGMA query_only=ON`（含带 `-wal`/`-shm` 历史库的零写入临时快照投影），`LegacyReadOnlyAdapter` 无写入投影 `core_v2`、`r1_policy_v1`（含 `v21..v25`）与 `legacy_p3` 数据库；向只读工作区或存在 `rubric_policy_changed` 漂移的历史库发起任何 HTTP 写请求均返回 `409 Conflict`。
+2. **长程租约、安全排空与崩溃恢复**：`RuntimeService` 维持 `claim_owner(ttl_seconds=120)` + 30s 异步 `heartbeat()`；遇暂停/回溯时先进入 `draining` / `draining_backtrack` 等待在途异步 I/O 落库收据；进入 `waiting_design` / `waiting_downstream` 时释放租约；重启恢复时前置执行 `reconcile()`，`outcome_unknown` 仅冻结所属分支与未结算预占而绝不盲目重发。
+3. **离线回归与特征注册表校验**：
+   - 全量非浏览器回归：`python tools/test_runner.py run -- tests/ --ignore-glob="*browser*.py" --ignore=tests/framework/test_workbench_loading.py --ignore=tests/framework/test_workbench_quickstart_and_reader.py -q`
+   - 浏览器端到端回归：`python tools/test_runner.py run -- tests/framework/test_workbench_browser.py tests/framework/test_experiment_browser.py -q`
+   - 特征注册表校验：`python tools/feature_registry.py validate --repo .`

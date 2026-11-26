@@ -181,3 +181,116 @@ def test_worker_preserves_historical_config_but_does_not_use_its_step_limit(tmp_
     assert seen["execution_id"] == execution["execution_id"]
     assert runtime.get_execution(execution["execution_id"])["config"] == original
     db.close()
+
+
+def test_confirm_reopen_trigger_endpoint_receipt_idempotency_errors_and_ro_guard(tmp_path):
+    from edara.framework.execution.service import RuntimeService
+    from edara.framework.policy import tree_store
+
+    workspace, command = _workspace(tmp_path)
+    db = Database(workspace / "research.db")
+    try:
+        RuntimeService(db.conn).initialize()
+        tree_store.ensure_tree_schema(db.conn)
+        exec_row = RuntimeService(db.conn).submit(
+            {"kind": "policy", "policy_run_id": "pol-trg"},
+            idempotency_key="exec-trg",
+            budget_microusd=1000,
+            config={"mode": "fake", "execution_profile": "tree_research"},
+        )
+        execution_id = exec_row["execution_id"]
+        br = tree_store.insert_branch(
+            db.conn,
+            branch_id="br-trg",
+            execution_id=execution_id,
+            artifact_id="art-idea",
+            kind="idea",
+            fork_reason="initial",
+            origin_version_id="ver-1",
+        )
+        tree_store.insert_checkpoint(
+            db.conn,
+            checkpoint_id="cp-trg",
+            execution_id=execution_id,
+            branch_id=br["branch_id"],
+            stage="stage_5b",
+            stage_status="waiting_downstream",
+            version_id=None,
+            stage_dependency_digest="dig-trg",
+        )
+        trg = tree_store.insert_reopen_trigger(
+            db.conn,
+            trigger_id="trg-tier-b-1",
+            execution_id=execution_id,
+            source_version_id="ver-1",
+            target_version_id="ver-1",
+            target_kind="idea",
+            trigger_kind="user_change",
+            trigger_ref="ref-tier-b-1",
+            source_sha256="sha-tier-b-1",
+            affected_fields=["prediction"],
+            failure_attribution="core_hypothesis",
+            empirically_validated=False,
+        )
+        trigger_id = trg["trigger_id"]
+    finally:
+        db.close()
+
+    with TestClient(create_app([workspace])) as client:
+        run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+        # Before confirmation, research-tree shows confirmed=False
+        tree_before = client.get(f"/api/runs/{run_id}/research-tree").json()
+        assert tree_before["reopen_triggers"][0]["confirmed"] is False
+
+        # Missing trigger -> 404
+        missing = client.post(
+            f"/api/runs/{run_id}/reopen-triggers/missing-trg/confirm",
+            json={"actor": "human", "reason": "confirm missing", "idempotency_key": "k-missing"},
+        )
+        assert missing.status_code == 404
+
+        # Invalid actor -> 422
+        invalid_actor = client.post(
+            f"/api/runs/{run_id}/reopen-triggers/{trigger_id}/confirm",
+            json={"actor": "downstream-experiment", "reason": "self-confirm", "idempotency_key": "k-bad-actor"},
+        )
+        assert invalid_actor.status_code == 422
+
+        # Valid confirmation -> 200 + immutable receipt
+        payload = {"actor": "human", "reason": "Verified external signal manually", "idempotency_key": "k-confirm-1"}
+        ok = client.post(f"/api/runs/{run_id}/reopen-triggers/{trigger_id}/confirm", json=payload)
+        assert ok.status_code == 200, ok.text
+        receipt = ok.json()
+        assert receipt["trigger_id"] == trigger_id
+        assert receipt["confirmed"] is True
+        assert receipt["actor"] == "human"
+        assert receipt["reason"] == payload["reason"]
+
+        # Idempotent replay returns exact receipt
+        replay = client.post(f"/api/runs/{run_id}/reopen-triggers/{trigger_id}/confirm", json=payload)
+        assert replay.status_code == 200
+        assert replay.json() == receipt
+
+        # Idempotency conflict -> 409
+        conflict = client.post(
+            f"/api/runs/{run_id}/reopen-triggers/{trigger_id}/confirm",
+            json={**payload, "reason": "Different reason"},
+        )
+        assert conflict.status_code == 409
+
+        # After confirmation, research-tree shows confirmed=True and reopen_triggers row remains empirically_validated=0
+        tree_after = client.get(f"/api/runs/{run_id}/research-tree").json()
+        assert tree_after["reopen_triggers"][0]["confirmed"] is True
+        assert tree_after["reopen_triggers"][0]["empirically_validated"] == 0
+
+    # Read-only app must return 409 "Workspace is read-only" and leave DB untouched
+    before_state = _state(workspace / "research.db")
+    with TestClient(create_app([workspace], read_only=True)) as ro_client:
+        run_id = ro_client.get("/api/runs").json()["runs"][0]["run_id"]
+        ro_resp = ro_client.post(
+            f"/api/runs/{run_id}/reopen-triggers/{trigger_id}/confirm",
+            json={"actor": "human", "reason": "blocked in RO", "idempotency_key": "k-ro"},
+        )
+        assert ro_resp.status_code == 409
+        assert ro_resp.json()["detail"] == "Workspace is read-only"
+    assert _state(workspace / "research.db") == before_state

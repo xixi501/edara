@@ -129,7 +129,8 @@ def defaults_for_configs(configs, *, default_account_capacity: int = 6):
             if not isinstance(key, str):
                 diagnose(path, 'execution_config_invalid', 'Execution configuration keys must be strings.')
                 continue
-            if (key in {'roles', 'models', 'profiles', 'experiment_model_profiles', 'model_config', 'critic_config'}
+            if (key in {'roles', 'models', 'profiles', 'experiment_model_profiles', 'model_config', 'critic_config',
+                        'fast_extract', 'author_reasoning', 'review_panel', 'standby_review_panel', 'arbiter'}
                     or key.endswith('model_config') or key.endswith('model_configs')):
                 if value is not None:
                     found = True

@@ -1,9 +1,10 @@
 """Provenance for proposed research duties; semantic necessity remains reviewed."""
 from typing import Literal
-from pydantic import Field
+from pydantic import ConfigDict, Field
 from ..domain.contracts import Contract, FrameworkError
 
 PROTOCOL = 'requirement-basis/v1'
+_USER_INPUT_REF_PATTERN = r'^(user_topic|user_constraints:[0-9]+|out_of_scope:[0-9]+)$'
 _SHARED_BASIS_RULES = '''source_context is background context, never a user instruction.
 Each entry has origin=user_requirement|research_focus|scientific_necessity|optional_extension,
 source_ref, quote, reason. User requirements must quote exact original user_topic,
@@ -34,6 +35,15 @@ Only scope, scope:LABEL, rq:ID, and validation:ID keys exist in requirement_basi
 
 
 class Basis(Contract):
+    model_config = ConfigDict(json_schema_extra={
+        'allOf': [{
+            'if': {'properties': {'origin': {'const': 'user_requirement'}}, 'required': ['origin']},
+            'then': {'properties': {
+                'source_ref': {'pattern': _USER_INPUT_REF_PATTERN},
+                'quote': {'minLength': 1},
+            }},
+        }],
+    })
     origin: Literal['user_requirement', 'research_focus', 'scientific_necessity', 'optional_extension']
     source_ref: str = Field(min_length=1)
     quote: str = ''
@@ -50,10 +60,21 @@ def validate(entries, keys, required, inputs):
         ref = value['source_ref']
         if ref not in inputs and ref not in values:
             raise FrameworkError('startup_basis_invalid', 'Unknown requirement source '+ref+' for '+key+'; allowed: '+', '.join(sorted(set(inputs) | set(values))))
-        if value['origin'] == 'user_requirement' and (
-                (ref != 'user_topic' and not ref.startswith('user_constraints:') and not ref.startswith('out_of_scope:'))
-                or ref not in inputs or not value['quote'].strip() or value['quote'] not in inputs[ref]):
-            raise FrameworkError('startup_basis_invalid', 'User requirement needs an exact original-input quotation: '+key)
+        if value['origin'] == 'user_requirement':
+            if ref != 'user_topic' and not ref.startswith('user_constraints:') and not ref.startswith('out_of_scope:'):
+                allowed_user = sorted(
+                    k for k in inputs if k == 'user_topic' or k.startswith(('user_constraints:', 'out_of_scope:'))
+                )
+                raise FrameworkError(
+                    'startup_basis_invalid',
+                    f"User requirement '{key}' cannot cite non-user source_ref '{ref}'; "
+                    f"use one of {allowed_user} (or set origin='research_focus' if citing background context)",
+                )
+            if ref not in inputs or not value['quote'].strip() or value['quote'] not in inputs[ref]:
+                raise FrameworkError(
+                    'startup_basis_invalid',
+                    f"User requirement '{key}' needs an exact original-input quotation from '{ref}'",
+                )
         if value['origin'] == 'scientific_necessity' and ref not in values:
             raise FrameworkError('startup_basis_invalid', 'Scientific necessity must identify its prerequisite claim: '+key)
         if key in required and value['origin'] == 'optional_extension':

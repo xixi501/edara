@@ -96,5 +96,37 @@ def test_out_of_scope_is_valid_user_requirement_provenance():
     assert validate(basis, keys, keys, inputs) == basis
     # Exact quote is still enforced on out_of_scope
     basis['scope:no-execution']['quote'] = 'Invented scope exclusion'
-    with pytest.raises(FrameworkError):
+    with pytest.raises(FrameworkError, match="exact original-input quotation from 'out_of_scope:0'"):
         validate(basis, keys, keys, inputs)
+
+
+def test_user_requirement_rejects_source_context_with_explicit_diagnostic_and_schema_narrowing():
+    from edara.framework.execution import shape_recovery as shape
+    from edara.framework.execution.output_catalog import contract_for_call
+    from edara.framework.topic.requirement_basis import input_directory
+
+    inputs = input_directory('Propose one concrete test.', ['Budget <= 200h'], 'Title: Propose one concrete test.\nBackground.')
+    basis = entries()
+    basis['scope'].update(origin='user_requirement', source_ref='source_context', quote='Propose one concrete test.')
+    with pytest.raises(FrameworkError, match="cannot cite non-user source_ref 'source_context'"):
+        validate(basis, set(basis), set(basis), inputs)
+
+    # StartupBriefV2 contract enforces the conditional pattern on Basis and composes with output-correction/v14.
+    contract = contract_for_call('topic_plan_v2', '{}')
+    brief_raw = {
+        'topic': 'Propose one concrete test.',
+        'problem_scope': 'Design one concrete test.',
+        'problem_questions': ['Does the mechanism improve reliability?'],
+        'validation_requirements': ['Compare against baseline on primary metric.'],
+        'optional_extensions': [],
+        'query_directions': [{'name': 'TTA', 'queries': ['test-time adaptation reliability']}],
+        'inclusion': [],
+        'exclusion': [],
+        'min_papers': 3,
+        'max_papers': 12,
+        'requirement_basis': basis,
+    }
+    proto, specs = shape._choose_protocol(brief_raw, contract)
+    assert proto == shape.CONSTRAINT_PROTOCOL
+    assert [s['field'] for s in specs] == ['/requirement_basis/scope/source_ref']
+    assert 'user_topic' in specs[0]['schema']['pattern']

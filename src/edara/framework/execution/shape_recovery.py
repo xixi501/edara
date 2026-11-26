@@ -308,7 +308,16 @@ def _effective_node(schema, value, path, *, invalid_paths=()):
         if not isinstance(cur_schema, dict):
             cur_schema = {}
             break
-        cur_schema = cur_schema.get('items', {}) if isinstance(part, int) else cur_schema.get('properties', {}).get(part, {})
+        if isinstance(part, int):
+            cur_schema = cur_schema.get('items', {})
+        else:
+            props = cur_schema.get('properties', {})
+            if part in props:
+                cur_schema = props[part]
+            elif isinstance(cur_schema.get('additionalProperties'), dict):
+                cur_schema = cur_schema['additionalProperties']
+            else:
+                cur_schema = {}
         cur_schema = _resolved(cur_schema, root)
         cur_path = (*cur_path, part)
         if has_val:

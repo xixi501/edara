@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import os
 import sqlite3
@@ -322,6 +323,13 @@ class LiveModelClient:
                               output_contract=output_contract, capacity_recovery=capacity_recovery,
                               wire_downgrade=wire_downgrade)
 
+    async def acomplete_json(self, system: str, user: str, *, job_id: str, kind: str,
+                             operation_id: str | None = None, output_contract=None, capacity_recovery=None,
+                             wire_downgrade=None) -> dict:
+        return await self._acomplete(system, user, job_id=job_id, kind=kind, operation_id=operation_id,
+                                     output_contract=output_contract, capacity_recovery=capacity_recovery,
+                                     wire_downgrade=wire_downgrade)
+
     def complete_text(self, system: str, user: str, *, job_id: str, kind: str,
                       operation_id: str | None = None) -> str:
         """Preserve exact plain prompts/response through the existing R2 ledger.
@@ -331,10 +339,24 @@ class LiveModelClient:
         """
         return self._complete(system, user, job_id=job_id, kind=kind, operation_id=operation_id, response_mode='text/v1')
 
-    def _complete(self, system: str, user: str, *, job_id: str, kind: str,
-                  operation_id=None, output_contract=None, capacity_recovery=None, response_mode=None,
-                  wire_downgrade=None):
-        from ..providers.live import _ready, send_raw
+    @staticmethod
+    def _invoke_send_raw(live_module, prepared, profile, *, client=None, skip_verify: bool = True):
+        send_fn = live_module.send_raw
+        if send_fn is getattr(live_module, "_ORIGINAL_SEND_RAW", None):
+            return send_fn(prepared, profile, client=client, skip_verify=skip_verify)
+        params = inspect.signature(send_fn).parameters
+        accepts_var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        kwargs = {}
+        if accepts_var_kw or "client" in params:
+            kwargs["client"] = client
+        if accepts_var_kw or "skip_verify" in params:
+            kwargs["skip_verify"] = skip_verify
+        return send_fn(prepared, profile, **kwargs)
+
+    def _prepare_operation_slot(self, system: str, user: str, *, job_id: str, kind: str,
+                                operation_id=None, output_contract=None, capacity_recovery=None,
+                                response_mode=None, wire_downgrade=None):
+        from ..providers.live import _ready
         from ..execution.operations import OperationService
         from ..execution.store import rows, has_table
         from ..domain.live import PreparedModelCall
@@ -399,9 +421,19 @@ class LiveModelClient:
         operations.initialize()
         operations.prepare(call_id, job_id=job_id, kind=kind, profile=self.profile, prepared=prepared, request=request)
         self.last_call_id = call_id
+        return operations, call_id, prepared
+
+    def _complete(self, system: str, user: str, *, job_id: str, kind: str,
+                  operation_id=None, output_contract=None, capacity_recovery=None, response_mode=None,
+                  wire_downgrade=None):
+        from ..providers import live
         from ..execution.shared_capacity import model_gate
         from ..execution.context import require_job
         from ..execution.service import RuntimeControlError
+        operations, call_id, prepared = self._prepare_operation_slot(
+            system, user, job_id=job_id, kind=kind, operation_id=operation_id,
+            output_contract=output_contract, capacity_recovery=capacity_recovery,
+            response_mode=response_mode, wire_downgrade=wire_downgrade)
         gate = model_gate(self.db.conn, job_id, self.profile)
         while True:
             original = operations.get(call_id)
@@ -449,12 +481,80 @@ class LiveModelClient:
                 raise FrameworkError('operation_transaction_open', 'Network dispatch cannot occur inside a caller transaction')
             try:
                 try:
-                    raw = asyncio.run(send_raw(prepared, self.profile))
+                    raw = asyncio.run(self._invoke_send_raw(live, prepared, self.profile, skip_verify=True))
                 except BaseException as error:
                     operations.record_failure(call_id, claim['attempt_number'], error)
                     if not isinstance(error, Exception) or getattr(error, 'complete_raw_response', None) is not None:
                         raise  # Cancellation and cleanup errors never trigger another send.
                     continue  # Classification and durable limits own the next iteration.
+                operations.capture_raw(call_id, claim['attempt_number'], raw)
+                if gate and raw.status_code == 429:
+                    headers = {str(key).lower(): value for key, value in raw.headers.items()}
+                    queue.cooldown(resources[0], headers.get('retry-after'))
+            finally:
+                if gate:
+                    queue.release(self.db.conn, call_id)
+
+    async def _acomplete(self, system: str, user: str, *, job_id: str, kind: str,
+                         operation_id=None, output_contract=None, capacity_recovery=None, response_mode=None,
+                         wire_downgrade=None):
+        from ..providers import live
+        from ..execution.shared_capacity import model_gate
+        from ..execution.context import require_job
+        from ..execution.service import RuntimeControlError
+        operations, call_id, prepared = self._prepare_operation_slot(
+            system, user, job_id=job_id, kind=kind, operation_id=operation_id,
+            output_contract=output_contract, capacity_recovery=capacity_recovery,
+            response_mode=response_mode, wire_downgrade=wire_downgrade)
+        gate = model_gate(self.db.conn, job_id, self.profile)
+        while True:
+            original = operations.get(call_id)
+            recovery = operations.retry_state(call_id, schedule=True)
+            status = recovery['status']
+            if status == 'response_ready':
+                return self._processed(operations, call_id, job_id=job_id, kind=kind)
+            if status == 'retry_exhausted':
+                code = ('model_retry_exhausted' if original['recovery_policy'].get('protocol') or
+                        recovery['last_failure']['code'] != 'not_sent' else 'not_sent_retry_exhausted')
+                raise RuntimeControlError(code, json.dumps(recovery, sort_keys=True))
+            if status == 'not_retryable':
+                detail = recovery.get('last_failure') or {}
+                if detail.get('http_status'):
+                    return self._processed(operations, call_id, job_id=job_id, kind=kind)
+                raise RuntimeControlError('not_sent_retry_exhausted' if detail.get('code') == 'not_sent' else
+                                          'outcome_unknown', json.dumps(recovery, sort_keys=True))
+            while recovery.get('retry_at') is not None and operations.clock() < recovery['retry_at']:
+                require_job(self.db.conn, job_id, publish=True)
+                remaining_wait = recovery['retry_at'] - operations.clock()
+                if remaining_wait > 0:
+                    await asyncio.sleep(min(1.0, remaining_wait))
+            require_job(self.db.conn, job_id, publish=True)
+            if not os.environ.get(self.profile.credential_env):
+                raise FrameworkError('credential_missing', 'The explicitly referenced model credential is unavailable')
+            if gate:
+                queue, binding, resources = gate
+                queue.acquire(self.db.conn, call_id, len(operations.get(call_id)['attempts']) + 1,
+                              resources, binding, job_id=job_id)
+            try:
+                claim = operations.claim(call_id, job_id=job_id)
+            except BaseException:
+                if gate:
+                    queue.release(self.db.conn, call_id, unclaimed=True)
+                raise
+            if claim['status'] == 'received':
+                if gate:
+                    queue.release(self.db.conn, call_id, unclaimed=True)
+                return self._processed(operations, call_id, job_id=job_id, kind=kind)
+            if self.db.conn.in_transaction:
+                raise FrameworkError('operation_transaction_open', 'Network dispatch cannot occur inside a caller transaction')
+            try:
+                try:
+                    raw = await self._invoke_send_raw(live, prepared, self.profile, skip_verify=True)
+                except BaseException as error:
+                    operations.record_failure(call_id, claim['attempt_number'], error)
+                    if not isinstance(error, Exception) or getattr(error, 'complete_raw_response', None) is not None:
+                        raise
+                    continue
                 operations.capture_raw(call_id, claim['attempt_number'], raw)
                 if gate and raw.status_code == 429:
                     headers = {str(key).lower(): value for key, value in raw.headers.items()}

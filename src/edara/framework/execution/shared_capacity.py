@@ -5,15 +5,18 @@ binding, global concurrency constant or release-on-owner-death behavior.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager, closing
+import asyncio
+from contextlib import asynccontextmanager, contextmanager, closing
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import json
 import math
 from pathlib import Path
 import sqlite3
+import threading
 import time
 from urllib.parse import urlsplit, urlunsplit
+import weakref
 
 from ..domain.contracts import FrameworkError
 from ..storage.readonly import open_readonly_sqlite, readonly_connection
@@ -41,7 +44,7 @@ def engine_identity(config):
     raise FrameworkError('shared_resource_unbound', 'Shared compute needs its explicit engine endpoint')
 
 
-def defaults_for_configs(configs, *, default_account_capacity: int = 1):
+def defaults_for_configs(configs, *, default_account_capacity: int = 6):
     """Pure preview of conservative capacities from explicit execution profiles.
 
     A profile reference is not a profile body: callers must resolve references
@@ -587,3 +590,167 @@ def resume_ready(binding, execution_id, *, workspace=None):
     read_binding(binding, workspace=workspace)
     database = str((Path(workspace) / 'research.db').resolve()) if workspace else None
     return SharedCapacity(binding['registry_path']).resume_ready(execution_id, database)
+
+
+def _parse_retry_after_seconds(retry_after, now: float, fallback: float) -> float:
+    if retry_after is None:
+        return fallback
+    try:
+        delay = float(retry_after)
+        return max(0.0, delay) if math.isfinite(delay) else fallback
+    except (TypeError, ValueError):
+        try:
+            parsed = parsedate_to_datetime(str(retry_after))
+            target = parsed.replace(tzinfo=timezone.utc).timestamp() if parsed.tzinfo is None else parsed.timestamp()
+            delta = target - time.time()
+            return max(0.0, delta) if math.isfinite(delta) else fallback
+        except (TypeError, ValueError, OverflowError):
+            return fallback
+
+
+class _AccountLimitState:
+    def __init__(self, max_capacity: int):
+        self.max_capacity = max_capacity
+        self.limit = max_capacity
+        self.in_flight = 0
+        self.cooldown_until = 0.0
+        self.success_streak = 0
+
+    def snapshot(self, account_key: str, now: float) -> dict:
+        return {
+            "account_key": account_key,
+            "max_capacity": self.max_capacity,
+            "limit": self.limit,
+            "in_flight": self.in_flight,
+            "cooldown_until": self.cooldown_until,
+            "cooldown_remaining": max(0.0, self.cooldown_until - now),
+            "success_streak": self.success_streak,
+        }
+
+
+class AsyncAccountLimiter:
+    """In-process per-account async semaphore + AIMD 429 rate-limit controller.
+
+    Single-process runs use this limiter to bound intra-process concurrency and
+    apply AIMD backoff/recovery without cross-DB SharedCapacity._reconcile scans.
+    """
+
+    def __init__(
+        self,
+        *,
+        default_capacity: int = 6,
+        default_cooldown_seconds: float = 5.0,
+        recovery_successes: int = 2,
+        clock=time.monotonic,
+        sleep=asyncio.sleep,
+    ):
+        if type(default_capacity) is not int or default_capacity < 1:
+            raise FrameworkError("shared_capacity_invalid", "Default account capacity must be a positive integer")
+        if type(default_cooldown_seconds) not in (int, float) or not math.isfinite(default_cooldown_seconds) or default_cooldown_seconds < 0:
+            raise FrameworkError("shared_capacity_invalid", "Default cooldown must be a finite non-negative number")
+        if type(recovery_successes) is not int or recovery_successes < 1:
+            raise FrameworkError("shared_capacity_invalid", "Recovery threshold must be a positive integer")
+        self.default_capacity = default_capacity
+        self.default_cooldown_seconds = float(default_cooldown_seconds)
+        self.recovery_successes = recovery_successes
+        self.clock = clock
+        self._sleep = sleep
+        self._lock = threading.Lock()
+        self._accounts: dict[str, _AccountLimitState] = {}
+        self._loop_sync: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Condition]] = weakref.WeakKeyDictionary()
+
+    def _state(self, account_key: str, capacity: int | None = None) -> _AccountLimitState:
+        with self._lock:
+            state = self._accounts.get(account_key)
+            if state is None:
+                cap = self.default_capacity if capacity is None else capacity
+                if type(cap) is not int or cap < 1:
+                    raise FrameworkError("shared_capacity_invalid", "Account capacity must be a positive integer")
+                state = _AccountLimitState(cap)
+                self._accounts[account_key] = state
+            elif capacity is not None:
+                if type(capacity) is not int or capacity < 1:
+                    raise FrameworkError("shared_capacity_invalid", "Account capacity must be a positive integer")
+                old_max = state.max_capacity
+                state.max_capacity = capacity
+                if state.limit == old_max:
+                    state.limit = capacity
+                else:
+                    state.limit = min(state.limit, capacity)
+            return state
+
+    def _loop_primitives(self, account_key: str, capacity: int | None = None):
+        state = self._state(account_key, capacity=capacity)
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            per_loop = self._loop_sync.get(loop)
+            if per_loop is None:
+                per_loop = {}
+                self._loop_sync[loop] = per_loop
+            cond = per_loop.get(account_key)
+            if cond is None:
+                cond = asyncio.Condition()
+                per_loop[account_key] = cond
+        return state, cond
+
+    def configure(self, account_key: str, *, capacity: int) -> dict:
+        state = self._state(account_key, capacity=capacity)
+        return state.snapshot(account_key, self.clock())
+
+    def state(self, account_key: str) -> dict:
+        return self._state(account_key).snapshot(account_key, self.clock())
+
+    def record_success(self, account_key: str) -> dict:
+        with self._lock:
+            state = self._accounts.get(account_key)
+            if state is None:
+                state = _AccountLimitState(self.default_capacity)
+                self._accounts[account_key] = state
+            state.success_streak += 1
+            if state.limit < state.max_capacity and state.success_streak >= self.recovery_successes:
+                state.limit = min(state.max_capacity, state.limit + 1)
+                state.success_streak = 0
+            return state.snapshot(account_key, self.clock())
+
+    def record_rate_limit(self, account_key: str, *, retry_after=None) -> dict:
+        now = self.clock()
+        delay = _parse_retry_after_seconds(retry_after, now, self.default_cooldown_seconds)
+        with self._lock:
+            state = self._accounts.get(account_key)
+            if state is None:
+                state = _AccountLimitState(self.default_capacity)
+                self._accounts[account_key] = state
+            state.limit = max(1, state.limit // 2)
+            state.success_streak = 0
+            state.cooldown_until = max(state.cooldown_until, now + delay)
+            return state.snapshot(account_key, now)
+
+    @asynccontextmanager
+    async def acquire(self, account_key: str, *, capacity: int | None = None):
+        state, cond = self._loop_primitives(account_key, capacity=capacity)
+        while True:
+            delay = 0.0
+            async with cond:
+                now = self.clock()
+                with self._lock:
+                    cooldown_until = state.cooldown_until
+                    limit = state.limit
+                    in_flight = state.in_flight
+                    if cooldown_until > now:
+                        delay = cooldown_until - now
+                    elif in_flight < limit:
+                        state.in_flight += 1
+                        snapshot = state.snapshot(account_key, now)
+                        break
+                if delay == 0.0:
+                    await cond.wait()
+                    continue
+            if delay > 0.0:
+                await self._sleep(delay)
+        try:
+            yield snapshot
+        finally:
+            async with cond:
+                with self._lock:
+                    state.in_flight = max(0, state.in_flight - 1)
+                cond.notify_all()

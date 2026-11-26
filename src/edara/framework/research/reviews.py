@@ -4,8 +4,10 @@ from __future__ import annotations
 from ..execution.read_scope import memoized_read
 
 from dataclasses import dataclass
+import asyncio
 import hashlib
 import json
+import os
 import sqlite3
 from typing import Any, Sequence
 
@@ -1204,11 +1206,502 @@ def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[
                       _json(output) if output else None, error, now(), job_id))
 
 
+def _finalize_seat_attempt(conn, db, client, seat: dict, *, raw=None, output=None,
+                           status: str = "complete", code: str | None = None,
+                           error: str | None = None, calls: list[dict] | None = None) -> None:
+    if calls is None:
+        calls = _rows(conn, "SELECT call_id,phase FROM calls WHERE job_id=?", (seat["job_id"],))
+    try:
+        original = getattr(client, "last_raw_result", None)
+        captured = original if original is not None else raw
+        raw_json = _json(captured) if captured is not None else None
+    except (ValueError, TypeError):
+        raw_json = _json({"invalid_python_type": type(raw).__name__})
+    with _write_transaction(conn):
+        conn.execute(
+            "UPDATE research_review_attempts SET status=?,raw_json=?,result_json=?,call_ids_json=?,"
+            "error_code=?,error=?,finished_at=? WHERE attempt_id=?",
+            (status, raw_json, _json(output) if output else None,
+             _json([row["call_id"] for row in calls]), code, error, now(), seat["attempt_id"]),
+        )
+        conn.execute(
+            "UPDATE jobs SET status=?,result=?,error=?,finished_at=? WHERE job_id=?",
+            ("done" if status == "complete" else "blocked" if status == "unknown" or code == "output_contract_blocked" else "failed",
+             _json(output) if output else None, error, now(), seat["job_id"]),
+        )
+
+
+def _classify_seat_exception(conn, job_id: str, exc: Exception) -> tuple[str, str, str, list[dict]]:
+    code = getattr(exc, "code", "review_client_failed")
+    if code in {"retry_waiting", "resource_capacity_wait", "budget_exceeded"} or code.startswith("runtime_"):
+        from ..policy.entrypoints import raise_if_control
+        raise_if_control(exc)
+    error = str(exc)
+    calls = _rows(conn, "SELECT call_id,phase FROM calls WHERE job_id=?", (job_id,))
+    if code in {"model_context_exceeded", "capacity_recovery_exhausted", "model_http_error"} or (
+            _captured_http_error(conn, [row["call_id"] for row in calls])):
+        status = "unavailable"
+    elif any(row["phase"] in {"prepared", "dispatching", "received_raw", "unknown"} for row in calls):
+        status, code = "unknown", "review_call_unsettled"
+    else:
+        status = "invalid_output" if code == "review_output_invalid" else "unavailable"
+    return status, code, error, calls
+
+
+def _abort_unsent_claimed_seats(conn, operations, seats_to_abort: Sequence[dict[str, Any]]) -> None:
+    """Settle claimed-but-unsent seats as confirmed not_sent and release their capacity gates."""
+    pre_send_error = FrameworkError(
+        "not_sent",
+        json.dumps({
+            "rule_version": "edara.connect-before-http/v1",
+            "phase": "connect",
+            "exception_class": "ConnectError",
+        }),
+    )
+    for seat in seats_to_abort:
+        claim = seat.get("claim") or {}
+        call_id = seat.get("call_id")
+        gate = seat.get("gate")
+        if claim.get("status") == "granted" and call_id is not None:
+            operations.record_failure(call_id, claim["attempt_number"], pre_send_error)
+            if gate and seat.get("gate_acquired"):
+                gate[0].release(conn, call_id)
+                seat["gate_acquired"] = False
+        elif gate and seat.get("gate_acquired") and call_id is not None:
+            gate[0].release(conn, call_id, unclaimed=True)
+            seat["gate_acquired"] = False
+
+
+def _run_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], *, role: str = "reviewer") -> None:
+    """Execute missing LiveModelClient seats using the SQLite WAL 3-phase pattern:
+
+    1. Phase 1: Short BEGIN IMMEDIATE pre-reservation (jobs, attempts, dispatches)
+       followed by OperationService.prepare() + OperationService.claim() per seat.
+    2. Phase 2: Lock-free concurrent async HTTP I/O via asyncio.gather (zero SQLite
+       connection access inside async HTTP tasks).
+    3. Phase 3: Serialized micro-transactions on the owning thread under asyncio.Lock
+       (capture_raw / record_failure, process_captured, _validate_output, and final updates).
+    """
+    from ..execution.context import require_job
+    from ..execution.correction import consumed_output_receipt
+    from ..execution.operations import OperationService
+    from ..execution.output import process_captured
+    from ..execution.output_contract import OutputIssue
+    from ..execution.service import RuntimeControlError
+    from ..execution.shared_capacity import model_gate
+    from ..p1a.client import LiveModelClient
+    from ..providers import live as providers_live
+
+    conn = db.conn
+    conn.execute("PRAGMA busy_timeout=30000")
+    system = _frozen_system(bundle, role)
+    criteria = bundle["policy"]["required_criteria"]
+    kind = "research_" + role
+    parent_job_id = bundle.get("execution_parent_job_id", bundle["job_id"])
+
+    seats: list[dict[str, Any]] = []
+    for reviewer in reviewers:
+        attempt_id = "rra-" + _sha([bundle["bundle_id"], role, reviewer.reviewer_id])[:32]
+        job_id = "job-" + attempt_id
+        user = {"stage": bundle["stage"], "packet": bundle["packet"], "role": role}
+        request_str = _json(user)
+        phase = getattr(reviewer.client, "phase", "research_review")
+        seats.append({
+            "reviewer": reviewer,
+            "client": reviewer.client,
+            "attempt_id": attempt_id,
+            "job_id": job_id,
+            "kind": kind,
+            "phase": phase,
+            "system": system,
+            "user": user,
+            "request_str": request_str,
+            "criteria": criteria,
+            "call_id": None,
+            "prepared": None,
+            "gate": None,
+            "gate_acquired": False,
+            "claim": None,
+            "prep_error": None,
+        })
+
+    # Phase 1a: Single short BEGIN IMMEDIATE transaction for all missing seats'
+    # jobs, reserved attempts, and dispatch provenance.
+    with _write_transaction(conn):
+        stamp = now()
+        for seat in seats:
+            reviewer = seat["reviewer"]
+            conn.execute(
+                "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (seat["job_id"], "research", seat["kind"], seat["phase"], "running",
+                 _json({"bundle_id": bundle["bundle_id"], "parent_job_id": parent_job_id,
+                        "reviewer": reviewer.descriptor()}),
+                 _sha([seat["system"], seat["user"]]), 1, stamp, stamp),
+            )
+            conn.execute(
+                "INSERT INTO research_review_attempts(attempt_id,bundle_id,role,reviewer_id,model_family,"
+                "config_hash,job_id,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (seat["attempt_id"], bundle["bundle_id"], role, reviewer.reviewer_id, reviewer.model_family,
+                 reviewer.config_hash, seat["job_id"], "reserved", stamp),
+            )
+            context = require_research_job(conn, seat["job_id"])
+            if context:
+                _record_dispatch(
+                    conn, seat["attempt_id"], seat["job_id"], context,
+                    {"system": seat["system"], "user": seat["request_str"]},
+                    reviewer.client.profile.model_dump(mode="json"),
+                    {"kind": "reserved_before_client"},
+                )
+
+    # Phase 1b: Prepare and claim each operation sequentially on the owning thread.
+    operations = OperationService(conn)
+    operations.initialize()
+    claimed_seats: list[dict[str, Any]] = []
+    early_control_error: Exception | None = None
+
+    try:
+        for seat in seats:
+            client = seat["client"]
+            try:
+                _, call_id, prepared = client._prepare_operation_slot(
+                    seat["system"], seat["request_str"], job_id=seat["job_id"], kind=seat["kind"]
+                )
+                seat["call_id"] = call_id
+                seat["prepared"] = prepared
+                gate = model_gate(conn, seat["job_id"], client.profile)
+                seat["gate"] = gate
+
+                recovery = operations.retry_state(call_id, schedule=True)
+                if recovery["status"] == "response_ready":
+                    seat["claim"] = {"status": "received", "operation_id": call_id}
+                    claimed_seats.append(seat)
+                    continue
+                if recovery["status"] in {"retry_exhausted", "not_retryable"}:
+                    detail = recovery.get("last_failure") or {}
+                    if recovery["status"] == "not_retryable" and detail.get("http_status"):
+                        seat["claim"] = {"status": "received", "operation_id": call_id}
+                        claimed_seats.append(seat)
+                        continue
+                    raise RuntimeControlError(
+                        "not_sent_retry_exhausted" if detail.get("code") == "not_sent" else "outcome_unknown",
+                        json.dumps(recovery, sort_keys=True),
+                    )
+
+                require_job(conn, seat["job_id"], publish=True)
+                if gate:
+                    queue, binding, resources = gate
+                    queue.acquire(
+                        conn, call_id, len(operations.get(call_id)["attempts"]) + 1,
+                        resources, binding, job_id=seat["job_id"],
+                    )
+                    seat["gate_acquired"] = True
+                try:
+                    claim = operations.claim(call_id, job_id=seat["job_id"])
+                except BaseException:
+                    if gate and seat.get("gate_acquired"):
+                        gate[0].release(conn, call_id, unclaimed=True)
+                        seat["gate_acquired"] = False
+                    raise
+                seat["claim"] = claim
+                claimed_seats.append(seat)
+            except Exception as exc:
+                code = getattr(exc, "code", "review_client_failed")
+                if code in {"retry_waiting", "resource_capacity_wait", "budget_exceeded"} or code.startswith("runtime_"):
+                    if not claimed_seats:
+                        from ..policy.entrypoints import raise_if_control
+                        raise_if_control(exc)
+                    early_control_error = exc
+                    break
+                seat["prep_error"] = exc
+    except BaseException:
+        _abort_unsent_claimed_seats(conn, operations, claimed_seats)
+        raise
+
+    if early_control_error is not None:
+        _abort_unsent_claimed_seats(conn, operations, claimed_seats)
+        claimed_seats = [
+            seat for seat in claimed_seats
+            if (seat.get("claim") or {}).get("status") == "received"
+        ]
+
+    async def _async_phases() -> tuple[list[dict[str, Any]], BaseException | None]:
+        db_lock = asyncio.Lock()
+        deferred_recovery: list[dict[str, Any]] = []
+        fatal_error: BaseException | None = None
+
+        async def _dispatch_seat(seat: dict[str, Any]):
+            # Lock-free async network I/O: ZERO SQLite connection access allowed here.
+            if seat["claim"]["status"] == "received":
+                return ("already_received", None)
+            raw = await LiveModelClient._invoke_send_raw(
+                providers_live, seat["prepared"], seat["client"].profile, skip_verify=True
+            )
+            return ("sent", raw)
+
+        async def _run_batch(batch: list[dict[str, Any]]) -> list[Any]:
+            if not batch:
+                return []
+            # Phase 2: Lock-free concurrent I/O via asyncio.gather.
+            return await asyncio.gather(*(_dispatch_seat(seat) for seat in batch), return_exceptions=True)
+
+        pending_batch = list(claimed_seats)
+        while pending_batch:
+            outcomes = await _run_batch(pending_batch)
+            retry_candidates: list[tuple[dict[str, Any], float | None]] = []
+
+            # Phase 3: Serialized micro-transactions on owning thread under asyncio.Lock.
+            for seat, outcome in zip(pending_batch, outcomes):
+                gate = seat["gate"]
+                async with db_lock:
+                    try:
+                        if isinstance(outcome, BaseException):
+                            operations.record_failure(seat["call_id"], seat["claim"]["attempt_number"], outcome)
+                            if gate and seat.get("gate_acquired"):
+                                gate[0].release(conn, seat["call_id"])
+                                seat["gate_acquired"] = False
+                            if not isinstance(outcome, Exception) or getattr(outcome, "complete_raw_response", None) is not None:
+                                if fatal_error is None:
+                                    fatal_error = outcome
+                                continue
+                            recovery = operations.retry_state(seat["call_id"], schedule=True)
+                            if recovery["status"] in {"ready", "retry_ready", "retry_waiting"}:
+                                retry_candidates.append((seat, recovery.get("retry_at")))
+                                continue
+                            detail = recovery.get("last_failure") or {}
+                            if recovery["status"] == "not_retryable" and detail.get("http_status"):
+                                pass  # Fall through to process saved HTTP error envelope.
+                            else:
+                                raise RuntimeControlError(
+                                    "not_sent_retry_exhausted" if detail.get("code") == "not_sent" else "outcome_unknown",
+                                    json.dumps(recovery, sort_keys=True),
+                                )
+                        else:
+                            kind_tag, raw_obj = outcome
+                            if kind_tag == "sent":
+                                operations.capture_raw(seat["call_id"], seat["claim"]["attempt_number"], raw_obj)
+                                if gate and raw_obj.status_code == 429:
+                                    headers = {str(k).lower(): v for k, v in raw_obj.headers.items()}
+                                    gate[0].cooldown(gate[2][0], headers.get("retry-after"))
+                            if gate and seat.get("gate_acquired"):
+                                gate[0].release(conn, seat["call_id"], unclaimed=(kind_tag == "already_received"))
+                                seat["gate_acquired"] = False
+
+                        if fatal_error is not None:
+                            continue
+
+                        calls = _rows(conn, "SELECT call_id,phase,provider FROM calls WHERE job_id=?", (seat["job_id"],))
+                        if not calls:
+                            _fail("review_call_missing", "The client returned without a durable call record")
+                        if bundle["policy"].get("mode") and any(r["provider"] != bundle["policy"]["mode"] for r in calls):
+                            _fail("review_call_mode", "Provider receipts differ from the frozen review mode")
+
+                        try:
+                            receipt = process_captured(conn, seat["call_id"], job_id=seat["job_id"])
+                            seat["client"].last_output_receipt = receipt
+                            seat["client"].last_raw_result = receipt.get("raw_result", receipt["result"])
+                            raw_val = seat["client"]._consume(receipt["result"], job_id=seat["job_id"], kind=seat["kind"])
+                            for call in calls:
+                                if operations.get(call["call_id"]) is not None:
+                                    operations.verify_receipt(call["call_id"], seat["job_id"],
+                                                              {"system": seat["system"], "user": seat["request_str"]})
+                                    bound = consumed_output_receipt(conn, call["call_id"], job_id=seat["job_id"])
+                                    if bound["result"] != raw_val:
+                                        _fail("review_response_unbound", "Reviewer output differs from the captured response")
+                            output = _validate_output(
+                                raw_val, seat["criteria"], bundle["packet"], arbiter=(role == "arbiter")
+                            )
+                            _finalize_seat_attempt(
+                                conn, db, seat["client"], seat, raw=raw_val, output=output,
+                                status="complete", calls=calls,
+                            )
+                        except (OutputIssue, FrameworkError) as rec_exc:
+                            rec_code = str(getattr(rec_exc, "code", ""))
+                            if (isinstance(rec_exc, RuntimeControlError)
+                                    or rec_code in {"retry_waiting", "resource_capacity_wait", "budget_exceeded"}
+                                    or rec_code.startswith("runtime_")):
+                                raise
+                            # Defer recovery/semantic_failure handling until outside the event loop
+                            # so legacy recovery helpers that invoke sync complete_json() work cleanly.
+                            seat["deferred_error"] = rec_exc
+                            deferred_recovery.append(seat)
+                    except Exception as exc:
+                        try:
+                            status, code, err_msg, err_calls = _classify_seat_exception(conn, seat["job_id"], exc)
+                        except Exception as ctrl_exc:
+                            if fatal_error is None:
+                                fatal_error = ctrl_exc
+                            continue
+                        _finalize_seat_attempt(
+                            conn, db, seat["client"], seat, status=status, code=code, error=err_msg, calls=err_calls
+                        )
+
+            if fatal_error is not None or not retry_candidates:
+                break
+
+            pre_ready_candidates: list[tuple[dict[str, Any], float | None]] = []
+            async with db_lock:
+                for seat, retry_at in retry_candidates:
+                    try:
+                        require_job(conn, seat["job_id"], publish=True)
+                        pre_ready_candidates.append((seat, retry_at))
+                    except Exception as exc:
+                        try:
+                            status, code, err_msg, err_calls = _classify_seat_exception(conn, seat["job_id"], exc)
+                        except Exception as ctrl_exc:
+                            if fatal_error is None:
+                                fatal_error = ctrl_exc
+                            break
+                        _finalize_seat_attempt(
+                            conn, db, seat["client"], seat, status=status, code=code, error=err_msg, calls=err_calls
+                        )
+            if fatal_error is not None:
+                break
+
+            for seat, retry_at in pre_ready_candidates:
+                while retry_at is not None and operations.clock() < retry_at:
+                    async with db_lock:
+                        try:
+                            require_job(conn, seat["job_id"], publish=True)
+                        except Exception as exc:
+                            try:
+                                status, code, err_msg, err_calls = _classify_seat_exception(conn, seat["job_id"], exc)
+                            except Exception as ctrl_exc:
+                                if fatal_error is None:
+                                    fatal_error = ctrl_exc
+                                break
+                            _finalize_seat_attempt(
+                                conn, db, seat["client"], seat, status=status, code=code, error=err_msg, calls=err_calls
+                            )
+                            seat["_retry_aborted"] = True
+                            break
+                    if fatal_error is not None:
+                        break
+                    remaining = retry_at - operations.clock()
+                    if remaining > 0:
+                        await asyncio.sleep(min(1.0, remaining))
+                if fatal_error is not None:
+                    break
+            if fatal_error is not None:
+                break
+
+            next_batch: list[dict[str, Any]] = []
+            async with db_lock:
+                claimable: list[dict[str, Any]] = []
+                for seat, _ in pre_ready_candidates:
+                    if seat.pop("_retry_aborted", False):
+                        continue
+                    try:
+                        require_job(conn, seat["job_id"], publish=True)
+                        claimable.append(seat)
+                    except Exception as exc:
+                        try:
+                            status, code, err_msg, err_calls = _classify_seat_exception(conn, seat["job_id"], exc)
+                        except Exception as ctrl_exc:
+                            if fatal_error is None:
+                                fatal_error = ctrl_exc
+                            break
+                        _finalize_seat_attempt(
+                            conn, db, seat["client"], seat, status=status, code=code, error=err_msg, calls=err_calls
+                        )
+                if fatal_error is None:
+                    try:
+                        for seat in claimable:
+                            try:
+                                if not os.environ.get(seat["client"].profile.credential_env):
+                                    raise FrameworkError("credential_missing", "The explicitly referenced model credential is unavailable")
+                                gate = seat["gate"]
+                                if gate:
+                                    gate[0].acquire(
+                                        conn, seat["call_id"], len(operations.get(seat["call_id"])["attempts"]) + 1,
+                                        gate[2], gate[1], job_id=seat["job_id"],
+                                    )
+                                    seat["gate_acquired"] = True
+                                try:
+                                    seat["claim"] = operations.claim(seat["call_id"], job_id=seat["job_id"])
+                                except BaseException:
+                                    if gate and seat.get("gate_acquired"):
+                                        gate[0].release(conn, seat["call_id"], unclaimed=True)
+                                        seat["gate_acquired"] = False
+                                    raise
+                                next_batch.append(seat)
+                            except Exception as exc:
+                                try:
+                                    status, code, err_msg, err_calls = _classify_seat_exception(conn, seat["job_id"], exc)
+                                except Exception as ctrl_exc:
+                                    if fatal_error is None:
+                                        fatal_error = ctrl_exc
+                                    break
+                                _finalize_seat_attempt(
+                                    conn, db, seat["client"], seat, status=status, code=code, error=err_msg, calls=err_calls
+                                )
+                    except BaseException:
+                        _abort_unsent_claimed_seats(conn, operations, next_batch)
+                        next_batch.clear()
+                        raise
+                if fatal_error is not None and next_batch:
+                    _abort_unsent_claimed_seats(conn, operations, next_batch)
+                    next_batch.clear()
+            if fatal_error is not None:
+                break
+            pending_batch = next_batch
+
+        return deferred_recovery, fatal_error
+
+    deferred_recovery, fatal_error = asyncio.run(_async_phases())
+
+    if fatal_error is not None:
+        raise fatal_error
+
+    # Finalize any seats that hit OutputIssue / FrameworkError requiring legacy sync recovery.
+    for seat in deferred_recovery:
+        client = seat["client"]
+        try:
+            raw_val = client._processed(operations, seat["call_id"], job_id=seat["job_id"], kind=seat["kind"])
+            calls = _rows(conn, "SELECT call_id,phase,provider FROM calls WHERE job_id=?", (seat["job_id"],))
+            for call in calls:
+                if operations.get(call["call_id"]) is not None:
+                    operations.verify_receipt(call["call_id"], seat["job_id"],
+                                              {"system": seat["system"], "user": seat["request_str"]})
+                    bound = consumed_output_receipt(conn, call["call_id"], job_id=seat["job_id"])
+                    if bound["result"] != raw_val:
+                        _fail("review_response_unbound", "Reviewer output differs from the captured response")
+            try:
+                output = _validate_or_complete_references(
+                    db, client, raw_val, seat["criteria"], bundle["packet"],
+                    job_id=seat["job_id"], arbiter=(role == "arbiter"),
+                )
+            except FrameworkError as exc:
+                from ..execution.output_catalog import semantic_failure
+                raise semantic_failure(db, client, exc, "research-review/v1") from exc
+            _finalize_seat_attempt(
+                conn, db, client, seat, raw=raw_val, output=output, status="complete", calls=calls,
+            )
+        except Exception as exc:
+            status, code, err_msg, err_calls = _classify_seat_exception(conn, seat["job_id"], exc)
+            _finalize_seat_attempt(
+                conn, db, client, seat, status=status, code=code, error=err_msg, calls=err_calls
+            )
+
+    # Finalize any seats that failed non-control preparation in Phase 1b.
+    for seat in seats:
+        if seat["prep_error"] is not None:
+            status, code, err_msg, err_calls = _classify_seat_exception(conn, seat["job_id"], seat["prep_error"])
+            _finalize_seat_attempt(
+                conn, db, seat["client"], seat, status=status, code=code, error=err_msg, calls=err_calls
+            )
+
+    if early_control_error is not None:
+        from ..policy.entrypoints import raise_if_control
+        raise_if_control(early_control_error)
+
+
 def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
                arbiter: Reviewer | None = None,
                standby_reviewers: Sequence[Reviewer] = ()) -> dict:
     """Dispatch once per binding; unresolved, invalid or interrupted attempts never silently resend."""
     conn = db.conn
+    conn.execute("PRAGMA busy_timeout=30000")
     bundle = get_bundle(conn, bundle_id)
     if bundle is None:
         _fail("review_bundle_missing", "No frozen review bundle exists")
@@ -1287,14 +1780,34 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
     try:
         completed = {item["reviewer_id"] for item in attempts if item["status"] == "complete"}
         attempted_ids = {item["reviewer_id"] for item in attempts}
-        for reviewer in reviewers:
-            # A failed/unknown slot is not complete. Its original identity must
-            # be recovered, never sent again while other independent slots run.
-            if reviewer.reviewer_id in completed or ((light or resilient) and reviewer.reviewer_id in attempted_ids):
-                continue
-            _perform(db, bundle, reviewer, role="reviewer")
-            if not light and not resilient and evaluate_bundle(conn, bundle_id)["status"] == "unavailable":
-                break
+        missing_reviewers = [
+            reviewer for reviewer in reviewers
+            if not (reviewer.reviewer_id in completed or ((light or resilient) and reviewer.reviewer_id in attempted_ids))
+        ]
+        from ..p1a.client import LiveModelClient
+        try:
+            asyncio.get_running_loop()
+            in_running_loop = True
+        except RuntimeError:
+            in_running_loop = False
+        can_async_live = (
+            (light or resilient)
+            and not in_running_loop
+            and len(missing_reviewers) > 1
+            and all(
+                type(r.client) is LiveModelClient
+                and "complete_json" not in r.client.__dict__
+                and os.environ.get(r.client.profile.credential_env)
+                for r in missing_reviewers
+            )
+        )
+        if can_async_live:
+            _run_live_seats_3phase(db, bundle, missing_reviewers, role="reviewer")
+        else:
+            for reviewer in missing_reviewers:
+                _perform(db, bundle, reviewer, role="reviewer")
+                if not light and not resilient and evaluate_bundle(conn, bundle_id)["status"] == "unavailable":
+                    break
         attempts = _attempts(conn, bundle_id)
         if resilient and standby_reviewers:
             required = reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION))

@@ -31,7 +31,7 @@ def test_role_lists_and_subject_profiles_deduplicate_one_account_without_increas
     result = defaults_for_configs(configs)
     assert result['unresolved'] == []
     assert result['accounts'] == [{'account_id':'main','base_url':endpoint_identity(profile['base_url']),
-                                  'credential_env':'RESEARCH_API_KEY','capacity':1,'aliases':[]}]
+                                  'credential_env':'RESEARCH_API_KEY','capacity':6,'aliases':[]}]
     assert {r['kind'] for r in result['resources']} == {'engine','build'}
     assert all(r['capacity'] == 1 for r in result['resources'])
     assert configs == before
@@ -47,7 +47,7 @@ def test_account_aliases_merge_transitively_and_keep_each_explicit_credential_ro
     assert result['unresolved'] == []
     assert len(result['accounts']) == 2
     assert {r['account_id'] for r in result['accounts']} == {'a-alias'}
-    assert all(r['aliases'] == ['named-account','z-account'] and r['capacity'] == 1 for r in result['accounts'])
+    assert all(r['aliases'] == ['named-account','z-account'] and r['capacity'] == 6 for r in result['accounts'])
     assert {(r['base_url'],r['credential_env']) for r in result['accounts']} == {
         ('https://api.example.invalid/v1','RESEARCH_API_KEY'),('https://proxy.example.invalid/v1','PROXY_API_KEY')}
 
@@ -57,7 +57,7 @@ def test_distinct_accounts_do_not_merge_on_endpoint_or_credential_name_alone():
                 model('three',endpoint='https://another.example.invalid')]
     result = defaults_for_configs({'review_model_configs':profiles,'experiment':compute()})
     assert len(result['accounts']) == 3
-    assert all(row['capacity'] == 1 for row in result['accounts'])
+    assert all(row['capacity'] == 6 for row in result['accounts'])
     assert result['unresolved'] == []
     assert all(row['capacity'] == 3 for row in defaults_for_configs(
         {'review_model_configs':profiles,'experiment':compute()}, default_account_capacity=3)['accounts'])
@@ -127,5 +127,5 @@ def test_defaults_have_no_credential_file_database_network_or_hardware_reads(mon
         blocked.setattr(urllib.request, 'urlopen', forbidden)
         result = defaults_for_configs([config])
     assert result['unresolved'] == []
-    assert config == original and result['accounts'][0]['capacity'] == 1
+    assert config == original and result['accounts'][0]['capacity'] == 6
     assert 'secret-value-never-projected' not in json.dumps(result)

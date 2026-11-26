@@ -6,9 +6,11 @@ Tests use a deterministic fake search client.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import hashlib
 import math
+import threading
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -107,47 +109,92 @@ def parse_arxiv(xml_text: str | bytes) -> list[WorkItem]:
 
 
 class ArxivSearchClient:
+    source = "arxiv"
+
     def __init__(self, *, timeout: float = 45.0, max_results: int = 3, min_interval_seconds: float = 3.0,
                  transport=None):
         self.timeout = timeout
         self.max_results = max_results
         self.min_interval_seconds = min_interval_seconds
         self._last_request = 0.0
+        self._next_allowed_at = 0.0
+        self._rate_lock = threading.Lock()
         self.transport = transport
         self.last_receipts: list[dict] = []
 
-    def search(self, query: str, *, max_results: int | None = None,
-               exclude_title: str | None = None) -> list[WorkItem]:
-        self.last_receipts = []
+    def _reserve_slot_wait(self) -> float:
+        if self.min_interval_seconds <= 0:
+            return 0.0
+        with self._rate_lock:
+            now = time.monotonic()
+            base = max(self._next_allowed_at, self._last_request + float(self.min_interval_seconds) if self._last_request else 0.0)
+            target = max(now, base)
+            self._next_allowed_at = target + float(self.min_interval_seconds)
+            self._last_request = target
+            return max(0.0, target - now)
+
+    @staticmethod
+    def _prepare_query(query: str, exclude_title: str | None) -> tuple[list[str], str]:
         if not isinstance(query, str) or not query.strip():
             raise FrameworkError("search_query_invalid", "Search query must contain actual searchable text")
-        query = " ".join(query.split())
-        if self._last_request:
-            wait = self.min_interval_seconds - (time.monotonic() - self._last_request)
-            if wait > 0:
-                time.sleep(wait)
-        self._last_request = time.monotonic()
+        normalized_query = " ".join(query.split())
         stop = {"the", "a", "an", "and", "or", "of", "to", "in", "for", "on", "with", "by", "is", "are",
                 "whether", "that", "this", "across", "under", "from", "as", "at", "be", "can", "does"}
         # Unicode words are real query terms, not evidence that a search found no
         # results. Keep the existing bounded variants and record their actual wire.
-        terms = [term for term in re.findall(r"[^\W_]+(?:-[^\W_]+)*", query)
+        terms = [term for term in re.findall(r"[^\W_]+(?:-[^\W_]+)*", normalized_query)
                  if term.casefold() not in stop and (len(term) > 1 or not term.isascii())]
         if not terms:
             raise FrameworkError("search_query_invalid", "Search query has no searchable terms")
+
         def field(term):
             return "all:" + term if term.isascii() else 'all:"' + term + '"'
-        query_variants = [
-            " OR ".join(field(term) for term in terms[:5]),
-            " ".join(field(term) for term in terms[:3]),
-        ]
+
+        primary = " OR ".join(field(term) for term in terms[:5])
+        variants = [primary]
+        conjunctive = " ".join(field(term) for term in terms[:3])
+        if conjunctive not in variants:
+            variants.append(conjunctive)
         if exclude_title:
             title_terms = [term for term in re.findall(r"[^\W_]+(?:-[^\W_]+)*", exclude_title)
                            if term.casefold() not in stop and (len(term) > 1 or not term.isascii())][:4]
             if title_terms:
-                query_variants.append(" OR ".join(field(term) for term in title_terms))
+                title_query = " OR ".join(field(term) for term in title_terms)
+                if title_query not in variants:
+                    variants.append(title_query)
         excluded = re.sub(r"[\W_]+", " ", (exclude_title or "").casefold()).strip()
-        for search_query in dict.fromkeys(query_variants):
+        return variants, excluded
+
+    def _process_response(self, response, search_query: str, excluded: str) -> list[WorkItem]:
+        if response.status_code != 200:
+            self.last_receipts[-1]["error_code"] = "search_http_error"
+            raise FrameworkError("search_http_error", f"arXiv returned HTTP {response.status_code}")
+        try:
+            parsed = parse_arxiv(response.content)
+            self.last_receipts[-1]["parse_status"] = "valid_atom"
+        except FrameworkError as error:
+            self.last_receipts[-1].update(parse_status="invalid", error_code=error.code)
+            raise
+        works = []
+        for work in parsed:
+            normalized = re.sub(r"[\W_]+", " ", work.title.casefold()).strip()
+            if excluded and normalized == excluded:
+                continue
+            works.append(work)
+        return works
+
+    def search(self, query: str, *, max_results: int | None = None,
+               exclude_title: str | None = None) -> list[WorkItem]:
+        self.last_receipts = []
+        variants, excluded = self._prepare_query(query, exclude_title)
+        wait = self._reserve_slot_wait()
+        if wait > 0:
+            time.sleep(wait)
+        for index, search_query in enumerate(variants):
+            if index > 0 and self.min_interval_seconds > 0:
+                extra_wait = self._reserve_slot_wait()
+                if extra_wait > 0:
+                    time.sleep(extra_wait)
             params = urllib.parse.urlencode({
                 "search_query": search_query,
                 "start": 0,
@@ -185,24 +232,77 @@ class ArxivSearchClient:
                     raise FrameworkError("search_unavailable", "arXiv request failed: " + type(error).__name__) from error
             if response is None:
                 raise FrameworkError("search_unavailable", "arXiv request failed: " + type(last_error).__name__)
-            if response.status_code != 200:
-                self.last_receipts[-1]["error_code"] = "search_http_error"
-                raise FrameworkError("search_http_error", f"arXiv returned HTTP {response.status_code}")
-            try:
-                parsed = parse_arxiv(response.content)
-                self.last_receipts[-1]["parse_status"] = "valid_atom"
-            except FrameworkError as error:
-                self.last_receipts[-1].update(parse_status="invalid", error_code=error.code)
-                raise
-            works = []
-            for work in parsed:
-                normalized = re.sub(r"[\W_]+", " ", work.title.casefold()).strip()
-                if excluded and normalized == excluded:
-                    continue
-                works.append(work)
+            works = self._process_response(response, search_query, excluded)
             if works:
                 return works
         return []
+
+    async def asearch(self, query: str, *, max_results: int | None = None,
+                      exclude_title: str | None = None,
+                      client: httpx.AsyncClient | None = None) -> list[WorkItem]:
+        self.last_receipts = []
+        variants, excluded = self._prepare_query(query, exclude_title)
+        wait = self._reserve_slot_wait()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        owns_client = client is None
+        if owns_client:
+            transport = self.transport if self.transport is not None else httpx.AsyncHTTPTransport(
+                trust_env=False, socket_options=tcp_keepalive_socket_options())
+            client = httpx.AsyncClient(
+                timeout=transport_timeout(self.timeout, max_read_seconds=None),
+                follow_redirects=True,
+                trust_env=False,
+                headers={"User-Agent": "E-DARA-P1b/0.1"},
+                transport=transport,
+            )
+        try:
+            # Adaptive query execution: run primary query first; only issue fallback
+            # variants if primary yields 0 hits, avoiding unnecessary sequential sleeps.
+            for index, search_query in enumerate(variants):
+                if index > 0 and self.min_interval_seconds > 0:
+                    extra_wait = self._reserve_slot_wait()
+                    if extra_wait > 0:
+                        await asyncio.sleep(extra_wait)
+                params = urllib.parse.urlencode({
+                    "search_query": search_query,
+                    "start": 0,
+                    "max_results": max_results or self.max_results,
+                    "sortBy": "relevance",
+                    "sortOrder": "descending",
+                })
+                url = "https://export.arxiv.org/api/query?" + params
+                response = None
+                last_error = None
+                for attempt in range(2):
+                    try:
+                        response = await client.get(url)
+                        for captured in [*response.history, response]:
+                            self.last_receipts.append(_response_receipt(captured, search_query))
+                        break
+                    except (httpx.TimeoutException, httpx.ConnectError) as error:
+                        last_error = error
+                        self.last_receipts.append({"source": "arxiv", "url": url, "query": search_query,
+                            "status_code": None, "response_sha256": None, "response_bytes": 0,
+                            "error_code": "search_unavailable", "error_type": type(error).__name__})
+                        if attempt == 0:
+                            await asyncio.sleep(3)
+                            continue
+                        raise FrameworkError("search_unavailable", "arXiv request failed: " + type(error).__name__) from error
+                    except httpx.HTTPError as error:
+                        self.last_receipts.append({"source": "arxiv", "url": url, "query": search_query,
+                            "status_code": None, "response_sha256": None, "response_bytes": 0,
+                            "error_code": "search_unavailable", "error_type": type(error).__name__})
+                        raise FrameworkError("search_unavailable", "arXiv request failed: " + type(error).__name__) from error
+                if response is None:
+                    raise FrameworkError("search_unavailable", "arXiv request failed: " + type(last_error).__name__)
+                works = self._process_response(response, search_query, excluded)
+                if works:
+                    return works
+            return []
+        finally:
+            if owns_client:
+                await client.aclose()
 
 
 class FakeSearchClient:

@@ -16,6 +16,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from ..domain.contracts import FrameworkError
 from ..domain.live import ModelProfile, PreparedModelCall, RawModelResponse, Metering
 from .capacity import MAXIMUM_POLICIES, UNCOUNTED_POLICY, CEILING_ESTIMATOR
+from .registry import get_provider_registry
 
 
 PARAMETERS = frozenset({"max_tokens", "temperature", "top_p", "reasoning_effort", "thinking",
@@ -326,11 +327,18 @@ def request_timeout(profile: ModelProfile, prepared: PreparedModelCall) -> float
     return expected
 
 
-async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
+async def send_raw(
+    prepared: PreparedModelCall,
+    profile: ModelProfile,
+    *,
+    client: httpx.AsyncClient | None = None,
+    skip_verify: bool = False,
+):
     """The caller has already durably claimed the operation before this method."""
     _ready(profile)
     try:
-        verify_prepared_call(profile, prepared)
+        if not skip_verify:
+            verify_prepared_call(profile, prepared)
         timeout = request_timeout(profile, prepared)
     except FrameworkError as error:
         raise FrameworkError("not_sent", "Prepared model call differs from its frozen request binding") from error
@@ -338,7 +346,7 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
     credential = os.environ.get(profile.credential_env)
     if not credential:
         raise FrameworkError("not_sent", "The explicitly referenced model credential is unavailable")
-    transport = httpx.AsyncHTTPTransport(retries=0, trust_env=False, socket_options=tcp_keepalive_socket_options())
+    timeout_obj = transport_timeout(timeout)
     chunks, length, status, headers = [], 0, None, {}
     transport_closed, complete_raw, exchange_error = False, None, None
     def transfer_evidence(error):
@@ -348,11 +356,19 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
             'partial_response_base64':base64.b64encode(partial).decode('ascii'),
             'received_bytes':len(partial),'received_sha256':hashlib.sha256(partial).hexdigest(),
             'transport_closed':transport_closed,'response_complete':complete_raw is not None}
-    client = httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False, timeout=transport_timeout(timeout))
+    owns_client = False
+    if client is None:
+        client = get_provider_registry().get_client(
+            timeout=timeout_obj,
+            socket_options=tcp_keepalive_socket_options(),
+            transport_factory=httpx.AsyncHTTPTransport,
+            client_factory=httpx.AsyncClient,
+        )
     try:
         try:
             async with client.stream("POST", prepared.endpoint, content=wire,
-                    headers={"Authorization": "Bearer " + credential, "Content-Type": "application/json", "Accept": "application/json", "Accept-Encoding": "identity"}) as response:
+                    headers={"Authorization": "Bearer " + credential, "Content-Type": "application/json", "Accept": "application/json", "Accept-Encoding": "identity"},
+                    timeout=timeout_obj) as response:
                 status=response.status_code
                 headers={key:value for key,value in response.headers.items() if key.casefold() not in {'authorization','proxy-authorization','cookie','set-cookie'}}
                 async for chunk in response.aiter_raw():
@@ -370,9 +386,10 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
             exchange_error = error
             raise
         finally:
-            # A deadline cannot certify closure until the transport has drained.
+            # A deadline cannot certify closure until the stream/transport has drained.
             # Keep partial bytes even when cancellation happened before headers.
-            await client.aclose()
+            if owns_client:
+                await client.aclose()
             transport_closed = True
     except asyncio.CancelledError as error:
         if complete_raw is not None:
@@ -406,6 +423,9 @@ async def send_raw(prepared: PreparedModelCall, profile: ModelProfile):
             error.complete_raw_response = complete_raw
             error.transfer_evidence = transfer_evidence(error)
         raise
+
+
+_ORIGINAL_SEND_RAW = send_raw
 
 
 def _body(raw):

@@ -59,12 +59,12 @@ def from_config(config):
     return for_policy(value, (config or {}).get('evidence_search_policy'))
 
 
-def parallel_workers(config, *, requested=3):
+def parallel_workers(config, *, requested=6):
     configured = int((config or {}).get("max_parallel_tasks", requested))
     account_limits = (config or {}).get("account_limits") or {}
     concurrent = [int(value.get("concurrent", 1)) for value in account_limits.values()
                   if isinstance(value, dict) and int(value.get("concurrent", 1)) > 0]
-    return max(1, min(3, configured, min(concurrent) if concurrent else configured))
+    return max(1, min(configured, min(concurrent) if concurrent else configured))
 
 
 def atom_limits(scope, value=None):

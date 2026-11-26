@@ -1,6 +1,7 @@
 """Metadata search clients for Scout. All return WorkItem; no PDF/evidence."""
 from __future__ import annotations
 
+import asyncio
 import json
 import hashlib
 import os
@@ -13,27 +14,38 @@ import urllib.error
 from copy import deepcopy
 from datetime import datetime, timezone
 
+import httpx
+
 from ..domain.contracts import FrameworkError
 from ..p1b.models import WorkItem
 from ..p1b.search import ArxivSearchClient, _retry_after, SEARCH_RATE_LIMIT_FALLBACK_SECONDS
+from ..providers.live import tcp_keepalive_socket_options, transport_timeout
 
 _SOURCE_RATE_GUARD = threading.Lock()
-_SOURCE_RATE_LOCKS: dict[str, threading.Lock] = {}
-_SOURCE_LAST_REQUEST: dict[str, float] = {}
+_SOURCE_NEXT_ALLOWED: dict[str, float] = {}
+
+
+def _reserve_source_slot(source: str, min_interval_seconds: float) -> float:
+    if min_interval_seconds <= 0:
+        return 0.0
+    now = time.monotonic()
+    with _SOURCE_RATE_GUARD:
+        allowed_at = _SOURCE_NEXT_ALLOWED.get(source, 0.0)
+        target = max(now, allowed_at)
+        _SOURCE_NEXT_ALLOWED[source] = target + float(min_interval_seconds)
+        return max(0.0, target - now)
 
 
 def _throttle_source(source: str, min_interval_seconds: float) -> None:
-    if min_interval_seconds <= 0:
-        return
-    with _SOURCE_RATE_GUARD:
-        lock = _SOURCE_RATE_LOCKS.setdefault(source, threading.Lock())
-    with lock:
-        last = _SOURCE_LAST_REQUEST.get(source, 0.0)
-        if last:
-            wait = min_interval_seconds - (time.monotonic() - last)
-            if wait > 0:
-                time.sleep(wait)
-        _SOURCE_LAST_REQUEST[source] = time.monotonic()
+    wait = _reserve_source_slot(source, min_interval_seconds)
+    if wait > 0:
+        time.sleep(wait)
+
+
+async def _athrottle_source(source: str, min_interval_seconds: float) -> None:
+    wait = _reserve_source_slot(source, min_interval_seconds)
+    if wait > 0:
+        await asyncio.sleep(wait)
 
 
 def _get(url: str, timeout: float = 30, *, source: str, query: str, receipts: list, opener=None) -> dict:
@@ -77,6 +89,91 @@ def _get(url: str, timeout: float = 30, *, source: str, query: str, receipts: li
     except (ValueError, UnicodeDecodeError) as error:
         receipt.update(parse_status="invalid", error_code="search_parse_failed")
         raise FrameworkError("search_parse_failed", source + " response is not valid metadata JSON") from error
+
+
+async def _aget(
+    url: str,
+    timeout: float = 30,
+    *,
+    source: str,
+    query: str,
+    receipts: list,
+    opener=None,
+    transport=None,
+    client: httpx.AsyncClient | None = None,
+) -> dict:
+    if opener is not None:
+        return await asyncio.to_thread(
+            _get, url, timeout, source=source, query=query, receipts=receipts, opener=opener
+        )
+    headers = {"User-Agent": "E-DARA-scout/0.1 (research agent)"}
+    key = os.environ.get("SEMANTIC_SCHOLAR_API_KEY")
+    if key and urllib.parse.urlsplit(url).hostname == "api.semanticscholar.org":
+        headers["x-api-key"] = key
+    owns_client = client is None
+    if owns_client:
+        active_transport = transport if transport is not None else httpx.AsyncHTTPTransport(
+            trust_env=False, socket_options=tcp_keepalive_socket_options()
+        )
+        client = httpx.AsyncClient(
+            timeout=transport_timeout(timeout, max_read_seconds=None),
+            follow_redirects=True,
+            trust_env=False,
+            transport=active_transport,
+        )
+    try:
+        try:
+            response = await client.get(url, headers=headers)
+        except (httpx.HTTPError, TimeoutError, OSError) as error:
+            receipts.append({
+                "source": source,
+                "url": url,
+                "query": query,
+                "status_code": None,
+                "received_at": datetime.now(timezone.utc).isoformat(),
+                "response_sha256": None,
+                "response_bytes": 0,
+                "error_code": "search_unavailable",
+                "error_type": type(error).__name__,
+            })
+            raise FrameworkError("search_unavailable", source + " request failed: " + type(error).__name__) from error
+        body = response.content
+        status = response.status_code
+        received_time = datetime.now(timezone.utc)
+        received = received_time.timestamp()
+        receipt = {
+            "source": source,
+            "url": str(response.url),
+            "query": query,
+            "status_code": status,
+            "received_at": received_time.isoformat(),
+            "response_sha256": hashlib.sha256(body).hexdigest(),
+            "response_bytes": len(body),
+        }
+        if status == 429:
+            raw = response.headers.get("Retry-After")
+            seconds, basis = _retry_after(raw, received)
+            receipt.update(
+                retry_after_raw=raw,
+                retry_after_seconds=seconds,
+                retry_after_basis=basis,
+                retry_at=received + (seconds if seconds is not None else SEARCH_RATE_LIMIT_FALLBACK_SECONDS),
+            )
+        receipts.append(receipt)
+        if status != 200:
+            receipt["error_code"] = "search_http_error"
+            raise FrameworkError("search_http_error", f"{source} returned HTTP {status}")
+        try:
+            data = json.loads(body.decode("utf-8"))
+            if not isinstance(data, dict) or data.get("error") or data.get("errors"):
+                raise ValueError("Metadata response is not a successful object")
+            return data
+        except (ValueError, UnicodeDecodeError) as error:
+            receipt.update(parse_status="invalid", error_code="search_parse_failed")
+            raise FrameworkError("search_parse_failed", source + " response is not valid metadata JSON") from error
+    finally:
+        if owns_client:
+            await client.aclose()
 
 
 def _records(data, key):
@@ -131,9 +228,10 @@ def _normalize_work_url(url: str) -> str:
 
 
 class _MetadataClient:
-    def __init__(self, *, timeout: float = 30, min_interval_seconds: float = 1.0, opener=None):
+    def __init__(self, *, timeout: float = 30, min_interval_seconds: float = 1.0, opener=None, transport=None):
         self.timeout, self.opener = timeout, opener
         self.min_interval_seconds = float(min_interval_seconds)
+        self.transport = transport
         self.last_receipts = []
 
     def _fetch(self, url, query):
@@ -142,8 +240,27 @@ class _MetadataClient:
         return _get(url, self.timeout, source=self.source, query=query,
                     receipts=self.last_receipts, opener=self.opener)
 
+    async def _afetch(self, url, query, *, client: httpx.AsyncClient | None = None):
+        if self.min_interval_seconds > 0:
+            await _athrottle_source(self.source, self.min_interval_seconds)
+        return await _aget(
+            url,
+            self.timeout,
+            source=self.source,
+            query=query,
+            receipts=self.last_receipts,
+            opener=self.opener,
+            transport=self.transport,
+            client=client,
+        )
+
     def clone(self):
-        return type(self)(timeout=self.timeout, min_interval_seconds=self.min_interval_seconds, opener=self.opener)
+        return type(self)(
+            timeout=self.timeout,
+            min_interval_seconds=self.min_interval_seconds,
+            opener=self.opener,
+            transport=self.transport,
+        )
 
     def search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
         self.last_receipts = []
@@ -160,14 +277,38 @@ class _MetadataClient:
         self.last_receipts[-1]["parse_status"] = "valid_metadata"
         return works
 
+    async def asearch(
+        self,
+        query: str,
+        *,
+        max_results: int | None = None,
+        exclude_title: str | None = None,
+        client: httpx.AsyncClient | None = None,
+    ) -> list[WorkItem]:
+        self.last_receipts = []
+        if not isinstance(query, str) or not query.strip():
+            raise FrameworkError("search_query_invalid", "Metadata search requires actual query text")
+        try:
+            works = await self._asearch(query, max_results=max_results, exclude_title=exclude_title, client=client)
+        except FrameworkError:
+            raise
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as error:
+            if self.last_receipts:
+                self.last_receipts[-1].update(parse_status="invalid", error_code="search_parse_failed")
+            raise FrameworkError("search_parse_failed", self.source + " response has invalid metadata structure") from error
+        self.last_receipts[-1]["parse_status"] = "valid_metadata"
+        return works
+
 
 class SemanticScholarClient(_MetadataClient):
     source = "semantic_scholar"
 
-    def _search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
+    def _build_url(self, query: str, max_results: int | None) -> str:
         params = urllib.parse.urlencode({"query": query, "limit": max_results or 5,
                                          "fields": "title,authors,year,url,abstract,externalIds"})
-        data = self._fetch("https://api.semanticscholar.org/graph/v1/paper/search?" + params, query)
+        return "https://api.semanticscholar.org/graph/v1/paper/search?" + params
+
+    def _parse(self, data: dict, *, exclude_title: str | None = None) -> list[WorkItem]:
         works = []
         for item in _records(data, "data"):
             title = _title(item.get("title"))
@@ -187,6 +328,21 @@ class SemanticScholarClient(_MetadataClient):
                                   url=_normalize_work_url(url), abstract=str(item.get("abstract") or "")))
         return works
 
+    def _search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
+        data = self._fetch(self._build_url(query, max_results), query)
+        return self._parse(data, exclude_title=exclude_title)
+
+    async def _asearch(
+        self,
+        query: str,
+        *,
+        max_results: int | None = None,
+        exclude_title: str | None = None,
+        client: httpx.AsyncClient | None = None,
+    ) -> list[WorkItem]:
+        data = await self._afetch(self._build_url(query, max_results), query, client=client)
+        return self._parse(data, exclude_title=exclude_title)
+
 
 class OpenAlexClient(_MetadataClient):
     source = "openalex"
@@ -203,9 +359,11 @@ class OpenAlexClient(_MetadataClient):
                 positions.append((int(index), word))
         return " ".join(word for _, word in sorted(positions))
 
-    def _search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
+    def _build_url(self, query: str, max_results: int | None) -> str:
         params = urllib.parse.urlencode({"search": query, "per-page": max_results or 5})
-        data = self._fetch("https://api.openalex.org/works?" + params, query)
+        return "https://api.openalex.org/works?" + params
+
+    def _parse(self, data: dict, *, exclude_title: str | None = None) -> list[WorkItem]:
         works = []
         for item in _records(data, "results"):
             title = _title(item.get("title"))
@@ -235,13 +393,30 @@ class OpenAlexClient(_MetadataClient):
                                   abstract=self._abstract(item.get("abstract_inverted_index"))))
         return works
 
+    def _search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
+        data = self._fetch(self._build_url(query, max_results), query)
+        return self._parse(data, exclude_title=exclude_title)
+
+    async def _asearch(
+        self,
+        query: str,
+        *,
+        max_results: int | None = None,
+        exclude_title: str | None = None,
+        client: httpx.AsyncClient | None = None,
+    ) -> list[WorkItem]:
+        data = await self._afetch(self._build_url(query, max_results), query, client=client)
+        return self._parse(data, exclude_title=exclude_title)
+
 
 class CrossrefClient(_MetadataClient):
     source = "crossref"
 
-    def _search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
+    def _build_url(self, query: str, max_results: int | None) -> str:
         params = urllib.parse.urlencode({"query": query, "rows": max_results or 5})
-        data = self._fetch("https://api.crossref.org/works?" + params, query)
+        return "https://api.crossref.org/works?" + params
+
+    def _parse(self, data: dict, *, exclude_title: str | None = None) -> list[WorkItem]:
         if data.get("status") != "ok":
             raise ValueError("Crossref did not return a successful metadata response")
         works = []
@@ -278,6 +453,21 @@ class CrossrefClient(_MetadataClient):
                                   url=_normalize_work_url(chosen_url), abstract=" ".join(abstract.split())))
         return works
 
+    def _search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
+        data = self._fetch(self._build_url(query, max_results), query)
+        return self._parse(data, exclude_title=exclude_title)
+
+    async def _asearch(
+        self,
+        query: str,
+        *,
+        max_results: int | None = None,
+        exclude_title: str | None = None,
+        client: httpx.AsyncClient | None = None,
+    ) -> list[WorkItem]:
+        data = await self._afetch(self._build_url(query, max_results), query, client=client)
+        return self._parse(data, exclude_title=exclude_title)
+
 
 class MultiSearchClient:
     def __init__(self, clients, *, disabled_sources=()):
@@ -301,7 +491,7 @@ class MultiSearchClient:
             else:
                 cloned.append(client)
         disabled = self.disabled_sources if disabled_sources is None else disabled_sources
-        return MultiSearchClient(cloned, disabled_sources=disabled)
+        return type(self)(cloned, disabled_sources=disabled)
 
     def search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
         works = []
@@ -334,3 +524,63 @@ class MultiSearchClient:
             self.source_results.append(result)
         self.errors = errors
         return works
+
+    async def asearch(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
+        works: list[WorkItem] = []
+        errors: list[dict] = []
+        self.last_receipts, self.source_results, self.errors = [], [], []
+
+        enabled_indices: list[int] = []
+        coroutines = []
+        for idx, client in enumerate(self.clients):
+            source = getattr(client, "source", "arxiv" if isinstance(client, ArxivSearchClient) else type(client).__name__)
+            if source in self.disabled_sources:
+                continue
+            enabled_indices.append(idx)
+            if hasattr(client, "asearch"):
+                coroutines.append(client.asearch(query, max_results=max_results, exclude_title=exclude_title))
+            else:
+                coroutines.append(asyncio.to_thread(client.search, query, max_results=max_results, exclude_title=exclude_title))
+
+        outcomes = await asyncio.gather(*coroutines, return_exceptions=True) if coroutines else []
+        outcome_map = dict(zip(enabled_indices, outcomes))
+
+        for idx, client in enumerate(self.clients):
+            source = getattr(client, "source", "arxiv" if isinstance(client, ArxivSearchClient) else type(client).__name__)
+            result = {"source": source, "provider": type(client).__module__ + "." + type(client).__qualname__,
+                      "works": [], "transport_receipts": []}
+            if source in self.disabled_sources:
+                result.update(status="unavailable", error_code="search_source_disabled", error="Source is unavailable under the current resource state")
+                self.source_results.append(result)
+                errors.append({"source": source, "error_code": result["error_code"], "error": result["error"]})
+                continue
+            outcome = outcome_map[idx]
+            if isinstance(outcome, BaseException):
+                if isinstance(outcome, Exception):
+                    from ..policy.entrypoints import raise_if_control
+                    raise_if_control(outcome)
+                    result.update(status="failed", error_code=getattr(outcome, "code", "search_failed"), error=str(outcome))
+                    errors.append({"source": source, "error_code": result["error_code"], "error": result["error"]})
+                else:
+                    raise outcome
+            else:
+                works.extend(outcome)
+                result.update(status="done", works=[item.model_dump(mode="json") for item in outcome])
+            result["transport_receipts"] = deepcopy(getattr(client, "last_receipts", []))
+            if result["status"] != "done" and any(r.get("status_code") == 429 for r in result["transport_receipts"]):
+                self.disabled_sources.add(source)
+            self.last_receipts.extend(result["transport_receipts"])
+            self.source_results.append(result)
+        self.errors = errors
+        return works
+
+
+class AsyncMultiSearchClient(MultiSearchClient):
+    """Concurrent multi-source search client backed by asyncio.gather."""
+
+    def search(self, query: str, *, max_results: int | None = None, exclude_title: str | None = None) -> list[WorkItem]:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.asearch(query, max_results=max_results, exclude_title=exclude_title))
+        return super().search(query, max_results=max_results, exclude_title=exclude_title)

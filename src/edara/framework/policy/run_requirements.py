@@ -99,11 +99,22 @@ def _completion_records(conn, contract, mandate, *, disposition_mandates=(), top
     # Keep the ancestry directory, but fetch bodies only under matching actions.
     # A targeted/foreign search cannot discharge this requirement. Reused query
     # originals are loaded below by their recorded identity, then still verified.
-    roots = [jobs[s['action_job_id']] for s in steps.values() if s.get('action_job_id') in jobs]
+    roots = {s['action_job_id']: jobs[s['action_job_id']] for s in steps.values() if s.get('action_job_id') in jobs}
+    def _under_any_root(job):
+        seen, chain, cur = set(), [], job
+        while cur and cur["job_id"] not in seen:
+            chain.append(cur)
+            seen.add(cur["job_id"])
+            if cur["job_id"] in roots:
+                root_exec = cur.get("execution_id")
+                if all(item.get("execution_id") == root_exec for item in chain[1:]):
+                    return True
+            cur = jobs.get(cur.get("parent_job_id"))
+        return False
     needed = {identity for identity, job in jobs.items()
               if (job.get('kind') == 'scout_query' or
                   job.get('kind') == 'policy_conclude' and job.get('phase') == 'policy_actions')
-              and any(_under(job, root, jobs) for root in roots)}
+              and _under_any_root(job)}
     for step in steps.values():
         if step.get("action") not in {"seek_evidence", "conclude"}:
             continue
@@ -197,7 +208,7 @@ def _under(job, ancestor, jobs):
     return False
 
 
-def _decision(conn, step, jobs, runs, contract, mandate, mode):
+def _decision(conn, step, jobs, runs, contract, mandate, mode, *, full_verify=False):
     value = _json(step.get("decision_json"), {})
     run = runs.get(step.get("policy_run_id"))
     decision_job = jobs.get(step.get("decision_job_id"))
@@ -227,10 +238,30 @@ def _decision(conn, step, jobs, runs, contract, mandate, mode):
             if has_table(conn, "execution_continuations"):
                 consumer += " OR EXISTS (SELECT 1 FROM execution_continuations x WHERE x.operation_id=c.call_id AND x.job_id=?)"
                 consumers += (decision_job["job_id"],)
+            selection_sha256 = digest(selection)
+            offer_sha256 = digest(offer)
+            has_cmd_table = has_table(conn, "execution_commands")
             for call in rows(conn, "SELECT c.call_id FROM calls c WHERE c.provider='live' AND c.kind='policy_selection' "
                     "AND (" + consumer + ")", consumers):
                 try:
-                    operation = row(conn, "SELECT request_json FROM execution_operations WHERE operation_id=?", (call["call_id"],))
+                    operation = row(conn, "SELECT * FROM execution_operations WHERE operation_id=?", (call["call_id"],))
+                    if not operation:
+                        continue
+                    if not full_verify:
+                        expected_receipt = digest([call["call_id"], operation["request_hash"], selection_sha256])
+                        fast_sha = operation.get("verified_receipt_sha256")
+                        fast_offer_sha = None
+                        if fast_sha is None and has_cmd_table:
+                            cmd = row(conn, "SELECT request_hash,result_json FROM execution_commands WHERE idempotency_key=? AND kind='operation_verified_receipt'",
+                                      (f"verified-receipt:{call['call_id']}",))
+                            if cmd and cmd["request_hash"] == operation["request_hash"]:
+                                cmd_data = _json(cmd["result_json"], {})
+                                if cmd_data.get("operation_id") == call["call_id"]:
+                                    fast_sha = cmd_data.get("verified_receipt_sha256")
+                                    fast_offer_sha = cmd_data.get("offer_sha256")
+                        if fast_sha == expected_receipt and fast_offer_sha is not None and fast_offer_sha == offer_sha256:
+                            verified = True
+                            break
                     request = _json(operation["request_json"], {})
                     # The model receives a versioned projection, while the job
                     # retains its complete original observation. Validate the
@@ -318,7 +349,7 @@ def _query(query, jobs, mode):
     raise ValueError("search_reuse_cycle")
 
 
-def _disposition_proof(conn, child_id, dispositions, jobs, steps, runs, contract, mandate, mode, *, historical=False):
+def _disposition_proof(conn, child_id, dispositions, jobs, steps, runs, contract, mandate, mode, *, historical=False, full_verify=False):
     child = jobs.get(child_id)
     payload = _json((child or {}).get("payload"), {})
     step = steps.get(payload.get("step_id"))
@@ -326,7 +357,7 @@ def _disposition_proof(conn, child_id, dispositions, jobs, steps, runs, contract
         return False
     if historical and (step.get("status") not in {"done", "done_recovered"} or child.get("status") != "done"):
         return False
-    decision = _decision(conn, step, jobs, runs, contract, mandate, mode)
+    decision = _decision(conn, step, jobs, runs, contract, mandate, mode, full_verify=full_verify)
     if not decision or decision.get("action") != "conclude" or payload.get("decision") != decision:
         return False
     if canonical(decision.get("parameters", {}).get("search_dispositions", [])) != canonical(dispositions):
@@ -411,7 +442,7 @@ def _amended_search_parent(conn, cursor, records, round_id):
 
 
 @memoized_read
-def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
+def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None, full_verify=False):
     """Check a frozen user requirement using existing immutable work and audit facts."""
     supplied = dict(mandate or {})
     from .research_rounds import scope_id, active_id, execution_round
@@ -598,28 +629,54 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
     if mode not in {"live", "fake"}:
         result["blocking_reasons"] = ["run_requirement_mode_invalid"]
         return result
+    round_cache = {}
+    def _exec_round(exec_id):
+        if exec_id not in round_cache:
+            round_cache[exec_id] = execution_round(conn, exec_id)
+        return round_cache[exec_id]
+    research_service = ResearchService(conn)
+    contract_cache = {}
+    def _get_contract(cid):
+        if cid not in contract_cache:
+            contract_cache[cid] = research_service._contract(cid)
+        return contract_cache[cid]
+    seek_parents = {step["action_job_id"] for step in steps.values()
+                    if step.get("action") == "seek_evidence" and step.get("status") in {"done", "done_recovered"}
+                    and step.get("action_job_id") in jobs}
+    queries_by_parent = {}
+    for query in jobs.values():
+        if query.get("kind") != "scout_query":
+            continue
+        seen, chain, cur = set(), [], query
+        while cur and cur["job_id"] not in seen:
+            chain.append(cur)
+            seen.add(cur["job_id"])
+            if cur["job_id"] in seek_parents:
+                root_exec = cur.get("execution_id")
+                if all(item.get("execution_id") == root_exec for item in chain[1:]):
+                    queries_by_parent.setdefault(cur["job_id"], []).append(query)
+            cur = jobs.get(cur.get("parent_job_id"))
+    active_round = active_id(conn)
     for step in steps.values():
         if step.get("action") != "seek_evidence" or step.get("status") not in {"done", "done_recovered"}:
             continue
         try:
             decision_mandate = _json(step.get("decision_json"), {}).get("mandate_version")
             decision_contract = mandate_contracts.get(decision_mandate, contract["version_id"])
-            decision = (_decision(conn, step, jobs, runs, decision_contract, decision_mandate, mode)
+            decision = (_decision(conn, step, jobs, runs, decision_contract, decision_mandate, mode, full_verify=full_verify)
                         if decision_mandate in disposition_mandates else None)
             if not decision:
                 continue
             parent = jobs[step["action_job_id"]]
-            if (parent.get("status") != "done" or (active_id(conn) is not None or round_id is not None)
-                    and execution_round(conn, parent.get('execution_id')) != round_id):
+            if (parent.get("status") != "done" or (active_round is not None or round_id is not None)
+                    and _exec_round(parent.get('execution_id')) != round_id):
                 continue
-            for query in jobs.values():
-                if query.get("kind") != "scout_query" or not _under(query, parent, jobs):
-                    continue
+            for query in queries_by_parent.get(parent["job_id"], ()):
                 try:
                     receipt = _query(query, jobs, mode)
                 except (FrameworkError, ValueError, TypeError, KeyError):
                     continue
-                if (round_id is not None and execution_round(conn,
+                if (round_id is not None and _exec_round(
                         jobs.get(receipt['original_search_job_id'], {}).get('execution_id')) != round_id):
                     continue
                 inputs = _json(query["payload"])["search_input"]
@@ -631,7 +688,7 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
                     recorded = _json(parent.get('result'), {}).get('topic_search_disposition')
                     if recorded is None or recorded != metadata_disposition(conn, parent['job_id']):
                         continue
-                original_contract = ResearchService(conn)._contract(decision_contract)
+                original_contract = _get_contract(decision_contract)
                 if (not original_contract or inputs.get("topic") != original_contract["payload"]["topic"] or receipt["query"] not in params.get("queries", []) or
                         inputs.get("max_results") != params.get("max_results", 4)):
                     continue
@@ -645,14 +702,16 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
     disposition_authorities = {k for k in disposition_mandates if not current_dispositions
         or mandate_contracts.get(k, contract['version_id']) == contract['version_id']}
     if dispositions:
-        if job_id and any(_disposition_proof(conn, job_id, dispositions, jobs, steps, runs, mandate_contracts.get(key, contract["version_id"]), key, mode) for key in disposition_authorities):
+        if job_id and any(_disposition_proof(conn, job_id, dispositions, jobs, steps, runs, mandate_contracts.get(key, contract["version_id"]), key, mode, full_verify=full_verify) for key in disposition_authorities):
             candidates.extend(dispositions)
         else:
             result["blocking_reasons"].append("search_disposition_unverified")
     else:
         for child in jobs.values():
+            if child.get("kind") != "policy_conclude" or child.get("phase") != "policy_actions":
+                continue
             value = _json(child.get("payload"), {}).get("decision", {}).get("parameters", {}).get("search_dispositions", [])
-            if value and any(_disposition_proof(conn, child["job_id"], value, jobs, steps, runs, mandate_contracts.get(key, contract["version_id"]), key, mode, historical=True) for key in disposition_authorities):
+            if value and any(_disposition_proof(conn, child["job_id"], value, jobs, steps, runs, mandate_contracts.get(key, contract["version_id"]), key, mode, historical=True, full_verify=full_verify) for key in disposition_authorities):
                 candidates.extend(value)
     searches = {r["job_id"]: r for r in result["searches"]}
     covered = set()
@@ -678,8 +737,11 @@ def completion(conn, mandate, *, mode=None, dispositions=(), job_id=None):
     # Reporting references follow the original returned identities, not the
     # current literature page. Never pair WorkItems and IDs by list position.
     returned = sorted({h for query in result["searches"] for h in query["hit_ids"]})
-    result["disposition_sources"] = []
-    for identity in returned:
-        hit = conn.execute("SELECT hit_id,title FROM scout_hits WHERE hit_id=?", (identity,)).fetchone()
-        result["disposition_sources"].append({"hit_id": identity, "title": hit["title"] if hit else identity})
+    hits_by_id = {}
+    if returned and has_table(conn, "scout_hits"):
+        for offset in range(0, len(returned), 400):
+            batch = returned[offset:offset + 400]
+            for hit in conn.execute("SELECT hit_id,title FROM scout_hits WHERE hit_id IN (" + ",".join("?" for _ in batch) + ")", tuple(batch)):
+                hits_by_id[hit["hit_id"]] = hit["title"]
+    result["disposition_sources"] = [{"hit_id": identity, "title": hits_by_id.get(identity, identity)} for identity in returned]
     return result

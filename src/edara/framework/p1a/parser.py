@@ -1,6 +1,7 @@
 ﻿"""Complete immutable parsing with an explicit isolated Docling installation."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from contextlib import contextmanager
 import hashlib
 import json
@@ -10,14 +11,37 @@ import subprocess
 import stat
 import sqlite3
 import tempfile
+import threading
 import time
 import uuid
+
+from pydantic import ValidationError
 
 from ..domain.contracts import FrameworkError
 from ..domain.science import ParsedDocument, ParsedSpan, ParserIdentity
 from ..storage.readonly import open_readonly_sqlite
 
 DOCLING_VERSION = "2.113.0"
+_VERIFY_CACHE_LIMIT = 256
+_VERIFY_CACHE_LOCK = threading.Lock()
+_VERIFIED_RESOURCES_CACHE: OrderedDict[tuple, bool] = OrderedDict()
+_VERIFIED_ENV_CACHE: OrderedDict[tuple, bool] = OrderedDict()
+
+
+def _cache_put(cache: OrderedDict[tuple, bool], key: tuple) -> None:
+    with _VERIFY_CACHE_LOCK:
+        cache[key] = True
+        cache.move_to_end(key)
+        while len(cache) > _VERIFY_CACHE_LIMIT:
+            cache.popitem(last=False)
+
+
+def _cache_has(cache: OrderedDict[tuple, bool], key: tuple) -> bool:
+    with _VERIFY_CACHE_LOCK:
+        if key in cache:
+            cache.move_to_end(key)
+            return True
+        return False
 
 
 def _digest(raw):
@@ -116,19 +140,27 @@ class DoclingParser:
         identity = self.identity.model_dump(mode="json")
         key = _digest(raw + json.dumps(identity, sort_keys=True).encode("utf-8"))
         cached = self.root / f"{key}.json"
+        if cached.exists():
+            try:
+                result = ParsedDocument.model_validate_json(cached.read_bytes())
+            except (ValueError, ValidationError) as exc:
+                raise FrameworkError("parser_cache_invalid", "Cached parse is malformed or corrupt") from exc
+            if result.parser != self.identity:
+                raise FrameworkError("parser_cache_invalid", "Cached parse has a different parser identity")
+            return result
         # A cache hit cannot conceal changed resource bytes or installed packages.
         prepared = json.loads(manifest.read_text(encoding="utf-8"))
         self._verify_resources(prepared)
         self._verify_environment(prepared)
-        if cached.exists():
-            result = ParsedDocument.model_validate_json(cached.read_bytes())
-            if result.parser != self.identity:
-                raise FrameworkError("parser_cache_invalid", "Cached parse has a different parser identity")
-            return result
         return self._convert(raw, identity, cached)
 
     def _verify_resources(self, manifest):
+        cache_key = None
         try:
+            manifest_digest = _digest(json.dumps(manifest, sort_keys=True).encode("utf-8"))
+            cache_key = (str(self.resources), getattr(self, "resources_sha256", None), manifest_digest)
+            if _cache_has(_VERIFIED_RESOURCES_CACHE, cache_key):
+                return
             if manifest["docling_version"] != DOCLING_VERSION or not manifest["files"]:
                 raise ValueError("Manifest version or file set differs")
             for item in manifest["files"]:
@@ -146,17 +178,27 @@ class DoclingParser:
                         raise ValueError("Parser resource contents differ")
         except (OSError, KeyError, ValueError, TypeError) as exc:
             raise FrameworkError("parser_resources_invalid", "Prepared parser resources are missing or changed") from exc
+        if cache_key is not None:
+            _cache_put(_VERIFIED_RESOURCES_CACHE, cache_key)
 
     def _verify_environment(self, manifest):
         script = "import importlib.metadata as m,json,sys; print(json.dumps({'python':sys.version.split()[0],'packages':{d.metadata['Name'].lower().replace('_','-'):d.version for d in m.distributions()}}))"
+        cache_key = None
         try:
+            manifest_digest = _digest(json.dumps(manifest, sort_keys=True).encode("utf-8"))
+            cache_key = (str(self.python), str(self.resources), getattr(self, "resources_sha256", None),
+                         id(subprocess.run), manifest_digest)
+            if _cache_has(_VERIFIED_ENV_CACHE, cache_key):
+                return
             result = subprocess.run([str(self.python), "-I", "-c", script], capture_output=True, check=True, timeout=30,
                                     creationflags=0x08000000 if os.name == "nt" else 0)
             installed = json.loads(result.stdout)
             if installed != {"python": manifest["python"], "packages": manifest["packages"]}:
                 raise ValueError("Parser environment changed")
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             raise FrameworkError("parser_environment_invalid", "Parser environment differs from its locked manifest") from exc
+        if cache_key is not None:
+            _cache_put(_VERIFIED_ENV_CACHE, cache_key)
 
     def _wait_for_child(self, process, work):
         """Queue time and parse time are separate; control checks never dispatch."""

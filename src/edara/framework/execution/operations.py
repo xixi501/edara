@@ -277,6 +277,13 @@ class OperationService:
         value.update(transport_status=latest.get("transport_status", "prepared"),
                      billing_status=latest.get("billing_status", "not_reserved"),
                      processing_status=(value["processing"] or {}).get("status", "pending"))
+        if value.get("verified_receipt_sha256") is None and has_table(self.conn, "execution_commands"):
+            cmd = row(self.conn, "SELECT request_hash,result_json FROM execution_commands WHERE idempotency_key=? AND kind='operation_verified_receipt'",
+                      (f"verified-receipt:{operation_id}",))
+            if cmd and cmd["request_hash"] == value["request_hash"]:
+                receipt_data = json.loads(cmd["result_json"])
+                if receipt_data.get("operation_id") == operation_id:
+                    value["verified_receipt_sha256"] = receipt_data.get("verified_receipt_sha256")
         return value
 
     def _operation(self, operation_id):
@@ -406,10 +413,13 @@ class OperationService:
                               "cost_microusd,held_microusd,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (operation_id, job_id, kind, "live", profile.model, prepared.request_fingerprint,
                                "prepared", 0, 0, 0, canonical(request), stamp, stamp))
-            self.conn.execute("INSERT INTO execution_operations VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                              (operation_id, job_id, context["execution_id"], context["action_scope_id"], work_key, digest(request),
-                               canonical(request), canonical(prepared.model_dump(mode="json")),
-                               canonical(profile.model_dump(mode="json")), canonical(policy), stamp))
+            self.conn.execute(
+                "INSERT INTO execution_operations(operation_id,job_id,execution_id,action_scope_id,work_key,"
+                "request_hash,request_json,prepared_json,profile_json,recovery_policy_json,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (operation_id, job_id, context["execution_id"], context["action_scope_id"], work_key, digest(request),
+                 canonical(request), canonical(prepared.model_dump(mode="json")),
+                 canonical(profile.model_dump(mode="json")), canonical(policy), stamp))
         return self._operation(operation_id)
 
     def claim(self, operation_id, *, job_id=None):
@@ -1003,3 +1013,51 @@ class OperationService:
                     self.record_failure(operation_id, attempt["number"], FrameworkError(
                         "outcome_unknown", "Previous owner lost before a complete response was captured"))
             return self._operation(operation_id)
+
+    def commit_receipt(self, operation_id, *, job_id=None, selection=None, offer=None, observation=None, repair_error=None):
+        """Verify selection/output receipt once at write time and persist an immutable digest."""
+        operation = self._operation(operation_id)
+        target_job_id = job_id or operation["job_id"]
+        from .correction import consumed_output_receipt
+        saved = consumed_output_receipt(self.conn, operation_id, job_id=target_job_id)
+        if selection is not None and saved["result"] != selection:
+            raise FrameworkError("operation_receipt_invalid", "Selection does not match consumed output receipt")
+        selected_value = selection if selection is not None else saved["result"]
+        if (offer is None) != (observation is None):
+            raise FrameworkError("operation_receipt_invalid", "Both offer and observation are required when verifying a packet")
+        offer_sha256 = None
+        if offer is not None and observation is not None:
+            from ..policy.selection_packet import verify_selected_packet
+            verify_selected_packet(operation["request"], offer, observation, repair_error)
+            offer_payload = offer.model_dump(mode="json") if hasattr(offer, "model_dump") else offer
+            offer_sha256 = digest(offer_payload)
+        selection_sha256 = digest(selected_value)
+        verified_receipt_sha256 = digest([operation_id, operation["request_hash"], selection_sha256])
+        receipt_record = {
+            "operation_id": operation_id,
+            "job_id": target_job_id,
+            "request_hash": operation["request_hash"],
+            "selection_sha256": selection_sha256,
+            "verified_receipt_sha256": verified_receipt_sha256,
+            **({"offer_sha256": offer_sha256} if offer_sha256 is not None else {}),
+            **({"processing_id": saved.get("processing_id")} if saved.get("processing_id") else {}),
+        }
+        key = f"verified-receipt:{operation_id}"
+        with transaction(self.conn):
+            if not has_table(self.conn, "execution_commands"):
+                self.runtime.initialize()
+            existing = row(self.conn, "SELECT request_hash,kind,result_json FROM execution_commands WHERE idempotency_key=?", (key,))
+            if existing:
+                prior = json.loads(existing["result_json"])
+                if (existing["kind"] != "operation_verified_receipt"
+                        or existing["request_hash"] != operation["request_hash"]
+                        or prior.get("verified_receipt_sha256") != verified_receipt_sha256
+                        or (offer_sha256 is not None and prior.get("offer_sha256") != offer_sha256)):
+                    raise FrameworkError("operation_receipt_invalid", "Persisted verified receipt conflicts with new selection")
+                return prior
+            self.conn.execute(
+                "INSERT INTO execution_commands VALUES(?,?,?,?,?,?)",
+                (key, operation["request_hash"], "operation_verified_receipt",
+                 operation["execution_id"], canonical(receipt_record), now()),
+            )
+        return receipt_record

@@ -10,12 +10,25 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
 from .db import Database, now
 from .models import PaperInfo, SectionInfo
+
+_TRIAGE_QUERY: ContextVar[str | None] = ContextVar("edara_p1a_triage_query", default=None)
+
+
+@contextmanager
+def triage_query_scope(query: str | None):
+    token = _TRIAGE_QUERY.set(query)
+    try:
+        yield
+    finally:
+        _TRIAGE_QUERY.reset(token)
 
 
 @dataclass(frozen=True)
@@ -121,15 +134,64 @@ def _pdf_text(raw: bytes, parser_config: dict | None, parser_workspace: Path, *,
     return text
 
 
-def _select(sections: list[tuple[str, str]], max_sections: int) -> set[int]:
-    """Select a bounded argument spine: abstract, one method, one experiment.
+def triage_sections(
+    sections: list[tuple[str, str]] | list[dict],
+    query: str,
+    *,
+    max_sections: int = 3,
+    embed_fn=None,
+) -> list[dict]:
+    """Rank sections dynamically against a topic/target query using RCS hybrid_rerank."""
+    if max_sections <= 0 or not sections:
+        return []
+    from ..scout.rerank import hybrid_rerank
 
-    PDF headings are not always explicit about method; the fallback scores the
-    body for method/experiment vocabulary. Figures, tables and short fragments
-    are penalised. The selection is a navigation aid, not a coverage claim.
-    """
+    items: list[dict] = []
+    for idx, entry in enumerate(sections):
+        if isinstance(entry, dict):
+            item = dict(entry)
+            item.setdefault("ordinal_index", idx)
+        else:
+            title, text = entry
+            item = {
+                "ordinal_index": idx,
+                "section_id": f"sec:{idx + 1:03d}",
+                "title": title,
+                "text": text,
+            }
+        title_str = str(item.get("title") or "")
+        text_str = str(item.get("text") or "")
+        # Skip pure figure/table stubs when substantive prose sections exist.
+        item["_is_caption_stub"] = bool(
+            re.match(r"^(figure|table)\b", title_str.strip(), re.I) and len(text_str) < 200
+        )
+        items.append(item)
+
+    substantive = [it for it in items if not it["_is_caption_stub"]]
+    pool = substantive if len(substantive) >= min(max_sections, len(items)) else items
+    ranked = hybrid_rerank(query, pool, embed_fn=embed_fn)
+    cleaned: list[dict] = []
+    for item in ranked[:max_sections]:
+        item.pop("_is_caption_stub", None)
+        cleaned.append(item)
+    return cleaned
+
+
+def _select(
+    sections: list[tuple[str, str]],
+    max_sections: int = 3,
+    *,
+    query: str | None = None,
+    embed_fn=None,
+) -> set[int]:
+    """Select Top-k sections dynamically via hybrid_rerank when query is provided, or bounded spine."""
     if max_sections <= 0:
         return set()
+    active_query = query if query is not None else _TRIAGE_QUERY.get()
+    if isinstance(active_query, str) and active_query.strip():
+        selected = triage_sections(sections, active_query, max_sections=max_sections, embed_fn=embed_fn)
+        return {int(item["ordinal_index"]) for item in selected}
+
     body_weights = {
         "method": 2, "approach": 2, "experiment": 2, "evaluation": 2, "result": 2,
         "ablation": 2, "we propose": 2, "we present": 2, "our method": 2,
@@ -194,7 +256,8 @@ def _read_sections(path: Path, text: str) -> list[tuple[str, str]]:
 
 def ingest_paper(db: Database, workspace: Path, path: Path, *, title: str | None = None,
                  parser_config: dict | None = None, parser_workspace: Path | None = None,
-                 max_sections: int = 3, mode: str = "fake") -> IngestedPaper:
+                 max_sections: int = 3, mode: str = "fake", query: str | None = None,
+                 embed_fn=None) -> IngestedPaper:
     path = Path(path)
     if not path.is_file():
         raise FrameworkError("paper_missing", "Paper path is not a file")
@@ -224,7 +287,7 @@ def ingest_paper(db: Database, workspace: Path, path: Path, *, title: str | None
     sections_raw = _read_sections(path, text)
     if not sections_raw:
         raise FrameworkError("paper_empty", "Paper has no nonempty sections")
-    selected = _select(sections_raw, max_sections)
+    selected = _select(sections_raw, max_sections, query=query, embed_fn=embed_fn)
 
     blobs = Path(workspace) / "blobs"
     blobs.mkdir(parents=True, exist_ok=True)

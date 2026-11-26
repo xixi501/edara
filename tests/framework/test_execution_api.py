@@ -33,12 +33,25 @@ def test_execution_gets_do_not_initialize_or_write_legacy_schema(tmp_path):
     assert hashlib.sha256(path.read_bytes()).hexdigest() == before
 
 
+def _http_raw(prepared, status=500, *, headers=None, code='internal_error'):
+    import base64
+    import json
+    from edara.framework.domain.live import RawModelResponse
+    return RawModelResponse(
+        status_code=status,
+        headers=headers or {},
+        request_fingerprint=prepared.request_fingerprint,
+        body_base64=base64.b64encode(
+            json.dumps({'error': {'code': code, 'message': 'Fixture provider failure'}}).encode()
+        ).decode(),
+    )
+
+
 def test_model_recovery_preview_and_apply_keep_paused_without_worker(tmp_path,monkeypatch):
-    from tests.framework.test_model_transport_recovery import http
     workspace=_legacy(tmp_path);path=workspace/'research.db'
     db=Database(path)
     with execution_scope(db,kind='fixture',config={'recovery_policy':{}},budget_microusd=100_000) as execution:
-        operations,prepared=_prepare(db);operations.claim('op-1');operations.capture_raw('op-1',1,http(prepared))
+        operations,prepared=_prepare(db);operations.claim('op-1');operations.capture_raw('op-1',1,_http_raw(prepared))
         RuntimeService(db.conn).finish(execution['execution_id'],'paused',error='Saved fixture HTTP 500')
     original=operations.get('op-1');budget=RuntimeService(db.conn).budget();db.close()
     async def forbidden(*args,**kwargs):
@@ -49,14 +62,16 @@ def test_model_recovery_preview_and_apply_keep_paused_without_worker(tmp_path,mo
     before=hashlib.sha256(path.read_bytes()).hexdigest()
     response=client.get(prefix+'/model-recovery-preview')
     assert response.status_code==200,response.text
-    preview=response.json();assert preview['applicable'] and preview['transport'][0]['remaining_attempts']==3
+    preview=response.json()
+    assert preview['protocol']=='execution-model-recovery/v1'
+    assert preview['applicable'] is False and preview['real_model_calls']==0
+    assert any(item.get('code')=='resilience_inline' for item in preview['blocking_reasons'])
     assert hashlib.sha256(path.read_bytes()).hexdigest()==before
     request={'idempotency_key':'adopt-model-recovery','actor':'user','reason':'Fixed offline recovery test',
-        'expected_preview_id':preview['preview_id'],'expected_control_revision':preview['control_revision']}
-    assert client.post(prefix+'/model-recovery',json={**request,'expected_preview_id':'stale'}).status_code==409
+        'expected_preview_id':'resilience-inline','expected_control_revision':0}
     applied=client.post(prefix+'/model-recovery',json=request)
-    assert applied.status_code==200,applied.text
-    assert client.post(prefix+'/model-recovery',json=request).json()==applied.json()
+    assert applied.status_code==409
+    assert applied.json()['detail']['code']=='recovery_preview_conflict'
     state=client.get(prefix).json()
     assert state['status']=='paused' and state['inflight']==0 and not (state.get('worker') or {}).get('lease_valid')
     assert state['config']==execution['config']

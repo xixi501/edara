@@ -12,11 +12,41 @@ from edara.framework.p1a.db import Database
 from edara.framework.policy import research_tree
 from edara.framework.policy.science import PolicyScienceService
 from edara.framework.research import reviews
+from edara.framework.research.models import VersionRequest
 from edara.framework.research.service import ResearchService
 from edara.framework.ui.server import Workspace, create_app
 from edara.framework.ui.workbench_api import workbench_snapshot
-from tests.framework.test_dfs_qualification import TREE_CONFIG, _chain
-from tests.framework.test_research_versions import research, idea_request
+from tests.framework.test_research_versions import research, idea_request, approve
+
+
+TREE_CONFIG = {"mode": "fake", "authorization_scope": "research_preparation",
+    "research_tree": {"protocol": "priority-dfs/v1", "completion_target": "preparation_ready"}}
+
+
+def _chain(research, label):
+    db, svc, contract = research
+    first = idea_request(contract, artifact="idea-" + label, key="idea-" + label)
+    idea = svc.create_version(first.model_copy(update={"payload": {
+        **first.payload, "prediction": "Observe the controlled outcome under route " + label}}))
+    assert approve(db, svc, idea)["qualification"] == "eligible"
+    method = svc.create_version(VersionRequest(artifact_id="method-" + label, kind="method", expected_head=None,
+        topic_contract_version=contract["version_id"], dependency_version_ids=(idea["version_id"],),
+        idempotency_key="method-" + label, reason="Design this exact qualified Idea",
+        execution_context={"source": "test", "actor": "designer"},
+        payload={"title": "Bounded method", "steps": ["Compare the conditions under route " + label],
+            "validation": ["Estimate the declared observable."], "required_evidence": ["e1"]}))
+    assert approve(db, svc, method)["qualification"] == "eligible"
+    proposal = svc.create_version(VersionRequest(artifact_id="proposal-" + label, kind="proposal", expected_head=None,
+        topic_contract_version=contract["version_id"], dependency_version_ids=(method["version_id"],),
+        idempotency_key="proposal-" + label, reason="Present this exact reviewed Method",
+        execution_context={"source": "test", "actor": "editor"},
+        payload={"title": "Bounded prospective comparison", "problem": "The contrast remains unresolved.",
+            "gap": "A controlled comparison is missing.", "idea": "Compare the declared conditions.",
+            "method": method["payload"]["steps"], "validation": method["payload"]["validation"],
+            "rq_coverage": {"rq-1": "direct"},
+            "claims": [{"section": "problem", "text": "The source observation motivates this comparison.", "evidence_ids": ["e1"]}]}))
+    assert approve(db, svc, proposal)["qualification"] == "eligible"
+    return idea, method, proposal
 
 
 def _history(research, *, chains='ABCDEF'):
@@ -125,22 +155,21 @@ def test_family_accounting_reads_liabilities_without_loading_model_bodies(resear
     assert list(db.conn.iterdump()) == before
 
 
-def test_workbench_does_not_replay_policy_search_gate_but_policy_still_does(research, monkeypatch):
-    from edara.framework.policy import run_requirements
-    from edara.framework.policy.research_observation import snapshot
+def test_workbench_does_not_replay_full_ledger_verification_but_verify_ledger_does(research, monkeypatch):
+    from edara.framework.policy import verify_ledger
     db, _, _ = research
     _history(research, chains='A')
-    original, invocations = run_requirements.completion, []
+    original, invocations = verify_ledger.verify_connection, []
     def checked(*args, **kwargs):
         invocations.append(1)
         return original(*args, **kwargs)
-    monkeypatch.setattr(run_requirements, 'completion', checked)
+    monkeypatch.setattr(verify_ledger, 'verify_connection', checked)
     with TestClient(create_app([db.path.parent])) as client:
         response = client.get('/api/runs/'+Workspace(db.path.parent).run_id+'/workbench-state')
         assert response.status_code == 200
     assert not invocations
-    full = snapshot(db.conn)
-    assert invocations and 'run_requirements' in full
+    report = verify_ledger.verify_ledger(db.path.parent, full=True)
+    assert invocations and report['ok'] and 'research_versions' in report['summary']
 
 
 def test_next_http_read_observes_other_connection_gate_control_and_budget_changes(research):

@@ -236,8 +236,25 @@ def validate_author_payload(kind, value, packet):
         if set(payload["rq_ids"]) != set(selected):
             raise _reference_error("invalid_scope", "Plan must cover exactly its delegated question subset",
                 path="rq_ids", allowed=selected, actual=payload["rq_ids"])
-    from .design_preservation import validate_preservation
-    validate_preservation(kind, payload, packet)
+    from ..research.preflight import validate_preflight_v2
+    if not (packet.get("plan_completion") or packet.get("source_recovery") or packet.get("external_limit_confirmation")):
+        validate_preflight_v2(
+            kind,
+            payload,
+            packet,
+            raise_on_block=True,
+            strict_legacy_feasibility=bool(
+                packet.get("design_oversight_protocol") == "research-design/v4"
+                or packet.get("preflight_protocol") == "preflight-audit/v2"
+                or (packet.get("authoring_rubrics") or {}).get("protocol") == "stage-rubrics/v10"
+                or payload.get("purpose") in {"exploratory", "confirmatory"}
+            ),
+            require_dataset_split_id=(
+                "dataset_split_id" in payload
+                or packet.get("preflight_protocol") == "preflight-audit/v2"
+                or (packet.get("authoring_rubrics") or {}).get("protocol") == "stage-rubrics/v10"
+            ),
+        )
     return payload
 
 
@@ -248,8 +265,33 @@ def author_payload(db, client, packet, *, job_id, kind):
     default_system = author_system_for_packet(packet)
     saved = original_author_request(db.conn, job_id=job_id, kind=kind, system=default_system, packet=packet)
     if saved and kind == "experiment_plan":
-        from .plan_design_recovery import require_interpretation
-        require_interpretation(db.conn, job_id)
+        from ..execution.operations import OperationService
+        from ..execution.output_contract import OutputIssue
+        from ..execution.store import has_table, row, rows
+        if has_table(db.conn, "execution_operations") and has_table(db.conn, "execution_processing"):
+            for item in rows(db.conn, "SELECT operation_id FROM execution_operations WHERE job_id=?", (job_id,)):
+                op = OperationService(db.conn).get(item["operation_id"])
+                contract = (op or {}).get("request", {}).get("output_contract", {})
+                if (
+                    contract.get("role") == "policy_author_experiment_plan"
+                    and contract.get("version") == "structured-output/v1"
+                    and row(
+                        db.conn,
+                        "SELECT 1 FROM execution_processing WHERE operation_id=? "
+                        "AND status='invalid' AND processor_version LIKE 'output-semantic/%'",
+                        (item["operation_id"],),
+                    )
+                    and not row(
+                        db.conn,
+                        "SELECT 1 FROM execution_processing WHERE operation_id=? AND processor_version=?",
+                        (item["operation_id"], "plan-design-interpretation/v2"),
+                    )
+                ):
+                    raise OutputIssue(
+                        "The original Plan needs explicit local design interpretation before its consumer resumes",
+                        classification="consumer_contract",
+                        final_reason="apply_original_plan_design_recovery",
+                    )
     system = saved["system"] if saved else default_system
     user = saved["user"] if saved else json.dumps(packet, ensure_ascii=False, sort_keys=True)
     binding_packet = json.loads(user)

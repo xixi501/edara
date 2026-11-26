@@ -436,7 +436,29 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
     intended_workspace=Path(root).resolve()/slug(topic)
     round_record=_round_record(intended_workspace,round_id)
     marker = _publication_root(intended_workspace,round_id) / "bootstrap-request.json"
-    from .search_obligations import CANDIDATE_PROTOCOL as SEARCH_POLICY, validate_policy, validate_preferences
+    SEARCH_POLICY = "idea-first-evidence/v3"
+    _SEARCH_POLICIES = {"topic-first-atom/v1", "topic-core-first-atom/v2", SEARCH_POLICY}
+
+    def validate_policy(value):
+        if value is not None and value not in _SEARCH_POLICIES:
+            raise FrameworkError("evidence_search_policy_invalid", "Unknown frozen evidence search policy")
+        return value
+
+    def validate_preferences(value):
+        if value is None or value == {}:
+            return {}
+        from datetime import date
+        keys = {"preferred_year_start", "allow_older_foundations", "as_of"}
+        if not isinstance(value, dict) or set(value) != keys:
+            raise FrameworkError("literature_preferences_invalid", "Use preferred_year_start, allow_older_foundations and as_of")
+        year = value["preferred_year_start"]
+        try:
+            cutoff = date.fromisoformat(value["as_of"])
+        except (TypeError, ValueError):
+            raise FrameworkError("literature_preferences_invalid", "as_of must be an ISO date")
+        if type(year) is not int or not 1 <= year <= cutoff.year or type(value["allow_older_foundations"]) is not bool:
+            raise FrameworkError("literature_preferences_invalid", "Literature preferences need a valid year and explicit foundation flag")
+        return dict(value)
     previous_request = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() else None
     if scope_audit_protocol is None and previous_request is not None:
         scope_audit_protocol = previous_request.get('scope_audit_protocol')

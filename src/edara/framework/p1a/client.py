@@ -13,7 +13,6 @@ import inspect
 import json
 import os
 import sqlite3
-import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
@@ -49,6 +48,14 @@ class BudgetExceeded(FrameworkError):
 class ModelOutputError(FrameworkError):
     def __init__(self, message: str):
         super().__init__("invalid_model_output", message)
+
+
+class _BoundaryPassthrough(BaseException):
+    """Carry pre-send or post-capture errors past invoke_with_resilience unchanged."""
+
+    def __init__(self, error: BaseException) -> None:
+        self.error = error
+        super().__init__(str(error))
 
 
 @dataclass
@@ -163,6 +170,20 @@ class LiveModelClient:
                                   kind=self.db.fetchone("SELECT kind FROM calls WHERE call_id=?", (operation_id,))["kind"],
                                   operation_id=operation_id)
 
+    async def aresume_operation(self, operation_id: str, *, job_id: str) -> dict:
+        """Async continuation of one original operation without nested asyncio.run()."""
+        from ..execution.operations import OperationService
+        original = OperationService(self.db.conn).get(operation_id)
+        if original is None:
+            raise FrameworkError("operation_missing", "No saved operation can be resumed")
+        request = original["request"]
+        kind = self.db.fetchone("SELECT kind FROM calls WHERE call_id=?", (operation_id,))["kind"]
+        if request.get("response_mode") == "text/v1":
+            return await self._acomplete(request["system"], request["user"], job_id=job_id, kind=kind,
+                                         operation_id=operation_id, response_mode="text/v1")
+        return await self.acomplete_json(request["system"], request["user"], job_id=job_id,
+                                         kind=kind, operation_id=operation_id)
+
     def _consume(self, result: dict, *, job_id: str, kind: str) -> dict:
         if kind not in {"research_reviewer", "research_arbiter"}:
             from ..execution.context import require_job
@@ -176,55 +197,14 @@ class LiveModelClient:
             return self._consume(self.last_raw_result, job_id=job_id, kind=kind)
         from ..execution.output import process_captured
         from ..execution.output_contract import OutputIssue
-        from ..execution.shape_recovery import receipt as shape_receipt, eligible, correct
-        from ..execution.output_contract import OutputContract
         try:
-            from ..execution.capacity_recovery import receipt as capacity_receipt
-            from ..execution.wire_downgrade import receipt as wire_downgrade_receipt
-            self.last_output_receipt = capacity_receipt(self.db.conn, operation_id, job_id=job_id)
-            if self.last_output_receipt is None:
-                self.last_output_receipt = wire_downgrade_receipt(self.db.conn, operation_id, job_id=job_id)
-            if self.last_output_receipt is None:
-                self.last_output_receipt = shape_receipt(self.db.conn, operation_id, job_id=job_id)
-            if self.last_output_receipt is None:
-                self.last_output_receipt = process_captured(self.db.conn, operation_id, job_id=job_id)
-        except OutputIssue as error:
+            self.last_output_receipt = process_captured(self.db.conn, operation_id, job_id=job_id)
+        except OutputIssue:
             try:
                 self.last_raw_result = operations.saved_result(operation_id)["result"]
             except FrameworkError:
-                from ..execution.shape_recovery import empty_review_proof, prose_adaptation_proof
-                if empty_review_proof(self.db.conn, operation_id):
-                    self.last_raw_result = operations.captured_empty_response(operation_id)['content']
-                else:
-                    adapted = prose_adaptation_proof(self.db.conn, operation_id)
-                    if not adapted:
-                        raise error  # Nonempty ambiguous JSON retains its existing recovery.
-                    self.last_raw_result = adapted['unstructured_source']['content']
-            contract = OutputContract.model_validate(operations.get(operation_id)['request']['output_contract'])
-            if not eligible(contract):
-                raise
-            result = correct(self, operation_id, job_id=job_id, error=error)
-            return self._consume(result, job_id=job_id, kind=kind)
-        except FrameworkError as error:
-            if error.code == 'operation_receipt_invalid' and kind != 'output_correction':
-                from ..execution.shape_recovery import empty_review_proof
-                if empty_review_proof(self.db.conn, operation_id):
-                    self.last_raw_result = operations.captured_empty_response(operation_id)['content']
-                    result = correct(self, operation_id, job_id=job_id, error=error)
-                    return self._consume(result, job_id=job_id, kind=kind)
-            if error.code == 'provider_http_error' and kind != 'output_correction':
-                from ..execution.wire_downgrade import captured_wire_rejection, correct as recover_wire
-                if captured_wire_rejection(self.db.conn, operations.get(operation_id)):
-                    self.last_output_receipt = recover_wire(self, operation_id, job_id=job_id)
-                    self.last_raw_result = self.last_output_receipt["raw_result"]
-                    return self._consume(self.last_output_receipt["result"], job_id=job_id, kind=kind)
-            if error.code != 'model_context_exceeded' or kind == 'output_correction':
-                raise
-            from ..execution.correction import captured_capacity_failure
-            if not captured_capacity_failure(self.db.conn, operations.get(operation_id)):
-                raise
-            from ..execution.capacity_recovery import correct as recover_capacity
-            self.last_output_receipt = recover_capacity(self, operation_id, job_id=job_id)
+                pass
+            raise
         self.last_raw_result = self.last_output_receipt["raw_result"]
         return self._consume(self.last_output_receipt["result"], job_id=job_id, kind=kind)
 
@@ -259,14 +239,11 @@ class LiveModelClient:
         if available < 0:
             raise FrameworkError("budget_exceeded", "An authorized R2 budget scope has no available capacity")
         kind = kind or job["kind"]
-        from ..execution.capacity_recovery import observed_bound
-        observed = observed_bound(self.db.conn, self.profile.model_dump(mode="json"))
         return {"schema_version": BUDGET_SCHEMA,
                 "operation_id": self._logical_operation_id(system, user, job_id, kind, output_contract),
                 "run_id": job["execution_id"], "task_id": job_id, "campaign_id": "topic",
                 "available_microusd": available, "task_calls_remaining": None,
-                "action_scope_id": job["action_scope_id"], "scopes": scopes,
-                **({"observed_output_bound": observed} if observed else {})}
+                "action_scope_id": job["action_scope_id"], "scopes": scopes}
 
     def prepare_json(self, system: str, user: str, *, job_id: str | None = None,
                      kind: str | None = None, capacity_budget: dict | None = None, output_contract=None):
@@ -317,18 +294,14 @@ class LiveModelClient:
         return request
 
     def complete_json(self, system: str, user: str, *, job_id: str, kind: str,
-                      operation_id: str | None = None, output_contract=None, capacity_recovery=None,
-                      wire_downgrade=None) -> dict:
+                      operation_id: str | None = None, output_contract=None) -> dict:
         return self._complete(system, user, job_id=job_id, kind=kind, operation_id=operation_id,
-                              output_contract=output_contract, capacity_recovery=capacity_recovery,
-                              wire_downgrade=wire_downgrade)
+                              output_contract=output_contract)
 
     async def acomplete_json(self, system: str, user: str, *, job_id: str, kind: str,
-                             operation_id: str | None = None, output_contract=None, capacity_recovery=None,
-                             wire_downgrade=None) -> dict:
+                             operation_id: str | None = None, output_contract=None) -> dict:
         return await self._acomplete(system, user, job_id=job_id, kind=kind, operation_id=operation_id,
-                                     output_contract=output_contract, capacity_recovery=capacity_recovery,
-                                     wire_downgrade=wire_downgrade)
+                                     output_contract=output_contract)
 
     def complete_text(self, system: str, user: str, *, job_id: str, kind: str,
                       operation_id: str | None = None) -> str:
@@ -354,8 +327,7 @@ class LiveModelClient:
         return send_fn(prepared, profile, **kwargs)
 
     def _prepare_operation_slot(self, system: str, user: str, *, job_id: str, kind: str,
-                                operation_id=None, output_contract=None, capacity_recovery=None,
-                                response_mode=None, wire_downgrade=None):
+                                operation_id=None, output_contract=None, response_mode=None):
         from ..providers.live import _ready
         from ..execution.operations import OperationService
         from ..execution.store import rows, has_table
@@ -365,8 +337,6 @@ class LiveModelClient:
         self.last_raw_result = None
         self.last_output_receipt = None
         operations = OperationService(self.db.conn)
-        # Locate the logical slot before consulting today's balances. Its saved
-        # quote and allocation remain binding after holds, grants and restarts.
         existing = operations.get(operation_id) if operation_id else None
         if operation_id and existing is None:
             raise FrameworkError("operation_missing", "An explicit continuation requires its original R2 operation")
@@ -380,7 +350,7 @@ class LiveModelClient:
                 existing = operations.get(bound[0]["operation_id"])
         if existing and (existing["request"].get("system") != system or existing["request"].get("user") != user
                          or existing['request'].get('response_mode') != response_mode
-                         or existing["profile"] != self.profile.model_dump(mode="json")
+                         or ModelProfile.model_validate(existing["profile"]).model_dump(mode="json") != self.profile.model_dump(mode="json")
                          or self.db.fetchone("SELECT kind FROM calls WHERE call_id=?", (existing["operation_id"],))["kind"] != kind):
             raise FrameworkError("operation_identity_conflict", "Logical messages or model profile differ from the saved operation")
         if (existing is None or operations.retry_state(existing['operation_id'])['status'] in
@@ -399,166 +369,158 @@ class LiveModelClient:
             text_mode = response_mode == 'text/v1'
             request = self._text_request(system, user) if text_mode else self._output_request(system, user, kind, output_contract)
             prepare = self.prepare_text if text_mode else self.prepare_json
-            contract_kwargs = {} if text_mode else {'output_contract':request['output_contract']}
+            contract_kwargs = {} if text_mode else {'output_contract': request['output_contract']}
             if self.profile.capacity_policy in MAXIMUM_POLICIES:
                 from ..execution.context import require_job
                 require_job(self.db.conn, job_id)
                 prepared = prepare(system, user, job_id=job_id, kind=kind, **contract_kwargs)
                 call_id = self._logical_operation_id(system, user, job_id, kind,
-                    {'response_mode':'text/v1'} if text_mode else request['output_contract'])
+                    {'response_mode': 'text/v1'} if text_mode else request['output_contract'])
             else:
                 prepared = prepare(system, user, kind=kind, **contract_kwargs)
                 call_id = "call-" + _sha(f"{job_id}:{kind}:{prepared.request_fingerprint}")[:24]
             request["prepared"] = prepared.model_dump(mode="json")
-        if capacity_recovery is not None:
-            if existing and request.get('capacity_recovery') != capacity_recovery:
-                raise FrameworkError('capacity_recovery_unbound', 'Cannot change a frozen capacity authority')
-            request['capacity_recovery'] = capacity_recovery
-        if wire_downgrade is not None:
-            if existing and request.get('wire_downgrade') != wire_downgrade:
-                raise FrameworkError('wire_downgrade_unbound', 'Cannot change a frozen wire downgrade authority')
-            request['wire_downgrade'] = wire_downgrade
         operations.initialize()
         operations.prepare(call_id, job_id=job_id, kind=kind, profile=self.profile, prepared=prepared, request=request)
         self.last_call_id = call_id
         return operations, call_id, prepared
 
     def _complete(self, system: str, user: str, *, job_id: str, kind: str,
-                  operation_id=None, output_contract=None, capacity_recovery=None, response_mode=None,
-                  wire_downgrade=None):
-        from ..providers import live
-        from ..execution.shared_capacity import model_gate
-        from ..execution.context import require_job
-        from ..execution.service import RuntimeControlError
-        operations, call_id, prepared = self._prepare_operation_slot(
+                  operation_id=None, output_contract=None, response_mode=None):
+        return asyncio.run(self._acomplete(
             system, user, job_id=job_id, kind=kind, operation_id=operation_id,
-            output_contract=output_contract, capacity_recovery=capacity_recovery,
-            response_mode=response_mode, wire_downgrade=wire_downgrade)
-        gate = model_gate(self.db.conn, job_id, self.profile)
-        while True:
-            original = operations.get(call_id)
-            recovery = operations.retry_state(call_id, schedule=True)
-            status = recovery['status']
-            if status == 'response_ready':
-                return self._processed(operations, call_id, job_id=job_id, kind=kind)
-            if status == 'retry_exhausted':
-                code = ('model_retry_exhausted' if original['recovery_policy'].get('protocol') or
-                        recovery['last_failure']['code'] != 'not_sent' else 'not_sent_retry_exhausted')
-                raise RuntimeControlError(code, json.dumps(recovery, sort_keys=True))
-            if status == 'not_retryable':
-                detail = recovery.get('last_failure') or {}
-                if detail.get('http_status'):
-                    # Preserve the existing provider-envelope classification and
-                    # processing receipt (notably explicit context rejection).
-                    return self._processed(operations, call_id, job_id=job_id, kind=kind)
-                raise RuntimeControlError('not_sent_retry_exhausted' if detail.get('code') == 'not_sent' else
-                                          'outcome_unknown', json.dumps(recovery, sort_keys=True))
-            # This execution_scope's heartbeat thread remains active. Control is
-            # rechecked throughout backoff, without holding a capacity ticket.
-            while recovery.get('retry_at') is not None and operations.clock() < recovery['retry_at']:
-                require_job(self.db.conn, job_id, publish=True)
-                remaining_wait = recovery['retry_at'] - operations.clock()
-                if remaining_wait > 0:
-                    time.sleep(min(1.0, remaining_wait))
-            require_job(self.db.conn, job_id, publish=True)
-            if not os.environ.get(self.profile.credential_env):
-                raise FrameworkError('credential_missing', 'The explicitly referenced model credential is unavailable')
-            if gate:
-                queue, binding, resources = gate
-                queue.acquire(self.db.conn, call_id, len(operations.get(call_id)['attempts']) + 1,
-                              resources, binding, job_id=job_id)
-            try:
-                claim = operations.claim(call_id, job_id=job_id)
-            except BaseException:
-                if gate:
-                    queue.release(self.db.conn, call_id, unclaimed=True)
-                raise
-            if claim['status'] == 'received':
-                if gate:
-                    queue.release(self.db.conn, call_id, unclaimed=True)
-                return self._processed(operations, call_id, job_id=job_id, kind=kind)
-            if self.db.conn.in_transaction:
-                raise FrameworkError('operation_transaction_open', 'Network dispatch cannot occur inside a caller transaction')
-            try:
-                try:
-                    raw = asyncio.run(self._invoke_send_raw(live, prepared, self.profile, skip_verify=True))
-                except BaseException as error:
-                    operations.record_failure(call_id, claim['attempt_number'], error)
-                    if not isinstance(error, Exception) or getattr(error, 'complete_raw_response', None) is not None:
-                        raise  # Cancellation and cleanup errors never trigger another send.
-                    continue  # Classification and durable limits own the next iteration.
-                operations.capture_raw(call_id, claim['attempt_number'], raw)
-                if gate and raw.status_code == 429:
-                    headers = {str(key).lower(): value for key, value in raw.headers.items()}
-                    queue.cooldown(resources[0], headers.get('retry-after'))
-            finally:
-                if gate:
-                    queue.release(self.db.conn, call_id)
+            output_contract=output_contract, response_mode=response_mode,
+        ))
 
     async def _acomplete(self, system: str, user: str, *, job_id: str, kind: str,
-                         operation_id=None, output_contract=None, capacity_recovery=None, response_mode=None,
-                         wire_downgrade=None):
+                         operation_id=None, output_contract=None, response_mode=None):
+        from ..domain.live import RawModelResponse
         from ..providers import live
+        from ..providers.resilience import RetryBackoffConfig, invoke_with_resilience
         from ..execution.shared_capacity import model_gate
         from ..execution.context import require_job
         from ..execution.service import RuntimeControlError
+
         operations, call_id, prepared = self._prepare_operation_slot(
             system, user, job_id=job_id, kind=kind, operation_id=operation_id,
-            output_contract=output_contract, capacity_recovery=capacity_recovery,
-            response_mode=response_mode, wire_downgrade=wire_downgrade)
+            output_contract=output_contract, response_mode=response_mode,
+        )
         gate = model_gate(self.db.conn, job_id, self.profile)
-        while True:
-            original = operations.get(call_id)
-            recovery = operations.retry_state(call_id, schedule=True)
-            status = recovery['status']
-            if status == 'response_ready':
-                return self._processed(operations, call_id, job_id=job_id, kind=kind)
-            if status == 'retry_exhausted':
-                code = ('model_retry_exhausted' if original['recovery_policy'].get('protocol') or
-                        recovery['last_failure']['code'] != 'not_sent' else 'not_sent_retry_exhausted')
-                raise RuntimeControlError(code, json.dumps(recovery, sort_keys=True))
-            if status == 'not_retryable':
-                detail = recovery.get('last_failure') or {}
-                if detail.get('http_status'):
-                    return self._processed(operations, call_id, job_id=job_id, kind=kind)
-                raise RuntimeControlError('not_sent_retry_exhausted' if detail.get('code') == 'not_sent' else
-                                          'outcome_unknown', json.dumps(recovery, sort_keys=True))
-            while recovery.get('retry_at') is not None and operations.clock() < recovery['retry_at']:
+
+        async def _wait_if_scheduled(recovery_state: dict) -> None:
+            while recovery_state.get("retry_at") is not None and operations.clock() < recovery_state["retry_at"]:
                 require_job(self.db.conn, job_id, publish=True)
-                remaining_wait = recovery['retry_at'] - operations.clock()
+                remaining_wait = recovery_state["retry_at"] - operations.clock()
                 if remaining_wait > 0:
                     await asyncio.sleep(min(1.0, remaining_wait))
-            require_job(self.db.conn, job_id, publish=True)
-            if not os.environ.get(self.profile.credential_env):
-                raise FrameworkError('credential_missing', 'The explicitly referenced model credential is unavailable')
-            if gate:
-                queue, binding, resources = gate
-                queue.acquire(self.db.conn, call_id, len(operations.get(call_id)['attempts']) + 1,
-                              resources, binding, job_id=job_id)
-            try:
-                claim = operations.claim(call_id, job_id=job_id)
-            except BaseException:
-                if gate:
-                    queue.release(self.db.conn, call_id, unclaimed=True)
-                raise
-            if claim['status'] == 'received':
-                if gate:
-                    queue.release(self.db.conn, call_id, unclaimed=True)
+
+        original = operations.get(call_id)
+        recovery = operations.retry_state(call_id, schedule=True)
+        status = recovery["status"]
+        if status == "response_ready":
+            return self._processed(operations, call_id, job_id=job_id, kind=kind)
+        if status == "retry_exhausted":
+            code = ("model_retry_exhausted" if original["recovery_policy"].get("protocol")
+                    or recovery["last_failure"]["code"] != "not_sent" else "not_sent_retry_exhausted")
+            raise RuntimeControlError(code, json.dumps(recovery, sort_keys=True))
+        if status == "not_retryable":
+            detail = recovery.get("last_failure") or {}
+            if detail.get("http_status"):
                 return self._processed(operations, call_id, job_id=job_id, kind=kind)
-            if self.db.conn.in_transaction:
-                raise FrameworkError('operation_transaction_open', 'Network dispatch cannot occur inside a caller transaction')
+            raise RuntimeControlError("not_sent_retry_exhausted" if detail.get("code") == "not_sent" else "outcome_unknown",
+                                      json.dumps(recovery, sort_keys=True))
+
+        policy = original["recovery_policy"]
+        if policy.get("enabled"):
+            remaining = max(1, int(policy.get("max_attempts", 3)) - len(original["attempts"]))
+            raw_delays = policy.get("backoff_seconds")
+            delays = tuple(float(d) for d in (raw_delays if raw_delays is not None else (2.0, 6.0))[:max(0, remaining - 1)])
+        else:
+            delays = ()
+
+        async def _sleep_with_control(delay: float) -> None:
+            if delay > 0:
+                await asyncio.sleep(delay)
+            require_job(self.db.conn, job_id, publish=True)
+
+        async def _send_attempt(prep, prof):
+            try:
+                current_recovery = operations.retry_state(call_id, schedule=True)
+                if current_recovery["status"] == "response_ready":
+                    return RawModelResponse.model_validate_json(operations.get(call_id)["raw"]["raw_json"])
+                await _wait_if_scheduled(current_recovery)
+                require_job(self.db.conn, job_id, publish=True)
+                if not os.environ.get(prof.credential_env):
+                    raise FrameworkError("credential_missing", "The explicitly referenced model credential is unavailable")
+                if gate:
+                    queue, binding, resources = gate
+                    queue.acquire(self.db.conn, call_id, len(operations.get(call_id)["attempts"]) + 1,
+                                  resources, binding, job_id=job_id)
+                try:
+                    claim = operations.claim(call_id, job_id=job_id)
+                except BaseException:
+                    if gate:
+                        queue.release(self.db.conn, call_id, unclaimed=True)
+                    raise
+                if claim["status"] == "received":
+                    if gate:
+                        queue.release(self.db.conn, call_id, unclaimed=True)
+                    return RawModelResponse.model_validate_json(operations.get(call_id)["raw"]["raw_json"])
+                if self.db.conn.in_transaction:
+                    raise FrameworkError("operation_transaction_open", "Network dispatch cannot occur inside a caller transaction")
+            except BaseException as pre_err:
+                raise _BoundaryPassthrough(pre_err) from None
             try:
                 try:
-                    raw = await self._invoke_send_raw(live, prepared, self.profile, skip_verify=True)
+                    raw = await self._invoke_send_raw(live, prep, prof, skip_verify=True)
                 except BaseException as error:
-                    operations.record_failure(call_id, claim['attempt_number'], error)
-                    if not isinstance(error, Exception) or getattr(error, 'complete_raw_response', None) is not None:
-                        raise
-                    continue
-                operations.capture_raw(call_id, claim['attempt_number'], raw)
-                if gate and raw.status_code == 429:
-                    headers = {str(key).lower(): value for key, value in raw.headers.items()}
-                    queue.cooldown(resources[0], headers.get('retry-after'))
+                    try:
+                        operations.record_failure(call_id, claim["attempt_number"], error)
+                    except BaseException as record_err:
+                        raise _BoundaryPassthrough(record_err) from None
+                    raise
+                try:
+                    operations.capture_raw(call_id, claim["attempt_number"], raw)
+                    if gate and raw.status_code == 429:
+                        headers = {str(key).lower(): value for key, value in raw.headers.items()}
+                        queue.cooldown(resources[0], headers.get("retry-after"))
+                except BaseException as post_err:
+                    raise _BoundaryPassthrough(post_err) from None
+                return raw
             finally:
                 if gate:
-                    queue.release(self.db.conn, call_id)
+                    try:
+                        queue.release(self.db.conn, call_id)
+                    except BaseException as release_err:
+                        raise _BoundaryPassthrough(release_err) from None
+
+        try:
+            try:
+                await invoke_with_resilience(
+                    [self.profile],
+                    _send_attempt,
+                    prepare_fn=lambda _p: prepared,
+                    sleep_fn=_sleep_with_control,
+                    config=RetryBackoffConfig(backoff_seconds=delays),
+                )
+            except _BoundaryPassthrough as passthrough:
+                raise passthrough.error
+        except FrameworkError as exc:
+            latest_op = operations.get(call_id)
+            if latest_op and latest_op.get("raw") and exc.code in {"model_context_exceeded", "provider_http_error"}:
+                return self._processed(operations, call_id, job_id=job_id, kind=kind)
+            latest_recovery = operations.retry_state(call_id, schedule=True)
+            if latest_recovery["status"] == "retry_exhausted":
+                code = ("model_retry_exhausted" if original["recovery_policy"].get("protocol")
+                        or (latest_recovery.get("last_failure") or {}).get("code") != "not_sent"
+                        else "not_sent_retry_exhausted")
+                raise RuntimeControlError(code, json.dumps(latest_recovery, sort_keys=True)) from exc
+            if latest_recovery["status"] == "not_retryable":
+                detail = latest_recovery.get("last_failure") or {}
+                if detail.get("http_status"):
+                    return self._processed(operations, call_id, job_id=job_id, kind=kind)
+                if detail.get("code") == "not_sent":
+                    raise RuntimeControlError("not_sent_retry_exhausted", json.dumps(latest_recovery, sort_keys=True)) from exc
+                raise RuntimeControlError("outcome_unknown", json.dumps(latest_recovery, sort_keys=True)) from exc
+            raise
+        return self._processed(operations, call_id, job_id=job_id, kind=kind)

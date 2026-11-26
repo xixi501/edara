@@ -66,4 +66,5 @@ def test_admit_reference_to_p1a_evidence(tmp_path):
 
 
 def test_arxiv_pdf_url_uses_https():
-    assert _pdf_url("http://arxiv.org/abs/2311.00382v1") == "https://arxiv.org/pdf/2311.00382v1.pdf"
+    assert _pdf_url("http://arxiv.org/abs/2311.00382v1") == "https://arxiv.org/pdf/2311.00382v1"
+    assert _pdf_url("http://arxiv.org/abs/2311.00382v1", redirect=True) == "https://arxiv.org/pdf/2311.00382v1"

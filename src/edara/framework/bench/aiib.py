@@ -167,15 +167,28 @@ def case_config(case, config, *, mode):
         raise FrameworkError('aiib_config_invalid', 'Unknown startup contract')
     if startup_contract == STARTUP_CONTRACT and config.get('scope_guidance_version') is not None:
         raise FrameworkError('aiib_config_invalid', 'startup-contract/v2 owns its scope prompt')
-    expected = {'mode': mode, 'budget_microusd': case_budget(config), 'policy_protocol': 'research/offers-v2',
+    rt = config.get('research_tree')
+    if rt is not None and not isinstance(rt, dict):
+        raise FrameworkError('aiib_config_invalid', 'Frozen native configuration mismatch: research_tree')
+    target = (rt or {}).get('completion_target', 'plan_reviewed')
+    if not isinstance(target, str) or target not in {'plan_reviewed', 'plan_delivered'}:
+        raise FrameworkError('aiib_config_invalid', 'Frozen native configuration mismatch: research_tree')
+    if rt is not None and (rt.get('protocol') not in (None, 'tree-pipeline/v2', 'priority-dfs/v1')
+                           or not set(rt) <= {'protocol', 'completion_target', 'execution_profile'}):
+        raise FrameworkError('aiib_config_invalid', 'Frozen native configuration mismatch: research_tree')
+    execution_profile = config.get('execution_profile') or (rt or {}).get('execution_profile') or 'linear_fast'
+    expected = {'mode': mode, 'budget_microusd': case_budget(config), 'policy_protocol': 'tree-pipeline/v2',
+        'engine': 'tree', 'execution_profile': execution_profile,
         'startup_contract_version': startup_contract,
         'scope_guidance_version': None if startup_contract == STARTUP_CONTRACT else config.get('scope_guidance_version','scope-calibration/v3'),
         'policy_guidance_version':config.get('policy_guidance_version','goal-context/v5'),
         'rubric_policy':config.get('rubric_policy','stage-rubrics/v9'),
         'authorization_scope': 'research_plan',
-        'research_tree': {'protocol': 'priority-dfs/v1', 'completion_target': (config.get('research_tree') or {}).get('completion_target', 'plan_reviewed')},
+        'research_tree': {'protocol': 'tree-pipeline/v2', 'completion_target': target},
         'evidence_search_policy': 'idea-first-evidence/v3', 'author_review_routing': 'author-review/v1'}
     for key, value in expected.items():
+        if key == 'research_tree':
+            continue
         if key in config and config[key] != value:
             raise FrameworkError('aiib_config_invalid', 'Frozen native configuration mismatch: '+key)
     if config.get('literature_boundary') not in (None, case['source_boundary']):
@@ -211,8 +224,10 @@ def bootstrap_case(batch_path, entry, root, config, *, mode='live', bootstrap_op
     if options and mode != 'fake':
         raise FrameworkError('aiib_fixture_forbidden', 'Live startup does not accept injected clients')
     if mode == 'live':
-        options.update(planner_profile=load_profile(config['topic_model_config']),
-                       audit_profile=load_profile(config['audit_model_config']))
+        planner_cfg = config.get('topic_model_config') or config.get('author_model_config')
+        audit_cfg = config.get('audit_model_config') or config.get('verifier_model_config')
+        options.update(planner_profile=load_profile(planner_cfg if planner_cfg is not None else config['topic_model_config']),
+                       audit_profile=load_profile(audit_cfg if audit_cfg is not None else config['audit_model_config']))
     start = bootstrap(base / 'topics', case['topic'], files=files, mode=mode,
         budget_microusd=config['budget_microusd'], idempotency_key='aiib-startup:'+case['case_id'],
         scope_guidance_version=config.get('scope_guidance_version'),

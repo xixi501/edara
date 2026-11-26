@@ -2,11 +2,11 @@ from copy import deepcopy
 
 
 from edara.framework.research.repair_routing import (
+    PRIORITY,
     PROTOCOL,
     normalize_review_output,
     summary,
 )
-from edara.framework.policy.action_contract import binding_errors
 from edara.framework.execution.output_catalog import _review
 from edara.framework.research.reviews import _findings
 from edara.framework.research.policy import PLAN_POLICY
@@ -243,106 +243,98 @@ def test_new_output_schema_exposes_routing_but_legacy_schema_does_not():
     assert "repair_routing" not in legacy_schema["properties"]
 
 
-def test_nonlocal_priority_blocks_generic_plan_authoring():
-    base = {
-        "research": {"artifacts": []},
-        "mandate": {},
-        "research_tree": None,
-    }
-    expected = {
-        "user_scope": "plan_user_scope_decision_required",
-        "evidence_search": "plan_evidence_search_required",
-        "upstream_change": "plan_upstream_change_required",
-    }
-    for action, code in expected.items():
-        view = {
-            **base,
-            "plan_repair_routing": {"priority_action": action},
-        }
-        errors = binding_errors(
-            "author_artifact", "experiment_plan", "", None, [], view)
-        assert code in errors
-
-    view = {
-        **base,
-        "plan_repair_routing": {"priority_action": "external_limit"},
-    }
-    errors = binding_errors(
-        "author_artifact", "experiment_plan", "", None, [], view)
-    assert "plan_evidence_search_required" not in errors
-    assert "plan_upstream_change_required" not in errors
-
-
-def test_evidence_search_route_unlocks_revision_after_post_review_evidence_or_exhaustion():
-    method = {
-        "version_id": "method-1",
-        "kind": "method",
-        "payload": {},
-        "dependencies": [],
-        "eligibility": {"qualification": "ineligible", "advisory_findings": []},
-        "design_repair_routing": {
-            "protocol": "design-repair-routing/v4",
-            "priority_action": "evidence_search",
-            "plan_version_id": "method-1",
-        },
-    }
-    base = {
-        "mandate": {"idea_portfolio": {"oversight_protocol": "research-design/v3"}},
-        "research_tree": None,
-        "research": {"artifacts": [method]},
-    }
-    # Initially blocked before post-review evidence or search exhaustion.
-    assert "plan_evidence_search_required" in binding_errors(
-        "author_artifact", "method", "revise", "method-1", [], base
+def test_summary_ranks_all_routing_actions_by_fixed_priority():
+    assert PRIORITY == (
+        "user_scope",
+        "upstream_change",
+        "plan_local",
+        "evidence_search",
+        "external_limit",
     )
-    # Unlocked once new post-review admitted evidence is available.
-    with_new_ev = deepcopy(base)
-    with_new_ev["research"]["artifacts"][0]["eligibility"]["advisory_findings"] = [
-        {"code": "post_review_evidence_available", "evidence_ids": ["ev-new-1"], "blocking": False}
+    ordered_inputs = [
+        ("user_scope", "resource_requirements", "packet:/topic/user_constraints/0", "plan-v1"),
+        ("upstream_change", "validation", "packet:/upstream/0/payload/validation", "proposal-v1"),
+        ("plan_local", "analysis", "packet:/target/payload/analysis", "plan-v1"),
+        ("evidence_search", "analysis", "packet:/target/payload/analysis", "plan-v1"),
+        ("external_limit", "resource_requirements", "packet:/target/payload/resource_requirements", "plan-v1"),
     ]
-    assert "plan_evidence_search_required" not in binding_errors(
-        "author_artifact", "method", "revise", "method-1", [], with_new_ev
-    )
-    # Unlocked once all bounded search channels are exhausted (topic limit + no atom searches left).
-    exhausted = {
-        **base,
-        "research_scope": {"max_initial_queries": 18, "max_results_per_query": 12},
-        "core_evidence_budget": {
-            "topic_queries": 18,
-            "search_allowed": {"ev-a1": False, "ev-a2": False},
+    for idx in range(len(ordered_inputs)):
+        subset = ordered_inputs[idx:]
+        criteria = [f"rubric:c-{i}" for i in range(len(subset))]
+        assessment = {
+            "review_routing_protocol": PROTOCOL,
+            "blocking_reasons": criteria,
+            "items": {
+                crit: {
+                    "votes": [
+                        {
+                            "reviewer_id": "r1",
+                            "verdict": "partial",
+                            "repair_routing": [
+                                blocker(crit, action, [field], [ref], version=ver)
+                            ],
+                        }
+                    ]
+                }
+                for crit, (action, field, ref, ver) in zip(criteria, subset)
+            },
+        }
+        result = summary(assessment)
+        assert result["priority_action"] == subset[0][0]
+        assert result["external_only"] is (subset[0][0] == "external_limit")
+
+
+def test_design_v4_upstream_change_route_requires_valid_field_refs_and_bind_route_fields():
+    from edara.framework.research.repair_routing import DESIGN_V4, bind_route_fields
+
+    v4_packet = {
+        **packet(),
+        "review_routing_protocol": DESIGN_V4,
+        "target": {
+            "version_id": "plan-v1",
+            "kind": "experiment_plan",
+            "payload": {
+                "objective": "Measure the declared contrast.",
+                "analysis": {"estimand": "paired difference"},
+                "resource_requirements": {"model_api": [], "compute": [], "access": []},
+            },
         },
+        "upstream": [
+            {
+                "version_id": "proposal-v1",
+                "kind": "proposal",
+                "payload": {"validation": ["Use only the declared public comparison."]},
+            }
+        ],
     }
-    assert "plan_evidence_search_required" not in binding_errors(
-        "author_artifact", "method", "revise", "method-1", [], exhausted
+    bound = bind_route_fields(
+        blocker(
+            "rubric:ana-01",
+            "upstream_change",
+            ["packet:/upstream/0/payload/validation"],
+            ["packet:/target/payload/analysis"],
+            version="proposal-v1",
+        ),
+        v4_packet,
     )
-    # Unlocked when external search providers are rate-limited / unavailable.
-    rate_limited = {**base, "search_availability": {"available": False}}
-    assert "plan_evidence_search_required" not in binding_errors(
-        "author_artifact", "method", "revise", "method-1", [], rate_limited
-    )
-    # Downstream plan_repair_routing upstream_change blocks rewriting the plan itself,
-    # but must NOT block reopening/revising the responsible upstream proposal under design-repair-routing/v4.
-    upstream_view = {
-        "mandate": {"idea_portfolio": {"oversight_protocol": "research-design/v3"}},
-        "research_tree": None,
-        "plan_repair_routing": {
-            "protocol": "design-repair-routing/v4",
-            "priority_action": "upstream_change",
-            "plan_version_id": "plan-1",
-        },
-        "research": {
-            "artifacts": [
-                {"version_id": "prop-1", "kind": "proposal", "payload": {}, "dependencies": [], "eligibility": {"qualification": "eligible"}},
-                {"version_id": "plan-1", "kind": "experiment_plan", "payload": {}, "dependencies": [], "eligibility": {"qualification": "ineligible"}},
-            ]
-        },
+    assert bound["affected_fields"] == ["validation"]
+    assert "packet:/upstream/0/payload/validation" in bound["conflict_refs"]
+
+    route = {
+        **bound,
+        "epistemic_status": "design_requirement",
+        "verification_stage": "design",
     }
-    assert "plan_upstream_change_required" in binding_errors(
-        "author_artifact", "experiment_plan", "revise", "plan-1", ["prop-1"], upstream_view
-    )
-    assert "plan_upstream_change_required" not in binding_errors(
-        "author_artifact", "proposal", "reopen", "prop-1", [], upstream_view
-    )
+    output = {
+        "items": {
+            "rubric:ana-01": finding("rubric:ana-01"),
+            "rubric:res-01": finding("rubric:res-01", verdict="pass"),
+        },
+        "repair_routing": {"protocol": DESIGN_V4, "blockers": [route]},
+    }
+    normalized = normalize_review_output(deepcopy(output), v4_packet)
+    assert normalized["repair_routing"]["blockers"][0]["action"] == "upstream_change"
+    assert normalized["repair_routing"]["blockers"][0]["responsible_version"] == "proposal-v1"
 
 
 def test_legacy_review_projection_does_not_gain_repair_routing_field():

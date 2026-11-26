@@ -166,14 +166,7 @@ def guard_submission(conn, command, config, key, amount):
     if budget['initialized'] and budget['limit_microusd'] != bound['entry']['allocation_microusd']:
         raise RuntimeControlError('batch_allocation_conflict', 'The original static Topic ceiling changed')
     if config.get('research_route_continuation'):
-        from ..policy.route_continuation import validate_submission
-        proposed = validate_submission(conn, command, config, budget_microusd=amount)
-        with _connect(bound['binding']['registry_path']) as registry:
-            entry = row(registry, 'SELECT execution_id FROM batch_entries WHERE batch_id=? AND entry_id=?',
-                        (bound['binding']['batch_id'], bound['binding']['entry_id']))
-        if not entry or entry['execution_id'] != proposed['execution_id']:
-            raise RuntimeControlError('batch_execution_conflict', 'Continue only the currently registered predecessor')
-        return  # R2 creates a paused successor; adoption never grants dispatch.
+        raise FrameworkError('route_continuation_retired', 'Legacy research_route_continuation is retired in v2')
     if (command.get('kind') != 'policy' or key != _start_key(bound['binding']) or
             amount != bound['entry']['allocation_microusd'] or config != _expected_config(bound)):
         raise RuntimeControlError('batch_execution_conflict', 'Batch startup must reuse its exact Policy command and static allocation')
@@ -192,10 +185,7 @@ def guard_execution(conn, execution):
     if not bound:
         return
     if execution['config'].get('research_route_continuation'):
-        from ..policy.route_continuation import validate_retention
-        receipt = validate_retention(conn, execution['config'])
-        if receipt.get('successor_execution_id') != execution['execution_id']:
-            raise RuntimeControlError('batch_execution_conflict', 'A receipted successor identity is required')
+        raise FrameworkError('route_continuation_retired', 'Legacy research_route_continuation is retired in v2')
     elif execution['config'] != _expected_config(bound):
         raise RuntimeControlError('batch_execution_conflict', 'The execution differs from its original batch configuration')
     with _connect(bound['binding']['registry_path']) as registry:
@@ -211,12 +201,76 @@ def guard_execution(conn, execution):
         raise RuntimeControlError('batch_queue_wait', 'This execution has no active batch slot')
 
 
+class _LocalTreeWorkerManager:
+    """In-process TreePipelineEngine worker runner when UI PolicyWorkerManager is absent."""
+
+    def __init__(self, delegate=None):
+        self._delegate = delegate
+        self._threads: dict[str, threading.Thread] = {}
+
+    def active(self, run_id: str | None) -> bool:
+        if run_id and run_id in self._threads and self._threads[run_id].is_alive():
+            return True
+        if self._delegate is not None and hasattr(self._delegate, 'active'):
+            return self._delegate.active(run_id)
+        return False
+
+    def start(self, workspace: Path, config: dict, *, idempotency_key: str) -> dict:
+        if config.get('engine') != 'tree' and (config.get('research_tree') or {}).get('protocol') != 'tree-pipeline/v2':
+            if self._delegate is not None:
+                return self._delegate.start(workspace, config, idempotency_key=idempotency_key)
+        from ..policy.runtime import build_tree_engine
+        engine = build_tree_engine(workspace, config)
+        try:
+            exec_state = engine._ensure_execution(idempotency_key=idempotency_key)
+            exec_id = exec_state['execution_id']
+        finally:
+            engine.close()
+
+        def _run():
+            worker_engine = build_tree_engine(workspace, config, execution_id=exec_id)
+            try:
+                worker_engine.run(idempotency_key=idempotency_key)
+            finally:
+                worker_engine.close()
+
+        t = threading.Thread(target=_run, daemon=True, name=f'tree-worker-{exec_id[:12]}')
+        self._threads[exec_id] = t
+        t.start()
+        return {'execution_id': exec_id, 'policy_run_id': exec_id}
+
+    def resume_execution(self, workspace: Path, execution: dict, *, batch_dispatch: bool = False) -> dict:
+        cfg = dict(execution.get('config') or {})
+        if cfg.get('engine') != 'tree' and (cfg.get('research_tree') or {}).get('protocol') != 'tree-pipeline/v2':
+            if self._delegate is not None:
+                return self._delegate.resume_execution(workspace, execution, batch_dispatch=batch_dispatch)
+        from ..policy.runtime import build_tree_engine
+        exec_id = execution['execution_id']
+
+        def _run():
+            worker_engine = build_tree_engine(workspace, cfg, execution_id=exec_id)
+            try:
+                worker_engine.resume(exec_id)
+            finally:
+                worker_engine.close()
+
+        t = threading.Thread(target=_run, daemon=True, name=f'tree-worker-{exec_id[:12]}')
+        self._threads[exec_id] = t
+        t.start()
+        return execution
+
+
 class BatchService:
     def __init__(self, registry_path, worker_manager=None, readonly_checker: Callable[[Path | str], bool] | None = None):
         self.path = _path(registry_path)
         if worker_manager is None:
-            from ..ui.policy_worker import PolicyWorkerManager
-            worker_manager = PolicyWorkerManager()
+            delegate = None
+            try:
+                from ..ui.policy_worker import PolicyWorkerManager
+                delegate = PolicyWorkerManager()
+            except ImportError:
+                delegate = None
+            worker_manager = _LocalTreeWorkerManager(delegate=delegate)
         self.workers = worker_manager
         self.readonly_checker = readonly_checker
         self._stop = threading.Event()
@@ -236,9 +290,12 @@ class BatchService:
             conn.executescript(SCHEMA)
 
     def _normalize(self, value):
-        from ..ui.policy_worker import validate_research_preparation
+        try:
+            from ..ui.policy_worker import validate_research_preparation
+        except ImportError:
+            validate_research_preparation = None
         from ..policy.runtime import freeze_runtime_config
-        from ..policy.offers import PROTOCOL
+        PROTOCOL = 'tree-pipeline/v2'
         from .service import DEFAULT_RECOVERY
         if not isinstance(value, dict) or set(value) - {'batch_id', 'authorized_total_microusd', 'max_active_topics', 'max_admitted_topics', 'entries', 'accounts', 'resources'}:
             raise FrameworkError('batch_manifest_invalid', 'Unknown batch manifest fields')
@@ -264,17 +321,20 @@ class BatchService:
                 raise FrameworkError('batch_allocation_conflict', 'The static allocation cannot differ from the Topic execution cap')
             if not config.get('research_tree'):
                 raise FrameworkError('batch_preparation_required', 'Every batch entry must declare an authorized DFS completion target')
-            validate_research_preparation(config)
+            is_v2_tree = isinstance(config.get('research_tree'), dict) and config['research_tree'].get('protocol') == 'tree-pipeline/v2'
+            if not is_v2_tree and validate_research_preparation is not None:
+                validate_research_preparation(config)
             with _connect(workspace / 'research.db', readonly_static=self._is_readonly(workspace)) as topic:
                 if has_table(topic, 'policy_research_tree_config'):
                     saved_tree = row(topic, 'SELECT data_json FROM policy_research_tree_config WHERE singleton=1')
                     if saved_tree:
                         declared = json.loads(saved_tree['data_json'])
                         if (declared.get('protocol') != config['research_tree']['protocol']
-                                or declared.get('completion_target') != config['research_tree']['completion_target']
+                                or declared.get('completion_target') != config['research_tree'].get('completion_target')
                                 or declared.get('authorization_scope') != config.get('authorization_scope')):
                             raise FrameworkError('batch_topic_goal_conflict', 'The Topic already freezes a different research scope or completion target')
-            config = freeze_runtime_config({'policy_protocol': PROTOCOL, **config, 'budget_microusd': allocation})
+            config = {k: v for k, v in config.items() if k not in {'max_steps', 'auto_continue'}}
+            config = freeze_runtime_config({**config, 'policy_protocol': PROTOCOL, 'engine': 'tree', 'budget_microusd': allocation})
             config.setdefault('recovery_policy', DEFAULT_RECOVERY)
             entries.append({**item, 'workspace': str(workspace), 'config': config})
             identifiers.add(entry_id); paths.append(workspace)
@@ -397,7 +457,7 @@ class BatchService:
             from ..policy.user_wait import requests
             result['pending_user_requests'] = [q for q in requests(conn, identity) if not q['answered']]
             if execution:
-                from .model_recovery import dispatch_blockers
+                from ..providers.resilience import dispatch_blockers
                 uncertain = execution['budget']['unknown_hold_microusd'] or any(
                     r.get('code') == 'outcome_unknown' for r in execution['blocking_reasons'])
                 result['transport_dispatch_blockers'] = dispatch_blockers(conn, identity) if uncertain else []
@@ -405,10 +465,6 @@ class BatchService:
                 result['shared_waits'] = wait_projection(self.path, identity)
                 result['account_blocks'] = account_blocks(conn, identity)
                 result['source_retry_waits'] = []
-                if execution['status'] == 'waiting' and (execution.get('result') or {}).get('status') == 'source_alternatives_exhausted':
-                    from ..policy.source_reading import public_source_waits
-                    result['source_retry_waits'] = [w for w in public_source_waits(conn)
-                        if w['execution_id'] == identity and w['retry_eligible'] and w['status'] in {'waiting','retry_ready'}]
                 result['waiting_details'] = (execution.get('result') or {}).get('diagnostics', {})
                 if result['source_retry_waits']:
                     result['waiting_details'] = {**result['waiting_details'], 'wait_type':'source_retry',
@@ -446,9 +502,28 @@ class BatchService:
                     tree = json.loads(saved_cursor['data_json']) if saved_cursor else None
                 else:
                     tree = current_cursor(conn) if tree_enabled(conn) else None
-                if tree is not None:
+                is_v2_tree = bool(
+                    execution
+                    and (
+                        (execution.get('config') or {}).get('protocol') == 'tree-pipeline/v2'
+                        or (execution.get('config') or {}).get('policy_protocol') == 'tree-pipeline/v2'
+                        or ((execution.get('config') or {}).get('research_tree') or {}).get('protocol') == 'tree-pipeline/v2'
+                        or (execution.get('result') or {}).get('protocol') == 'tree-pipeline/v2'
+                    )
+                )
+                if (is_v2_tree and execution.get('active_branch_id')
+                        and has_table(conn, 'research_tree_checkpoints')):
+                    from ..policy import tree_store
+                    from ..policy.tree_engine import STAGE_TO_KIND
+                    result['current_branch_id'] = execution['active_branch_id']
+                    ckpt = tree_store.latest_checkpoint(conn, execution['active_branch_id'], execution_id=identity)
+                    if ckpt:
+                        result['stage'] = STAGE_TO_KIND.get(ckpt['stage'], ckpt['stage'])
+                        if ckpt.get('version_id') and ckpt.get('stage_status') == 'completed':
+                            result['final_version_id'] = result['final_version_id'] or ckpt['version_id']
+                elif tree is not None:
                     result['current_branch_id'] = tree.get('active_branch_id')
-                    if tree.get('active_branch_id'):
+                    if tree.get('active_branch_id') and has_table(conn, 'policy_research_tree_versions'):
                         version = row(conn, 'SELECT v.kind,v.version_id FROM policy_research_tree_versions t JOIN research_versions v ON v.version_id=t.version_id '
                             'WHERE t.branch_id=? ORDER BY t.rowid DESC LIMIT 1', (tree['active_branch_id'],))
                         result['stage'] = version['kind'] if version else None
@@ -467,7 +542,12 @@ class BatchService:
                     result['reported_completion'] = reported['status']
                     if reported['status'] == target and result.get('wait_reason') != 'batch_completion_target_mismatch':
                         result['deliverables'].append(reported)
-                        result['final_version_id'] = result['final_version_id'] or reported.get('version_id') or reported.get('plan_version_id')
+                        result['final_version_id'] = (
+                            result['final_version_id']
+                            or reported.get('version_id')
+                            or reported.get('plan_version_id')
+                            or reported.get('final_version_id')
+                        )
                     else:
                         result.update(status='failed', wait_reason='batch_completion_target_mismatch')
                 if result['final_version_id'] and has_table(conn, 'research_versions'):
@@ -477,34 +557,48 @@ class BatchService:
                         result['scientific_qualification'] = {'version_id': version['version_id'], **{
                             key: qualification.get(key) for key in ('qualification', 'review_policy_version', 'review_completed', 'review_bundle_id',
                                 'required_reviewers', 'completed_reviewers', 'blocking_reasons')}}
+                        saved = None
                         if has_table(conn, 'policy_science_conclusions'):
                             saved = row(conn, "SELECT data_json FROM policy_science_conclusions WHERE json_extract(data_json,'$.status')=? "
                                 "AND json_extract(data_json,'$.version_id')=? AND json_extract(data_json,'$.round_id') IS ? ORDER BY rowid DESC LIMIT 1", (target, version['version_id'], round_id))
-                            if saved:
-                                from ..policy.science import PolicyScienceService
-                                conclusion = json.loads(saved['data_json'])
-                                result['final_conclusion_id'] = conclusion.get('conclusion_id')
-                                origin = row(conn, 'SELECT execution_id FROM jobs WHERE job_id=?', (conclusion.get('job_id'),))
-                                result['completion_execution_id'] = origin.get('execution_id') if origin else None
-                                result['completion_origin'] = ('this_execution' if identity and result['completion_execution_id'] == identity
-                                                               else 'prior_topic_record')
-                                from ..policy.plan_completion import completeness
-                                owned_delivery = bool(identity and result['completion_execution_id'] == identity
-                                    and execution['status'] == 'completed' and execution['desired_control'] == 'run')
-                                result['delivery_details'] = (completeness(conn, version['version_id']) if owned_delivery else
-                                    {'complete':False, 'reason':'not_delivered_by_this_execution'})
-                                result['delivery_verified'] = result['delivery_details']['complete']
-                                applicable = PolicyScienceService(conn)._conclusion_applicable(conclusion) is True
-                                result['delivery_verified'] = result['delivery_verified'] and applicable
-                                result['plan_reviewed_verified'] = (owned_delivery and applicable and qualification.get('qualification') == 'eligible'
-                                    and result['delivery_details'].get('innovation_supported') is not False
-                                    and qualification.get('review_completed') is True
-                                    and qualification.get('required_reviewers') == qualification.get('completed_reviewers') == 1)
-                                result['goal_verified'] = (owned_delivery and result['status'] == target and version['kind'] == 'experiment_plan'
-                                    and (result['delivery_verified'] if target == 'plan_delivered' else
-                                         qualification.get('qualification') == 'eligible' and qualification.get('review_completed') is True
-                                         and (target != 'plan_reviewed' or result['plan_reviewed_verified']))
-                                    and applicable)
+                        if saved:
+                            from ..policy.science import PolicyScienceService
+                            conclusion = json.loads(saved['data_json'])
+                            result['final_conclusion_id'] = conclusion.get('conclusion_id')
+                            origin = row(conn, 'SELECT execution_id FROM jobs WHERE job_id=?', (conclusion.get('job_id'),))
+                            result['completion_execution_id'] = origin.get('execution_id') if origin else None
+                            result['completion_origin'] = ('this_execution' if identity and result['completion_execution_id'] == identity
+                                                           else 'prior_topic_record')
+                            try:
+                                from ..policy.research_tree import completeness
+                                completeness_fn = completeness
+                            except ImportError:
+                                completeness_fn = None
+                            owned_delivery = bool(identity and result['completion_execution_id'] == identity
+                                and execution['status'] == 'completed' and execution['desired_control'] == 'run')
+                            result['delivery_details'] = (completeness_fn(conn, version['version_id']) if (owned_delivery and completeness_fn is not None) else
+                                {'complete': False, 'reason': 'not_delivered_by_this_execution'})
+                            result['delivery_verified'] = result['delivery_details']['complete']
+                            applicable = PolicyScienceService(conn)._conclusion_applicable(conclusion) is True
+                            result['delivery_verified'] = result['delivery_verified'] and applicable
+                            result['plan_reviewed_verified'] = (owned_delivery and applicable and qualification.get('qualification') == 'eligible'
+                                and result['delivery_details'].get('innovation_supported') is not False
+                                and qualification.get('review_completed') is True
+                                and qualification.get('required_reviewers') == qualification.get('completed_reviewers') == 1)
+                            result['goal_verified'] = (owned_delivery and result['status'] == target and version['kind'] == 'experiment_plan'
+                                and (result['delivery_verified'] if target == 'plan_delivered' else
+                                     qualification.get('qualification') == 'eligible' and qualification.get('review_completed') is True
+                                     and (target != 'plan_reviewed' or result['plan_reviewed_verified']))
+                                and applicable)
+                        elif is_v2_tree and execution and execution['status'] == 'completed' and execution['desired_control'] == 'run':
+                            result['completion_execution_id'] = identity
+                            result['completion_origin'] = 'this_execution'
+                            reviewed_ok = bool(
+                                qualification.get('qualification') == 'eligible'
+                                and qualification.get('review_completed') is True
+                            )
+                            result['plan_reviewed_verified'] = reviewed_ok and (target == 'plan_reviewed')
+                            result['goal_verified'] = reviewed_ok and (result['status'] == target) and (version['kind'] == 'experiment_plan')
             if result['status'] == target:
                 result['wait_reason'] = execution.get('error') if execution else None
         if not execution and entry['desired_control'] in {'pause', 'stop'}:
@@ -600,19 +694,7 @@ class BatchService:
                     if (entry['desired_control'] == 'run' and execution and execution['status'] == 'waiting'
                             and not entry.get('pending_user_requests') and not entry.get('transport_dispatch_blockers')
                             and not execution['budget']['blocked'] and any(w['status']=='retry_ready' for w in entry.get('source_retry_waits', []))):
-                        with _connect(Path(entry['workspace']) / 'research.db', write=True) as topic:
-                            from ..policy.source_reading import source_retry_basis
-                            from ..policy.failure_recovery import isolated_branch
-                            due = [w for w in entry['source_retry_waits'] if source_retry_basis(topic,w['source_ref'])
-                                   and isolated_branch(topic,w['action_job_id'])]
-                            if due:
-                                RuntimeService(topic).control(execution['execution_id'], 'resume',
-                                    expected_control_revision=execution['control_revision'],
-                                    idempotency_key='batch-source-resume:'+execution['execution_id']+':'+str(execution['control_revision']),
-                                    reason='Original bounded public-source receipt is due; retain attempts and budget')
-                        if due:
-                            entry.update(self._topic(manifest, {**entry, 'status':'queued'}))
-                            execution = entry['_execution']
+                        due = []
                     if (entry['desired_control'] == 'run' and execution and execution['status'] == 'waiting'
                             and not entry.get('transport_dispatch_blockers') and not execution['budget']['blocked']
                             and resume_ready(execution['config']['batch_binding'], execution['execution_id'], workspace=entry['workspace'])):
@@ -742,54 +824,8 @@ class BatchService:
         return result
 
     def adopt_continuation(self, batch_id, entry_id, successor_id, *, idempotency_key):
-        """Attach an explicitly authorized, paused R2 successor to its old slot.
-
-        The manifest and original terminal execution are immutable. This short
-        registry transaction can be retried after submission or receipt loss.
-        """
-        from ..policy.route_continuation import validate_retention
-        request = canonical({'batch_id':batch_id, 'entry_id':entry_id, 'successor_id':successor_id,
-                             'action':'adopt_continuation'})
-        if not idempotency_key:
-            raise FrameworkError('invalid_control', 'An idempotency key is required')
-        with _scheduler_lock(self.path) as acquired:
-            if not acquired:
-                raise FrameworkError('batch_queue_wait', 'The scheduler is busy; retry the same adoption')
-            with _connect(self.path, write=True) as registry, transaction(registry):
-                previous = row(registry, 'SELECT * FROM batch_commands WHERE command_key=?', (idempotency_key,))
-                if previous:
-                    if previous['request_json'] != request:
-                        raise FrameworkError('idempotency_conflict', 'The original adoption differs')
-                    return json.loads(previous['result_json'])
-                entry = row(registry, 'SELECT * FROM batch_entries WHERE batch_id=? AND entry_id=?', (batch_id, entry_id))
-                if not entry:
-                    raise FrameworkError('batch_entry_missing', entry_id)
-                with _connect(Path(entry['workspace'])/'research.db', readonly_static=self._is_readonly(entry['workspace'])) as conn:
-                    runtime = RuntimeService(conn)
-                    successor = runtime.get_execution(successor_id)
-                    if not successor or successor['status'] != 'paused' or successor['desired_control'] != 'pause':
-                        raise FrameworkError('batch_execution_conflict', 'Adopt only a paused successor')
-                    bound = _local_binding(conn, successor['config'])
-                    receipt = validate_retention(conn, successor['config'])
-                    parent = runtime.get_execution(entry['execution_id'])
-                    if (not bound or bound['binding']['batch_id'] != batch_id or bound['binding']['entry_id'] != entry_id
-                            or receipt.get('successor_execution_id') != successor_id
-                            or receipt.get('predecessor_execution_id') != entry['execution_id']
-                            or not parent or parent['status'] not in TERMINAL
-                            or (parent.get('worker') or {}).get('lease_valid') or self.workers.active(entry['policy_run_id'])):
-                        raise FrameworkError('batch_execution_conflict', 'Bind the exact quiescent terminal predecessor and original Topic')
-                    runtime.assert_quiescent()
-                    if runtime.budget()['limit_microusd'] != bound['entry']['allocation_microusd']:
-                        raise FrameworkError('batch_allocation_conflict', 'Retain the original Topic ceiling')
-                result = {'batch_id':batch_id, 'entry_id':entry_id, 'predecessor_execution_id':entry['execution_id'],
-                          'successor_execution_id':successor_id, 'status':'paused', 'budget_granted':False}
-                registry.execute("UPDATE batch_entries SET execution_id=?,policy_run_id=?,status='paused',desired_control='pause',control_revision=control_revision+1,error=NULL WHERE batch_id=? AND entry_id=?",
-                    (successor_id, successor['command']['policy_run_id'], batch_id, entry_id))
-                registry.execute("UPDATE batch_admissions SET state='released' WHERE batch_id=? AND entry_id=?", (batch_id, entry_id))
-                registry.execute('INSERT INTO batch_commands VALUES(?,?,?)', (idempotency_key, request, canonical(result)))
-                registry.execute('INSERT INTO batch_events(batch_id,entry_id,kind,payload_json,created_at) VALUES(?,?,?,?,?)',
-                    (batch_id, entry_id, 'continuation_adopted', canonical(result), now()))
-                return result
+        """Legacy route continuation is retired in tree-pipeline/v2."""
+        raise FrameworkError('route_continuation_retired', 'Legacy route continuation is retired in v2')
 
     def enqueue_runtime_resume(self, execution):
         binding = execution['config']['batch_binding']

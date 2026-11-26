@@ -217,9 +217,14 @@ def _review_packet_echo(candidate, contract, request):
         packet = json.loads(request['user'])
         if not isinstance(packet, dict):
             return None
-        from ..policy.topic_core_contracts import binding
         from ..domain.review_packet import ReviewPacket
-        identity = binding(packet)
+        body = {k: v for k, v in packet.items() if k not in {"packet_id", "packet_sha256"}}
+        sha = digest(body)
+        if (packet.get("protocol") != "topic-core-contracts/v1" or packet.get("packet_sha256") != sha
+                or packet.get("packet_id") != "topic-core-packet-" + sha[:24]):
+            raise FrameworkError("topic_core_contract_invalid", "Packet identity differs from its frozen scope")
+        identity = {key: packet[key] for key in ("packet_id", "packet_sha256", "round_id",
+                                                "core_set_id", "core_set_sha256", "target_sha256")}
         review = ReviewPacket.model_validate(packet['review_packet'])
     except (FrameworkError, ValueError, TypeError, KeyError):
         return None

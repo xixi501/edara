@@ -1,19 +1,48 @@
 """Real R2 batch calls with fixed transport; no external model calls."""
+import hashlib
 import json
 from copy import deepcopy
 
 import pytest
 
+from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope, job_scope
+from edara.framework.execution.output_contract import OutputIssue
 from edara.framework.p1a.client import LiveModelClient
+from edara.framework.p1a.db import now
 from edara.framework.p1b.agents import Critic
 from edara.framework.p1b.fake import FixtureJsonClient
 from edara.framework.p2.agents import CrossLinker
 from edara.framework.policy.entrypoints import start_job
+from edara.framework.scout.query import atom_binding, limits, make_target
 from tests.framework.test_research_versions import research
-from tests.framework.test_atom_evidence_sources import _source, _evidence, _target
 from tests.framework.test_execution_operations import _raw
 from tests.framework.test_p1a_live_ledger import _profile
+
+
+def _target(db, **bounds):
+    return make_target(atom_binding(db.conn, "e1"), "support", "Test the stated mechanism across domains", limits(bounds))
+
+
+def _source(db, identity="other", *, mode="fake"):
+    text = "The bounded effect reverses when the observation threshold changes."
+    stamp = now()
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO papers VALUES(?,?,?,?,?,?,?,?)", (identity, "Different-domain observation", "fixture", "raw-" + identity, "fixture", mode, "parsed", stamp))
+        for ordinal, title, body in ((1, "Topic background", "The topic vocabulary supplies background without the tested mechanism."),
+                                     (2, "Threshold measurement", text)):
+            section_id = identity + "-" + str(ordinal)
+            conn.execute("INSERT INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,selected,atomized,created_at) VALUES(?,?,?,?,?,?,1,1,?)",
+                (section_id, identity, ordinal, title, body, hashlib.sha256(body.encode()).hexdigest(), stamp))
+    return text
+
+
+def _evidence(db, paper, identity, *, claim=None):
+    section = db.fetchone("SELECT * FROM sections WHERE section_id=?", (paper + "-2",))
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,quote_start,quote_end,status,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (identity, paper, section["section_id"], "statement", claim or section["text"], '{"metric":"bounded response","conditions":["changed threshold"]}',
+             section["text"], 0, len(section["text"]), "admitted", "accepted_with_limits", now()))
 
 
 def verdict(index=0):
@@ -57,46 +86,44 @@ def test_nine_relations_three_calls_and_exact_receipt_reuse(research, monkeypatc
             assert db.fetchone('SELECT COUNT(*) n FROM execution_attempts')['n']==3
 
 
-@pytest.mark.parametrize('broken',['missing','invalid_verdict','extra_identity','exhausted'])
-def test_batch_shape_recovery_retains_valid_judgments(research, monkeypatch, broken):
-    db, _, _=research
-    _source(db); target=_target(db); profile=_profile()
-    monkeypatch.setenv(profile.credential_env,'offline-fixture')
-    sends=[]; keys=[]
-    async def send(prepared,configured):
-        packet=json.loads(prepared.body['messages'][-1]['content']); sends.append(packet)
-        if 'items' in packet:
-            keys.extend(packet['items'])
-            value={'assessments':{key:verdict(n) for n,key in enumerate(keys)}}
-            if broken in {'missing','exhausted'}: del value['assessments'][keys[-1]]
-            elif broken=='invalid_verdict': value['assessments'][keys[-1]]['verdict']='invented'
-            else: value['assessments']['outside']=verdict()
+@pytest.mark.parametrize('broken', ['missing', 'invalid_verdict', 'extra_identity'])
+def test_batch_contract_rejects_broken_outputs_without_resend_or_review_writes(research, monkeypatch, broken):
+    db, _, _ = research
+    _source(db); target = _target(db); profile = _profile()
+    monkeypatch.setenv(profile.credential_env, 'offline-fixture')
+    sends = []
+
+    async def send(prepared, configured):
+        packet = json.loads(prepared.body['messages'][-1]['content'])
+        sends.append(packet)
+        keys = list(packet['items'])
+        value = {'assessments': {key: verdict(n) for n, key in enumerate(keys)}}
+        if broken == 'missing':
+            del value['assessments'][keys[-1]]
+        elif broken == 'invalid_verdict':
+            value['assessments'][keys[-1]]['verdict'] = 'invented'
         else:
-            assert 'repair_specification' in packet
-            assert all(keys[0] not in s['field'] for s in packet['repair_specification'])
-            repairs=[]
-            for spec in packet['repair_specification']:
-                patch={'field':spec['field'],'operation':spec['operation']}
-                if spec['operation']=='set': patch['value']=('still-invalid' if broken=='exhausted' else 'rejected') if spec['path'][-1]=='verdict' else ({} if broken=='exhausted' else verdict(3))
-                repairs.append(patch)
-            value={'repairs':repairs}
-        return _raw(prepared,content=json.dumps(value),model=configured.model)
-    monkeypatch.setattr('edara.framework.providers.live.send_raw',send)
-    with execution_scope(db,kind='atom-fixture',budget_microusd=1_000_000):
-        parent=start_job(db,kind='atom-fixture',phase='fixture',payload={})
-        with job_scope(db,parent):
-            ids=edges(db,target,parent,4)
-            critic=Critic(db,LiveModelClient(db,profile,budget_microusd=1_000_000))
-            if broken=='exhausted':
-                from edara.framework.domain.contracts import FrameworkError
-                with pytest.raises(FrameworkError): critic.run_cross_edges(target,ids,parent)
-                assert len(sends)==3
-                assert not db.fetchone("SELECT 1 FROM reviews WHERE target_kind='cross_relation'")
+            value['assessments']['outside'] = verdict()
+        return _raw(prepared, content=json.dumps(value), model=configured.model)
+
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    with execution_scope(db, kind='atom-fixture', budget_microusd=1_000_000):
+        parent = start_job(db, kind='atom-fixture', phase='fixture', payload={})
+        with job_scope(db, parent):
+            ids = edges(db, target, parent, 4)
+            critic = Critic(db, LiveModelClient(db, profile, budget_microusd=1_000_000))
+            if broken == 'extra_identity':
+                result = critic.run_cross_edges(target, ids, parent)
+                assert len(result['reviews']) == 4
+                assert {r['edge_id'] for r in result['reviews']} == set(ids)
+                assert len(sends) == 1
+                assert not db.fetchone("SELECT 1 FROM reviews WHERE target_kind='cross_relation' AND target_id='outside'")
             else:
-                result=critic.run_cross_edges(target,ids,parent)
-                assert result['reviews'][0]['verdict']=='accepted'
-                assert len(sends)<=2
-                assert all(r['verdict'] in {'accepted','accepted_with_limits','insufficient','rejected'} for r in result['reviews'])
+                with pytest.raises(OutputIssue) as err:
+                    critic.run_cross_edges(target, ids, parent)
+                assert err.value.code == 'output_contract_blocked'
+                assert len(sends) == 1
+                assert not db.fetchone("SELECT 1 FROM reviews WHERE target_kind='cross_relation'")
 
 
 def test_prepared_group_survives_new_hits_and_unknown_is_not_resent(research, monkeypatch):

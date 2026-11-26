@@ -15,12 +15,13 @@ from ..research.service import ResearchService
 from . import research_rounds
 
 PROTOCOL = 'priority-dfs/v1'
+V2_PROTOCOL = 'tree-pipeline/v2'
 REPAIR_PROTOCOL = 'research-route-repair/v1'
 SCOPE = 'research_preparation'
 PLAN_SCOPE = 'research_plan'
 TARGETS = {SCOPE: 'preparation_ready', PLAN_SCOPE: 'plan_reviewed'}
 TERMINAL_TARGETS = frozenset({*TARGETS.values(), 'plan_delivered'})
-ROUTE_KINDS = {'idea', 'method', 'experiment_plan'}
+ROUTE_KINDS = {'idea', 'method', 'proposal', 'experiment_plan'}
 
 
 def validate_config(config):
@@ -28,6 +29,13 @@ def validate_config(config):
         raise FrameworkError('research_tree_authorization_invalid', 'Final Plan Review constraint must be an explicit boolean')
     settings = config.get('research_tree')
     scope = config.get('authorization_scope')
+    is_v2 = config.get('protocol') == V2_PROTOCOL or (isinstance(settings, dict) and settings.get('protocol') == V2_PROTOCOL)
+    if is_v2:
+        if scope == PLAN_SCOPE and any(config.get(key) for key in
+                ('preparation', 'experiment', 'experiment_config', 'resource_grants', 'preparation_resources', 'preparation_sources')):
+            raise FrameworkError('research_plan_authorization_invalid',
+                'Research Plan authority cannot include preparation, execution Backend or resource grants')
+        return True
     if settings is None and scope != PLAN_SCOPE:
         return False
     target = TARGETS.get(scope)
@@ -43,31 +51,297 @@ def validate_config(config):
     return True
 
 
+_DEFAULT_CURSOR = {
+    'revision': 0,
+    'active_branch_id': None,
+    'status': 'selecting',
+    'states': {},
+    'priority': {},
+    'final_version_id': None,
+}
+
+
 def _round_tree(conn):
+    if not has_table(conn, 'policy_research_round_tree'):
+        return None
     identity = research_rounds.scope_id(conn)
     return row(conn, 'SELECT * FROM policy_research_round_tree WHERE round_id=?', (identity,)) if identity else None
 
 
+def _legacy_singleton_matches_scope(conn):
+    if not has_table(conn, 'policy_research_tree_config'):
+        return False
+    cfg_row = row(conn, 'SELECT data_json FROM policy_research_tree_config WHERE singleton=1')
+    if not cfg_row:
+        return False
+    identity = research_rounds.scope_id(conn)
+    if identity is None:
+        return True
+    try:
+        cfg = json.loads(cfg_row['data_json'])
+    except (TypeError, ValueError):
+        return False
+    if cfg.get('round_id') == identity:
+        return True
+    exec_id = cfg.get('execution_id')
+    return bool(exec_id and research_rounds.execution_round(conn, exec_id) == identity)
+
+
+def _active_round_tree_config(conn):
+    identity = research_rounds.scope_id(conn)
+    if not identity:
+        return None
+    round_record = research_rounds.get(conn, identity)
+    if not round_record:
+        return None
+    if has_table(conn, 'policy_science_mandates'):
+        from .science import PolicyScienceService
+        mandate = PolicyScienceService(conn).mandate()
+        if mandate and mandate.get('round_id') == identity and isinstance(mandate.get('research_tree'), dict):
+            tree_cfg = dict(mandate['research_tree'])
+            exec_id = (mandate.get('authorization') or {}).get('execution_id')
+            res = {
+                **tree_cfg,
+                'authorization_scope': mandate.get('authorization_scope') or PLAN_SCOPE,
+                'execution_id': exec_id,
+            }
+            if mandate.get('final_plan_review_required'):
+                res['final_plan_review_required'] = True
+            return res
+    req = round_record.get('request') or {}
+    target = req.get('completion_target')
+    if not target:
+        return None
+    return {
+        'protocol': PROTOCOL,
+        'completion_target': target,
+        'authorization_scope': PLAN_SCOPE,
+        'execution_id': None,
+    }
+
+
+def _has_legacy_tree(conn):
+    return bool(
+        _round_tree(conn)
+        or _legacy_singleton_matches_scope(conn)
+    )
+
+
+def _v2_context(conn):
+    active_round = research_rounds.active_id(conn)
+    round_id = research_rounds.scope_id(conn) if active_round is not None else None
+    exec_row = None
+    if has_table(conn, 'execution_state'):
+        cols = {item[1] for item in conn.execute('PRAGMA table_info(execution_state)')}
+        if 'active_branch_id' in cols:
+            if round_id is not None:
+                exec_row = row(
+                    conn,
+                    "SELECT * FROM execution_state WHERE active_branch_id IS NOT NULL "
+                    "AND json_extract(config_json,'$.round_id') IS ? ORDER BY rowid DESC LIMIT 1",
+                    (round_id,),
+                )
+            elif active_round is not None:
+                exec_row = row(
+                    conn,
+                    "SELECT * FROM execution_state WHERE active_branch_id IS NOT NULL "
+                    "AND json_extract(config_json,'$.round_id') IS NULL ORDER BY rowid DESC LIMIT 1",
+                )
+            else:
+                exec_row = row(
+                    conn,
+                    'SELECT * FROM execution_state WHERE active_branch_id IS NOT NULL ORDER BY rowid DESC LIMIT 1',
+                )
+    has_branches = False
+    branch_cols = set()
+    if has_table(conn, 'research_tree_branches'):
+        branch_cols = {item[1] for item in conn.execute('PRAGMA table_info(research_tree_branches)')}
+        if round_id is not None and 'round_id' in branch_cols:
+            has_branches = bool(row(conn, 'SELECT 1 FROM research_tree_branches WHERE round_id=? LIMIT 1', (round_id,)))
+        elif active_round is not None and 'round_id' in branch_cols:
+            has_branches = bool(row(conn, "SELECT 1 FROM research_tree_branches WHERE round_id IN ('default', '') OR round_id IS NULL LIMIT 1"))
+        else:
+            has_branches = bool(row(conn, 'SELECT 1 FROM research_tree_branches LIMIT 1'))
+    if exec_row is None and not has_branches:
+        return None
+    if exec_row is not None:
+        execution_id = exec_row['execution_id']
+        try:
+            config_dict = json.loads(exec_row.get('config_json') or '{}')
+        except (TypeError, ValueError):
+            config_dict = {}
+        branch_round = config_dict.get('round_id') or None
+        return {
+            'execution_id': execution_id,
+            'round_id': branch_round,
+            'config': config_dict,
+            'exec_row': exec_row,
+        }
+    latest = None
+    if round_id is not None and 'round_id' in branch_cols:
+        latest = row(
+            conn,
+            'SELECT execution_id, round_id FROM research_tree_branches WHERE round_id=? ORDER BY rowid DESC LIMIT 1',
+            (round_id,),
+        )
+    elif active_round is not None and 'round_id' in branch_cols:
+        latest = row(
+            conn,
+            "SELECT execution_id, round_id FROM research_tree_branches WHERE round_id IN ('default', '') OR round_id IS NULL ORDER BY rowid DESC LIMIT 1",
+        )
+    else:
+        latest = row(conn, 'SELECT execution_id, round_id FROM research_tree_branches ORDER BY rowid DESC LIMIT 1')
+    if not latest:
+        return None
+    exec_fallback = None
+    if has_table(conn, 'execution_state'):
+        exec_fallback = row(conn, 'SELECT * FROM execution_state WHERE execution_id=?', (latest['execution_id'],))
+    try:
+        config_dict = json.loads((exec_fallback or {}).get('config_json') or '{}')
+    except (TypeError, ValueError):
+        config_dict = {}
+    return {
+        'execution_id': latest['execution_id'],
+        'round_id': latest.get('round_id') or config_dict.get('round_id'),
+        'config': config_dict,
+        'exec_row': exec_fallback,
+    }
+
+
+def _use_v2_tree(conn):
+    if _v2_context(conn) is None:
+        return False
+    if _round_tree(conn):
+        return False
+    if has_table(conn, 'policy_research_branches') and row(conn, 'SELECT 1 FROM policy_research_branches LIMIT 1'):
+        return False
+    return True
+
+
+def _v2_configuration(conn):
+    ctx = _v2_context(conn)
+    if not ctx:
+        return None
+    cfg = ctx['config']
+    rt = cfg.get('research_tree') if isinstance(cfg.get('research_tree'), dict) else {}
+    origin = ctx['execution_id']
+    scope = cfg.get('authorization_scope')
+    result = {
+        'protocol': rt.get('protocol') or cfg.get('protocol') or V2_PROTOCOL,
+        'completion_target': rt.get('completion_target') or cfg.get('completion_target') or TARGETS.get(scope, 'plan_reviewed'),
+        'authorization_scope': scope,
+        'execution_id': origin,
+        'origin_execution_id': origin,
+    }
+    if cfg.get('final_plan_review_required'):
+        result['final_plan_review_required'] = True
+    return result
+
+
+def _v2_cursor(conn):
+    ctx = _v2_context(conn)
+    if not ctx:
+        return {**_DEFAULT_CURSOR, 'states': {}, 'priority': {}}
+    from . import tree_store
+    execution_id = ctx['execution_id']
+    round_id = ctx['round_id']
+    exec_row = ctx['exec_row'] or {}
+    branches = tree_store.list_branches(conn, execution_id, round_id=round_id)
+    if not branches:
+        branches = tree_store.list_branches(conn, execution_id)
+    checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id, round_id=round_id)
+    if not checkpoints:
+        checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id)
+    active_branch_id = exec_row.get('active_branch_id') or (branches[-1]['branch_id'] if branches else None)
+    try:
+        states = json.loads(exec_row.get('branch_states_json') or '{}')
+    except (TypeError, ValueError):
+        states = {}
+    latest_by_branch = {}
+    for ckpt in checkpoints:
+        latest_by_branch[ckpt['branch_id']] = ckpt
+    for branch in branches:
+        bid = branch['branch_id']
+        if bid not in states:
+            ck = latest_by_branch.get(bid)
+            states[bid] = (ck or {}).get('stage_status') or ('active' if bid == active_branch_id else 'unexplored')
+    try:
+        priority = json.loads(exec_row.get('priority_json') or '{}')
+    except (TypeError, ValueError):
+        priority = {}
+    final_version_id = None
+    status = exec_row.get('tree_status') or ('active' if active_branch_id else 'selecting')
+    if has_table(conn, 'jobs'):
+        job_row = row(conn, 'SELECT status, result FROM jobs WHERE job_id=?', (execution_id,))
+        if job_row and job_row.get('result'):
+            try:
+                res_obj = json.loads(job_row['result'])
+            except (TypeError, ValueError):
+                res_obj = {}
+            if isinstance(res_obj, dict):
+                if res_obj.get('final_version_id'):
+                    final_version_id = res_obj['final_version_id']
+                if res_obj.get('status') in TERMINAL_TARGETS | {'inconclusive'}:
+                    status = res_obj['status']
+    if final_version_id is None and active_branch_id and active_branch_id in latest_by_branch:
+        ck = latest_by_branch[active_branch_id]
+        if ck.get('stage_status') == 'completed':
+            final_version_id = ck.get('version_id')
+    revision = exec_row.get('state_seq')
+    if revision is None:
+        revision = len(checkpoints)
+    return {
+        'revision': int(revision),
+        'active_branch_id': active_branch_id,
+        'status': status,
+        'states': states,
+        'priority': priority,
+        'final_version_id': final_version_id,
+    }
+
+
+def _v2_branches(conn):
+    ctx = _v2_context(conn)
+    if not ctx:
+        return []
+    from . import tree_store
+    found = tree_store.list_branches(conn, ctx['execution_id'], round_id=ctx['round_id'])
+    if not found:
+        found = tree_store.list_branches(conn, ctx['execution_id'])
+    return [{**b, 'parent_id': b.get('parent_branch_id')} for b in found]
+
+
 def current_cursor(conn):
+    if _use_v2_tree(conn):
+        return _v2_cursor(conn)
     scoped = _round_tree(conn)
-    saved = scoped['cursor_json'] if scoped else row(conn, 'SELECT data_json FROM policy_research_tree_cursor WHERE singleton=1')['data_json']
-    return json.loads(saved)
+    if scoped:
+        return json.loads(scoped['cursor_json'])
+    if (research_rounds.scope_id(conn) is None or _legacy_singleton_matches_scope(conn)) and has_table(conn, 'policy_research_tree_cursor'):
+        saved = row(conn, 'SELECT data_json FROM policy_research_tree_cursor WHERE singleton=1')
+        if saved:
+            return json.loads(saved['data_json'])
+    if _v2_context(conn) is not None:
+        return _v2_cursor(conn)
+    return {**_DEFAULT_CURSOR, 'states': {}, 'priority': {}}
 
 
 def _write_cursor(conn, value):
     scoped = _round_tree(conn)
     if scoped:
         conn.execute('UPDATE policy_research_round_tree SET cursor_json=? WHERE round_id=?', (canonical(value), scoped['round_id']))
-    else:
+    elif has_table(conn, 'policy_research_tree_cursor'):
         conn.execute('UPDATE policy_research_tree_cursor SET data_json=? WHERE singleton=1', (canonical(value),))
 
 
 def _branches(conn):
+    if _use_v2_tree(conn):
+        return _v2_branches(conn)
     if not has_table(conn, 'policy_research_branches'):
         return []
     values = rows(conn, 'SELECT * FROM policy_research_branches ORDER BY rowid')
     identity = research_rounds.scope_id(conn)
-    if research_rounds.active_id(conn) is not None:
+    if research_rounds.active_id(conn) is not None and has_table(conn, 'research_versions'):
         values = [b for b in values if row(conn, "SELECT 1 FROM research_versions WHERE artifact_id=? AND json_extract(provenance_json,'$.round_id') IS ? LIMIT 1", (b['artifact_id'], identity))]
     return values
 
@@ -85,15 +359,26 @@ def _events(conn):
 def configuration(conn):
     if not enabled(conn):
         return None
+    saved = None
     scoped = _round_tree(conn)
-    saved = json.loads(scoped['config_json'] if scoped else row(conn, 'SELECT data_json FROM policy_research_tree_config WHERE singleton=1')['data_json'])
-    from .preparation_handoff import latest
-    stage = latest(conn, research_rounds.scope_id(conn))
-    if stage and stage['route_handoff']:
+    if scoped:
+        saved = json.loads(scoped['config_json'])
+    elif _legacy_singleton_matches_scope(conn):
+        cfg_row = row(conn, 'SELECT data_json FROM policy_research_tree_config WHERE singleton=1')
+        if cfg_row:
+            saved = json.loads(cfg_row['data_json'])
+    if saved is None:
+        saved = _v2_configuration(conn)
+    if saved is None:
+        saved = _active_round_tree_config(conn)
+    if saved is None:
+        return None
+    from .preparation_handoff import latest as latest_handoff
+    stage = latest_handoff(conn, research_rounds.scope_id(conn))
+    if stage and stage.get('route_handoff') and stage.get('route_config'):
         saved = stage['route_config']
-    from ..execution.retained_liabilities import effective_execution_id
     origin = saved.get('execution_id')
-    return {**saved, 'origin_execution_id': origin, 'execution_id': effective_execution_id(conn, origin)}
+    return {**saved, 'origin_execution_id': origin, 'execution_id': origin}
 
 
 def completion_target(state):
@@ -101,15 +386,26 @@ def completion_target(state):
 
 
 def _same_authority(saved, config):
-    return (saved.get('protocol') == config['research_tree']['protocol'] and
-            saved.get('completion_target') == config['research_tree']['completion_target'] and
-            saved.get('authorization_scope') == config['authorization_scope'] and
+    if not saved:
+        return False
+    rt = config.get('research_tree') if isinstance(config.get('research_tree'), dict) else {}
+    cfg_proto = rt.get('protocol') or config.get('protocol')
+    cfg_target = rt.get('completion_target') or config.get('completion_target')
+    if saved.get('protocol') == V2_PROTOCOL or cfg_proto == V2_PROTOCOL:
+        return (saved.get('protocol') == cfg_proto
+                and saved.get('authorization_scope') == config.get('authorization_scope')
+                and (not cfg_target or not saved.get('completion_target') or saved.get('completion_target') == cfg_target)
+                and (not saved.get('execution_id')
+                     or saved.get('final_plan_review_required', False) == config.get('final_plan_review_required', False)))
+    return (saved.get('protocol') == rt.get('protocol') and
+            saved.get('completion_target') == rt.get('completion_target') and
+            saved.get('authorization_scope') == config.get('authorization_scope') and
             (not saved.get('execution_id') or
              saved.get('final_plan_review_required', False) == config.get('final_plan_review_required', False)))
 
 
 def enabled(conn):
-    return bool(_round_tree(conn) or has_table(conn, 'policy_research_tree_config') and row(conn, 'SELECT 1 FROM policy_research_tree_config'))
+    return bool(_has_legacy_tree(conn) or _v2_context(conn) is not None or _active_round_tree_config(conn) is not None)
 
 
 def in_execution(conn):
@@ -124,7 +420,8 @@ def in_execution(conn):
     if research_rounds.active_id(conn) and execution:
         research_rounds.require_active_execution(conn, execution)
     if not execution or not validate_config(execution['config']):
-        if (configuration(conn)['authorization_scope'] == PLAN_SCOPE
+        cfg = configuration(conn) or {}
+        if (cfg.get('authorization_scope') == PLAN_SCOPE
                 and (not execution or execution.get('command', {}).get('kind') == 'policy')):
             raise FrameworkError('research_tree_authorization_conflict', 'An existing Plan route requires the same frozen execution authority')
         return False
@@ -138,12 +435,13 @@ def configure(conn, config, execution_id=None):
         raise FrameworkError('research_round_read_only', 'Historical round projections cannot mutate route state')
     if not validate_config(config):
         return None
+    tree_cfg = config.get('research_tree') if isinstance(config.get('research_tree'), dict) else {'protocol': config.get('protocol', V2_PROTOCOL)}
     if execution_id:
         from ..execution.service import RuntimeService
         execution = RuntimeService(conn).get_execution(execution_id)
         if (not execution or not validate_config(execution['config'])
-                or config['research_tree'] != execution['config']['research_tree']
-                or config['authorization_scope'] != execution['config']['authorization_scope']
+                or config.get('research_tree') != execution['config'].get('research_tree')
+                or config.get('authorization_scope') != execution['config'].get('authorization_scope')
                 or config.get('final_plan_review_required', False) != execution['config'].get('final_plan_review_required', False)):
             raise FrameworkError('research_tree_authorization_invalid', 'The current execution must freeze the same route goal and scope')
     saved = configuration(conn)
@@ -169,7 +467,7 @@ def configure(conn, config, execution_id=None):
                     original['final_plan_review_required'] = True
                 conn.execute('UPDATE policy_research_round_tree SET config_json=? WHERE round_id=?', (canonical(original), scoped['round_id']))
         else:
-            conn.execute('INSERT OR IGNORE INTO policy_research_tree_config VALUES(1,?)', (canonical({**config['research_tree'], 'authorization_scope': config['authorization_scope'], 'execution_id': execution_id,
+            conn.execute('INSERT OR IGNORE INTO policy_research_tree_config VALUES(1,?)', (canonical({**tree_cfg, 'authorization_scope': config.get('authorization_scope'), 'execution_id': execution_id,
                 **({'final_plan_review_required':True} if config.get('final_plan_review_required') else {})}),))
             conn.execute('INSERT OR IGNORE INTO policy_research_tree_cursor VALUES(1,?)',
                 (canonical({'revision': 0, 'active_branch_id': None, 'status': 'selecting', 'states': {}, 'priority': {}, 'final_version_id': None}),))
@@ -180,10 +478,17 @@ def configure(conn, config, execution_id=None):
 
 
 def branch_for(conn, version_id):
+    if not version_id:
+        return None
     if research_rounds.active_id(conn) is not None and research_rounds.version_round(ResearchService(conn).get_version(version_id)) != research_rounds.scope_id(conn):
         return None
-    binding = row(conn, 'SELECT branch_id FROM policy_research_tree_versions WHERE version_id=?', (version_id,)) if enabled(conn) else None
-    return binding['branch_id'] if binding else None
+    if has_table(conn, 'policy_research_tree_versions'):
+        binding = row(conn, 'SELECT branch_id FROM policy_research_tree_versions WHERE version_id=?', (version_id,))
+        if binding:
+            return binding['branch_id']
+    from . import tree_store
+    v2_branch = tree_store.branch_for_version(conn, version_id)
+    return v2_branch['branch_id'] if v2_branch else None
 
 
 def _portfolio_unselected(conn):
@@ -232,20 +537,106 @@ def _path(branches, leaf):
     return list(reversed(path))
 
 
+def _v2_view(conn):
+    ctx = _v2_context(conn)
+    if not ctx:
+        return {}
+    from . import tree_store
+    execution_id = ctx['execution_id']
+    round_id = ctx['round_id']
+    cursor = _v2_cursor(conn)
+    branches = _v2_branches(conn)
+    checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id, round_id=round_id)
+    if not checkpoints:
+        checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id)
+    triggers = tree_store.list_reopen_triggers(conn, execution_id, round_id=round_id)
+    by_id = {b['branch_id']: b for b in branches}
+    active_branch_id = cursor.get('active_branch_id')
+    if active_branch_id and active_branch_id in by_id:
+        path = _path(by_id, active_branch_id)
+    else:
+        path = []
+    ckpts_by_branch = {}
+    for ckpt in checkpoints:
+        ckpts_by_branch.setdefault(ckpt['branch_id'], []).append(ckpt)
+    service = ResearchService(conn)
+    has_versions = has_table(conn, 'research_versions')
+    active = []
+    for branch in branches:
+        bid = branch['branch_id']
+        b_ckpts = ckpts_by_branch.get(bid, [])
+        seen_v = []
+        for ckpt in b_ckpts:
+            vid = ckpt.get('version_id')
+            if vid and vid not in seen_v:
+                seen_v.append(vid)
+        if not seen_v and branch.get('origin_version_id'):
+            seen_v.append(branch['origin_version_id'])
+        versions = [v for v in (service.get_version(vid) for vid in seen_v) if v is not None] if has_versions else []
+        heads = [v for v in versions if (service.head(v['artifact_id']) or {}).get('version_id') == v['version_id']]
+        order = cursor['priority'].get(branch['parent_id'] or 'root', [])
+        branch.update(
+            state=cursor['states'].get(bid, 'unexplored'),
+            active=bid in path,
+            version_ids=[v['version_id'] for v in versions] or seen_v,
+            current_version_ids=[v['version_id'] for v in heads],
+            route_version_ids=[v['version_id'] for v in heads if v['kind'] == branch['kind']],
+            parent_qualifications={
+                d['version_id']: service.eligibility(d['version_id'])['qualification']
+                for v in heads if v['kind'] == branch['kind'] for d in v['dependencies']
+            },
+            qualifications={v['version_id']: service.eligibility(v['version_id']) for v in heads},
+            evidence_refs=sorted({e['evidence_id'] for v in heads for e in v['evidence']}),
+            parent_branch_id=branch.get('parent_branch_id'),
+            status=cursor['states'].get(bid, 'unexplored'),
+            version_id=(heads[-1]['version_id'] if heads else (seen_v[-1] if seen_v else None)),
+            priority=order.index(bid) + 1 if bid in order else None,
+        )
+        if branch['active']:
+            active.extend(branch['current_version_ids'] or seen_v)
+    settings = configuration(conn) or {}
+    result = {
+        **cursor,
+        'protocol': settings.get('protocol') or V2_PROTOCOL,
+        'completion_target': settings.get('completion_target') or TARGETS[SCOPE],
+        'authorization_scope': settings.get('authorization_scope'),
+        'execution_id': execution_id,
+        'round_id': round_id,
+        'active_path_revision': cursor['revision'],
+        'active_path': path,
+        'active_version_ids': active,
+        'branches': branches,
+        'checkpoints': checkpoints,
+        'reopen_triggers': triggers,
+        'total_branches': len(branches),
+        'events': [json.loads(e['result_json']) for e in _events(conn)],
+    }
+    if final_review_required(conn):
+        result['final_plan_review_required'] = True
+    return result
+
+
 @scoped_read
 def view(conn):
     if not enabled(conn):
         return {}
+    if _use_v2_tree(conn):
+        return _v2_view(conn)
     cursor = current_cursor(conn)
     branches = _branches(conn)
     by_id = {b['branch_id']: b for b in branches}
     path = _path(by_id, cursor['active_branch_id'])
     service = ResearchService(conn)
+    has_legacy_versions = has_table(conn, 'policy_research_tree_versions')
     active = []
     for branch in branches:
-        versions = [service.get_version(r['version_id']) for r in rows(conn,
-            'SELECT version_id FROM policy_research_tree_versions WHERE branch_id=? ORDER BY rowid', (branch['branch_id'],))]
-        heads = [v for v in versions if service.head(v['artifact_id'])['version_id'] == v['version_id']]
+        versions = (
+            [service.get_version(r['version_id']) for r in rows(conn,
+                'SELECT version_id FROM policy_research_tree_versions WHERE branch_id=? ORDER BY rowid', (branch['branch_id'],))]
+            if has_legacy_versions else []
+        )
+        versions = [v for v in versions if v is not None]
+        heads = [v for v in versions if (service.head(v['artifact_id']) or {}).get('version_id') == v['version_id']]
         branch.update(state=cursor['states'].get(branch['branch_id'], 'unexplored'),
                       active=branch['branch_id'] in path, version_ids=[v['version_id'] for v in versions],
                       current_version_ids=[v['version_id'] for v in heads],
@@ -263,14 +654,18 @@ def view(conn):
         if branch['active']:
             active.extend(branch['current_version_ids'])
     settings = configuration(conn)
+    if settings is None:
+        return {}
     ready = {}
     if settings['authorization_scope'] == PLAN_SCOPE and cursor['status'] not in TERMINAL_TARGETS:
         from .science import PolicyScienceService
-        from .run_requirements import completion
         from ..research.policy import PLAN_POLICY
         from ..research.design_oversight import is_exploratory, protocol
         exploratory = is_exploratory(protocol(conn))
         mandate = PolicyScienceService(conn).mandate() or {}
+        search_done = not mandate.get('require_supplementary_search') or bool(
+            has_table(conn, 'jobs') and row(conn, "SELECT 1 FROM jobs WHERE kind='scout_query' AND status='done' LIMIT 1")
+        )
         for branch in branches:
             if not branch['active']:
                 continue
@@ -284,19 +679,17 @@ def view(conn):
                         and version['payload']['proposal_version_id'] == mandate.get('plan_proposal_version_id')
                         and (settings['completion_target'] == 'plan_delivered'
                              or not exploratory or qualification.get('novelty_status') == 'contrast_supported')
-                        and (not mandate.get('require_supplementary_search') or completion(conn, mandate)['search_completed'])):
+                        and search_done):
                     ready = {'goal_ready_version_id': identity}
                     break
     result = {**cursor, **ready, 'protocol': PROTOCOL, 'completion_target': settings['completion_target'],
             'authorization_scope': settings['authorization_scope'], 'active_path_revision': cursor['revision'], 'active_path': path,
             'active_version_ids': active, 'branches': branches,
             'events': [json.loads(e['result_json']) for e in _events(conn)]}
-    from .plan_completion import final_review_required
     if final_review_required(conn):
         result['final_plan_review_required'] = True
     if settings['completion_target'] == 'plan_delivered' and (
             cursor.get('delivery') or ready and is_exploratory(protocol(conn))):
-        from .plan_completion import completeness
         for identity in active:
             version = service.get_version(identity)
             if version['kind'] == 'experiment_plan' and completeness(conn, identity)['complete']:
@@ -343,7 +736,6 @@ def repair_path(conn, repair):
     """Append an exact, idempotent rewind without changing artifacts or Reviews."""
     request = {'operation': 'repair_dependencies', 'repair': repair}
     def change(cursor):
-        _no_pending(conn)
         if dependency_repair(view(conn)) != repair:
             raise FrameworkError('research_tree_repair_stale', 'Recompute repair from the current exact dependency path')
         for identity in repair['invalidated_branch_ids']:
@@ -381,6 +773,8 @@ def forward_candidates(conn, state):
 def _event(conn, key, request, mutate, *, stage_handoff=False):
     if research_rounds.scope_id(conn) != research_rounds.active_id(conn):
         raise FrameworkError('research_round_read_only', 'Historical round projections cannot mutate route state')
+    if not has_table(conn, 'policy_research_tree_events'):
+        raise FrameworkError('research_tree_uninitialized', 'Legacy research tree event table is not initialized')
     if research_rounds.active_id(conn):
         key = research_rounds.active_id(conn) + ':' + key
         request = research_rounds.stamp(conn, request)
@@ -431,6 +825,8 @@ def register_version(conn, version, origin_version_id=None, fork=False):
     bound = branch_for(conn, version['version_id'])
     if bound:
         return bound
+    if _use_v2_tree(conn) or not has_table(conn, 'policy_research_branches') or not has_table(conn, 'policy_research_tree_versions'):
+        return None
     with transaction(conn):
         existing = row(conn, 'SELECT branch_id FROM policy_research_branches WHERE artifact_id=?', (version['artifact_id'],))
         parents = [branch_for(conn, d['version_id']) for d in version['dependencies']]
@@ -468,6 +864,10 @@ def register_version(conn, version, origin_version_id=None, fork=False):
 def sync(conn):
     if not enabled(conn):
         return
+    if _use_v2_tree(conn) or not has_table(conn, 'policy_research_branches') or not has_table(conn, 'policy_research_tree_versions'):
+        return
+    if not has_table(conn, 'research_versions'):
+        return
     service = ResearchService(conn)
     predicate, parameters = research_rounds.version_predicate(conn, 'v')
     for item in rows(conn, 'SELECT version_id FROM research_versions v WHERE ' + predicate + ' ORDER BY rowid', parameters):
@@ -475,185 +875,15 @@ def sync(conn):
             register_version(conn, service.get_version(item['version_id']))
 
 
-def _resolved_source_failure(conn, job):
-    """Recognize completed repair or reviewed exclusion; retain original errors."""
-    if job['kind'] == 'admission_download':
-        from .topic_core_materials import reviewed_source_exclusion
-        from .source_reading import resolved_acquisition_failure
-        return reviewed_source_exclusion(conn,job['job_id']) or resolved_acquisition_failure(conn,job['job_id'])
-    if job['kind'] not in {'link', 'policy_admit_evidence'}:
-        return False
-    descendants = rows(conn, 'WITH RECURSIVE owned(job_id) AS (SELECT ? UNION SELECT j.job_id FROM jobs j JOIN owned p ON j.parent_job_id=p.job_id) SELECT j.* FROM jobs j JOIN owned o ON o.job_id=j.job_id', (job['job_id'],))
-    ids = tuple(x['job_id'] for x in descendants)
-    if not ids:
-        return False
-    from ..execution.retained_liabilities import unresolved
-    if unresolved(conn, job_ids=ids, include_not_sent=True):
-        return False
-    blocked = [x for x in descendants if x['status'] in {'blocked','waiting'}]
-    if any(x['kind'] not in {'link','policy_admit_evidence'} for x in blocked):
-        return False
-    links = [x for x in blocked if x['kind'] == 'link']
-    if not links:
-        return False
-    from ..p1a.agents import source_relation_repair_status
-    for link in links:
-        calls = rows(conn, 'SELECT operation_id FROM execution_operations WHERE job_id=?', (link['job_id'],))
-        if not calls:
-            return False
-        for call in calls:
-            proof = source_relation_repair_status(conn, call['operation_id'])
-            if not proof or proof.get('status') != 'resolved_by_new_task':
-                return False
-            if job['kind'] == 'policy_admit_evidence':
-                cursor, seen, admitted = proof.get('new_job_id'), set(), False
-                while cursor and cursor not in seen:
-                    seen.add(cursor)
-                    current = row(conn, 'SELECT * FROM jobs WHERE job_id=?', (cursor,))
-                    if not current:
-                        break
-                    result = json.loads(current.get('result') or '{}')
-                    if (current['kind'] == 'policy_admit_evidence' and current['status'] == 'done'
-                            and result.get('status') == 'admitted' and result.get('paper_id') == link['paper_id']):
-                        admitted = True
-                        break
-                    cursor = current.get('parent_job_id')
-                if not admitted:
-                    return False
-    return True
-
-
 def _stopped_obsolete_design(conn, job_id):
-    """A prior contract's stopped design work cannot qualify or block new science."""
-    from ..execution.service import RuntimeService
-    from ..execution.retained_liabilities import unresolved
-    from ..execution.store import has_table
-    if not has_table(conn, 'execution_state'):
-        return False
-    action = row(conn, 'WITH RECURSIVE a AS (SELECT * FROM jobs WHERE job_id=? UNION ALL '
-        'SELECT j.* FROM jobs j JOIN a ON j.job_id=a.parent_job_id AND j.execution_id=a.execution_id) '
-        "SELECT * FROM a WHERE kind IN ('policy_author_artifact','policy_review_version') LIMIT 1", (job_id,))
-    if not action:
-        return False
-    owner = RuntimeService(conn).get_execution(action['execution_id'])
-    if (not owner or owner['status'] != 'stopped' or owner['desired_control'] != 'stop'
-            or owner['control_revision'] != owner['acknowledged_revision'] or owner['inflight']
-            or owner['budget']['outstanding_hold_microusd']):
-        return False
-    decision = json.loads(action['payload']).get('decision') or {}
-    service = ResearchService(conn)
-    target = service.get_version(decision.get('target_version')) if decision.get('target_version') else None
-    if (not target or target['kind'] not in {'idea','method','proposal','experiment_plan'}
-            or decision.get('contract_version') != target['topic_contract_version']
-            or not any(i.get('code') == 'contract_superseded' for i in service._version_issues(target))):
-        return False
-    branch = rows(conn, 'WITH RECURSIVE b AS (SELECT * FROM jobs WHERE job_id=? UNION ALL '
-        'SELECT j.* FROM jobs j JOIN b ON j.parent_job_id=b.job_id) SELECT * FROM b', (action['job_id'],))
-    if any(j['execution_id'] != owner['execution_id'] or j['status'] in {'running','queued','reserved'} for j in branch):
-        return False
-    ids = [j['job_id'] for j in branch]
-    if unresolved(conn, include_not_sent=True, job_ids=ids):
-        return False
-    marks = ','.join('?' for _ in ids)
-    return not row(conn, f'SELECT 1 FROM calls WHERE job_id IN ({marks}) AND held_microusd>0 LIMIT 1', tuple(ids))
-
-
-def _no_pending(conn, *, retained_review_jobs=()):
-    from ..execution.retained_liabilities import active_config, validated_operation_ids, unresolved
-    covered = validated_operation_ids(conn, active_config(conn))
-    if unresolved(conn, covered=covered):
-        raise FrameworkError('research_tree_waiting', 'Recover the original unknown operation before changing research routes')
-    delivery = (current_cursor(conn).get('delivery')
-                if research_rounds.scope_id(conn) == research_rounds.active_id(conn) and enabled(conn) else None)
-    retained_review_jobs = set(retained_review_jobs) | {
-        j['job_id'] for d in (delivery or {}).get('deferred_reviews', []) for j in d['jobs']}
-    def superseded_design_task(job):
-        if job['kind'] != 'experiment_preparation' or not has_table(conn, 'experiment_design_resolutions'):
-            return False
-        from ..experiments.tasks import active_view
-        from ..experiments import store as experiment_store
-        task = next((item for item in active_view(conn) if item['task_id'] == job['job_id']), None)
-        if not task or task['effective_state'] != 'superseded' or task.get('wait_reason') != 'design':
-            return False
-        service = ResearchService(conn)
-        original = service.get_version(task['plan_version_id'])
-        if not original:
-            return False
-        head, lineage = service.head(original['artifact_id']), set()
-        while head and head['version_id'] not in lineage:
-            lineage.add(head['version_id'])
-            head = service.get_version(head['parent_version_id']) if head.get('parent_version_id') else None
-        resolved = any(item.get('disposition') == 'new_plan' and item.get('task_id') == job['job_id']
-            and item.get('plan_version_id') == task['plan_version_id']
-            and item.get('source_job_id') == (task.get('outcome') or {}).get('source_job_id')
-            and item.get('version_id') in lineage - {task['plan_version_id']}
-            for item in experiment_store.values(conn, 'design_resolutions', task_id=job['job_id']))
-        if not resolved:
-            return False
-        owned = {item['job_id'] for item in rows(conn, 'WITH RECURSIVE owned(job_id) AS (SELECT ? '
-            'UNION SELECT j.job_id FROM jobs j JOIN owned p ON j.parent_job_id=p.job_id) '
-            'SELECT job_id FROM owned', (job['job_id'],))}
-        placeholders = ','.join('?' for _ in owned)
-        if has_table(conn, 'execution_attempts') and row(conn,
-                'SELECT 1 FROM execution_attempts a JOIN execution_operations o ON o.operation_id=a.operation_id '
-                f'WHERE (a.job_id IN ({placeholders}) OR o.job_id IN ({placeholders})) AND a.held_microusd>0 LIMIT 1',
-                (*owned, *owned)):
-            return False
-        if has_table(conn, 'calls') and row(conn,
-                f'SELECT 1 FROM calls WHERE job_id IN ({placeholders}) AND held_microusd>0 LIMIT 1', tuple(owned)):
-            return False
-        return True
-
-    if has_table(conn, 'jobs'):
-        # Older R1-only journals have direct Review jobs but no R2 parent column.
-        # Read that exact job without migrating the historical database.
-        parent = 'parent_job_id' if any(r['name'] == 'parent_job_id' for r in rows(conn, 'PRAGMA table_info(jobs)')) else 'NULL'
-        for job in rows(conn, "SELECT job_id,kind FROM jobs WHERE status IN ('blocked','waiting')"):
-            if job['job_id'] in retained_review_jobs:
-                continue  # Only an exact human delivery transition supplies this checked set.
-            if not research_rounds.job_in_round(conn, job['job_id']):
-                continue
-            if parent != 'NULL' and _stopped_obsolete_design(conn, job['job_id']):
-                continue
-            bundle = row(conn, f'WITH RECURSIVE a(job_id,parent_job_id,kind,payload) AS (SELECT job_id,{parent},kind,payload FROM jobs WHERE job_id=? '
-                f"UNION SELECT j.job_id,{'j.parent_job_id' if parent != 'NULL' else 'NULL'},j.kind,j.payload FROM jobs j JOIN a ON j.job_id=a.parent_job_id) "
-                "SELECT b.bundle_id FROM research_review_bundles b LEFT JOIN research_review_attempts r ON r.bundle_id=b.bundle_id "
-                "JOIN a ON a.job_id=b.job_id OR a.job_id=r.job_id OR (a.kind='review_bundle_continuation' "
-                "AND json_extract(a.payload,'$.origin_job_id')=b.job_id AND json_extract(a.payload,'$.bundle_id')=b.bundle_id)",
-                (job['job_id'],)) if has_table(conn, 'research_review_bundles') else None
-            if not bundle and parent != 'NULL' and job['kind'] == 'policy_review_version':
-                # R1 recovery completes its exact Review, not the failed Policy
-                # wrappers above it. Recognize that immutable completion without
-                # rewriting wrappers or accepting an unrelated sibling Review.
-                saved = row(conn, 'SELECT payload FROM jobs WHERE job_id=?', (job['job_id'],))
-                target = (json.loads(saved['payload']).get('decision') or {}).get('target_version') if saved else None
-                matches = rows(conn, 'WITH RECURSIVE child(job_id) AS (SELECT ? UNION SELECT j.job_id '
-                    'FROM jobs j JOIN child ON j.parent_job_id=child.job_id) '
-                    'SELECT b.bundle_id FROM research_review_bundles b JOIN child ON b.job_id=child.job_id '
-                    "WHERE json_extract(b.binding_json,'$.version_id')=? "
-                    "AND json_extract(b.binding_json,'$.round_id') IS ?",
-                    (job['job_id'], target, research_rounds.scope_id(conn))) if target else []
-                if len(matches) == 1:
-                    bundle = matches[0]
-            if bundle:
-                from ..research.reviews import evaluate_bundle
-                if evaluate_bundle(conn, bundle['bundle_id']).get('review_completed'):
-                    continue
-            from .core_review_completion import resolved_job
-            from .failure_recovery import isolated_branch
-            from .mainline_transition import parked_job
-            if (superseded_design_task(job) or _resolved_source_failure(conn, job)
-                    or resolved_job(conn,job['job_id']) or isolated_branch(conn,job['job_id']) or parked_job(conn, job['job_id'])):
-                continue
-            raise FrameworkError('research_tree_waiting', 'A blocked original operation needs technical recovery: ' + job['job_id'],
-                                 diagnostics={'job_id': job['job_id'], 'kind': job['kind']})
+    """Legacy compatibility predicate (no longer coupled to retained_liabilities)."""
+    return False
 
 
 def activate(conn, branch_or_version, *, reason, idempotency_key, priority=(), program=False):
     branch_id = branch_for(conn, branch_or_version) or branch_or_version
     request = {'operation': 'activate', 'branch_id': branch_id, 'reason': reason, 'priority': list(priority), 'program': program}
     def change(cursor):
-        _no_pending(conn)
         branch = next((b for b in _branches(conn) if b['branch_id'] == branch_id), None)
         if not branch or len(reason.strip()) < 3:
             raise FrameworkError('research_tree_branch_invalid', 'Choose a persisted route and record its scientific basis')
@@ -688,8 +918,15 @@ def activate(conn, branch_or_version, *, reason, idempotency_key, priority=(), p
 
 def scientific_basis(conn, branch_id, basis):
     service = ResearchService(conn)
-    versions = [service.get_version(r['version_id']) for r in rows(conn,
-        'SELECT version_id FROM policy_research_tree_versions WHERE branch_id=?', (branch_id,))]
+    if has_table(conn, 'policy_research_tree_versions') and not _use_v2_tree(conn):
+        versions = [service.get_version(r['version_id']) for r in rows(conn,
+            'SELECT version_id FROM policy_research_tree_versions WHERE branch_id=?', (branch_id,))]
+    elif has_table(conn, 'research_tree_checkpoints'):
+        versions = [service.get_version(r['version_id']) for r in rows(conn,
+            'SELECT DISTINCT version_id FROM research_tree_checkpoints WHERE branch_id=? AND version_id IS NOT NULL', (branch_id,))]
+    else:
+        versions = []
+    versions = [v for v in versions if v is not None]
     kind, reference = basis.get('kind'), basis.get('reference')
     if kind == 'review_rejection':
         from ..research.reviews import get_bundle, evaluate_bundle
@@ -714,7 +951,7 @@ def scientific_basis(conn, branch_id, basis):
     elif kind == 'new_evidence':
         from .science import PolicyScienceService
         science = PolicyScienceService(conn)
-        saved = row(conn, "SELECT result FROM jobs WHERE job_id=? AND kind='policy_assess_evidence' AND phase='policy_actions' AND status='done'", (reference,))
+        saved = row(conn, "SELECT result FROM jobs WHERE job_id=? AND kind='policy_assess_evidence' AND phase='policy_actions' AND status='done'", (reference,)) if has_table(conn, 'jobs') else None
         assessment = json.loads(saved['result']) if saved and saved['result'] else None
         binding = (assessment or {}).get('binding', {})
         if (not assessment or not science._assessment_content(assessment)
@@ -738,7 +975,6 @@ def scientific_basis(conn, branch_id, basis):
 def backtrack(conn, *, reason, basis, idempotency_key):
     request = {'operation': 'backtrack', 'reason': reason, 'basis': basis}
     def change(cursor):
-        _no_pending(conn)
         current = cursor['active_branch_id']
         if not current or len(reason.strip()) < 3:
             raise FrameworkError('research_tree_branch_invalid', 'Backtracking needs the current path and scientific rationale')
@@ -791,7 +1027,7 @@ def focus_selected_winner(conn, version_id, *, step_id=None):
 def complete(conn, conclusion):
     request = {'operation': 'complete', 'conclusion_id': conclusion['conclusion_id'], 'version_id': conclusion.get('version_id')}
     def change(cursor):
-        stored = row(conn, 'SELECT data_json FROM policy_science_conclusions WHERE conclusion_id=?', (conclusion['conclusion_id'],))
+        stored = row(conn, 'SELECT data_json FROM policy_science_conclusions WHERE conclusion_id=?', (conclusion['conclusion_id'],)) if has_table(conn, 'policy_science_conclusions') else None
         state = view(conn)
         target = completion_target(state)
         if not stored or json.loads(stored['data_json']) != conclusion or conclusion.get('status') != target:
@@ -915,3 +1151,201 @@ def check_action(conn, decision):
 def branch_metadata(conn):
     """Round-scoped route directory without eligibility or history bodies."""
     return _branches(conn)
+
+
+def v2_view(conn, execution_id: str, *, round_id: str | None = None) -> dict:
+    """Thin compatibility facade exposing tree-pipeline/v2 state from tree_store."""
+    from . import tree_store
+    tree_store.ensure_tree_schema(conn)
+    branches = tree_store.list_branches(conn, execution_id, round_id=round_id)
+    checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id, round_id=round_id)
+    triggers = tree_store.list_reopen_triggers(conn, execution_id, round_id=round_id)
+    return {
+        'protocol': V2_PROTOCOL,
+        'execution_id': execution_id,
+        'round_id': round_id,
+        'branches': branches,
+        'checkpoints': checkpoints,
+        'reopen_triggers': triggers,
+        'total_branches': len(branches),
+    }
+
+
+def create_v2_engine(workspace, config=None, **kwargs):
+    """Thin facade factory constructing TreePipelineEngine."""
+    from .tree_engine import TreePipelineEngine
+    return TreePipelineEngine(workspace, config=config, **kwargs)
+
+
+RESERVE_POLICY = 'budget-reserve/v1'
+DELIVERY_KINDS = ('idea', 'method', 'proposal', 'experiment_plan')
+
+
+def validate_closeout_config(config):
+    policy = (config or {}).get('plan_closeout_policy')
+    if policy is not None and (
+        policy != RESERVE_POLICY
+        or config.get('authorization_scope') != 'research_plan'
+        or (config.get('research_tree') or {}).get('completion_target') != 'plan_delivered'
+        or config.get('final_plan_review_required') is not True
+    ):
+        raise FrameworkError(
+            'plan_closeout_authorization_invalid',
+            'Budget reserve closeout requires explicit complete delivery and final independent Review',
+        )
+
+
+def final_review_required(conn):
+    """Read only the owning execution's explicit frozen delivery constraint."""
+    return bool((configuration(conn) or {}).get('final_plan_review_required'))
+
+
+def closing(conn):
+    return current_cursor(conn).get('delivery') if enabled(conn) else None
+
+
+def compatible_chain(versions):
+    """A draft may be unqualified; its exact upstream identities must agree."""
+    by_kind = {
+        v['kind']: v
+        for v in versions
+        if v.get('eligibility', {}).get('qualification') != 'stale'
+        or (
+            v.get('eligibility', {}).get('blocking_reasons')
+            and all(
+                isinstance(reason, dict) and reason.get('code') == 'parent_ineligible'
+                for reason in v.get('eligibility', {}).get('blocking_reasons', [])
+            )
+        )
+    }
+    result = {}
+    for index, kind in enumerate(DELIVERY_KINDS):
+        version = by_kind.get(kind)
+        if not version:
+            break
+        if index:
+            parents = {d['version_id'] for d in version.get('dependencies', [])}
+            if result[DELIVERY_KINDS[index - 1]]['version_id'] not in parents or not parents <= {
+                v['version_id'] for v in result.values()
+            }:
+                break
+        result[kind] = version
+    return result
+
+
+def current_chain(conn):
+    if not enabled(conn):
+        return {}
+    cursor = current_cursor(conn)
+    branches = {b['branch_id']: b for b in _branches(conn)}
+    path = _path(branches, cursor['active_branch_id'])
+    service, result = ResearchService(conn), {}
+    has_legacy_versions = has_table(conn, 'policy_research_tree_versions') and not _use_v2_tree(conn)
+    for identity in path:
+        if has_legacy_versions:
+            version_ids = [
+                binding[0]
+                for binding in conn.execute(
+                    'SELECT version_id FROM policy_research_tree_versions WHERE branch_id=? ORDER BY rowid',
+                    (identity,),
+                )
+            ]
+        elif has_table(conn, 'research_tree_checkpoints'):
+            version_ids = [
+                binding[0]
+                for binding in conn.execute(
+                    'SELECT version_id FROM research_tree_checkpoints WHERE branch_id=? AND version_id IS NOT NULL ORDER BY rowid',
+                    (identity,),
+                )
+            ]
+        else:
+            version_ids = []
+        for vid in version_ids:
+            version = service.get_version(vid)
+            if version and not service._version_issues(version):
+                result[version['kind']] = version
+    return compatible_chain(result.values())
+
+
+def draft_authority(conn, kind, parents, *, execution_id=None):
+    """Only the next missing stage in this frozen closing route may use drafts."""
+    from ..execution.context import current_context
+
+    receipt = closing(conn)
+    context = current_context(conn)
+    if not receipt or not context or context['execution_id'] != receipt['execution_id']:
+        return None
+    if execution_id and execution_id != context['execution_id']:
+        return None
+    if current_cursor(conn)['status'] in TERMINAL_TARGETS:
+        return None
+    chain = current_chain(conn)
+    missing = next((k for k in DELIVERY_KINDS if k not in chain), None)
+    if kind != missing or kind == 'idea':
+        return None
+    expected = chain[DELIVERY_KINDS[DELIVERY_KINDS.index(kind) - 1]]['version_id']
+    return receipt if list(parents) == [expected] else None
+
+
+def completeness(conn, version_id):
+    from ..experiments.models import ExperimentPlan
+
+    service, chain, pending = ResearchService(conn), {}, [version_id]
+    while pending:
+        identity = pending.pop()
+        version = service.get_version(identity)
+        if not version or service._version_issues(version):
+            return {'complete': False, 'reason': 'missing_or_stale_version', 'version_id': identity}
+        if version['kind'] in chain:
+            if chain[version['kind']]['version_id'] != identity:
+                return {'complete': False, 'reason': 'incompatible_scientific_chain'}
+            continue
+        chain[version['kind']] = version
+        pending.extend(d['version_id'] for d in version['dependencies'])
+    if set(chain) != set(DELIVERY_KINDS):
+        return {'complete': False, 'reason': 'incomplete_author_chain'}
+    plan = ExperimentPlan.model_validate(chain['experiment_plan']['payload']).model_dump(mode='json')
+    required = ('objective', 'hypothesis', 'conditions', 'protocol', 'analysis', 'decision_rules', 'resource_requirements')
+    if any(not plan.get(k) for k in required) or not chain['proposal']['payload'].get('method'):
+        return {'complete': False, 'reason': 'missing_plan_section'}
+    qualifications = {k: service.eligibility(v['version_id']) for k, v in chain.items()}
+    from ..research.design_oversight import is_exploratory, novelty_review, protocol
+
+    exploratory = is_exploratory(protocol(conn))
+    plan_qualification = qualifications['experiment_plan']
+    if (exploratory or final_review_required(conn)) and not plan_qualification.get('review_completed'):
+        return {'complete': False, 'reason': 'final_plan_review_required'}
+    novelty = plan_qualification.get('novelty_status', 'unconfirmed')
+    if exploratory and 'novelty_status' not in plan_qualification:
+        from ..research.reviews import evaluate_bundle
+
+        novelty = novelty_review(evaluate_bundle(conn, plan_qualification.get('review_bundle_id')))
+    if exploratory and (novelty == 'duplicate' or qualifications['method'].get('novelty_status') == 'duplicate'):
+        return {'complete': False, 'reason': 'duplicate_contribution'}
+    if exploratory:
+        from .science import PolicyScienceService
+        from ..research.candidate_comparison import project_status
+
+        status = project_status(conn, service, PolicyScienceService(conn).mandate(), service.snapshot()['artifacts'])
+        if not status or chain['idea']['version_id'] not in status['eligible_version_ids']:
+            return {'complete': False, 'reason': 'candidate_comparison_selection_required'}
+    return {
+        'complete': True,
+        'version_id': version_id,
+        'chain': {k: v['version_id'] for k, v in chain.items()},
+        **({'novelty_status': novelty, 'innovation_supported': novelty == 'contrast_supported'} if exploratory else {}),
+        'scientific_qualification': qualifications['experiment_plan']['qualification'],
+        'review_completed': bool(qualifications['experiment_plan'].get('review_completed')),
+        'unresolved': [
+            {
+                'kind': k,
+                'version_id': chain[k]['version_id'],
+                'qualification': q,
+                'requirements': chain[k]['requirements'],
+                'limitations': chain[k]['payload'].get('limitations', []),
+            }
+            for k, q in qualifications.items()
+        ],
+        'execution_authorized': False,
+        'empirically_validated': False,
+    }

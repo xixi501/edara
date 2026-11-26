@@ -51,6 +51,15 @@ class ExecutionSettings(Contract):
         return self
 
 
+def _validate_closeout_config(config):
+    policy = config.get('plan_closeout_policy')
+    if policy is not None and (policy != 'budget-reserve/v1' or config.get('authorization_scope') != 'research_plan'
+            or (config.get('research_tree') or {}).get('completion_target') != 'plan_delivered'
+            or config.get('final_plan_review_required') is not True):
+        raise FrameworkError('plan_closeout_authorization_invalid',
+                             'Budget reserve closeout requires explicit complete delivery and final independent Review')
+
+
 class ExecutionProfile(Contract):
     mode: str = "live"
     roles: dict[str, str | list[str]] = Field(default_factory=dict)
@@ -77,7 +86,6 @@ class ExecutionProfile(Contract):
     @model_validator(mode='after')
     def research_preparation_scope(self):
         from ..policy.research_tree import validate_config, SCOPE, PLAN_SCOPE
-        from ..policy.plan_completion import validate_closeout_config
         from ..research.idea_portfolio import parse_config
         dumped = self.model_dump(mode='json')
         if self.idea_portfolio is not None:
@@ -87,7 +95,7 @@ class ExecutionProfile(Contract):
                 raise ValueError(str(error)) from error
         if self.plan_closeout_policy is not None:
             try:
-                validate_closeout_config(dumped)
+                _validate_closeout_config(dumped)
             except FrameworkError as error:
                 raise ValueError(str(error)) from error
         if self.research_tree is not None or self.authorization_scope in {SCOPE, PLAN_SCOPE}:

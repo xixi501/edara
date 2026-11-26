@@ -20,11 +20,6 @@ def finding_reference_domains(packet, criterion, *, evidence_ids, packet_refs):
     Field citations locate what was judged; they never establish source support.
     None means no positive evidence obligation; an empty set cannot meet one.
     """
-    from ..policy.candidate_evidence import check_for
-    check = check_for(packet, criterion)
-    if check:
-        required = set(check['allowed_evidence_ids']) & set(evidence_ids)
-        return set(evidence_ids), required
     from .rubrics import staged
     needs_source = criterion == 'grounding' or staged(packet) and criterion == 'rubric:dat-01'
     return set(packet_refs), set(evidence_ids) if needs_source else None

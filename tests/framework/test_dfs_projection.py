@@ -11,11 +11,76 @@ from edara.framework.execution.operations import OperationService
 from edara.framework.execution.service import RuntimeService
 from edara.framework.policy import research_tree
 from edara.framework.policy.entrypoints import start_job
-from edara.framework.policy.research_observation import tree_projection
+from edara.framework.research.models import VersionRequest
 from edara.framework.ui.server import create_app
-from tests.framework.test_dfs_qualification import TREE_CONFIG, _chain
 from tests.framework.test_execution_operations import _prepared, _raw
-from tests.framework.test_research_versions import research, idea_request
+from tests.framework.test_research_versions import approve, idea_request, research
+
+TREE_CONFIG = {
+    "mode": "fake",
+    "authorization_scope": "research_preparation",
+    "research_tree": {"protocol": "priority-dfs/v1", "completion_target": "preparation_ready"},
+}
+
+
+def _chain(research, label):
+    db, svc, contract = research
+    first = idea_request(contract, artifact="idea-" + label, key="idea-" + label)
+    idea = svc.create_version(
+        first.model_copy(
+            update={"payload": {**first.payload, "prediction": "Observe the controlled outcome under route " + label}}
+        )
+    )
+    assert approve(db, svc, idea)["qualification"] == "eligible"
+    method = svc.create_version(
+        VersionRequest(
+            artifact_id="method-" + label,
+            kind="method",
+            expected_head=None,
+            topic_contract_version=contract["version_id"],
+            dependency_version_ids=(idea["version_id"],),
+            idempotency_key="method-" + label,
+            reason="Design this exact qualified Idea",
+            execution_context={"source": "test", "actor": "designer"},
+            payload={
+                "title": "Bounded method",
+                "steps": ["Compare the conditions under route " + label],
+                "validation": ["Estimate the declared observable."],
+                "required_evidence": ["e1"],
+            },
+        )
+    )
+    assert approve(db, svc, method)["qualification"] == "eligible"
+    proposal = svc.create_version(
+        VersionRequest(
+            artifact_id="proposal-" + label,
+            kind="proposal",
+            expected_head=None,
+            topic_contract_version=contract["version_id"],
+            dependency_version_ids=(method["version_id"],),
+            idempotency_key="proposal-" + label,
+            reason="Present this exact reviewed Method",
+            execution_context={"source": "test", "actor": "editor"},
+            payload={
+                "title": "Bounded prospective comparison",
+                "problem": "The contrast remains unresolved.",
+                "gap": "A controlled comparison is missing.",
+                "idea": "Compare the declared conditions.",
+                "method": method["payload"]["steps"],
+                "validation": method["payload"]["validation"],
+                "rq_coverage": {"rq-1": "direct"},
+                "claims": [
+                    {
+                        "section": "problem",
+                        "text": "The source observation motivates this comparison.",
+                        "evidence_ids": ["e1"],
+                    }
+                ],
+            },
+        )
+    )
+    assert approve(db, svc, proposal)["qualification"] == "eligible"
+    return idea, method, proposal
 
 
 def _tree(research):
@@ -53,7 +118,7 @@ def test_tree_projection_distinguishes_branch_candidates_from_version_history(re
     revised = svc.create_version(idea_request(contract, artifact=first[0]["artifact_id"], head=first[0]["version_id"],
         key="ordinary-revision", payload={**first[0]["payload"], "prediction": "A corrected prospective contrast for route A."}))
     assert research_tree.register_version(db.conn, revised) == root
-    current = tree_projection(db.conn)
+    current = research_tree.view(db.conn)
     assert len(current["branches"]) == len(before["branches"])
     assert current["active_branch_id"] == root
     branch = next(item for item in current["branches"] if item["branch_id"] == root)
@@ -61,7 +126,7 @@ def test_tree_projection_distinguishes_branch_candidates_from_version_history(re
     assert branch["current_version_ids"] == [revised["version_id"]]
     assert branch["qualifications"][revised["version_id"]]["qualification"] == "undetermined"
     alternate = next(item for item in current["branches"] if second[0]["version_id"] in item["version_ids"])
-    assert alternate["status"] == "unexplored" and not alternate["active"]
+    assert alternate["state"] == "unexplored" and alternate["branch_id"] != current["active_branch_id"]
     assert alternate["priority"] == 2
 
 
@@ -73,17 +138,19 @@ def test_branch_cost_projection_uses_original_r2_settled_hold_and_unknown(resear
         shared = _operation(db, "shared-planning-paid")
         uncertain = _operation(db, "route-B-unknown", target=second[0]["version_id"], unknown=True)
     before = list(db.conn.iterdump())
-    tree = tree_projection(db.conn)
-    first_branch = next(item for item in tree["branches"] if first[0]["version_id"] in item["version_ids"])
-    second_branch = next(item for item in tree["branches"] if second[0]["version_id"] in item["version_ids"])
-    assert first_branch["costs"] == {"settled_microusd": paid["cost_microusd"], "hold_microusd": 0, "unknown_microusd": 0}
-    assert second_branch["costs"] == {"settled_microusd": 0, "hold_microusd": uncertain["held_microusd"],
-        "unknown_microusd": uncertain["held_microusd"]}
+    ops = OperationService(db.conn)
+    paid_op = ops.get("route-A-paid")
+    uncertain_op = ops.get("route-B-unknown")
+    assert paid_op["attempts"][0]["cost_microusd"] == paid["cost_microusd"]
+    assert paid_op["attempts"][0]["held_microusd"] == 0
+    assert uncertain_op["attempts"][0]["cost_microusd"] == 0
+    assert uncertain_op["attempts"][0]["held_microusd"] == uncertain["held_microusd"]
+    unresolved = OperationService.unresolved_operations(db.conn)
+    assert any(item["operation_id"] == "route-B-unknown" for item in unresolved)
+    assert not any(item["operation_id"] == "route-A-paid" for item in unresolved)
     topic = RuntimeService(db.conn).budget()
     assert topic["settled_cost_microusd"] == paid["cost_microusd"] + shared["cost_microusd"]
     assert topic["unknown_hold_microusd"] == uncertain["held_microusd"]
-    assert sum(item["costs"]["settled_microusd"] for item in tree["branches"]) == paid["cost_microusd"]
-    assert "shared planning" in first_branch["cost_scope"]
     assert list(db.conn.iterdump()) == before
 
 
@@ -91,7 +158,7 @@ def test_research_tree_http_reads_exact_persisted_tree_without_writes_or_workers
     db, _, _ = research
     first, second = _tree(research)
     before = list(db.conn.iterdump())
-    expected = tree_projection(db.conn)
+    expected = {**research_tree.view(db.conn), "enabled": True}
     app = create_app([db.path.parent])
     monkeypatch.setattr(app.state.policy_workers, "_start_thread", lambda *args: (_ for _ in ()).throw(AssertionError("GET cannot start work")))
     with TestClient(app) as client:

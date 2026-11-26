@@ -1,7 +1,6 @@
-"""Model-agnostic structured-output adapter, wire downgrade, probe, and panel resilience tests."""
+"""Model-agnostic structured-output adapter, correction, probe, and panel resilience tests."""
 from __future__ import annotations
 
-import base64
 from copy import deepcopy
 import hashlib
 import json
@@ -9,33 +8,27 @@ import json
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
-from edara.framework.domain.live import ModelProfile, RawModelResponse
-from edara.framework.execution import shape_recovery as shape
-from edara.framework.execution import wire_downgrade
+from edara.framework.domain.live import RawModelResponse
 from edara.framework.execution.context import execution_scope
-from edara.framework.execution.correction import consumed_output_receipt, _history
+from edara.framework.execution.correction import complete_validated, consumed_output_receipt
 from edara.framework.execution.operations import OperationService
-from edara.framework.execution.output_contract import OutputIssue
-from edara.framework.execution.retained_liabilities import unresolved as unresolved_liabilities
+from edara.framework.execution.output_catalog import _hoist_repeated_schema_defs
+from edara.framework.execution.output_contract import OutputContract, OutputIssue, decode_output
 from edara.framework.execution.service import RuntimeService
 from edara.framework.p1a.client import LiveModelClient
 from edara.framework.policy.runtime import freeze_runtime_config
 from edara.framework.providers.probe import probe_structured_capability
-from edara.framework.research.fake import FakeStageClient, fake_reviewers
-from edara.framework.research.references import with_review_catalog
+from edara.framework.research.fake import FakeStageClient
 from edara.framework.research.reviews import (
     PANEL_RESILIENCE_PROTOCOL,
     POLICY_VERSION,
     Reviewer,
     create_bundle,
-    evaluate_bundle,
     review_policy,
     run_bundle,
 )
 from edara.framework.ui.profiles import ProfileStore
-from tests.framework.test_execution_operations import db, _job, _raw
-from tests.framework.test_light_output_recovery import material, opinion, request_for
-from tests.framework.test_normalized_shape_recovery import review_job
+from tests.framework.test_execution_operations import db, _raw
 from tests.framework.test_p1a_live_ledger import _profile
 
 
@@ -43,50 +36,6 @@ def _sha_json(value):
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
     ).hexdigest()
-
-
-def _http_error_raw(prepared, *, status_code=400, message="response_format json_schema is not supported"):
-    body = json.dumps({"error": {"message": message, "type": "invalid_request_error"}}).encode()
-    return RawModelResponse(
-        status_code=status_code,
-        headers={"content-type": "application/json"},
-        request_fingerprint=prepared.request_fingerprint,
-        body_base64=base64.b64encode(body).decode(),
-    )
-
-
-def _prose_transport(monkeypatch, *, content: str, fail_child: bool = False, expected_unstructured: str | None = None):
-    request, contract = request_for(with_review_catalog(material()))
-    negative = opinion()
-    negative["items"]["grounding"].update(
-        verdict="partial",
-        reason="Independent prose negative finding preserved verbatim.",
-        required_changes=["Supply independent baseline ablation evidence."],
-        evidence_ids=["evidence-original"],
-    )
-    sent = []
-
-    async def send(prepared, profile):
-        task = json.loads(prepared.body["messages"][-1]["content"])
-        sent.append({"task": deepcopy(task), "profile": profile.model_dump(mode="json")})
-        if task.get("mode") == "schema_repair":
-            assert task["protocol"] == shape.PROSE_ADAPTATION_PROTOCOL
-            assert task["unstructured_source"]["content"] == (expected_unstructured if expected_unstructured is not None else content)
-            assert profile.parameters.get("temperature", 0.0) <= 0.1
-            if fail_child:
-                return _raw(prepared, content="still not json at all")
-            value = json.dumps({
-                "repairs": [
-                    {"field": spec["field"], "operation": "set", "value": negative[spec["path"][0]]}
-                    for spec in task["repair_specification"]
-                ]
-            })
-            return _raw(prepared, content=value)
-        return _raw(prepared, content=content)
-
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-adapter-fixture")
-    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
-    return request, contract, negative, sent
 
 
 def _review_job_slot(db, job_id: str, reviewer_id: str):
@@ -99,170 +48,83 @@ def _review_job_slot(db, job_id: str, reviewer_id: str):
     db.conn.commit()
 
 
-def test_prose_markdown_review_recovers_faithfully_when_enabled_and_blocks_when_disabled(db, monkeypatch):
-    markdown_review = (
-        "## Independent Review\n"
-        "- **grounding**: partial — Independent prose negative finding preserved verbatim.\n"
-        "  Required change: Supply independent baseline ablation evidence.\n"
-    )
-    # 1) Disabled by default: non-JSON prose must fail without purchasing adaptation.
-    request, contract, negative, sent = _prose_transport(monkeypatch, content=markdown_review)
-    with execution_scope(db, kind="fixture", budget_microusd=200_000):
-        _review_job_slot(db, "origin-disabled", "rev-disabled")
-        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
-        with pytest.raises(OutputIssue):
-            client.complete_json(request["system"], request["user"], job_id="origin-disabled",
-                                 kind="research_reviewer", output_contract=contract)
-        assert len(sent) == 1
-        assert not _history(db.conn, client.last_call_id)
-
-    # 2) Enabled via output_adaptation_policy="prose-format-adaptation/v1" (fresh reviewer slot)
-    sent.clear()
-    with execution_scope(
-        db,
-        kind="fixture",
-        budget_microusd=200_000,
-        config={"output_adaptation_policy": shape.PROSE_ADAPTATION_POLICY},
-    ):
-        _review_job_slot(db, "origin-enabled", "rev-enabled")
-        client = LiveModelClient(db, _profile().model_copy(update={"parameters": {"temperature": 0.7}}), budget_microusd=200_000)
-        result = client.complete_json(request["system"], request["user"], job_id="origin-enabled",
-                                      kind="research_reviewer", output_contract=contract)
-        assert result == negative
-        assert len(sent) == 2
-        assert sent[1]["profile"]["parameters"]["temperature"] == 0.1
-        op_id = client.last_call_id
-        ops = OperationService(db.conn)
-        assert ops.get(op_id)["original_processing"]["status"] == "invalid"
-        receipt = consumed_output_receipt(db.conn, op_id)
-        assert receipt["raw_result"] == markdown_review
-        assert receipt["metadata"]["schema_recovery"] == shape.PROSE_ADAPTATION_PROTOCOL
-        assert receipt["metadata"]["unstructured_source"]["format"] == "markdown_or_text"
-        from edara.framework.execution.store import digest as store_digest
-        assert receipt["metadata"]["unstructured_source"]["content_sha256"] == store_digest(markdown_review)
-        # Zero-cost deterministic verification and replay
-        money = RuntimeService(db.conn).budget()
-        assert ops.verify_receipt(op_id, "origin-enabled", {k: request[k] for k in ("system", "user")})["result"] == negative
-        assert client.resume_operation(op_id, job_id="origin-enabled") == negative
-        assert RuntimeService(db.conn).budget() == money
-        assert len(sent) == 2
-
-
-def test_custom_schema_json_drift_recovers_via_prose_adaptation_and_stops_on_unrecoverable_child(db, monkeypatch):
-    from edara.framework.execution.store import canonical
-    custom_obj = {
-        "stage": "proposal",
-        "review_verdict": "accept_with_minor_revisions",
-        "criterion_ratings": {
-            "grounding": {"score": "partial", "note": "Independent prose negative finding preserved verbatim."}
+def _review_contract():
+    schema = {
+        "type": "object",
+        "properties": {
+            "verdict": {"type": "string", "enum": ["pass", "partial"]},
+            "reason": {"type": "string", "minLength": 3},
         },
+        "required": ["verdict", "reason"],
+        "additionalProperties": False,
     }
-    custom_json = json.dumps(custom_obj)
-    request, contract, negative, sent = _prose_transport(
-        monkeypatch, content=custom_json, expected_unstructured=canonical(custom_obj)
+    return OutputContract(
+        version="structured-output/v2",
+        role="research_candidate_comparator",
+        schema=schema,
+        semantic_validator="fixture/v1",
+        correction_policy={"version": "output-correction/v1", "mode": "candidate_comparison", "max_attempts": 2},
+        max_format_repairs=1,
     )
-    with execution_scope(
-        db,
-        kind="fixture",
-        budget_microusd=200_000,
-        config={"output_adaptation_policy": shape.PROSE_ADAPTATION_POLICY},
-    ):
-        _review_job_slot(db, "origin-custom-json", "rev-custom")
-        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
-        result = client.complete_json(request["system"], request["user"], job_id="origin-custom-json",
-                                      kind="research_reviewer", output_contract=contract)
-        assert result == negative
-        assert len(sent) == 2
-        receipt = consumed_output_receipt(db.conn, client.last_call_id)
-        assert receipt["metadata"]["schema_recovery"] == shape.PROSE_ADAPTATION_PROTOCOL
-        assert receipt["metadata"]["unstructured_source"]["format"] == "custom_json"
-
-    # When the adaptation child itself fails without progress, stop after 1 slot (no wasted 2nd slot).
-    request2, contract2, _, sent2 = _prose_transport(monkeypatch, content="non-json review", fail_child=True)
-    with execution_scope(
-        db,
-        kind="fixture",
-        budget_microusd=200_000,
-        config={"output_adaptation_policy": shape.PROSE_ADAPTATION_POLICY},
-    ):
-        _review_job_slot(db, "origin-fail-once", "rev-fail-once")
-        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
-        with pytest.raises(OutputIssue, match="Prose format adaptation did not recover"):
-            client.complete_json(request2["system"], request2["user"], job_id="origin-fail-once",
-                                 kind="research_reviewer", output_contract=contract2)
-        assert len(sent2) == 2
-        assert len(_history(db.conn, client.last_call_id)) == 1
 
 
-def test_wire_channel_downgrade_recovers_http_400_and_exempts_retained_liability(db, monkeypatch):
-    request, contract = request_for(with_review_catalog(material()))
-    valid = opinion()
-    seen_profiles = []
+def test_streamlined_output_correction_repairs_schema_in_single_shot_and_replays(db, monkeypatch):
+    contract = _review_contract()
+    sent = []
 
     async def send(prepared, profile):
-        seen_profiles.append(profile.model_dump(mode="json"))
-        mode = (profile.structured_output or {}).get("mode", "prompt")
-        if mode != "prompt" or profile.parameters.get("temperature") == 0.0:
-            return _http_error_raw(
-                prepared,
-                status_code=400,
-                message="Invalid parameter: response_format json_schema unsupported and temperature must be > 0",
-            )
-        return _raw(prepared, content=json.dumps(valid))
+        user_msg = prepared.body["messages"][-1]["content"]
+        sent.append(json.loads(user_msg))
+        if len(sent) == 1:
+            return _raw(prepared, content="not valid json review")
+        return _raw(prepared, content=json.dumps({"verdict": "pass", "reason": "Repaired valid JSON."}))
 
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-wire-fixture")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-adapter-fixture")
     monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
 
-    profile = _profile().model_copy(update={
-        "structured_output": {
-            "mode": "json_schema",
-            "endpoint": "https://api.deepseek.com/chat/completions",
-            "evidence": "offline fixture",
-            "verified": True,
-        },
-        "parameters": {"temperature": 0.0},
-    })
-
-    # 1) Disabled by default: HTTP 400 fails immediately.
     with execution_scope(db, kind="fixture", budget_microusd=200_000):
-        _review_job_slot(db, "origin-wire-off", "rev-wire-off")
-        client = LiveModelClient(db, profile, budget_microusd=200_000)
-        with pytest.raises(FrameworkError) as exc_info:
-            client.complete_json(request["system"], request["user"], job_id="origin-wire-off",
-                                 kind="research_reviewer", output_contract=contract)
-        assert exc_info.value.code == "provider_http_error"
-        assert len(seen_profiles) == 1
+        _review_job_slot(db, "origin-ok", "rev-ok")
+        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+        result = complete_validated(
+            client,
+            "Review system",
+            json.dumps({"packet": {"id": "p1"}}),
+            job_id="origin-ok",
+            kind="research_reviewer",
+            validator=lambda v: v,
+            output_contract=contract,
+        )
+        assert result == {"verdict": "pass", "reason": "Repaired valid JSON."}
+        assert len(sent) == 2
+        assert "errors" in sent[1]
+        assert OperationService.unresolved_operations(db.conn, job_ids=["origin-ok"]) == []
 
-    # 2) Enabled via wire_fallback_policy="wire-channel-downgrade/v1"
-    seen_profiles.clear()
-    with execution_scope(
-        db,
-        kind="fixture",
-        budget_microusd=200_000,
-        config={"wire_fallback_policy": wire_downgrade.PROTOCOL},
-    ):
-        _review_job_slot(db, "origin-wire-on", "rev-wire-on")
-        client = LiveModelClient(db, profile, budget_microusd=200_000)
-        result = client.complete_json(request["system"], request["user"], job_id="origin-wire-on",
-                                      kind="research_reviewer", output_contract=contract)
-        assert result == valid
-        assert len(seen_profiles) == 2
-        assert seen_profiles[0]["structured_output"]["mode"] == "json_schema"
-        assert seen_profiles[1]["structured_output"]["mode"] == "prompt"
-        assert seen_profiles[1]["parameters"]["temperature"] == 0.1
-        op_id = client.last_call_id
-        receipt = consumed_output_receipt(db.conn, op_id)
-        assert receipt["wire_downgrade"]["protocol"] == wire_downgrade.PROTOCOL
-        assert "downgrade_channel_to_prompt" in receipt["wire_downgrade"]["rejection"]["actions"]
-        # Zero-cost replay + verify_receipt + retained_liabilities exemption
-        ops = OperationService(db.conn)
-        assert ops.verify_receipt(op_id, "origin-wire-on", {k: request[k] for k in ("system", "user")})["result"] == valid
-        money = RuntimeService(db.conn).budget()
-        assert client.resume_operation(op_id, job_id="origin-wire-on") == valid
-        assert RuntimeService(db.conn).budget() == money
-        assert len(seen_profiles) == 2
-        liabilities = unresolved_liabilities(db.conn)
-        assert not any(item.get("operation_id") == op_id for item in liabilities)
+
+def test_streamlined_output_correction_stops_after_one_failed_repair(db, monkeypatch):
+    contract = _review_contract()
+    sent = []
+
+    async def send(prepared, profile):
+        sent.append(prepared)
+        return _raw(prepared, content="still not json")
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-adapter-fixture")
+    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
+
+    with execution_scope(db, kind="fixture", budget_microusd=200_000):
+        _review_job_slot(db, "origin-fail-once", "rev-fail-once")
+        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+        with pytest.raises(OutputIssue):
+            complete_validated(
+                client,
+                "Review system",
+                json.dumps({"packet": {"id": "p2"}}),
+                job_id="origin-fail-once",
+                kind="research_reviewer",
+                validator=lambda v: v,
+                output_contract=contract,
+            )
+        assert len(sent) == 2
 
 
 def test_preflight_probe_cascades_modes_and_adapts_parameters(monkeypatch):
@@ -462,83 +324,15 @@ def test_freeze_runtime_config_and_execution_profile_support_adapter_policies(tm
             "standby_review_model_configs": [mv],
             "review_arbiter_model_config": mv,
         },
-        "wire_fallback_policy": wire_downgrade.PROTOCOL,
-        "output_adaptation_policy": shape.PROSE_ADAPTATION_POLICY,
         "review_panel_resilience": PANEL_RESILIENCE_PROTOCOL,
     }
     saved_e = store.save_execution("resilient-exec", exec_payload, expected_version=None, idempotency_key="e1")
     resolved = store.resolve_execution(saved_e["version_id"], purpose="policy")
-    assert resolved["wire_fallback_policy"] == wire_downgrade.PROTOCOL
-    assert resolved["output_adaptation_policy"] == shape.PROSE_ADAPTATION_POLICY
     assert resolved["review_panel_resilience"] == PANEL_RESILIENCE_PROTOCOL
     assert len(resolved["standby_review_model_configs"]) == 1
 
-    with pytest.raises(FrameworkError, match="Unknown frozen wire fallback policy"):
-        freeze_runtime_config({"wire_fallback_policy": "unknown/v9"})
-    with pytest.raises(FrameworkError, match="Unknown frozen output adaptation policy"):
-        freeze_runtime_config({"output_adaptation_policy": "unknown/v9"})
     with pytest.raises(FrameworkError, match="Unknown review panel resilience policy"):
         freeze_runtime_config({"review_panel_resilience": "unknown/v9"})
-
-
-def test_prose_adaptation_accepts_path_echo_and_retains_partial_dict_for_slot2_leaf_repair(db, monkeypatch):
-    """Reproduces the exact live MiniMax v14 pattern: Slot 1 echoes 'path' and has one leaf ref typo; Slot 2 fixes only the leaf."""
-    request, contract = request_for(with_review_catalog(material()))
-    negative = opinion()
-    negative["items"]["grounding"].update(
-        verdict="partial",
-        reason="Preserved negative finding from Markdown review.",
-        required_changes=["Supply missing ablation."],
-        evidence_ids=["evidence-original"],
-    )
-    markdown = "## Review\n- grounding: partial (Supply missing ablation.)\n"
-    sent = []
-
-    async def send(prepared, profile):
-        task = json.loads(prepared.body["messages"][-1]["content"])
-        sent.append(deepcopy(task))
-        if task.get("mode") != "schema_repair":
-            return _raw(prepared, content=markdown)
-        if task["correction_number"] == 1:
-            # Slot 1 echoes 'path' from repair_specification AND has a single invalid leaf evidence_id
-            bad_items = deepcopy(negative["items"])
-            bad_items["grounding"]["evidence_ids"] = ["invalid-ref-typo"]
-            repairs = []
-            for spec in task["repair_specification"]:
-                val = bad_items if spec["path"] == ["items"] else negative[spec["path"][0]]
-                repairs.append({"field": spec["field"], "operation": "set", "path": spec["path"], "value": val})
-            return _raw(prepared, content=json.dumps({"repairs": repairs}))
-        # Slot 2 should ask ONLY for the leaf evidence_ids error, NOT the entire /items object!
-        fields = [spec["field"] for spec in task["repair_specification"]]
-        assert "/items" not in fields
-        assert any("grounding" in f and "evidence_ids" in f for f in fields)
-        repairs = []
-        for spec in task["repair_specification"]:
-            val = "evidence-original" if spec["path"][-1] == 0 else ["evidence-original"]
-            repairs.append({"field": spec["field"], "operation": "set", "path": spec["path"], "value": val})
-        return _raw(prepared, content=json.dumps({"repairs": repairs}))
-
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-slot2-fixture")
-    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
-
-    with execution_scope(
-        db,
-        kind="fixture",
-        budget_microusd=200_000,
-        config={"output_adaptation_policy": shape.PROSE_ADAPTATION_POLICY},
-    ):
-        _review_job_slot(db, "origin-slot2", "rev-slot2")
-        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
-        result = client.complete_json(request["system"], request["user"], job_id="origin-slot2",
-                                      kind="research_reviewer", output_contract=contract)
-        assert result == negative
-        assert len(sent) == 3  # origin + Slot 1 (partial) + Slot 2 (leaf fix)
-        op_id = client.last_call_id
-        ops = OperationService(db.conn)
-        money = RuntimeService(db.conn).budget()
-        assert ops.verify_receipt(op_id, "origin-slot2", {k: request[k] for k in ("system", "user")})["result"] == negative
-        assert client.resume_operation(op_id, job_id="origin-slot2") == negative
-        assert RuntimeService(db.conn).budget() == money
 
 
 def test_panel_resilience_works_on_light_policy_3_seat_proposal(db):
@@ -601,161 +395,27 @@ def test_panel_resilience_works_on_light_policy_3_seat_proposal(db):
     assert parent_job["status"] == "done"
 
 
-def test_shape_recovery_unlocks_conditional_const_null_without_breaking_judgment_lock():
-    """When a conditional schema requires null (e.g. stage_adequate -> required_by=null),
-    apply_fields must allow clearing the schema-forbidden non-null value while still
-    locking valid scientific judgments."""
+def test_hoist_repeated_schema_defs_eliminates_duplicate_enum_bloat():
+    """output_catalog._hoist_repeated_schema_defs hoists repeated enums into $defs while keeping Draft202012 validation."""
+    large_enum = [f"packet:/target/payload/field_{i:03d}" for i in range(60)]
     schema = {
         "type": "object",
         "properties": {
-            "level": {"enum": ["stage_adequate", "major_gap"]},
-            "required_by": {"enum": [None, "idea_to_method"]},
-            "verdict": {"enum": ["pass", "partial"]},
+            "a": {"type": "array", "items": {"type": "string", "enum": large_enum}},
+            "b": {"type": "array", "items": {"type": "string", "enum": large_enum}},
         },
-        "required": ["level", "required_by", "verdict"],
-        "additionalProperties": False,
-        "if": {"properties": {"level": {"const": "stage_adequate"}}, "required": ["level"]},
-        "then": {"properties": {"required_by": {"const": None}}},
-    }
-    from edara.framework.execution.output_contract import OutputContract, decode_output
-    contract = OutputContract(role="research_reviewer", schema=schema, semantic_validator="fixture/v1")
-    original = {"level": "stage_adequate", "required_by": "idea_to_method", "verdict": "pass"}
-    specs = shape.specification(original, contract)
-    assert [s["field"] for s in specs] == ["/required_by"]
-    repaired = shape.apply_fields(
-        original,
-        {"repairs": [{"field": "/required_by", "operation": "set", "value": None}]},
-        specs,
-        contract,
-    )
-    assert decode_output(repaired, contract)["payload"] == {
-        "level": "stage_adequate", "required_by": None, "verdict": "pass"
-    }
-    # A valid non-null deadline on major_gap must STILL be locked!
-    major = {"level": "major_gap", "required_by": "idea_to_method", "verdict": "partial"}
-    assert shape.specification(major, contract) == []
-    with pytest.raises(OutputIssue, match="Structural recovery cannot replace a valid scientific judgment"):
-        shape.apply_fields(
-            major,
-            {"repairs": [{"field": "/required_by", "operation": "set", "value": None}]},
-            [{"field": "/required_by", "path": ["required_by"], "operation": "set"}],
-            contract,
-        )
-
-
-def test_shape_recovery_unlocks_conditional_contains_append_and_const_value_while_locking_siblings():
-    """Reproduces v16 MiniMax Proposal v4 (conditional `contains` array append) and GLM Proposal v3
-    (conditional `const: 'current'`), ensuring existing elements and sibling judgments remain locked."""
-    schema = {
-        "type": "object",
-        "properties": {
-            "verdict": {"enum": ["pass", "partial"]},
-            "applicability": {"enum": ["current", "future_stage"]},
-            "evidence_ids": {"type": "array", "items": {"enum": ["ev-a", "ev-b", "ev-required"]}},
-        },
-        "required": ["verdict", "applicability", "evidence_ids"],
-        "additionalProperties": False,
-        "allOf": [
-            {
-                "if": {"properties": {"verdict": {"const": "pass"}}, "required": ["verdict"]},
-                "then": {
-                    "properties": {
-                        "applicability": {"const": "current"},
-                        "evidence_ids": {"contains": {"const": "ev-required"}},
-                    }
-                },
-            }
-        ],
-    }
-    from edara.framework.execution.output_contract import OutputContract, decode_output
-    contract = OutputContract(role="research_reviewer", schema=schema, semantic_validator="fixture/v1")
-    original = {"verdict": "pass", "applicability": "future_stage", "evidence_ids": ["ev-a", "ev-b"]}
-    specs = shape.specification(original, contract)
-    assert [s["field"] for s in specs] == ["/applicability", "/evidence_ids/2"]
-    repaired = shape.apply_fields(
-        original,
-        {"repairs": [
-            {"field": "/applicability", "operation": "set", "value": "current"},
-            {"field": "/evidence_ids/2", "operation": "set", "value": "ev-required"},
-        ]},
-        specs,
-        contract,
-    )
-    assert decode_output(repaired, contract)["payload"] == {
-        "verdict": "pass", "applicability": "current", "evidence_ids": ["ev-a", "ev-b", "ev-required"]
-    }
-    # Existing array element 0 and sibling verdict must STILL be locked!
-    with pytest.raises(OutputIssue, match="Structural recovery cannot replace a valid scientific judgment"):
-        shape.apply_fields(
-            original,
-            {"repairs": [{"field": "/evidence_ids/0", "operation": "set", "value": "ev-required"}]},
-            [{"field": "/evidence_ids/0", "path": ["evidence_ids", 0], "operation": "set"}],
-            contract,
-        )
-
-
-def test_compact_schema_recovery_hoists_repeated_large_enums_and_replays(db, monkeypatch):
-    """Reproduces v18 ExperimentPlan GLM (18 repeated 9KB artifact_refs enums): output-correction/v13
-    hoists repeated schemas into $defs, supports partial Slot-1 retention, and verifies cleanly on replay."""
-    large_enum = [f"packet:/target/payload/field_{i:03d}" for i in range(160)]
-    schema = {
-        "type": "object",
-        "properties": {
-            "refs": {
-                "type": "array",
-                "items": {"type": "string", "enum": large_enum},
-            },
-            "verdict": {"enum": ["pass", "partial"]},
-        },
-        "required": ["refs", "verdict"],
+        "required": ["a", "b"],
         "additionalProperties": False,
     }
-    from edara.framework.execution.output_contract import OutputContract
-    contract = OutputContract(role="research_reviewer", schema=schema, semantic_validator="fixture/v1")
-    bad_initial = {"refs": [f"packet:/topic/bad_{i}" for i in range(6)], "verdict": "pass"}
-    good_final = {"refs": [large_enum[i] for i in range(6)], "verdict": "pass"}
-    sent = []
-
-    async def send(prepared, profile):
-        task = json.loads(prepared.body["messages"][-1]["content"])
-        sent.append(deepcopy(task))
-        if task.get("mode") != "schema_repair":
-            return _raw(prepared, content=json.dumps(bad_initial))
-        if task["correction_number"] == 1:
-            assert task["protocol"] == shape.COMPACT_PROTOCOL
-            # Every repeated enum spec must reference #/$defs/repair_value_* instead of copying the 5KB enum!
-            assert any(k.startswith("repair_value_") for k in task["output_schema"]["$defs"])
-            for spec in task["repair_specification"]:
-                assert "$ref" in spec["schema"] and spec["schema"]["$ref"].startswith("#/$defs/repair_value_")
-            # Slot 1 fixes indices 0..4 validly and leaves index 5 invalid -> failed_candidate must keep 0..4 using $defs!
-            repairs = [
-                {"field": f"/refs/{i}", "operation": "set", "value": large_enum[i] if i < 5 else "still-invalid"}
-                for i in range(6)
-            ]
-            return _raw(prepared, content=json.dumps({"repairs": repairs}))
-        # Slot 2 must only request /refs/5 (using standard v10 since only 1 spec remains!)
-        assert task["protocol"] == shape.PROTOCOL
-        assert [s["field"] for s in task["repair_specification"]] == ["/refs/5"]
-        return _raw(prepared, content=json.dumps({"repairs": [
-            {"field": "/refs/5", "operation": "set", "value": large_enum[5]}
-        ]}))
-
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-compact-fixture")
-    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
-
-    with execution_scope(db, kind="fixture", budget_microusd=200_000, config={}):
-        _review_job_slot(db, "origin-compact", "rev-compact")
-        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
-        result = client.complete_json("Review system", json.dumps({"packet": {"id": "p1"}}),
-                                      job_id="origin-compact", kind="research_reviewer", output_contract=contract)
-        assert result == good_final
-        assert len(sent) == 3  # origin + Slot 1 (v13 compact partial) + Slot 2 (leaf fix)
-        op_id = client.last_call_id
-        money = RuntimeService(db.conn).budget()
-        verified = shape.receipt(db.conn, op_id, job_id="origin-compact")
-        assert verified is not None and verified["result"] == good_final
-        assert client.resume_operation(op_id, job_id="origin-compact") == good_final
-        assert RuntimeService(db.conn).budget() == money
+    hoisted = _hoist_repeated_schema_defs(schema)
+    assert hoisted["$defs"]
+    assert "$ref" in hoisted["properties"]["a"]["items"]
+    assert hoisted["properties"]["a"]["items"] == hoisted["properties"]["b"]["items"]
+    contract = OutputContract(role="research_reviewer", schema=hoisted, semantic_validator="fixture/v1")
+    valid = {"a": [large_enum[0]], "b": [large_enum[1]]}
+    assert decode_output(valid, contract)["payload"] == valid
+    with pytest.raises(OutputIssue):
+        decode_output({"a": ["packet:/topic/invalid"], "b": [large_enum[1]]}, contract)
 
 
 def test_panel_resilience_standby_failover_on_light_one_seat_plan(db):
@@ -839,10 +499,3 @@ def test_panel_resilience_standby_failover_on_light_one_seat_plan(db):
     res_fail = run_bundle(db, bundle_fail, [primary], arbiter=None, standby_reviewers=[standby_fail])
     assert res_fail["status"] == "unavailable"
     assert res_fail["review_completed"] is False
-
-
-def test_captured_wire_rejection_accepts_operation_id_string_safely(db):
-    from edara.framework.execution.wire_downgrade import captured_wire_rejection
-
-    assert captured_wire_rejection(db.conn, "call-nonexistent-id") is None
-    assert captured_wire_rejection(db.conn, None) is None

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import sqlite3
 import threading
@@ -10,11 +11,12 @@ from contextlib import closing
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
-from ..execution.context import execution_scope
 from ..execution.service import RuntimeService, TERMINAL
+from ..execution.store import has_table, row
 from ..p1a.db import Database
-from ..policy.loop import PolicyLoop
-from ..policy.runtime import build, freeze_runtime_config
+from ..policy import user_wait
+from ..policy.runtime import build_tree_engine, freeze_runtime_config
+from ..policy.science import PolicyScienceService
 from ..storage.readonly import is_readonly_workspace, readonly_connection
 
 
@@ -74,7 +76,105 @@ class PolicyWorkerManager:
     def __init__(self, runtime_factory=None):
         self.jobs = {}
         self._lock = threading.Lock()
-        self.runtime_factory = runtime_factory or build
+        self.runtime_factory = runtime_factory
+
+    def _build_engine(self, workspace, config, execution_id):
+        if self.runtime_factory is None:
+            return build_tree_engine(workspace, config, execution_id=execution_id)
+        try:
+            params = inspect.signature(self.runtime_factory).parameters
+        except (TypeError, ValueError):
+            params = {}
+        if "execution_id" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+            return self.runtime_factory(workspace, config, execution_id=execution_id)
+        return self.runtime_factory(workspace, config)
+
+    def _ensure_needs_resources_request(self, workspace, execution_id: str, result: dict) -> None:
+        db = Database(Path(workspace) / "research.db")
+        try:
+            required_tables = (
+                "policy_science_requests",
+                "policy_science_responses",
+                "policy_science_mandates",
+                "policy_science_commands",
+                "jobs",
+                "execution_state",
+            )
+            if any(not has_table(db.conn, tbl) for tbl in required_tables):
+                return
+            existing_requests = user_wait.requests(db.conn, execution_id)
+            open_request = next((q for q in existing_requests if not q.get("answered")), None)
+            if open_request is not None:
+                result.setdefault("request_id", open_request["request_id"])
+                return
+            bound_job = row(
+                db.conn,
+                "SELECT job_id FROM jobs WHERE job_id=? AND execution_id=?",
+                (execution_id, execution_id),
+            )
+            if bound_job is None:
+                bound_job = row(
+                    db.conn,
+                    "SELECT job_id FROM jobs WHERE execution_id=? ORDER BY rowid DESC LIMIT 1",
+                    (execution_id,),
+                )
+            if bound_job is None:
+                return
+            ps = PolicyScienceService(db.conn)
+            mandate = ps.mandate()
+            expected_mandate_version = mandate.get("mandate_version") if mandate else None
+            stage = str(result.get("stage") or "research")
+            request_seq = len(existing_requests)
+            created = ps.request_user_input(
+                {
+                    "status": "needs_resources",
+                    "question": f"Configure required model or stage resources for {stage} ({execution_id}).",
+                    "reason": f"Resources or stage adapters are not configured for {stage}.",
+                    "expected_mandate_version": expected_mandate_version,
+                    "idempotency_key": f"worker-needs-resources:{execution_id}:{stage}:{request_seq}",
+                    "job_id": bound_job["job_id"],
+                }
+            )
+            result.setdefault("request_id", created["request_id"])
+        finally:
+            db.close()
+
+    def _finish_with_lease(
+        self,
+        workspace,
+        execution_id: str,
+        *,
+        status: str,
+        result: dict | None = None,
+        error: Exception | None = None,
+        allowed_statuses: tuple[str, ...] = ("queued", "running"),
+    ) -> None:
+        from ..execution.context import inherited_execution_context
+        db = Database(Path(workspace) / "research.db")
+        try:
+            service = RuntimeService(db.conn)
+            latest = service.get_execution(execution_id)
+            if not latest or latest["status"] not in allowed_statuses:
+                return
+            if latest["status"] == "queued":
+                service.finish(execution_id, status, result=result, error=error)
+                return
+            token = service.claim_owner("policy-worker", ttl_seconds=30)
+            try:
+                snap = {
+                    "database": str((Path(workspace) / "research.db").resolve()),
+                    "execution_id": execution_id,
+                    "owner_token": token,
+                    "control_revision": latest["control_revision"],
+                }
+                with inherited_execution_context(snap):
+                    service.finish(execution_id, status, result=result, error=error)
+            finally:
+                service.release(token)
+        except Exception:
+            return
+        finally:
+            db.close()
 
     def _start_thread(self, workspace, run_id, execution_id):
         _ensure_writable_workspace(workspace)
@@ -86,43 +186,53 @@ class PolicyWorkerManager:
                 return
 
             def work():
-                db = Database(Path(workspace) / "research.db")
-                service = RuntimeService(db.conn)
-                try:
-                    while True:
+                while True:
+                    db = Database(Path(workspace) / "research.db")
+                    service = RuntimeService(db.conn)
+                    try:
                         state = service.get_execution(execution_id)
                         if state is None or state["status"] in TERMINAL or state["desired_control"] != "run":
                             if state:
                                 service.acknowledge(execution_id)
                             return
                         config = state["config"]
-                        try:
-                            with execution_scope(db, kind="policy", execution_id=execution_id):
-                                runtime = self.runtime_factory(workspace, config)
-                                try:
-                                    exists = db.fetchone("SELECT 1 FROM sqlite_master WHERE name='policy_runs'")
-                                    resume = bool(exists and db.fetchone("SELECT 1 FROM policy_runs WHERE policy_run_id=?", (run_id,)))
-                                    PolicyLoop(workspace, runtime.policy, runtime.dispatcher,
-                                               mode=config.get("mode", "fake"),
-                                               budget_microusd=int(config.get("budget_microusd", 0)),
-                                               allow_new_version=bool(config.get("allow_new_version", False)),
-                                               execute=bool(config.get("execute", True)), audit_model=runtime.audit,
-                                               run_id=run_id, resume=resume, config=config,
-                                               execution_id=execution_id).run()
-                                finally:
-                                    runtime.close()
-                            return
-                        except Exception as error:
-                            code = getattr(error, "code", "worker_failed")
-                            if code == "runtime_owned":
-                                time.sleep(0.1)
-                                continue
-                            state = service.get_execution(execution_id)
-                            if state and state["status"] == "queued":
-                                service.finish(execution_id, "failed", error=error)
-                            return
-                finally:
-                    db.close()
+                        status = state["status"]
+                    finally:
+                        db.close()
+
+                    engine = self._build_engine(workspace, config, execution_id)
+                    try:
+                        if status in {"paused", "waiting"}:
+                            result = engine.resume(execution_id)
+                        else:
+                            result = engine.run()
+                        if isinstance(result, dict) and result.get("status") == "needs_resources":
+                            self._ensure_needs_resources_request(workspace, execution_id, result)
+                            self._finish_with_lease(
+                                workspace,
+                                execution_id,
+                                status="waiting",
+                                result=result,
+                                allowed_statuses=("running", "queued"),
+                            )
+                        return
+                    except Exception as error:
+                        code = getattr(error, "code", "worker_failed")
+                        if code == "runtime_owned":
+                            time.sleep(0.1)
+                            continue
+                        self._finish_with_lease(
+                            workspace,
+                            execution_id,
+                            status="failed",
+                            error=error,
+                            allowed_statuses=("queued", "running"),
+                        )
+                        return
+                    finally:
+                        close = getattr(engine, "close", None)
+                        if callable(close):
+                            close()
 
             thread = threading.Thread(target=work, name=f"policy-{run_id}", daemon=True)
             self.jobs[run_id] = thread
@@ -132,9 +242,11 @@ class PolicyWorkerManager:
         workspace = Path(workspace)
         _ensure_writable_workspace(workspace)
         validate_research_preparation(config)
-        from ..policy.offers import PROTOCOL
-        config = {"policy_protocol": PROTOCOL, **{key: value for key, value in config.items()
-                                                  if key not in {"max_steps", "auto_continue"}}}
+        config = {
+            **{key: value for key, value in config.items() if key not in {"max_steps", "auto_continue"}},
+            "policy_protocol": "tree-pipeline/v2",
+            "engine": "tree",
+        }
         config = freeze_runtime_config(config)
         run_id = "policy-" + hashlib.sha256((str(workspace.resolve()) + idempotency_key).encode()).hexdigest()[:16]
         db = Database(workspace / "research.db")

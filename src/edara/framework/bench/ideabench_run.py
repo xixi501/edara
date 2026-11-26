@@ -18,9 +18,11 @@ from ..execution.service import RuntimeService
 from ..execution.context import execution_scope
 from ..p1a.db import Database
 from ..policy.bootstrap import bootstrap
-from ..policy.guidance import VERSION, VERSIONS
-from ..policy.loop import PolicyLoop
-from ..policy.runtime import build, freeze_runtime_config, load_profile
+try:
+    from ..policy.guidance import VERSION, VERSIONS, SCOPE_VERSIONS
+except ImportError:
+    VERSION, VERSIONS, SCOPE_VERSIONS = "v2", ("v1", "v2"), ("scope/v1", "scope/v2")
+from ..policy.runtime import build_tree_engine, freeze_runtime_config, load_profile
 from ..policy import research_tree, research_rounds
 from ..policy.science import PolicyScienceService
 from ..research import rubrics
@@ -62,7 +64,6 @@ def case_config(case, config, *, mode):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen benchmark input guidance')
     if config.get('benchmark_output_guidance_version') not in (None, CONCISE_OUTPUT_VERSION):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen benchmark output guidance')
-    from ..policy.guidance import SCOPE_VERSIONS
     from ..topic.models import STARTUP_CONTRACT, STARTUP_CONTRACTS, LEGACY_STARTUP_CONTRACT
     if config.get('scope_guidance_version') not in (None, *SCOPE_VERSIONS):
         raise FrameworkError('benchmark_config_invalid', 'Unknown frozen scope guidance')
@@ -77,6 +78,22 @@ def case_config(case, config, *, mode):
     settings = config.get('research_tree', {})
     if not isinstance(settings, dict):
         raise FrameworkError('benchmark_config_invalid', 'Research tree must be an explicit object')
+    if settings.get('protocol') == 'tree-pipeline/v2' or config.get('engine') == 'tree' or config.get('protocol') == 'tree-pipeline/v2':
+        profile = config.get('execution_profile') or settings.get('execution_profile') or 'linear_fast'
+        target = settings.get('completion_target', 'plan_reviewed')
+        if not isinstance(target, str) or target not in {'plan_reviewed', 'plan_delivered'}:
+            raise FrameworkError('benchmark_config_invalid', 'Unknown Plan completion target')
+        expected_v2 = {
+            'mode': mode,
+            'budget_microusd': budget,
+            'engine': 'tree',
+            'execution_profile': profile,
+            'authorization_scope': 'research_plan',
+            'research_tree': {'protocol': 'tree-pipeline/v2', 'execution_profile': profile, 'completion_target': target},
+            'literature_boundary': case['source_boundary'],
+            'startup_contract_version': startup_contract,
+        }
+        return freeze_runtime_config({**config, **expected_v2})
     target = settings.get('completion_target', 'plan_reviewed')
     if not isinstance(target, str) or target not in {'plan_reviewed', 'plan_delivered'}:
         raise FrameworkError('benchmark_config_invalid', 'Unknown Plan completion target')
@@ -93,10 +110,6 @@ def case_config(case, config, *, mode):
         if key in config and config[key] != value:
             raise FrameworkError('benchmark_config_invalid', 'Pilot configuration mismatch: '+key)
     frozen = freeze_runtime_config({**config, **expected})
-    if not frozen.get('atom_evidence_limits'):
-        raise FrameworkError('benchmark_config_invalid',
-            'A partially frozen configuration omits required atom-evidence search. '
-            'Freeze the complete case configuration before starting a new attempt; saved attempts remain unchanged.')
     return frozen
 
 
@@ -130,7 +143,7 @@ def initialize_research(workspace, config, *, case_id, contract_version, seed_ha
         if round_record['idempotency_key'] != round_key:
             raise FrameworkError('benchmark_attempt_changed', 'Case round or stage rubrics differ from the frozen pilot')
         from ..policy.research_tree import configuration
-        if configuration(db.conn)['completion_target'] != config['research_tree']['completion_target']:
+        if (configuration(db.conn) or {}).get('completion_target') != config['research_tree']['completion_target']:
             raise FrameworkError('benchmark_attempt_changed', 'The existing round retains its frozen completion target')
         if rubrics.active(db.conn)['protocol'] != config['rubric_policy']:
             # Only a new attempt's explicit configuration can adopt a later rubric.
@@ -191,9 +204,17 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
     if config.get('benchmark_input_guidance_version') == TITLED_INPUT_GUIDANCE:
         options['seed_document_titles'] = {
             hashlib.sha256(path.read_bytes()).hexdigest(): ref['title'] for path, ref in zip(files, case['references'])}
+    is_v2_tree = (
+        config.get('engine') == 'tree'
+        or (isinstance(config.get('research_tree'), dict) and config['research_tree'].get('protocol') == 'tree-pipeline/v2')
+    )
     if mode == 'live':
-        options.update(planner_profile=load_profile(config.get('topic_model_config') or config['policy_model_config']),
-                       audit_profile=load_profile(config['audit_model_config']))
+        planner_cfg = config.get('topic_model_config') or config.get('author_model_config') or config.get('policy_model_config')
+        audit_cfg = config.get('audit_model_config') or config.get('verifier_model_config')
+        if planner_cfg:
+            options['planner_profile'] = load_profile(planner_cfg)
+        if audit_cfg:
+            options['audit_profile'] = load_profile(audit_cfg)
     start = bootstrap(base / 'topics', case['topic'], files=files, mode=mode,
         budget_microusd=budget, idempotency_key='ideabench-startup:'+case['case_id'], resume=resume,
         user_constraints=input_constraints(config),
@@ -205,36 +226,44 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
         control_cost_policy=config.get('control_cost_policy'),
         dispatch_deadline_epoch=config.get('dispatch_deadline_epoch'),
         scope_audit_protocol=config.get('scope_audit_protocol'),
-        require_supplementary_search=True, evidence_search_policy=SEARCH_POLICY, **options)
+        require_supplementary_search=(False if is_v2_tree else True),
+        evidence_search_policy=(None if is_v2_tree else SEARCH_POLICY), **options)
     if start.get('status') != 'bootstrapped':
         return {'case_id':case['case_id'], 'phase':'bootstrap', **start}
     workspace = Path(start['workspace'])
     publish(workspace / BOUNDARY_FILE, case['source_boundary'])
-    config = initialize_research(workspace, config, case_id=case['case_id'], contract_version=start['contract_version'],
-        seed_hashes=case['source_boundary']['seed_document_sha256s'], artifact_root=base,
-        reason='Start the approved development case from its new bootstrap and exact public seed abstracts.')
+    if not is_v2_tree:
+        config = initialize_research(workspace, config, case_id=case['case_id'], contract_version=start['contract_version'],
+            seed_hashes=case['source_boundary']['seed_document_sha256s'], artifact_root=base,
+            reason='Start the approved development case from its new bootstrap and exact public seed abstracts.')
     db = Database(workspace / 'research.db')
     try:
         previous = (db.fetchone('SELECT execution_id FROM policy_runs WHERE policy_run_id=?', (request['policy_run_id'],))
                     if has_table(db.conn, 'policy_runs') else None)
         if previous:
             execution = RuntimeService(db.conn).get_execution(previous['execution_id'])
-            if execution['status'] in {'completed','failed','cancelled'}:
+            if execution and execution['status'] in {'completed','failed','cancelled'}:
                 return {'case_id':case['case_id'], 'workspace':str(workspace), 'execution_id':execution['execution_id'],
                         'status':execution['status'], 'result':execution['result'], 'replayed':True}
+        if has_table(db.conn, 'execution_commands'):
+            cmd = db.fetchone('SELECT execution_id FROM execution_commands WHERE idempotency_key=?', (request['policy_run_id'],))
+            if cmd:
+                execution = RuntimeService(db.conn).get_execution(cmd['execution_id'])
+                if execution and execution['status'] in {'completed','failed','cancelled'}:
+                    return {'case_id':case['case_id'], 'workspace':str(workspace), 'execution_id':execution['execution_id'],
+                            'status':execution['status'], 'result':execution['result'], 'replayed':True}
     finally:
         db.close()
-    if runtime_factory is not None and mode != 'fake':
-        raise FrameworkError('benchmark_config_invalid', 'Runtime fixture injection is fake-only')
-    runtime = (runtime_factory or build)(workspace, config)
+    if runtime_factory is not None:
+        if mode != 'fake':
+            raise FrameworkError('benchmark_config_invalid', 'Runtime fixture injection is fake-only')
+        raise FrameworkError('legacy_policy_loop_retired', 'PolicyLoop is retired; use tree-pipeline/v2')
+    engine = build_tree_engine(workspace, config)
     try:
-        loop = PolicyLoop(workspace, runtime.policy, runtime.dispatcher, mode=mode, budget_microusd=budget,
-            allow_new_version=True, execute=True, audit_model=runtime.audit, config=config,
-            run_id=request['policy_run_id'], resume=bool(previous))
-        result = loop.run()
-        return {'case_id':case['case_id'], 'workspace':str(workspace), **result, 'execution_id':loop.execution_id}
+        result = engine.run(idempotency_key=request['policy_run_id'])
+        return {'case_id':case['case_id'], 'workspace':str(workspace), **result, 'execution_id':engine.execution_id}
     finally:
-        runtime.close()
+        engine.close()
 
 
 def workspace_for(case, root):

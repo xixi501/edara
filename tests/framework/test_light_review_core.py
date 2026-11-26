@@ -249,7 +249,22 @@ def test_saved_paid_review_recovers_then_adopts_single_review_with_zero_addition
     from edara.framework.research.reviews import recover_bundle
     from tests.framework.test_research_recovery import _live_suite
     from tests.framework.test_execution_operations import _raw
-    from tests.framework.test_author_relation_diagnostics import card
+    card = lambda: {
+        "hypothesis": "The declared treatment changes the outcome.",
+        "manipulation": "Compare the explicitly declared assignment conditions.",
+        "primary_rq_id": "rq-1",
+        "factors": [{"name": "assignment", "levels": ["base", "alternative"]}],
+        "conditions": [
+            {"label": "Control", "factor_levels": {"assignment": "base"}},
+            {"label": "Treatment", "factor_levels": {"assignment": "alternative"}},
+        ],
+        "baseline": ["Control with the original resource constraint preserved"],
+        "primary_outcome": "The declared outcome",
+        "data": ["Prospective fixture observations"],
+        "repetitions": 2,
+        "analysis_unit": "one observation",
+        "resource_envelope": "The original resource constraint applies.",
+    }
     db, service, contract = research
     request = idea_request(contract)
     version = service.create_version(request.model_copy(update={"payload": {
@@ -268,7 +283,11 @@ def test_saved_paid_review_recovers_then_adopts_single_review_with_zero_addition
     monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
     with execution_scope(db, kind="research_review", budget_microusd=100_000) as execution:
         reviewers = _live_suite(db)
-        policy = service.review_policy(version["version_id"], reviewers=[r.descriptor() for r in reviewers])
+        policy = service.review_policy(
+            version["version_id"],
+            reviewers=[r.descriptor() for r in reviewers],
+            author_model_family="author-fixture",
+        )
         bundle = service.prepare_review(ReviewRequest(version_id=version["version_id"], expected_head=version["version_id"],
             expected_topic_contract_version=contract["version_id"], idempotency_key="paid-original-review", mode="live",
             budget_microusd=100_000, execution_context=ExecutionContext(source="system", actor="review-runner",

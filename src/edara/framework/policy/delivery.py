@@ -121,7 +121,7 @@ def _snapshot(conn, run, scope, *, pending=None, requested_policy_run_id=None):
                'started_at', 'ended_at', 'config_sha256', 'mode', 'policy_model', 'audit_model')} if run else None)
     qualified = [v['version_id'] for v in artifacts if v['kind'] == 'experiment_plan'
                  and (v.get('eligibility') or {}).get('qualification') == 'eligible']
-    from .plan_completion import completeness
+    from .research_tree import completeness
     complete = [read('plan-completeness:'+v['version_id'], lambda v=v: completeness(conn, v['version_id']), {'complete':False})
                 for v in artifacts if v['kind']=='experiment_plan' and v.get('is_head')]
     complete = [v for v in complete if v['complete']]

@@ -80,34 +80,90 @@ def adopted(conn, execution_id):
 
 @scoped_read
 def preparation_authorized(conn, config, *, plan_version_id=None, mandate_version=None, readiness_replay=False):
-    """The DFS grant reaches only its exact independently qualified active Plan."""
+    """The DFS/Tree grant reaches only its exact independently qualified active Plan."""
     if config.get('authorization_scope') == 'preparation':
         return True  # Historical scope keeps its original Plan-lineage checks.
     tree_config = config.get('research_tree') or {}
+    protocol = tree_config.get('protocol') if isinstance(tree_config, dict) else None
     if (config.get('authorization_scope') != RESEARCH_PREPARATION
-            or tree_config != {'protocol': 'priority-dfs/v1', 'completion_target': 'preparation_ready'}):
+            or not isinstance(tree_config, dict)
+            or set(tree_config) != {'protocol', 'completion_target'}
+            or protocol not in {'priority-dfs/v1', 'tree-pipeline/v2'}
+            or tree_config.get('completion_target') != 'preparation_ready'):
         return False
     from ..policy.science import PolicyScienceService
-    from ..policy import research_tree
+    from ..policy import research_tree, tree_store
     from ..research.service import ResearchService
-    mandate = PolicyScienceService(conn).mandate() or {}
-    identity = mandate.get('preparation_plan_version_id')
-    if (not mandate.get('active') or mandate.get('authorization_scope') != RESEARCH_PREPARATION
-            or not identity or plan_version_id is not None and identity != plan_version_id
-            or mandate_version is not None and mandate.get('mandate_version') != mandate_version
-            or 'implement_experiment' not in mandate.get('allowed_actions', [])
-            or 'execute_experiment' in mandate.get('allowed_actions', [])):
-        return False
-    if not research_tree.enabled(conn):
-        return False
-    state = research_tree.view(conn)
-    replay = (readiness_replay and state.get('status') == 'preparation_ready'
-              and state.get('final_version_id') == identity)
-    if (state.get('status') != 'active' and not replay
-            or identity not in state.get('active_version_ids', [])):
-        return False
+    mandate = PolicyScienceService(conn).mandate() if has_table(conn, 'policy_science_mandates') else None
+    if protocol == 'priority-dfs/v1' or mandate is not None:
+        mandate = mandate or {}
+        identity = mandate.get('preparation_plan_version_id')
+        if (not mandate.get('active') or mandate.get('authorization_scope') != RESEARCH_PREPARATION
+                or not identity or (plan_version_id is not None and identity != plan_version_id)
+                or (mandate_version is not None and mandate.get('mandate_version') != mandate_version)
+                or 'implement_experiment' not in mandate.get('allowed_actions', [])
+                or 'execute_experiment' in mandate.get('allowed_actions', [])):
+            return False
+    else:
+        identity = plan_version_id
+
+    use_legacy_tree = protocol == 'priority-dfs/v1' and research_tree.enabled(conn)
+    if use_legacy_tree:
+        state = research_tree.view(conn)
+        replay = (readiness_replay and state.get('status') == 'preparation_ready'
+                  and state.get('final_version_id') == identity)
+        if (state.get('status') != 'active' and not replay
+                or identity not in state.get('active_version_ids', [])):
+            return False
+    else:
+        exec_row = None
+        if has_table(conn, 'execution_state'):
+            exec_cols = {c[1] for c in conn.execute('PRAGMA table_info(execution_state)')}
+            if 'active_branch_id' in exec_cols:
+                ctx = current_context(conn) or {}
+                if ctx.get('execution_id'):
+                    exec_row = row(conn, 'SELECT * FROM execution_state WHERE execution_id=?', (ctx['execution_id'],))
+                if exec_row is None:
+                    exec_row = row(
+                        conn,
+                        "SELECT * FROM execution_state WHERE authorization_scope=? AND active_branch_id IS NOT NULL "
+                        "ORDER BY rowid DESC LIMIT 1",
+                        (RESEARCH_PREPARATION,),
+                    )
+        if exec_row and exec_row.get('active_branch_id'):
+            exec_id = exec_row['execution_id']
+            branch_id = exec_row['active_branch_id']
+            path = tree_store.active_path(conn, exec_id, branch_id)
+            if not path:
+                return False
+            path_branch_ids = {b['branch_id'] for b in path}
+            ckpts = [
+                c for c in tree_store.list_checkpoints(conn, execution_id=exec_id)
+                if c.get('branch_id') in path_branch_ids and c.get('stage_status') != 'invalidated'
+            ]
+            active_versions = {c['version_id'] for c in ckpts if c.get('version_id')}
+            latest = tree_store.latest_checkpoint(conn, branch_id, execution_id=exec_id)
+            if identity is None and latest:
+                identity = latest.get('version_id')
+            if not identity or identity not in active_versions or not latest:
+                return False
+            replay = bool(readiness_replay and latest.get('stage_status') == 'completed' and latest.get('version_id') == identity)
+            if latest.get('stage_status') != 'active' and not replay:
+                return False
+            if exec_row.get('tree_status') not in {'active', 'completed', None} and not replay:
+                return False
+        elif research_tree.enabled(conn):
+            state = research_tree.view(conn)
+            replay = (readiness_replay and state.get('status') == 'preparation_ready'
+                      and state.get('final_version_id') == identity)
+            if (state.get('status') != 'active' and not replay
+                    or not identity or identity not in state.get('active_version_ids', [])):
+                return False
+        else:
+            return False
+
     research = ResearchService(conn)
-    plan = research.get_version(identity)
+    plan = research.get_version(identity) if identity else None
     return bool(plan and plan['kind'] == 'experiment_plan' and not research._version_issues(plan)
                 and research.eligibility(identity)['qualification'] == 'eligible')
 
@@ -129,16 +185,45 @@ def enabled(conn, execution_id=None):
 
 
 def design_tasks(conn, plan_version_id=None, *, execution_id=None):
-    if not has_table(conn, 'experiment_preparation_steps'):
-        return []
+    from . import store as experiment_store
     identity = execution_id or (current_context(conn) or {}).get('execution_id')
     if not identity:
         return []
-    values = [json.loads(r['payload_json'])['outcome'] for r in rows(conn,
-        "SELECT p.payload_json FROM experiment_preparation_steps p JOIN jobs j ON j.job_id=p.job_id "
-        "WHERE j.execution_id=? AND json_extract(p.payload_json,'$.outcome.status')='needs_design' ORDER BY p.rowid", (identity,))]
-    resolved={v['source_job_id'] for v in rows(conn,"SELECT json_extract(payload_json,'$.source_job_id') source_job_id FROM experiment_design_resolutions")} if has_table(conn,'experiment_design_resolutions') else set()
-    return [v for v in values if v.get('source_job_id') not in resolved and (plan_version_id is None or v.get('plan_version_id') == plan_version_id)]
+    bindings = {'plan_version_id': plan_version_id} if plan_version_id is not None else {}
+    steps = experiment_store.values(conn, 'preparation_steps', **bindings)
+    if not steps:
+        return []
+    resolutions = experiment_store.values(conn, 'design_resolutions', **bindings)
+    resolved_jobs = {
+        r.get('source_job_id')
+        for r in resolutions
+        if r.get('source_job_id') and r.get('disposition', 'new_plan') in {'new_plan', 'keep_plan', 'superseded_by_upstream'}
+    }
+    superseded_plans = {
+        r.get('plan_version_id')
+        for r in resolutions
+        if r.get('disposition') == 'superseded_by_upstream' and r.get('plan_version_id')
+    }
+    job_execs = {}
+    if has_table(conn, 'jobs'):
+        for step in steps:
+            jid = step.get('job_id')
+            if jid and jid not in job_execs:
+                jrow = row(conn, 'SELECT execution_id FROM jobs WHERE job_id=?', (jid,))
+                job_execs[jid] = jrow['execution_id'] if jrow else None
+    result = []
+    for step in steps:
+        if job_execs.get(step.get('job_id')) != identity:
+            continue
+        outcome = step.get('outcome') or {}
+        if outcome.get('status') != 'needs_design':
+            continue
+        if outcome.get('source_job_id') in resolved_jobs or outcome.get('plan_version_id') in superseded_plans:
+            continue
+        if plan_version_id is not None and outcome.get('plan_version_id') != plan_version_id:
+            continue
+        result.append(outcome)
+    return result
 
 
 def external_gaps(requests, catalog):
@@ -171,6 +256,7 @@ def adoption_preview(conn, execution_id, request_id):
     require(not (execution.get('worker') or {}).get('lease_valid'), 'The prior owner must be released')
     require(execution['config'].get('authorization_scope') == 'preparation', 'Preparation authority is required')
     require(not adopted(conn, execution_id), 'This execution already adopted the policy')
+    require(has_table(conn, 'policy_science_requests') and has_table(conn, 'policy_science_responses'), 'Legacy policy science tables are missing')
     record = row(conn, 'SELECT data_json FROM policy_science_requests WHERE request_id=?', (request_id,))
     require(record and not row(conn, 'SELECT 1 FROM policy_science_responses WHERE request_id=?', (request_id,)), 'The original unanswered request is required')
     request = json.loads(record['data_json'])
@@ -192,6 +278,7 @@ def adoption_preview(conn, execution_id, request_id):
     require(plan and not research._version_issues(plan) and research.eligibility(plan['version_id'])['qualification'] == 'eligible', 'The exact reviewed Plan must remain current')
     budgets = {'topic':rt.budget(),'execution':execution['budget']}
     require(all(b['outstanding_hold_microusd'] == 0 and not b['blocked'] and b['available_microusd'] > 0 for b in budgets.values()), 'Resolve liabilities or exhausted budgets before adoption')
+    require(has_table(conn, 'policy_steps') and has_table(conn, 'policy_runs'), 'Legacy policy step tables are missing')
     step = row(conn, "SELECT s.step_id,s.decision_json,s.result_json,s.action_job_id FROM policy_steps s JOIN policy_runs r ON r.policy_run_id=s.policy_run_id "
                 "WHERE r.execution_id=? AND s.status='resource_waiting' ORDER BY s.step DESC LIMIT 1", (execution_id,))
     require(step and json.loads(step['result_json']).get('request_id') == request_id, 'The waiting Policy delegation must bind the original request')

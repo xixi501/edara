@@ -13,8 +13,29 @@ from edara.framework.research.repair_routing import normalize_review_output
 from edara.framework.topic.models import StartupBriefV2
 from tests.framework.test_candidate_comparison import candidates, _save, _supported
 from tests.framework.test_research_versions import research, approve  # noqa: F401
-from tests.framework.test_startup_contract_v2 import PLAN
 from tests.framework.test_plan_repair_routing import packet, finding, blocker
+
+PLAN = {
+    "topic": "Prospective 3D segmentation design",
+    "problem_scope": (
+        "Public 3D CT/MRI segmentation under a fixed annotation and training budget; "
+        "accuracy, parameter and FLOP trade-offs; no experiment execution."
+    ),
+    "problem_questions": [
+        "Which architectural design choices improve the accuracy-efficiency trade-off under matched training?",
+        "Under what data conditions does the improvement persist?",
+    ],
+    "validation_requirements": [
+        "Any comparative claim needs matched baselines and disclosed measurement conditions.",
+        "Any claimed component needs a matched component ablation.",
+    ],
+    "optional_extensions": ["Additional modalities are optional."],
+    "query_directions": [{"name": "large kernel segmentation", "queries": ["3D large kernel segmentation"]}],
+    "inclusion": ["Use peer-reviewed or arXiv sources."],
+    "exclusion": ["Do not claim unperformed experiments."],
+    "min_papers": 3,
+    "max_papers": 12,
+}
 
 
 def enable(db, contract, protocol='research-design/v1'):
@@ -230,11 +251,32 @@ def test_unconfirmed_candidates_exhaust_without_a_selectable_method(research, mo
     assert next_program_obligation({'idea_portfolio':state})['action'] == 'conclude'
 
 
-def test_method_missing_evidence_disables_local_rewrite():
-    from edara.framework.policy.action_contract import binding_errors
-    view = {'mandate':{'idea_portfolio':{'oversight_protocol':'research-design/v1'}}, 'research_tree':None,
-        'research':{'artifacts':[{'version_id':'method-1','kind':'method','payload':{},'dependencies':[],
-            'eligibility':{'qualification':'ineligible'},
-            'design_repair_routing':{'protocol':'design-repair-routing/v1','priority_action':'evidence_search'}}]}}
-    errors = binding_errors('author_artifact','method','','method-1',[],view)
-    assert 'plan_evidence_search_required' in errors
+def test_method_missing_evidence_preserves_evidence_search_route():
+    from edara.framework.research.repair_routing import summary
+
+    material = packet()
+    material['review_routing_protocol'] = 'design-repair-routing/v1'
+    material['target']['kind'] = 'method'
+    material['target']['payload'] = {'steps': ['Define the test.']}
+    route = blocker('rubric:ana-01', 'evidence_search', ['steps'], ['packet:/target/payload/steps'])
+    route.update(epistemic_status='design_requirement', verification_stage='design')
+    raw = {
+        'items': {'rubric:ana-01': finding('rubric:ana-01')},
+        'repair_routing': {'protocol': 'design-repair-routing/v1', 'blockers': [route]},
+    }
+    normalized = normalize_review_output(deepcopy(raw), material)
+    assert normalized['repair_routing']['blockers'][0]['action'] == 'evidence_search'
+    assessment = {
+        'review_routing_protocol': 'design-repair-routing/v1',
+        'blocking_reasons': ['rubric:ana-01'],
+        'items': {
+            'rubric:ana-01': {
+                'votes': [{
+                    'reviewer_id': 'r1',
+                    'verdict': 'partial',
+                    'repair_routing': normalized['repair_routing']['blockers'],
+                }]
+            }
+        },
+    }
+    assert summary(assessment)['priority_action'] == 'evidence_search'

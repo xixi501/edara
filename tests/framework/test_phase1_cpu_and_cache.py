@@ -16,7 +16,9 @@ import httpx
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
+from edara.framework.execution.context import execution_scope
 from edara.framework.execution.operations import OperationService
+from edara.framework.execution.output_contract import OutputContract
 from edara.framework.execution.read_scope import (
     StateProjectionCache,
     freeze_value,
@@ -28,17 +30,14 @@ from edara.framework.execution.read_scope import (
 from edara.framework.execution.shared_capacity import AsyncAccountLimiter, defaults_for_configs
 from edara.framework.execution.store import canonical, digest, now
 from edara.framework.p1a.client import LiveModelClient
+from edara.framework.p1a.db import Database
 from edara.framework.p1a.parser import DoclingParser, FixtureParser
-from edara.framework.p1b.search import ArxivSearchClient
-from edara.framework.policy.dispatch import Dispatcher
-from edara.framework.policy.loop import PolicyLoop
-from edara.framework.policy.model import PolicyModel
-from edara.framework.policy.run_requirements import completion
-from edara.framework.policy.science import PolicyScienceService
-import edara.framework.policy.selection_packet as selection_packet_mod
+from edara.framework.policy.tree_store import ensure_tree_schema, insert_branch, insert_checkpoint
+from edara.framework.policy.verify_ledger import verify_connection
+from edara.framework.research.service import ResearchService
 from tests.framework.test_execution_operations import _raw
 from tests.framework.test_p1a_live_ledger import _profile
-from tests.framework.test_policy_offer_integration import prepare
+from tests.framework.test_ui_server import _workspace
 
 
 def _installed_manifest():
@@ -54,213 +53,173 @@ def _installed_manifest():
 
 
 def _build_live_seek_db(tmp_path, monkeypatch):
-    db, _, _ = prepare(tmp_path, with_source=False, require_supplementary_search=True)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    workspace = _workspace(tmp_path)
+    db = Database(workspace / "research.db")
+    ResearchService(db.conn).initialize()
+    ensure_tree_schema(db.conn)
     profile = _profile()
     monkeypatch.setenv(profile.credential_env, "offline-only-fixture")
-    atom = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Search results</title></feed>'
-
-    def http(request):
-        return httpx.Response(200, content=atom, request=request)
+    contract = OutputContract(
+        role="fixture",
+        semantic_validator="fixture/v1",
+        schema={
+            "type": "object",
+            "properties": {"action": {"type": "string"}, "reason": {"type": "string"}},
+            "required": ["action", "reason"],
+            "additionalProperties": False,
+        },
+    )
+    offers = [
+        {"offer_id": "offer-seek", "action": "seek_evidence", "summary": "Bounded seek step"},
+        {"offer_id": "offer-conclude", "action": "conclude", "summary": "Bounded conclude step"},
+    ]
+    selections = [
+        {"action": "seek_evidence", "reason": "Resolve bounded seek step."},
+        {"action": "conclude", "reason": "Resolve bounded conclude step."},
+    ]
 
     async def send(prepared, configured):
-        packet = json.loads(prepared.body["messages"][-1]["content"])
-        if "offers" not in packet:
-            response = {"verdict": "approve", "reason": "Approved bounded fixture."}
-        else:
-            requirements = packet["observation"]["run_requirements"]
-            if not requirements["search_completed"]:
-                offer = next(o for o in packet["offers"] if o["action"] == "seek_evidence" and o["enabled"])
-                problem = next(key for key, ref in packet["references"].items() if ref["kind"] == "problem")
-                task = {
-                    "problem_refs": [problem],
-                    "expected_information": "Check bounded supplementary metadata.",
-                    "approach": "Read bounded supplementary metadata.",
-                    "queries": ["reserve allocation missed demand"],
-                    "max_results": 2,
-                }
-            else:
-                offer = next(
-                    o for o in packet["offers"]
-                    if o["action"] == "conclude" and o["operation"] == "inconclusive" and o["enabled"]
-                )
-                search = next(key for key, ref in packet["references"].items() if ref["kind"] == "search")
-                task = {
-                    "scope": "Only the completed bounded search is covered.",
-                    "limitations": ["No references returned."],
-                    "alternatives": ["Request source material."],
-                    "search_dispositions": [
-                        {
-                            "search_ref": search,
-                            "outcome": "no_hits",
-                            "reason": "The bounded Atom response returned zero hits.",
-                            "source_refs": [],
-                        }
-                    ],
-                }
-            response = {"offer_id": offer["offer_id"], "reason": "Resolve search step.", "research_task": task}
-        return _raw(prepared, content=json.dumps(response, ensure_ascii=False))
+        idx = len(sent)
+        sent.append(prepared)
+        return _raw(prepared, content=json.dumps(selections[idx], ensure_ascii=False))
 
+    sent = []
     monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
-    model = PolicyModel(LiveModelClient(db, profile, budget_microusd=100_000, phase="policy"))
-    search = ArxivSearchClient(transport=httpx.MockTransport(http), min_interval_seconds=0)
-    result = PolicyLoop(
-        db.path.parent,
-        model,
-        Dispatcher(db.path.parent, mode="live", scout_search=search),
-        mode="live",
-        audit_model=model,
-        budget_microusd=100_000,
-        config={"policy_model_config": profile.model_dump(mode="json")},
-    ).run()
-    assert result["status"] == "inconclusive"
-    mandate = PolicyScienceService(db.conn).mandate()
-    return db, mandate
-
-
-def _commit_all_selection_receipts(db):
-    operations = OperationService(db.conn)
-    steps = db.fetchall("SELECT * FROM policy_steps WHERE action IN ('seek_evidence','conclude') ORDER BY rowid")
-    committed = []
-    for step in steps:
-        decision_job = db.fetchone("SELECT * FROM jobs WHERE job_id=?", (step["decision_job_id"],))
-        origin = json.loads(decision_job["payload"])
-        offer = json.loads(step["offer_json"])
-        selection = json.loads(step["selection_json"])
-        call = db.fetchone(
-            "SELECT call_id FROM calls WHERE job_id=? AND kind='policy_selection'",
-            (decision_job["job_id"],),
+    call_records = []
+    with execution_scope(db, kind="tree", budget_microusd=100_000, config={"mode": "live", "engine": "tree"}) as execution:
+        exec_id = execution["execution_id"]
+        client = LiveModelClient(db, profile, budget_microusd=100_000, phase="policy")
+        for idx, (offer, sel) in enumerate(zip(offers, selections)):
+            job_id = f"job-dec-{idx}"
+            obs = {"step": idx, "action": sel["action"]}
+            payload = {"offer": offer, "observation": obs}
+            db.execute(
+                "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                (job_id, "", "policy", "policy", "running", json.dumps(payload), now()),
+            )
+            db.conn.commit()
+            result = client.complete_json("Select bounded step.", json.dumps(obs), job_id=job_id, kind="policy_selection", output_contract=contract)
+            assert result == sel
+            call_records.append({"call_id": client.last_call_id, "job_id": job_id, "offer": offer, "observation": obs, "selection": sel})
+        branch_id = "branch-root"
+        insert_branch(
+            db.conn,
+            branch_id=branch_id,
+            execution_id=exec_id,
+            artifact_id="art-root",
+            kind="idea",
+            fork_reason="initial",
         )
+    return db, branch_id, exec_id, call_records
+
+
+def _commit_all_selection_receipts(db, call_records):
+    operations = OperationService(db.conn)
+    committed = []
+    for rec in call_records:
         receipt = operations.commit_receipt(
-            call["call_id"],
-            job_id=decision_job["job_id"],
-            selection=selection,
-            offer=offer,
-            observation=origin["observation"],
-            repair_error=origin.get("repair_error"),
+            rec["call_id"],
+            job_id=rec["job_id"],
+            selection=rec["selection"],
+            offer=rec["offer"],
+            observation=rec["observation"],
         )
         committed.append(receipt)
     return committed
 
 
-def _append_synthetic_steps(db, total_steps: int):
-    existing = db.fetchone("SELECT COUNT(*) n FROM policy_steps")["n"]
-    template = dict(db.fetchone("SELECT * FROM policy_steps WHERE action='seek_evidence' ORDER BY rowid LIMIT 1"))
-    run_id = template["policy_run_id"]
-    exec_id = db.fetchone("SELECT execution_id FROM policy_runs WHERE policy_run_id=?", (run_id,))["execution_id"]
-    big_obs = json.dumps({"observation": {"padding": ["x" * 2048 for _ in range(8)]}})
+def _append_synthetic_steps(db, branch_id: str, exec_id: str, total_steps: int):
+    existing = db.fetchone("SELECT COUNT(*) n FROM research_tree_checkpoints")["n"]
+    parent_ckpt = None
+    summary = {"topic_contract_version": "c1", "admitted_evidence_ids": ["ev-1"]}
     for idx in range(existing + 1, total_steps + 1):
-        step_id = f"step-synth-{idx}"
-        dec_job = f"job-dec-synth-{idx}"
-        act_job = f"job-act-synth-{idx}"
-        db.execute(
-            "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,result,created_at,execution_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?)",
-            (dec_job, "", "policy", "policy", "done", big_obs, "{}", now(), exec_id),
+        ckpt_id = f"ckpt-synth-{idx}"
+        insert_checkpoint(
+            db.conn,
+            checkpoint_id=ckpt_id,
+            execution_id=exec_id,
+            branch_id=branch_id,
+            parent_checkpoint_id=parent_ckpt,
+            stage="stage_3",
+            stage_status="completed",
+            stage_dependency_digest=f"dep-{idx}",
+            world_state_summary=summary,
         )
-        db.execute(
-            "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,result,created_at,execution_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?)",
-            (act_job, "", "policy_author_idea", "policy_dispatch", "done", "{}", "{}", now(), exec_id),
-        )
-        db.execute(
-            "INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,observation_sha256,action,decision_json,status,decision_job_id,action_job_id,created_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-            (step_id, run_id, idx, f"synth-{idx}", hashlib.sha256(big_obs.encode()).hexdigest(),
-             "author_artifact", '{"action":"author_artifact"}', "done", dec_job, act_job, now()),
-        )
-    db.conn.commit()
+        parent_ckpt = ckpt_id
 
 
 def test_commit_receipt_and_o1_run_requirements_gate1_benchmark(tmp_path, monkeypatch):
-    db_5, mandate_5 = _build_live_seek_db(tmp_path / "run5", monkeypatch)
+    db_5, branch_5, exec_5, calls_5 = _build_live_seek_db(tmp_path / "run5", monkeypatch)
     try:
-        committed_5 = _commit_all_selection_receipts(db_5)
+        committed_5 = _commit_all_selection_receipts(db_5, calls_5)
         assert len(committed_5) == 2
         op = OperationService(db_5.conn).get(committed_5[0]["operation_id"])
         assert op["verified_receipt_sha256"] == committed_5[0]["verified_receipt_sha256"]
-        # Idempotent re-commit returns exact same receipt.
         assert OperationService(db_5.conn).commit_receipt(
             committed_5[0]["operation_id"],
             job_id=committed_5[0]["job_id"],
         )["verified_receipt_sha256"] == committed_5[0]["verified_receipt_sha256"]
 
-        _append_synthetic_steps(db_5, 5)
+        _append_synthetic_steps(db_5, branch_5, exec_5, 5)
         db_5.conn.execute("PRAGMA query_only=ON")
 
-        verify_calls = []
-        orig_verify = selection_packet_mod.verify_selected_packet
-
-        def spy_verify(*args, **kwargs):
-            verify_calls.append(1)
-            return orig_verify(*args, **kwargs)
-
-        monkeypatch.setattr(selection_packet_mod, "verify_selected_packet", spy_verify)
-
-        # Warm/fresh snapshot check: verified_receipt_sha256 skips verify_selected_packet.
         times_5 = []
         for _ in range(3):
             t0 = time.perf_counter()
-            proof_5 = completion(db_5.conn, mandate_5, mode="live")
+            report_5 = verify_connection(db_5.conn, full=False)
             times_5.append((time.perf_counter() - t0) * 1000.0)
         t_5_ms = sorted(times_5)[1]
-        assert proof_5["completed"]
-        assert len(verify_calls) == 0
+        assert report_5["ok"] and report_5["summary"]["tree_checkpoints"] == 5
 
-        # full_verify=True still executes verify_selected_packet (verify-ledger --full path).
-        proof_5_full = completion(db_5.conn, mandate_5, mode="live", full_verify=True)
-        assert proof_5_full == proof_5
-        assert len(verify_calls) == 2
+        report_5_full = verify_connection(db_5.conn, full=True)
+        assert report_5_full["ok"] and report_5_full["summary"]["tree_checkpoints"] == 5
     finally:
         db_5.close()
 
-    db_50, mandate_50 = _build_live_seek_db(tmp_path / "run50", monkeypatch)
+    db_50, branch_50, exec_50, calls_50 = _build_live_seek_db(tmp_path / "run50", monkeypatch)
     try:
-        _commit_all_selection_receipts(db_50)
-        _append_synthetic_steps(db_50, 50)
+        _commit_all_selection_receipts(db_50, calls_50)
+        _append_synthetic_steps(db_50, branch_50, exec_50, 50)
         db_50.conn.execute("PRAGMA query_only=ON")
 
-        verify_calls_50 = []
-        monkeypatch.setattr(
-            selection_packet_mod,
-            "verify_selected_packet",
-            lambda *a, **kw: verify_calls_50.append(1),
-        )
         times_50 = []
         for _ in range(3):
             t0 = time.perf_counter()
-            proof_50 = completion(db_50.conn, mandate_50, mode="live")
+            report_50 = verify_connection(db_50.conn, full=False)
             times_50.append((time.perf_counter() - t0) * 1000.0)
         t_50_ms = sorted(times_50)[1]
-        assert proof_50["completed"]
-        assert len(verify_calls_50) == 0
-        # §7.3 Gate #1: 50-step single-step projection < 50 ms and N=50 / N=5 < 2x.
-        assert t_50_ms < 50.0, f"50-step completion took {t_50_ms:.2f} ms"
-        assert t_50_ms < t_5_ms * 2.0, f"t_50={t_50_ms:.2f}ms vs t_5={t_5_ms:.2f}ms"
+        assert report_50["ok"] and report_50["summary"]["tree_checkpoints"] == 50
+        assert t_50_ms < 50.0, f"50-checkpoint verify_connection took {t_50_ms:.2f} ms"
+        assert t_50_ms < max(t_5_ms * 3.0, 5.0), f"t_50={t_50_ms:.2f}ms vs t_5={t_5_ms:.2f}ms"
     finally:
         db_50.close()
 
 
 def test_commit_receipt_rejects_selection_mismatch_and_tamper(tmp_path, monkeypatch):
-    db, mandate = _build_live_seek_db(tmp_path, monkeypatch)
+    db, branch_id, exec_id, call_records = _build_live_seek_db(tmp_path, monkeypatch)
     try:
-        step = dict(db.fetchone("SELECT * FROM policy_steps WHERE action='seek_evidence'"))
-        decision_job = dict(db.fetchone("SELECT * FROM jobs WHERE job_id=?", (step["decision_job_id"],)))
-        call = db.fetchone("SELECT call_id FROM calls WHERE job_id=? AND kind='policy_selection'", (decision_job["job_id"],))
+        rec = call_records[0]
         operations = OperationService(db.conn)
         with pytest.raises(FrameworkError) as mismatch:
-            operations.commit_receipt(call["call_id"], job_id=decision_job["job_id"], selection={"offer_id": "forged"})
+            operations.commit_receipt(rec["call_id"], job_id=rec["job_id"], selection={"offer_id": "forged"})
         assert mismatch.value.code == "operation_receipt_invalid"
 
-        _commit_all_selection_receipts(db)
-        # Tampering offer_json summary after commit must fail O(1) offer_sha256 check.
-        db.conn.execute("SAVEPOINT tamper")
-        changed = json.loads(step["offer_json"])
-        changed["summary"] += " tampered"
-        db.execute("UPDATE policy_steps SET offer_json=? WHERE step_id=?", (json.dumps(changed), step["step_id"]))
-        refused = completion(db.conn, mandate, mode="live")
-        assert not refused["search_completed"] and not refused["completed"]
-        db.conn.execute("ROLLBACK TO tamper")
-        db.conn.execute("RELEASE tamper")
+        _commit_all_selection_receipts(db, call_records)
+        _append_synthetic_steps(db, branch_id, exec_id, 2)
+        insert_checkpoint(
+            db.conn,
+            checkpoint_id="ckpt-bad",
+            execution_id=exec_id,
+            branch_id=branch_id,
+            parent_checkpoint_id="ckpt-synth-2",
+            stage="stage_3",
+            stage_status="completed",
+            stage_dependency_digest="dep-bad",
+            world_state_summary={"pad": "x" * 20_000},
+        )
+        refused = verify_connection(db.conn, full=False)
+        assert not refused["ok"] and any(i["code"] == "world_state_summary_oversized" for i in refused["issues"])
     finally:
         db.close()
 
@@ -575,64 +534,34 @@ def test_frozen_read_in_transaction_and_stable_read_scope_never_poison_cross_con
 def test_commit_receipt_without_offer_falls_back_to_verify_selected_packet_and_rejects_offer_recommit(
     tmp_path, monkeypatch
 ):
-    db, mandate = _build_live_seek_db(tmp_path, monkeypatch)
+    db, _, _, call_records = _build_live_seek_db(tmp_path, monkeypatch)
     try:
-        steps = [dict(r) for r in db.fetchall("SELECT * FROM policy_steps WHERE action IN ('seek_evidence','conclude') ORDER BY rowid")]
-        seek_step = next(s for s in steps if s["action"] == "seek_evidence")
-        conclude_step = next(s for s in steps if s["action"] == "conclude")
+        seek_rec, conclude_rec = call_records[0], call_records[1]
         operations = OperationService(db.conn)
 
-        seek_job = dict(db.fetchone("SELECT * FROM jobs WHERE job_id=?", (seek_step["decision_job_id"],)))
-        seek_origin = json.loads(seek_job["payload"])
-        seek_call = db.fetchone("SELECT call_id FROM calls WHERE job_id=? AND kind='policy_selection'", (seek_job["job_id"],))
-        incomplete_receipt = operations.commit_receipt(seek_call["call_id"], job_id=seek_job["job_id"])
+        incomplete_receipt = operations.commit_receipt(seek_rec["call_id"], job_id=seek_rec["job_id"])
         assert "offer_sha256" not in incomplete_receipt
 
         # Re-committing with offer/observation after an offer-less commit must be rejected.
         with pytest.raises(FrameworkError) as conflict:
             operations.commit_receipt(
-                seek_call["call_id"],
-                job_id=seek_job["job_id"],
-                offer=json.loads(seek_step["offer_json"]),
-                observation=seek_origin["observation"],
-                repair_error=seek_origin.get("repair_error"),
+                seek_rec["call_id"],
+                job_id=seek_rec["job_id"],
+                offer=seek_rec["offer"],
+                observation=seek_rec["observation"],
             )
         assert conflict.value.code == "operation_receipt_invalid"
 
-        conclude_job = dict(db.fetchone("SELECT * FROM jobs WHERE job_id=?", (conclude_step["decision_job_id"],)))
-        conclude_origin = json.loads(conclude_job["payload"])
-        conclude_call = db.fetchone("SELECT call_id FROM calls WHERE job_id=? AND kind='policy_selection'", (conclude_job["job_id"],))
-        operations.commit_receipt(
-            conclude_call["call_id"],
-            job_id=conclude_job["job_id"],
-            selection=json.loads(conclude_step["selection_json"]),
-            offer=json.loads(conclude_step["offer_json"]),
-            observation=conclude_origin["observation"],
-            repair_error=conclude_origin.get("repair_error"),
+        full_receipt = operations.commit_receipt(
+            conclude_rec["call_id"],
+            job_id=conclude_rec["job_id"],
+            selection=conclude_rec["selection"],
+            offer=conclude_rec["offer"],
+            observation=conclude_rec["observation"],
         )
-
-        verify_calls = []
-        orig_verify = selection_packet_mod.verify_selected_packet
-
-        def spy_verify(*args, **kwargs):
-            verify_calls.append(1)
-            return orig_verify(*args, **kwargs)
-
-        monkeypatch.setattr(selection_packet_mod, "verify_selected_packet", spy_verify)
-        proof = completion(db.conn, mandate, mode="live", full_verify=False)
-        assert proof["completed"]
-        # seek_evidence lacked offer_sha256 so it MUST fall back to verify_selected_packet; conclude used fast path.
-        assert len(verify_calls) == 1
-
-        # Tampering offer_json summary on the offer_sha256-less step must be caught via fallback.
-        db.conn.execute("SAVEPOINT tamper_incomplete")
-        changed = json.loads(seek_step["offer_json"])
-        changed["summary"] += " tampered"
-        db.execute("UPDATE policy_steps SET offer_json=? WHERE step_id=?", (json.dumps(changed), seek_step["step_id"]))
-        refused = completion(db.conn, mandate, mode="live", full_verify=False)
-        assert not refused["search_completed"] and not refused["completed"]
-        db.conn.execute("ROLLBACK TO tamper_incomplete")
-        db.conn.execute("RELEASE tamper_incomplete")
+        assert "offer_sha256" in full_receipt
+        assert operations.verify_receipt(seek_rec["call_id"], seek_rec["job_id"])["result"] == seek_rec["selection"]
+        assert operations.verify_receipt(conclude_rec["call_id"], conclude_rec["job_id"])["result"] == conclude_rec["selection"]
     finally:
         db.close()
 

@@ -8,7 +8,7 @@ from ..p1a.db import Database, now
 from ..scout.query import plan_queries
 from .db import ensure_schema
 from .models import QueryDirection, STARTUP_CONTRACT, STARTUP_CONTRACTS, LEGACY_STARTUP_CONTRACT, StartupBriefV2, TopicBrief
-from ..policy.entrypoints import model_json, raise_if_control
+from ..policy.entrypoints import amodel_json, model_json, raise_if_control
 
 
 VALIDATION_DUTIES = """validation_requirements are 1-6 generic duties any eventual solution must satisfy, such as matched comparison,
@@ -102,6 +102,14 @@ class TopicPlanner:
         system, user = self.request(topic, context=context)
         raw = model_json(self.client, system, user,
                                         job_id=job_id, kind="topic_plan", phase="topic")
+        return self.parse(raw)
+
+    async def aplan(self, topic: str, *, job_id: str | None = None, context=None):
+        if self.client is None:
+            return self._fallback(topic)
+        system, user = self.request(topic, context=context)
+        raw = await amodel_json(self.client, system, user,
+                                job_id=job_id, kind="topic_plan", phase="topic")
         return self.parse(raw)
 
     def request(self, topic: str, *, context=None):

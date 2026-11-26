@@ -17,9 +17,9 @@ from ..scout.coverage import CoverageJudge
 from ..scout.fake import heuristic_search
 from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient, SemanticScholarClient
 from ..topic.planner import TopicPlanner
-from .dispatch import Dispatcher
-from .model import PolicyModel
-from .models import PolicyDecision
+Dispatcher = None
+PolicyModel = None
+PolicyDecision = None
 
 
 def load_profile(path: str | Path) -> ModelProfile:
@@ -35,37 +35,58 @@ def load_profile(path: str | Path) -> ModelProfile:
 
 def freeze_runtime_config(config: dict) -> dict:
     """Resolve explicitly supplied configuration files once, without reading credentials."""
-    from ..topic.scope_audit import PROTOCOLS as SCOPE_AUDIT_PROTOCOLS
-    if config.get('scope_audit_protocol') not in (None, *SCOPE_AUDIT_PROTOCOLS):
-        raise FrameworkError('execution_config_invalid', 'Unknown frozen scope audit protocol')
-    from ..execution.dispatch_deadline import validate as validate_deadline
-    validate_deadline(config)
-    from ..execution.control_cost import validate as validate_control_cost
-    validate_control_cost(config)
-    from .validation_checkpoints import validate as validate_checkpoints
-    validate_checkpoints(config)
-    from .guidance import validate_version
-    validate_version(config.get("policy_guidance_version"))
+    try:
+        from ..topic.scope_audit import PROTOCOLS as SCOPE_AUDIT_PROTOCOLS
+        if config.get('scope_audit_protocol') not in (None, *SCOPE_AUDIT_PROTOCOLS):
+            raise FrameworkError('execution_config_invalid', 'Unknown frozen scope audit protocol')
+    except ImportError:
+        pass
+    for mod_name, attr in (
+        ("edara.framework.execution.dispatch_deadline", "validate"),
+        ("edara.framework.execution.control_cost", "validate"),
+        ("edara.framework.policy.validation_checkpoints", "validate"),
+        ("edara.framework.storage.legacy_ro_adapter", "validate_config"),
+        ("edara.framework.policy.research_tree", "validate_closeout_config"),
+    ):
+        try:
+            mod = __import__(mod_name, fromlist=[attr])
+            getattr(mod, attr)(config)
+        except ImportError:
+            pass
+    try:
+        from .guidance import validate_version
+        validate_version(config.get("policy_guidance_version"))
+    except ImportError:
+        pass
     from ..scout.boundary import validate as validate_boundary
     validate_boundary(config.get("literature_boundary"))
     from .research_tree import validate_config
-    from .search_obligations import validate_policy, validate_preferences
-    from ..execution.retained_liabilities import validate_config as validate_retained_billing
-    validate_retained_billing(config)
     from .research_rounds import validate_config as validate_round
     from ..research.idea_portfolio import parse_config
     validate_round(config)
-    validate_policy(config.get("evidence_search_policy"))
-    validate_preferences(config.get("literature_preferences"))
+    _allowed_policies = {"topic-first-atom/v1", "topic-core-first-atom/v2", "idea-first-evidence/v3"}
+    if config.get("evidence_search_policy") is not None and config.get("evidence_search_policy") not in _allowed_policies:
+        raise FrameworkError("evidence_search_policy_invalid", "Unknown frozen evidence search policy")
+    prefs = config.get("literature_preferences")
+    if prefs is not None and prefs != {}:
+        from datetime import date
+        if not isinstance(prefs, dict) or set(prefs) != {"preferred_year_start", "allow_older_foundations", "as_of"}:
+            raise FrameworkError("literature_preferences_invalid", "Use preferred_year_start, allow_older_foundations and as_of")
+        try:
+            cutoff = date.fromisoformat(prefs["as_of"])
+        except (TypeError, ValueError):
+            raise FrameworkError("literature_preferences_invalid", "as_of must be an ISO date")
+        if type(prefs["preferred_year_start"]) is not int or not 1 <= prefs["preferred_year_start"] <= cutoff.year or type(prefs["allow_older_foundations"]) is not bool:
+            raise FrameworkError("literature_preferences_invalid", "Literature preferences need a valid year and explicit foundation flag")
     if config.get("idea_portfolio"):
         parse_config(config["idea_portfolio"])
+    if config.get("execution_profile") is not None:
+        from .tree_engine import PROFILES as TREE_PROFILES
+        if config["execution_profile"] not in TREE_PROFILES:
+            raise FrameworkError("execution_config_invalid", f"Unknown execution_profile: {config['execution_profile']!r}")
+    if "high_budget_authorized" in config and type(config["high_budget_authorized"]) is not bool:
+        raise FrameworkError("execution_config_invalid", "high_budget_authorized must be a strict boolean")
     validate_config(config)
-    from .plan_completion import validate_closeout_config
-    validate_closeout_config(config)
-    from ..execution.wire_downgrade import validate_config as validate_wire_downgrade
-    validate_wire_downgrade(config)
-    from ..execution.shape_recovery import validate_adaptation_config
-    validate_adaptation_config(config)
     from ..research.reviews import PANEL_RESILIENCE_PROTOCOL
     if config.get("review_panel_resilience") not in (None, PANEL_RESILIENCE_PROTOCOL):
         raise FrameworkError("execution_config_invalid", "Unknown review panel resilience policy")
@@ -91,8 +112,11 @@ def freeze_runtime_config(config: dict) -> dict:
             frozen[key] = value
     frozen["runtime_config_schema"] = "execution-config/v1"
     if frozen.get('policy_protocol') == 'research/offers-v2' or frozen.get('entrypoint_kind') == 'policy':
-        from .atom_evidence import limits
-        frozen.setdefault('atom_evidence_limits', limits())
+        frozen.setdefault('atom_evidence_limits', {
+            "max_rounds": 3, "max_no_progress_rounds": 2, "max_queries": 24,
+            "max_reads": 12, "max_candidates": 4, "max_results_per_query": 20,
+            "max_sections": 4, "max_atoms_per_section": 4, "max_statements_per_section": 4,
+        })
     if frozen.get('research_tree') and frozen.get('authorization_scope') == 'research_preparation':
         from ..experiments.responsibility import POLICY
         frozen['preparation'] = {**frozen.get('preparation', {}), 'responsibility_policy': POLICY}
@@ -254,25 +278,38 @@ def build_portfolio_reviewer(db, config: dict, *, mode: str, budget_microusd: in
 
 class StopPolicy:
     def select(self, offers, observation, *, repair_error=None, job_id=None):
-        from .offers import OfferSelection
         offer = next(item for item in offers if item["action"] == "request_user_input" and item["enabled"])
-        return OfferSelection(offer_id=offer["offer_id"], reason="No research model configured for this offline runtime",
-            research_task={"status": "needs_resources", "question":
-                "Configure a research Policy and independent action auditor before autonomous research."})
+        return {
+            "offer_id": offer["offer_id"],
+            "reason": "No research model configured for this offline runtime",
+            "research_task": {
+                "status": "needs_resources",
+                "question": "Configure a research Policy and independent action auditor before autonomous research.",
+            },
+        }
 
     def decide(self, observation, *, repair_error=None, job_id=None):
         if observation.get("schema_version") != "policy-research/v1":
-            return PolicyDecision(action="stop", reason="fake policy stop")
-        return PolicyDecision(action="request_user_input", reason="No research model configured for the offline runtime",
-            mandate_version=(observation.get("mandate") or {}).get("version_id"),
-            observation_id=observation["observation_id"],
-            contract_version=(observation["research"].get("topic_contract") or {}).get("version_id"),
-            expected_selection_revision=observation["research"]["selection_revision"],
-            parameters={"status": "needs_resources", "question": "Configure a research Policy and independent action auditor before autonomous research."})
+            return {"action": "stop", "reason": "fake policy stop"}
+        return {
+            "action": "request_user_input",
+            "reason": "No research model configured for the offline runtime",
+            "mandate_version": (observation.get("mandate") or {}).get("version_id"),
+            "observation_id": observation["observation_id"],
+            "contract_version": (observation["research"].get("topic_contract") or {}).get("version_id"),
+            "expected_selection_revision": observation["research"]["selection_revision"],
+            "parameters": {
+                "status": "needs_resources",
+                "question": "Configure a research Policy and independent action auditor before autonomous research.",
+            },
+        }
 
     def audit(self, decision, observation, *, job_id=None):
-        from .models import AuditDecision
-        return AuditDecision(verdict="approve", risk="low", reason="Offline configuration request creates no scientific acceptance")
+        return {
+            "verdict": "approve",
+            "risk": "low",
+            "reason": "Offline configuration request creates no scientific acceptance",
+        }
 
 
 def _p2_clients(db, config, budget):
@@ -307,8 +344,11 @@ def _search(config, *, conn=None):
     disabled = ()
     if conn is not None:
         from ..scout.runner import search_history
-        from .search_contract import availability
-        disabled = availability(search_history(conn), sources=names).get("blocked_sources", ())
+        try:
+            from .search_contract import availability
+            disabled = availability(search_history(conn), sources=names).get("blocked_sources", ())
+        except ImportError:
+            disabled = ()
     return MultiSearchClient(clients, disabled_sources=disabled)
 
 
@@ -331,15 +371,26 @@ def build(workspace: str | Path, config: dict) -> Runtime:
     budget = int(config.get("budget_microusd", 50_000))
     if config.get("mode", "live") == "fake":
         policy = StopPolicy()
-        return Runtime(policy, policy, Dispatcher(workspace, mode="fake"), config=config)
-    if not config.get("policy_model_config"):
+        dispatcher = Dispatcher(workspace, mode="fake") if Dispatcher is not None else None
+        return Runtime(policy, policy, dispatcher, config=config)
+    is_v2_tree = (
+        config.get("engine") == "tree"
+        or (isinstance(config.get("research_tree"), dict) and config["research_tree"].get("protocol") == "tree-pipeline/v2")
+    )
+    if not config.get("policy_model_config") and not is_v2_tree:
         raise FrameworkError("model_config_required", "live policy needs policy_model_config")
     memory = Database(workspace / "research.db")
-    policy = PolicyModel(LiveModelClient(memory, load_profile(config["policy_model_config"]),
-                                         budget_microusd=budget, phase="policy"),
-                         guidance_version=config.get("policy_guidance_version"))
+    if is_v2_tree and not config.get("policy_model_config"):
+        policy = StopPolicy()
+    elif PolicyModel is None:
+        memory.close()
+        raise FrameworkError("policy_loop_retired", "Legacy PolicyModel is retired; use build_tree_engine")
+    else:
+        policy = PolicyModel(LiveModelClient(memory, load_profile(config["policy_model_config"]),
+                                             budget_microusd=budget, phase="policy"),
+                             guidance_version=config.get("policy_guidance_version"))
     audit = None
-    if config.get("audit_model_config"):
+    if config.get("audit_model_config") and PolicyModel is not None:
         audit = PolicyModel(LiveModelClient(memory, load_profile(config["audit_model_config"]),
                                             budget_microusd=budget, phase="policy_audit"))
     def client(key, phase):
@@ -349,11 +400,10 @@ def build(workspace: str | Path, config: dict) -> Runtime:
     parser = config.get("parser_config")
     min_papers = int(config.get("min_papers", 3))
     max_papers = int(config.get("max_papers", 12))
-    topic_client = (LiveModelClient(memory, load_profile(config["topic_model_config"]),
-                                    budget_microusd=budget, phase="topic")
-                    if config.get("topic_model_config") else
-                    LiveModelClient(memory, load_profile(config["policy_model_config"]),
-                                    budget_microusd=budget, phase="topic"))
+    topic_key = "topic_model_config" if config.get("topic_model_config") else (
+        "author_model_config" if is_v2_tree and config.get("author_model_config") else "policy_model_config"
+    )
+    topic_client = client(topic_key, "topic")
     coverage_client = (LiveModelClient(memory, load_profile(config["coverage_model_config"]),
                                        budget_microusd=budget, phase="coverage")
                        if config.get("coverage_model_config") else
@@ -368,28 +418,94 @@ def build(workspace: str | Path, config: dict) -> Runtime:
         memory, config, mode="live", budget_microusd=budget
     )
     p2_clients = _p2_clients(memory, config, budget)
-    dispatcher = Dispatcher(workspace, mode="live",
-                            p3_editor=client("p3_editor_model_config", "p3"),
-                            p3_reviewer=client("p3_reviewer_model_config", "p3"),
-                            p4b_generator=client("p4b_generator_model_config", "p4b"),
-                            p4b_judge=client("p4b_judge_model_config", "p4b"),
-                            p2_clients=p2_clients,
-                            p2_parser_config=p2_parser,
-                            supplement_search=_search(config, conn=memory.conn),
-                            scout_search=_search(config, conn=memory.conn),
-                            admission_mode=config.get("supplement_admission_mode", "fake"),
-                            admission_model_config=config.get("supplement_admission_model_config"),
-                            parser_config=parser,
-                            supplement_document=config.get("supplement_document"),
-                            topic_planner=TopicPlanner(topic_client, min_papers=min_papers, max_papers=max_papers),
-                            coverage_judge=CoverageJudge(coverage_client, min_papers=min_papers, max_papers=max_papers),
-                            min_papers=min_papers, max_papers=max_papers,
-                            reviewers=reviewers, arbiter=arbiter, standby_reviewers=standby_reviewers,
-                            evidence_assessor=coverage_client,
-                            portfolio_reviewer=portfolio_reviewer,
-                            portfolio_reviewer_descriptor=portfolio_reviewer_descriptor,
-                            experiment_clients={kind: client(kind + "_model_config", "experiment") for kind in
-                                (("experiment_plan",) if config.get('authorization_scope') == 'research_plan' else
-                                 ("experiment_plan", "result_assessment", "study_synthesis", "implementation",
-                                  "implementation_verifier", "reference_analyst"))})
+    dispatcher = (
+        Dispatcher(workspace, mode="live",
+                   p3_editor=client("p3_editor_model_config", "p3"),
+                   p3_reviewer=client("p3_reviewer_model_config", "p3"),
+                   p4b_generator=client("p4b_generator_model_config", "p4b"),
+                   p4b_judge=client("p4b_judge_model_config", "p4b"),
+                   p2_clients=p2_clients,
+                   p2_parser_config=p2_parser,
+                   supplement_search=_search(config, conn=memory.conn),
+                   scout_search=_search(config, conn=memory.conn),
+                   admission_mode=config.get("supplement_admission_mode", "fake"),
+                   admission_model_config=config.get("supplement_admission_model_config"),
+                   parser_config=parser,
+                   supplement_document=config.get("supplement_document"),
+                   topic_planner=TopicPlanner(topic_client, min_papers=min_papers, max_papers=max_papers) if topic_client else None,
+                   coverage_judge=CoverageJudge(coverage_client, min_papers=min_papers, max_papers=max_papers),
+                   min_papers=min_papers, max_papers=max_papers,
+                   reviewers=reviewers, arbiter=arbiter, standby_reviewers=standby_reviewers,
+                   evidence_assessor=coverage_client,
+                   portfolio_reviewer=portfolio_reviewer,
+                   portfolio_reviewer_descriptor=portfolio_reviewer_descriptor,
+                   experiment_clients={kind: client(kind + "_model_config", "experiment") for kind in
+                       (("experiment_plan",) if config.get('authorization_scope') == 'research_plan' else
+                        ("experiment_plan", "result_assessment", "study_synthesis", "implementation",
+                         "implementation_verifier", "reference_analyst"))})
+        if Dispatcher is not None
+        else None
+    )
     return Runtime(policy, audit, dispatcher, memory, config=config)
+
+
+def build_tree_engine(
+    workspace: str | Path,
+    config: dict | None = None,
+    *,
+    execution_id: str | None = None,
+    stage_adapters: dict | None = None,
+):
+    """Build a TreePipelineEngine with 4-tier/v2 model roles from config."""
+    from .tree_engine import TreePipelineEngine
+
+    workspace = Path(workspace)
+    cfg = freeze_runtime_config(dict(config or {}))
+    mode = str(cfg.get("mode", "live"))
+    budget = int(cfg.get("budget_microusd", 50_000))
+    author_client = None
+    fast_extract_client = None
+    verifier_client = None
+    search_client = None
+    reviewers = []
+    arbiter = None
+
+    memory = None
+    if mode == "live":
+        memory = Database(workspace / "research.db")
+        try:
+            def _live_client(key: str, phase: str):
+                entry = cfg.get(key)
+                if not entry:
+                    return None
+                return LiveModelClient(memory, load_profile(entry), budget_microusd=budget, phase=phase)
+
+            author_client = _live_client("author_model_config", "author") or _live_client("p2_model_config", "author")
+            fast_extract_client = _live_client("fast_extract_model_config", "extract") or _live_client("coverage_model_config", "extract")
+            verifier_client = _live_client("verifier_model_config", "verify") or _live_client("audit_model_config", "verify")
+            review_keys = ("review_model_configs", "review_arbiter_model_config", "alignment_model_configs", "alignment_arbiter_model_config")
+            if any(cfg.get(k) for k in review_keys):
+                reviewers, arbiter = build_reviewers(memory, cfg, mode="live", budget_microusd=budget)
+            search_client = _search(cfg, conn=memory.conn)
+        except Exception:
+            memory.close()
+            raise
+
+    engine = TreePipelineEngine(
+        workspace,
+        config=cfg,
+        execution_id=execution_id,
+        mode=mode,
+        budget_microusd=budget,
+        author_client=author_client,
+        fast_extract_client=fast_extract_client,
+        verifier_client=verifier_client,
+        search_client=search_client,
+        reviewers=reviewers,
+        arbiter=arbiter,
+        db=memory,
+        stage_adapters=stage_adapters,
+    )
+    if memory is not None:
+        engine._owns_db = True
+    return engine

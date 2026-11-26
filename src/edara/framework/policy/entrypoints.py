@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import uuid
 from pathlib import Path
@@ -280,3 +281,54 @@ def model_json(client, system, user, *, kind, phase, job_id=None):
     return execute_stage(db, kind=kind, budget_microusd=int(getattr(client, "budget_microusd", 0)),
                          config={"profiles": client_configs(model=client)}, run=invoke,
                          include_execution_id=False)
+
+
+async def amodel_json(client, system, user, *, kind, phase, job_id=None):
+    """Async standalone planner/judge call safe inside an active event loop."""
+    async def _call(target_job_id):
+        if hasattr(client, "acomplete_json") and "complete_json" not in getattr(client, "__dict__", {}):
+            return await client.acomplete_json(system, user, job_id=target_job_id, kind=kind)
+        out = client.complete_json(system, user, job_id=target_job_id, kind=kind)
+        return await out if inspect.isawaitable(out) else out
+
+    db = getattr(client, "db", None)
+    if db is None:
+        return await _call(job_id or "fixture-" + kind)
+
+    from ..execution.context import current_context, execution_scope, require_job
+    from ..execution.service import RuntimeService
+
+    owns = current_context(db.conn) is None
+    if owns:
+        config = {"profiles": client_configs(model=client), "entrypoint_kind": kind,
+                  "budget_microusd": int(getattr(client, "budget_microusd", 0))}
+        with execution_scope(db, kind=kind, config=config, budget_microusd=config["budget_microusd"],
+                             source="system", actor=kind) as execution:
+            identity = job_id or start_job(db, kind=kind, phase=phase, payload={"system": system, "user": user})
+            require_job(db.conn, identity)
+            try:
+                value = await _call(identity)
+                if job_id is None:
+                    finish_job(db, identity, result=value)
+                RuntimeService(db.conn).finish(execution["execution_id"], status="completed", result=value)
+                return value
+            except Exception as error:
+                raise_if_control(error)
+                if job_id is None:
+                    finish_job(db, identity, status="blocked" if getattr(error, "code", None) == "output_contract_blocked" else "failed",
+                               error=error, result={"diagnostics": error.diagnostics} if hasattr(error, "diagnostics") else None)
+                raise
+
+    identity = job_id or start_job(db, kind=kind, phase=phase, payload={"system": system, "user": user})
+    require_job(db.conn, identity)
+    try:
+        value = await _call(identity)
+        if job_id is None:
+            finish_job(db, identity, result=value)
+        return value
+    except Exception as error:
+        raise_if_control(error)
+        if job_id is None:
+            finish_job(db, identity, status="blocked" if getattr(error, "code", None) == "output_contract_blocked" else "failed",
+                       error=error, result={"diagnostics": error.diagnostics} if hasattr(error, "diagnostics") else None)
+        raise

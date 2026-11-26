@@ -101,9 +101,10 @@ def test_out_of_scope_is_valid_user_requirement_provenance():
 
 
 def test_user_requirement_rejects_source_context_with_explicit_diagnostic_and_schema_narrowing():
-    from edara.framework.execution import shape_recovery as shape
+    import re
     from edara.framework.execution.output_catalog import contract_for_call
-    from edara.framework.topic.requirement_basis import input_directory
+    from edara.framework.execution.output_contract import decode_output
+    from edara.framework.topic.requirement_basis import _USER_INPUT_REF_PATTERN, input_directory
 
     inputs = input_directory('Propose one concrete test.', ['Budget <= 200h'], 'Title: Propose one concrete test.\nBackground.')
     basis = entries()
@@ -111,7 +112,10 @@ def test_user_requirement_rejects_source_context_with_explicit_diagnostic_and_sc
     with pytest.raises(FrameworkError, match="cannot cite non-user source_ref 'source_context'"):
         validate(basis, set(basis), set(basis), inputs)
 
-    # StartupBriefV2 contract enforces the conditional pattern on Basis and composes with output-correction/v14.
+    assert not re.match(_USER_INPUT_REF_PATTERN, 'source_context')
+    assert re.match(_USER_INPUT_REF_PATTERN, 'user_topic')
+    assert re.match(_USER_INPUT_REF_PATTERN, 'user_constraints:0')
+
     contract = contract_for_call('topic_plan_v2', '{}')
     brief_raw = {
         'topic': 'Propose one concrete test.',
@@ -126,7 +130,4 @@ def test_user_requirement_rejects_source_context_with_explicit_diagnostic_and_sc
         'max_papers': 12,
         'requirement_basis': basis,
     }
-    proto, specs = shape._choose_protocol(brief_raw, contract)
-    assert proto == shape.CONSTRAINT_PROTOCOL
-    assert [s['field'] for s in specs] == ['/requirement_basis/scope/source_ref']
-    assert 'user_topic' in specs[0]['schema']['pattern']
+    assert decode_output(brief_raw, contract)['payload']['requirement_basis'] == basis

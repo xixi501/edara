@@ -131,8 +131,9 @@ def test_idea_portfolio_reviewer_contract_binds_exact_candidate_aliases_and_pair
         decode_output(invalid, contract)
     invalid = deepcopy(value)
     invalid['candidates'][1]['candidate_ref'] = 'A'
-    with pytest.raises(OutputIssue):
-        decode_output(invalid, contract)
+    from edara.framework.research.idea_portfolio import validate_output
+    with pytest.raises(FrameworkError, match="assessed exactly once"):
+        validate_output(packet, invalid)
 
 
 def test_idea_portfolio_reviewer_contract_requires_frozen_candidate_input():
@@ -169,30 +170,32 @@ def test_candidate_comparator_contract_binds_priority_and_related_work_reference
         decode_output(invalid, contract)
 
 
-def test_selection_task_schema_is_bound_to_selected_enabled_offer_and_local_definitions():
+def test_selection_task_schema_is_retired_in_v2():
     schema = {"$defs": {"Reason": {"type": "string", "minLength": 4}}, "type": "object",
               "properties": {"purpose": {"$ref": "#/$defs/Reason"}}, "required": ["purpose"]}
     packet = {"offers": [{"offer_id": "offer-one", "enabled": True, "task_schema": schema},
                          {"offer_id": "offer-two", "enabled": False, "task_schema": schema}]}
-    contract = contract_for_call("policy_selection", json.dumps(packet))
-    raw = {"offer_id": "offer-one", "reason": "Inspect before concluding", "research_task": {"purpose": "Read the original source"}}
-    assert decode_output(raw, contract)["payload"] == raw
-    for invalid in ({**raw, "offer_id": "offer-two"}, {**raw, "research_task": {"purpose": "bad"}},
-                    {**raw, "research_task": {"purpose": "Read source", "invented_field": 1}}):
-        with pytest.raises(OutputIssue):
-            decode_output(invalid, contract)
+    with pytest.raises(FrameworkError) as exc:
+        contract_for_call("policy_selection", json.dumps(packet))
+    assert exc.value.code == "output_contract_missing"
 
 
-def test_large_offer_menu_reuses_identical_task_schema_without_merging_distinct_tasks():
+def test_union_flattens_multiple_branches_without_oneof_duplication():
+    from edara.framework.execution.output_catalog import _union
     schema = {"type": "object", "properties": {"purpose": {"type": "string", "minLength": 4}}, "required": ["purpose"]}
-    offers = [{"offer_id": f"offer-{index}", "enabled": True, "task_schema": schema} for index in range(227)]
-    offers.append({"offer_id": "different", "enabled": True, "task_schema": {**schema, "required": []}})
-    contract = contract_for_call("policy_selection", json.dumps({"offers": offers}))
-    assert len(contract.output_schema["oneOf"]) == 2
-    assert json.dumps(contract.output_schema).count('"minLength": 4') == 2
-    for index in (0, 226):
-        value = {"offer_id": f"offer-{index}", "reason": "Inspect", "research_task": {"purpose": "Read source"}}
-        assert decode_output(value, contract)["payload"] == value
+    branches = [
+        {"type": "object", "properties": {"offer_id": {"const": f"offer-{index}"}, "reason": {"type": "string"}, "research_task": schema},
+         "required": ["offer_id", "reason", "research_task"], "additionalProperties": False}
+        for index in range(10)
+    ]
+    branches.append(
+        {"type": "object", "properties": {"offer_id": {"const": "different"}, "reason": {"type": "string"}, "research_task": {**schema, "required": []}},
+         "required": ["offer_id", "reason", "research_task"], "additionalProperties": False}
+    )
+    merged = _union(branches)
+    assert "oneOf" not in merged
+    assert len(merged["properties"]["offer_id"]["enum"]) == 11
+    assert json.dumps(merged).count('"minLength": 4') == 1
 
 
 def test_audit_echo_is_metadata_and_null_recovery_does_not_change_scientific_rejection():
@@ -222,9 +225,12 @@ def test_alignment_contract_preserves_negative_review_and_scope(kind):
 def test_flat_card_is_explicit_and_missing_scientific_fields_are_not_filled():
     contract = contract_for_call("p2_experiment_card", "{}")
     raw = {"hypothesis": "Contrast", "manipulation": "Reserve policy", "primary_rq_id": "rq-1",
-           "factor_names": ["reserve"], "factor_levels": {"reserve": ["none", "fixed"]},
-           "condition_labels": ["none", "fixed"], "condition_levels": [{"reserve": "none"}, {"reserve": "fixed"}],
-           "baseline": "none", "primary_outcome": "missed demand", "data": ["declared cases"],
+           "factors": [{"name": "reserve", "levels": ["none", "fixed"]}],
+           "conditions": [
+               {"label": "none", "factor_levels": {"reserve": "none"}},
+               {"label": "fixed", "factor_levels": {"reserve": "fixed"}},
+           ],
+           "baseline": ["none"], "primary_outcome": "missed demand", "data": ["declared cases"],
            "repetitions": 2, "analysis_unit": "case", "resource_envelope": "bounded"}
     assert decode_output(raw, contract)["payload"] == raw
     raw.pop("hypothesis")

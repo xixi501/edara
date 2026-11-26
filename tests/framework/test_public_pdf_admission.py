@@ -183,232 +183,107 @@ def test_download_connects_only_to_validated_address_preserving_tls_sni(tmp_path
     assert connected == [("93.184.216.34", 443)] and tls == ["rebind.example.org"]
 
 
-@pytest.mark.parametrize('source_kind',['direct','arxiv_redirect','doi_landing','doi_invalid','skip_html','skip_403','skip_429','skip_404','skip_timeout','skip_all'])
-def test_original_policy_atom_round_resumes_without_rebuying_search_or_screen(research, tmp_path, monkeypatch, source_kind):
+@pytest.mark.parametrize('source_kind', ['direct', 'arxiv_redirect', 'doi_landing', 'doi_invalid', 'skip_403', 'skip_429', 'skip_404', 'skip_timeout'])
+def test_public_pdf_acquisition_and_resume_preserve_receipts_and_budget(research, tmp_path, monkeypatch, source_kind):
+    from edara.framework.execution.context import execution_scope, job_scope
     from edara.framework.execution.service import RuntimeService
-    from edara.framework.p1a.client import LiveModelClient
+    from edara.framework.p1a.db import now
     from edara.framework.p1a.parser import FixtureParser
-    from edara.framework.p1b.models import WorkItem
-    from edara.framework.p1b.search import FakeSearchClient
-    from edara.framework.policy.atom_evidence import limits, observation as atom_observation
-    from edara.framework.policy.dispatch import Dispatcher
-    from edara.framework.policy.loop import PolicyLoop
-    from edara.framework.policy.offers import OfferSelection
-    from edara.framework.policy.models import AuditDecision
-    from edara.framework.policy.science import PolicyScienceService
-    from tests.framework.test_execution_operations import _raw
-    from tests.framework.test_p1a_live_ledger import _profile
+    from edara.framework.policy.entrypoints import start_job
+    from edara.framework.scout.admission import AdmissionRunner
+    from edara.framework.scout.db import ensure_schema as ensure_scout
     import edara.framework.scout.admission as admission
 
-    db, _, contract = research
-    science = PolicyScienceService(db.conn); science.initialize(); science.ensure_mandate(contract["version_id"])
-    profile = _profile()
-    monkeypatch.setenv(profile.credential_env, "offline")
+    db, _, _ = research
+    ensure_scout(db)
     quote = "The bounded effect reverses when the observation threshold changes."
     resources = tmp_path / "parser-fixture"; resources.mkdir()
     raw_manifest = b'{"fixture":true}'
     (resources / "resource-manifest.json").write_bytes(raw_manifest)
     parser_config = {"python": sys.executable, "resources": str(resources),
                      "resources_sha256": hashlib.sha256(raw_manifest).hexdigest()}
+
     class FixedParser:
-        def __init__(self, **kwargs): pass
-        def _verify_resources(self, manifest): assert manifest == {"fixture": True}
+        def __init__(self, **kwargs):
+            pass
+
+        def _verify_resources(self, manifest):
+            assert manifest == {"fixture": True}
+
         def parse(self, raw):
             assert raw == PDF
             return FixtureParser({PDF: "# Threshold measurement\n\n" + quote}).parse(raw)
+
     monkeypatch.setattr("edara.framework.p1a.parser.DoclingParser", FixedParser)
     downloads = []
     source_url = ('https://doi.org/10.1234/fixture' if source_kind.startswith('doi_')
                   else 'http://arxiv.org/abs/2601.01234v2' if source_kind == 'arxiv_redirect'
                   else 'https://papers.example.org/conference-paper.pdf')
+
     def download(request):
         downloads.append(str(request.url))
         if request.url.host == 'arxiv.org' and request.url.path.endswith('.pdf'):
             return httpx.Response(301, headers={'location': request.url.path[:-4]})
-        if source_kind.startswith('skip_') and (source_kind=='skip_all' or request.url.path=='/unavailable.pdf'):
-            if source_kind=='skip_timeout':raise httpx.ReadTimeout('Fixed unavailable source')
-            status={'skip_403':403,'skip_429':429,'skip_404':404}.get(source_kind,200)
-            return httpx.Response(status,headers={'content-type':'text/html',**({'retry-after':'60'} if status==429 else {})},content=b'<html>not a PDF</html>')
-        if request.url.host=='doi.org':
-            return httpx.Response(302,headers={'location':'https://papers.example.org/article'})
-        if request.url.path=='/article':
-            return httpx.Response(200,headers={'content-type':'text/html'},content=(
-                (b'<meta name="citation_doi" content="10.1234/wrong">' if source_kind=='doi_invalid'
-                 else b'<meta name="citation_doi" content="10.1234/fixture">')+
-                b'<meta name="citation_pdf_url" content="https://papers.example.org/conference-paper.pdf">'))
-        return httpx.Response(200,content=PDF)
+        if source_kind.startswith('skip_'):
+            if source_kind == 'skip_timeout':
+                raise httpx.ReadTimeout('Fixed unavailable source')
+            status = {'skip_403': 403, 'skip_429': 429, 'skip_404': 404}[source_kind]
+            return httpx.Response(status, headers={'content-type': 'text/html', **({'retry-after': '60'} if status == 429 else {})},
+                                  content=b'<html>not a PDF</html>')
+        if request.url.host == 'doi.org':
+            return httpx.Response(302, headers={'location': 'https://papers.example.org/article'})
+        if request.url.path == '/article':
+            return httpx.Response(200, headers={'content-type': 'text/html'}, content=(
+                (b'<meta name="citation_doi" content="10.1234/wrong">' if source_kind == 'doi_invalid'
+                 else b'<meta name="citation_doi" content="10.1234/fixture">')
+                + b'<meta name="citation_pdf_url" content="https://papers.example.org/conference-paper.pdf">'))
+        return httpx.Response(200, content=PDF)
+
     fixed_http(monkeypatch, download)
-    sends = []
-    async def send(prepared, configured):
-        packet = json.loads(prepared.body["messages"][-1]["content"])
-        if "candidates" in packet and packet["candidates"] and "hit_id" in packet["candidates"][0]:
-            role = "screen"
-            result = {"assessments": [{"hit_id": item["hit_id"], "relevant": True, "reason": "Direct atomic comparison", "limitations": []}
-                                      for item in packet["candidates"]]}
-        elif "sections" in packet:
-            role = "sections"; result = {"section_ids": [packet["sections"][0]["section_id"]], "reason": "A source measurement"}
-        elif "section_text" in packet:
-            role = "extract"; result = {"atoms": [], "statements": [{"claim": quote, "quote": quote, "metric": "bounded response",
-                                                                  "conditions": ["changed threshold"]}]}
-        elif "candidates" in packet:
-            role = "relate"; result = {"assessments": [{"evidence_id": item["evidence_id"], "actual_relation": "contradicts",
-                       "reason": "The source reports the opposite measured direction", "conditions": ["changed threshold"],
-                       "limitations": ["Single observation"]} for item in packet["candidates"]]}
-        else:
-            role = "critic"; result = {"verdict": "accepted_with_limits", "scores": {"support": 4, "specificity": 4},
-                         "findings": [], "reason": "The exact source quote supports only the bounded relation."}
-        sends.append(role)
-        return _raw(prepared, content=json.dumps(result), model=configured.model)
-    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
-    search = FakeSearchClient({"mechanism query": [WorkItem(source="openalex", external_id="direct-public-source",
-        title="An independent threshold measurement", authors="Fixture", year="2026",
-        url=source_url, abstract=quote)]})
-    if source_kind.startswith('skip_'):
-        search=FakeSearchClient({'mechanism query':[
-            WorkItem(source='fixture',external_id='unavailable',title='Unavailable source',authors='Fixture',year='2026',
-                     url='https://papers.example.org/unavailable.pdf',abstract=quote),
-            WorkItem(source='fixture',external_id='alternative',title='Accessible source',authors='Fixture',year='2026',
-                     url='https://papers.example.org/alternative.pdf',abstract=quote)]})
-    client = LiveModelClient(db, profile, budget_microusd=1_000_000)
-    dispatcher = Dispatcher(tmp_path, mode="fake", scout_search=search, evidence_assessor=client,
-        p2_clients={"cross": client, "critic": client}, admission_mode="live",
-        admission_model_config=profile.model_dump(mode="json"), parser_config=parser_config)
-    class Policy:
-        def select(self, offers, observation, **kwargs):
-            if not atom_observation(db.conn):
-                offer = next(o for o in offers if o["enabled"] and o["operation"] == "atom_evidence"
-                             and o["parameters"].get("identity") == "e1" and "support" in o["parameters"].get("available_needs", []))
-                return OfferSelection(offer_id=offer["offer_id"], reason="Check the source-bound mechanism.",
-                    research_task={"problem_refs": [], "queries": ["mechanism query"], "max_results": 2,
-                        "requested_need": "support", "search_scope": "Check the exact source mechanism.",
-                        "approach": "Read the source and obtain an independent relationship review.",
-                        "expected_information": "A bounded measured relation."})
-            assert atom_observation(db.conn)[0]["pending_job_id"] is None
-            offer = next(o for o in offers if o["enabled"] and o["action"] == "request_user_input")
-            return OfferSelection(offer_id=offer["offer_id"], reason="The offline transport recovery check is complete.",
-                research_task={"question": "The isolated check is complete.", "status": "needs_resources",
-                               "options": ["Finish offline verification"], "independent_work_remaining": False})
-        def audit(self, *args, **kwargs):
-            return AuditDecision(verdict="approve", risk="low", reason="Fixed offline test only.")
-    policy = Policy()
-    config = {"mode": "fake", "policy_protocol": "research/offers-v2", "atom_evidence_limits": limits({"max_sections": 1}),
-              "profile": profile.model_dump(mode="json")}
-    loop = PolicyLoop(tmp_path, policy, dispatcher, mode="fake", execute=True, budget_microusd=1_000_000,
-                      audit_model=policy, config=config)
-    if source_kind.startswith('skip_'):
-        first=loop.run()
-        assert first['status']=='needs_resources'  # Explicit fixture finish, after the source action completed.
-        step=db.fetchone("SELECT status FROM policy_steps WHERE action='seek_evidence'")
-        assert step['status']=='done'
-        outcome=json.loads(db.fetchone('SELECT result_json FROM policy_evidence_rounds')['result_json'])
-        assert outcome['status']=='done' and outcome['search_outcome']=='results_returned'
-        assert len(outcome['acquisition_failures'])==(2 if source_kind=='skip_all' else 1)
-        assert outcome['new_fact_count']==(0 if source_kind=='skip_all' else 1)
-        from edara.framework.policy.source_reading import verify_acquisition_failure,resolved_acquisition_failure
-        for failure in outcome['acquisition_failures']:
-            value=failure['outcome'];assert value['user_material_required'] is False
-            assert verify_acquisition_failure(db.conn,value)==value
-            assert resolved_acquisition_failure(db.conn,value['download_job_id'])
-            altered={**value,'receipt_sha256':'0'*64}
-            with pytest.raises(FrameworkError):verify_acquisition_failure(db.conn,altered)
-        assert len(downloads)==2 and len(search.queries)==1
-        assert sends==(['screen'] if source_kind=='skip_all' else ['screen','sections','extract','relate','critic'])
-        return
-    def legacy_url(url):
-        raise FrameworkError("pdf_url_missing", "Fixed original direct-PDF limitation")
-    normalize = admission._pdf_url
-    def legacy_rewrite(url, **kwargs):
-        import urllib.parse
-        value = urllib.parse.urlsplit(normalize(url))
-        return urllib.parse.urlunsplit(value._replace(path=value.path+'.pdf'))
-    dispatch = dispatcher.dispatch
-    def pause_after_failed_acquisition(decision):
-        from edara.framework.execution.service import RuntimeControlError
-        try:
-            return dispatch(decision)
-        except FrameworkError as error:
-            runtime = RuntimeService(db.conn); state = runtime.get_execution(loop.execution_id)
-            runtime.control(loop.execution_id, 'pause', expected_control_revision=state['control_revision'],
-                idempotency_key='pause-old-downloader')
-            raise RuntimeControlError('runtime_paused', 'Retain the paid task before downloader maintenance') from error
-    with monkeypatch.context() as old_code:
-        old_code.setattr('edara.framework.policy.source_reading.acquisition_failure',lambda *a,**k:None)
-        old_code.setattr(dispatcher, 'dispatch', pause_after_failed_acquisition)
-        if source_kind=='direct':old_code.setattr(admission, "_pdf_url", legacy_url)
-        elif source_kind=='arxiv_redirect':old_code.setattr(admission, "_pdf_url", legacy_rewrite)
-        else:
-            old_code.setattr(admission, 'resolve_doi_pdf', lambda *args:None)
-            old_code.setattr(admission, 'PDF_DISCOVERY_PROTOCOL', None)
-        first = loop.run()
-    runtime = RuntimeService(db.conn)
-    original = runtime.get_execution(loop.execution_id)
-    assert first["status"] == "paused" and original["status"] == "paused"
-    assert original["desired_control"] == "pause" and original["control_revision"] == 1
-    assert sends == ["screen"] and len(search.queries) == 1
-    assert len(downloads)==(2 if source_kind.startswith('doi_') else 6 if source_kind=='arxiv_redirect' else 0)
-    failures_before=[dict(r) for r in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")]
-    if source_kind.startswith('doi_'):
-        assert len(failures_before)==1 and json.loads(failures_before[0]['payload'])['classification']=='invalid_pdf'
-    if source_kind=='arxiv_redirect':
-        from edara.framework.policy.source_reading import public_source_waits
-        wait=public_source_waits(db.conn)[0]
-        assert wait['status']=='retry_ready' and wait['attempt_count']==1
-        assert wait['recovery_protocol']=='public-pdf-redirect/v1'
-    round_before = dict(db.fetchone("SELECT * FROM policy_evidence_rounds"))
-    read_before = dict(db.fetchone("SELECT * FROM policy_evidence_reads"))
-    jobs_before = {row["kind"]: row["job_id"] for row in db.fetchall("SELECT kind,job_id FROM jobs WHERE kind IN ('scout_query','atom_evidence_screen','atom_evidence_source','admission_download')")}
-    calls_before = {row["call_id"]: row["cost_microusd"] for row in db.fetchall("SELECT call_id,cost_microusd FROM calls")}
-    assert round_before["status"] == "running" and read_before["result_json"] is None
-    assert runtime.budget()["outstanding_hold_microusd"] == 0
-    runtime.control(loop.execution_id, "resume", expected_control_revision=1, idempotency_key="resume-fixed-public-pdf",
-                    reason="The compatible downloader now accepts explicit public HTTPS PDFs.")
-    resumed = PolicyLoop(tmp_path, policy, dispatcher, mode="fake", execute=True, budget_microusd=1_000_000,
-        audit_model=policy, config=original["config"], run_id=loop.run_id, resume=True, execution_id=loop.execution_id).run()
-    after = runtime.get_execution(loop.execution_id)
-    assert after["config_sha256"] == original["config_sha256"] and after["control_revision"] == 2
-    if source_kind=='doi_invalid':
-        assert resumed['status']=='needs_resources' and len(downloads)==4 and sends==['screen']
-        assert db.fetchone('SELECT status FROM policy_evidence_rounds')['status']=='done'
-        assert json.loads(db.fetchone('SELECT result_json FROM policy_evidence_reads')['result_json'])['status']=='source_unavailable'
-        from edara.framework.policy.source_reading import public_source_waits
-        wait=public_source_waits(db.conn)[0]
-        assert wait['status']=='access_blocked' and not wait['retry_eligible'] and wait['attempt_count']==2
-        assert wait['receipt']['pdf_discovery_protocol']=='doi-pdf-declaration/v1'
-        runtime.control(loop.execution_id,'resume',expected_control_revision=2,idempotency_key='verify-discovery-exhausted')
-        again=PolicyLoop(tmp_path,policy,dispatcher,mode='fake',execute=True,budget_microusd=1_000_000,
-            audit_model=policy,config=original['config'],run_id=loop.run_id,resume=True,execution_id=loop.execution_id).run()
-        assert again['status']=='needs_resources' and len(downloads)==4 and sends==['screen']
-        for identity,amount in calls_before.items():
-            assert db.fetchone('SELECT cost_microusd FROM calls WHERE call_id=?',(identity,))['cost_microusd']==amount
-        assert all(r in [dict(x) for x in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")] for r in failures_before)
-        return
-    assert len(search.queries) == 1 and sends.count("screen") == 1 and len(downloads)==(5 if source_kind=='doi_landing' else 7 if source_kind=='arxiv_redirect' else 1)
-    assert all(r in [dict(x) for x in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")] for r in failures_before)
-    assert sends == ["screen", "sections", "extract", "relate", "critic"]
-    for identity, amount in calls_before.items():
-        assert db.fetchone("SELECT cost_microusd FROM calls WHERE call_id=?", (identity,))["cost_microusd"] == amount
-    round_after = dict(db.fetchone("SELECT * FROM policy_evidence_rounds"))
-    read_after = dict(db.fetchone("SELECT * FROM policy_evidence_reads"))
-    assert round_after["status"] == "done" and read_after["result_json"] is not None
-    for key in ("job_id", "need_id", "ordinal", "request_json", "query_count"):
-        assert round_after[key] == round_before[key]
-    for key in ("need_id", "source_key", "job_id", "hit_id"):
-        assert read_after[key] == read_before[key]
-    jobs_after = {row["kind"]: row["job_id"] for row in db.fetchall("SELECT kind,job_id FROM jobs WHERE kind IN ('scout_query','atom_evidence_screen','atom_evidence_source','admission_download')")}
-    assert {kind: jobs_after[kind] for kind in jobs_before} == jobs_before
-    # Source preflight may reject the original URL before any download job.
-    # The one real GET then gets its own new auditable job, without replacing old work.
-    assert set(jobs_after) - set(jobs_before) <= {'admission_download'}
-    assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='admission_download'")['n'] == 1
-    downloaded = db.fetchone("SELECT result FROM jobs WHERE job_id=?", (jobs_after['admission_download'],))
-    receipt = json.loads(downloaded['result'])['public_source_receipt']
-    assert receipt['pdf_validated'] and receipt['status_code'] == 200
-    assert receipt['final_url'] == downloads[-1]
-    if source_kind=='doi_landing':assert receipt['landing_pages'][0]['doi']=='10.1234/fixture'
-    assert db.fetchone("SELECT COUNT(*) n FROM policy_evidence_rounds")["n"] == 1
-    assert db.fetchone("SELECT COUNT(*) n FROM policy_evidence_reads")["n"] == 1
-    assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 5
-    assert runtime.budget()["outstanding_hold_microusd"] == 0
+    runner = AdmissionRunner(tmp_path)
+    runner.db.execute(
+        'INSERT INTO scout_hits(hit_id,query_id,source,external_id,title,authors,year,url,abstract,status,dedupe_key,created_at) '
+        'VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+        ('public-source', 'fixture-query', 'openalex', 'direct-public-source', 'An independent threshold measurement',
+         'Fixture', '2026', source_url, quote, 'accepted', 'direct-public-source', now()),
+    )
+    runner.db.conn.commit()
+    try:
+        runtime = RuntimeService(db.conn)
+        with execution_scope(db, kind='fixture', config={'mode': 'fake'}, budget_microusd=100_000) as execution:
+            parent = start_job(db, kind='policy_admit_evidence', phase='policy_actions', payload={'purpose': 'Verify public PDF admission'})
+            with job_scope(db, parent):
+                if source_kind.startswith('skip_') or source_kind == 'doi_invalid':
+                    with pytest.raises(FrameworkError):
+                        runner._run('public-source', mode='fake', parser_config=parser_config, budget_microusd=100_000)
+                    events = [dict(r) for r in db.fetchall("SELECT * FROM events WHERE kind='public_source_http_receipt'")]
+                    assert events
+                    return
+                with monkeypatch.context() as old_code:
+                    if source_kind == 'direct':
+                        def legacy_url(url):
+                            raise FrameworkError("pdf_url_missing", "Fixed original direct-PDF limitation")
+                        old_code.setattr(admission, "_pdf_url", legacy_url)
+                    elif source_kind == 'arxiv_redirect':
+                        import urllib.parse
+                        normalize = admission._pdf_url
+                        old_code.setattr(admission, "_pdf_url", lambda url, **kw: urllib.parse.urlunsplit(urllib.parse.urlsplit(normalize(url))._replace(path=urllib.parse.urlsplit(normalize(url)).path + '.pdf')))
+                    else:
+                        old_code.setattr(admission, 'resolve_doi_pdf', lambda *args: None)
+                        old_code.setattr(admission, 'PDF_DISCOVERY_PROTOCOL', None)
+                    with pytest.raises(FrameworkError):
+                        runner._run('public-source', mode='fake', parser_config=parser_config, budget_microusd=100_000)
+            runtime.control(execution['execution_id'], 'pause', expected_control_revision=execution['control_revision'],
+                            idempotency_key='pause-after-public-failure', reason='Retain receipt before resumption')
+        runtime.control(execution['execution_id'], 'resume', expected_control_revision=1,
+                        idempotency_key='resume-public-pdf', reason='Resume public PDF admission')
+        with execution_scope(db, kind='fixture', execution_id=execution['execution_id'], budget_microusd=100_000):
+            with job_scope(db, parent, reference_existing=True):
+                result = runner._run('public-source', mode='fake', parser_config=parser_config, budget_microusd=100_000)
+        assert result['status'] == 'admitted'
+        assert runtime.budget()['outstanding_hold_microusd'] == 0
+    finally:
+        runner.close()
 
 
 

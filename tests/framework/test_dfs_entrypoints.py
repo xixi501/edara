@@ -71,24 +71,23 @@ def test_dfs_profile_resolves_frozen_new_protocol_and_original_budget(tmp_path, 
 
 def test_automatic_review_only_advances_the_active_candidate(research):
     from edara.framework.execution.context import execution_scope
-    from edara.framework.policy.author_review import pending
     from edara.framework.policy import research_tree
     from edara.framework.policy.science import PolicyScienceService
-    from tests.framework.test_author_review_routing import enable, saved_author
     db, service, contract = research
-    enable(service)
     first = service.create_version(idea_request(contract))
     alternative = service.create_version(idea_request(contract, artifact='alternative', key='alternative',
         payload={**first['payload'], 'title': 'Retained unexplored alternative'}))
-    saved_author(db, first, 'first-author')
-    saved_author(db, alternative, 'alternative-author', run='other-run')
     with execution_scope(db, kind='tree-route-test', config=config(), budget_microusd=1000) as execution:
         science = PolicyScienceService(db.conn)
         science.initialize()
         science.configure_research_tree(config(), execution['execution_id'])
-        assert pending(db.conn, service) == []
+        assert research_tree.view(db.conn)['active_version_ids'] == []
         research_tree.activate(db.conn, first['version_id'], reason='Choose the first promising path', idempotency_key='choose')
-        assert [item['version_id'] for item in pending(db.conn, service)] == [first['version_id']]
+        assert research_tree.view(db.conn)['active_version_ids'] == [first['version_id']]
+        research_tree.check_action(db.conn, {'action': 'review_version', 'target_version': first['version_id']})
+        with pytest.raises(FrameworkError) as blocked:
+            research_tree.check_action(db.conn, {'action': 'review_version', 'target_version': alternative['version_id']})
+        assert blocked.value.code == 'research_tree_inactive_path'
         tree = research_tree.view(db.conn)
         assert next(b for b in tree['branches'] if alternative['version_id'] in b['version_ids'])['state'] == 'unexplored'
     assert db.fetchone('SELECT COUNT(*) n FROM calls')['n'] == 0

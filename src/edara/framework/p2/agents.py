@@ -238,7 +238,7 @@ class CrossLinker:
 
     def run_target(self, evidence_target: dict, evidence_ids: list[str], job_id: str) -> dict:
         """Assess a complete bounded candidate set against one immutable atom."""
-        from ..policy.atom_evidence import validate_target
+        from ..scout.query import validate_target
         from .db import ensure_schema
         from ..execution.context import require_job
         ensure_schema(self.db)

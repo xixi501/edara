@@ -225,7 +225,7 @@ def test_scope_override_cannot_silently_drop_a_stage_requirement():
 ])
 def test_supplementary_search_requirement_is_frozen_from_input_to_mandate_and_observation(tmp_path, requested, expected, legacy):
     from edara.framework.p1a.db import Database
-    from edara.framework.policy.research_observation import snapshot
+    from edara.framework.policy.science import PolicyScienceService
     calls = []
     options = {} if requested is None else {"require_supplementary_search": requested}
     if legacy:
@@ -244,12 +244,26 @@ def test_supplementary_search_requirement_is_frozen_from_input_to_mandate_and_ob
     assert json.loads((workspace / "bootstrap.json").read_text(encoding="utf-8"))["mandate"]["require_supplementary_search"] is expected
     db = Database(workspace / "research.db")
     try:
-        observed = snapshot(db.conn)
-        assert observed["mandate"]["require_supplementary_search"] is expected
-        requirement = observed["run_requirements"]
-        assert requirement["required"] is expected
-        assert requirement["completed"] is (not expected)
-        assert requirement["search_completed"] is False
+        science = PolicyScienceService(db.conn)
+        mandate = science.mandate()
+        assert mandate["require_supplementary_search"] is expected
+        assert not db.fetchone("SELECT 1 FROM jobs WHERE kind='scout_query' AND status='done' LIMIT 1")
+        conclusion = {
+            "status": "inconclusive",
+            "mandate_version": mandate["version_id"],
+            "reason": "Verify supplementary search gate enforcement",
+            "idempotency_key": "check-search-req",
+            "scope": "topic",
+            "alternatives": ["Run supplementary search"],
+            "reopen_conditions": ["Supplementary search completes"],
+        }
+        if expected:
+            with pytest.raises(FrameworkError) as req_exc:
+                science.conclude(conclusion)
+            assert req_exc.value.code == "run_requirements_incomplete"
+        else:
+            saved = science.conclude(conclusion)
+            assert saved["status"] == "inconclusive"
         assert db.fetchone("SELECT COUNT(*) n FROM research_versions")["n"] == 0
         assert len(calls) == 2
     finally:

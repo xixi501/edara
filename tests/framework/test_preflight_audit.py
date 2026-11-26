@@ -12,10 +12,23 @@ from edara.framework.research.preflight import (
     audit_design_consistency,
     scan_unverified_entities,
 )
+from edara.framework.research.models import ExecutionContext
+from edara.framework.research.policy import active_policy
 from edara.framework.research.reviews import _freeze_prompts
 from tests.framework.experiment_fixture import make_version
 from tests.framework.test_research_versions import approve, idea_request, promotion, research
-from tests.framework.test_stage_rubrics import adopt
+
+
+def adopt(service, key='restore-canonical-rubric', *, protocol=rubrics.LEGACY_PROTOCOL):
+    before = service.conn.total_changes
+    preview = service.review_policy_preview(active_policy(service.conn), rubric_policy=protocol)
+    assert service.conn.total_changes == before and preview['applicable'], preview
+    assert preview['assessments'] == []
+    return service.apply_review_policy(
+        preview,
+        idempotency_key=key,
+        execution_context=ExecutionContext(source='test', actor='explicit-human-rubric-choice'),
+    )
 
 
 def _base_plan_payload(**overrides) -> dict:
@@ -28,7 +41,7 @@ def _base_plan_payload(**overrides) -> dict:
         "hypothesis": "Structured routing reduces calibration error by at least 5% relative to standard decoding.",
         "alternative_explanations": ["Length confounds may inflate calibration differences."],
         "conditions": ["standard_decoding", "structured_routing", "length_matched_control"],
-        "falsification": "Refuted if structured routing fails to reduce calibration error below standard decoding or length-matched control.",
+        "falsification": "Refuted if calibration error reduction is < 2% (p >= 0.05) relative to standard decoding or length-matched control.",
         "independent_unit": "case_id",
         "sampling_plan": "Evaluate all held-out cases once.",
         "sample_size_rationale": "Uses fixed benchmark split.",
@@ -181,12 +194,11 @@ def test_stage_rubrics_v10_attaches_preflight_audit_and_locks_experiment_plan_at
     from edara.framework.research.policy import PLAN_POLICY
 
     db, service, contract = research
-    # v9 prompt & packet remain unchanged; v10 opts into preflight + experiment_plan att-02 gate.
-    v9 = _freeze_prompts({"rubric_protocol": rubrics.CONDITIONAL_CARRY_PROTOCOL})
+    # Collapsed STAGE_SYSTEM is concise and includes preflight_audit & rubric:att-02 without 8 stacked blocks.
     v10 = _freeze_prompts({"rubric_protocol": rubrics.PREFLIGHT_PROTOCOL})
-    assert "preflight_audit" not in v9["prompts"]["reviewer"]["text"]
     assert "preflight_audit" in v10["prompts"]["reviewer"]["text"]
     assert "rubric:att-02" in v10["prompts"]["reviewer"]["text"]
+    assert len(rubrics.STAGE_SYSTEM.splitlines()) <= 30
 
     service.apply_review_policy(
         service.review_policy_preview(PLAN_POLICY),

@@ -47,20 +47,12 @@ def delivery_requests(conn, execution_id):
     if direct:
         return direct
     from ..execution.service import RuntimeService
-    from .route_continuation import validate_retention
     execution = RuntimeService(conn).get_execution(execution_id)
     config = (execution or {}).get('config', {})
     marker = config.get('research_route_continuation') or {}
-    identities = (marker.get('scientific_revision') or {}).get('response_ids', [])
-    if not identities:
+    if not marker:
         return []
-    receipt = validate_retention(conn, config)
-    if receipt.get('successor_execution_id') != execution_id:
-        return []
-    prior = delivery_requests(conn, receipt['predecessor_execution_id'])
-    if any(not q['answered'] for q in prior):
-        return []
-    return [q for q in prior if q['response']['response_id'] in identities]
+    raise FrameworkError('route_continuation_retired', 'Legacy research_route_continuation is retired in v2')
 
 
 def delivery_mandate_matches(conn, answer):
@@ -105,7 +97,7 @@ def resume_answered(conn, execution):
     mandate = PolicyScienceService(conn).mandate() or {}
     if latest['response'].get('mandate_version') != mandate.get('mandate_version'):
         return None
-    from ..execution.model_recovery import dispatch_blockers
+    from ..providers.resilience import dispatch_blockers
     if execution['budget']['blocked'] or dispatch_blockers(conn, execution['execution_id']):
         return None
     return RuntimeService(conn).control(execution['execution_id'], 'resume',

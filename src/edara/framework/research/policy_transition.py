@@ -4,9 +4,12 @@ from __future__ import annotations
 import json
 
 from ..domain.contracts import FrameworkError
-from ..execution.store import rows, transaction
+from ..execution.store import row, rows, transaction
 from .policy import LEGACY_POLICY, LIGHT_POLICY, PLAN_POLICY, META_KEY, POLICIES, active_policy, blocking_finding, reviewer_count, is_light, stage_policy
 from .store import canonical, digest, has_table
+
+ROUTING_KEY = "author_review_routing"
+ROUTING = "author-review/v1"
 
 
 def _heads(service):
@@ -111,8 +114,8 @@ def preview(service, policy_version=LIGHT_POLICY, *, author_review_routing=None,
             # An explicit new scientific contract does not need to buy repairs
             # for the retired contract. It must retain every paid response and
             # liability and cannot abandon an unknown/in-flight operation.
-            from ..execution.retained_liabilities import unresolved
-            if unresolved(service.conn, include_not_sent=True):
+            from ..execution.operations import OperationService
+            if OperationService.unresolved_operations(service.conn, include_not_sent=True):
                 blockers.append('rubric_policy_unresolved_operations')
         from .reviews import get_bundle, evaluate_bundle
         for saved in rows(service.conn, 'SELECT bundle_id FROM research_review_bundles ORDER BY rowid') if has_table(service.conn, 'research_review_bundles') else []:
@@ -166,12 +169,13 @@ def preview(service, policy_version=LIGHT_POLICY, *, author_review_routing=None,
             body.update(previous_rubric_policy=previous_rubric, retained_reviews=retained,
                         requires_new_bound_reviews=True)
     if author_review_routing is not None:
-        from ..policy.author_review import ROUTING, active, pending
         if author_review_routing != ROUTING or not is_light(policy_version):
             raise FrameworkError("review_policy_invalid", "Unsupported author-to-review routing policy")
+        saved_routing = row(service.conn, "SELECT value FROM meta WHERE key=?", (ROUTING_KEY,)) if has_table(service.conn, "meta") else None
+        prev_routing = ROUTING if (is_light(active_policy(service.conn)) and saved_routing and saved_routing["value"] == ROUTING) else None
         body["author_review_routing"] = ROUTING
-        body["previous_author_review_routing"] = ROUTING if active(service.conn) else None
-        body["pending_author_reviews"] = pending(service.conn, service)
+        body["previous_author_review_routing"] = prev_routing
+        body["pending_author_reviews"] = []
     return {**body, "preview_id": digest(body)}
 
 
@@ -195,7 +199,6 @@ def apply(service, provided, *, idempotency_key, execution_context):
         service.conn.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                              (META_KEY, fresh["policy_version"]))
         if fresh.get("author_review_routing"):
-            from ..policy.author_review import META_KEY as ROUTING_KEY
             service.conn.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                                  (ROUTING_KEY, fresh["author_review_routing"]))
         result = {**fresh, "status": "applied", "job_id": job, "idempotency_key": idempotency_key}

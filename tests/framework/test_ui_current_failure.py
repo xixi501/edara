@@ -100,7 +100,7 @@ def test_current_plan_origin_cannot_resurrect_failure_after_newer_success(tmp_pa
     db=Database(workspace/"research.db")
     try:
         old,_=seed_failed(db)
-        monkeypatch.setattr("edara.framework.policy.current_state._plan",
+        monkeypatch.setattr("edara.framework.ui.current._plan",
             lambda conn,observation:{"job_id":old,"version_id":"existing-plan"})
         failed,current=_runtime(db.conn,{"artifacts":[]},{})
         assert failed["executions"][0]["current_task_binding"]=="latest_failed_root"

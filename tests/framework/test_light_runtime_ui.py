@@ -69,18 +69,82 @@ def test_workbench_configuration_readiness_is_stage_specific(tmp_path, monkeypat
     assert _review_configured(app) == {"idea": True, "method": True, "proposal": False, "legacy": False}
 
 
+def _maintenance_job(db, identity, kind, phase, payload, execution_id, parent, *, status="running", result=None):
+    from edara.framework.execution.store import canonical
+    db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,result,created_at) VALUES(?,?,?,?,?,?,?,?)",
+               (identity, "research", kind, phase, status, canonical(payload), canonical(result) if result else None, "now"))
+    db.conn.commit()
+    RuntimeService(db.conn).bind_job(identity, execution_id, parent_job_id=parent)
+    return identity
+
+
+def _maintenance_selected(research):
+    from edara.framework.policy.db import ensure_schema
+    from tests.framework.test_research_versions import approve, promotion
+    db, service, contract = research
+    first = service.create_version(idea_request(contract))
+    approve(db, service, first)
+    service.promote(promotion(service, first))
+    ensure_schema(db)
+    return db, service, contract
+
+
+def _maintenance_step(db, service, execution, contract, selection_revision):
+    from edara.framework.execution.store import canonical
+    from edara.framework.policy.science import PolicyScienceService
+    science = PolicyScienceService(db.conn)
+    science.initialize()
+    science.ensure_mandate(contract["version_id"])
+    science.sync_families()
+    decision = {
+        "action": "select_candidate",
+        "parameters": {"operation": "withdraw"},
+        "budget_microusd": 0,
+        "expected_selection_revision": selection_revision,
+        "review_policy_version": active_policy(db.conn),
+        "reason": "Reconsider the selected direction without new provider sends.",
+    }
+    db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,budget_microusd,"
+               "config_sha256,config_json,execution_id,status,started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+               ("policy-run", "fixture", "fake", "fixed-policy", "independent-audit", 10, 100_000,
+                execution["config_sha256"], canonical(execution["config"]), execution["execution_id"], "running", "now"))
+    db.conn.commit()
+    payload = {"policy_run_id": "policy-run", "step_id": "selection-step", "decision": decision}
+    action = _maintenance_job(db, "selection-action", "policy_dispatch", "policy_dispatch", payload,
+                              execution["execution_id"], execution["execution_id"])
+    db.execute("INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,observation_sha256,action,decision_json,"
+               "audit_json,status,created_at,audit_job_id,action_job_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+               ("selection-step", "policy-run", 0, "withdraw-step", "observation", "select_candidate", canonical(decision),
+                None, "running", "now", None, action))
+    db.conn.commit()
+    maintenance = _maintenance_job(db, "selection-maintenance", "policy_selection_maintenance", "research", payload,
+                                   execution["execution_id"], action)
+    return action, maintenance, decision
+
+
+def _withdraw_selection(service, contract, maintenance):
+    from edara.framework.execution.context import current_context
+    preview = service.preview_rollback({"target_version_id": None,
+        "expected_selection_revision": service.selection_revision(),
+        "expected_topic_contract_version": contract["version_id"], "reason": "Reconsider the selected direction"})
+    assert preview["applicable"], preview
+    return service.apply_rollback({"preview": preview, "idempotency_key": "withdraw",
+        "execution_context": {"source": "policy", "actor": "policy-selector", "job_id": maintenance,
+                              "policy_run_id": "policy-run", "policy_step_id": "selection-step",
+                              "execution_id": current_context(service.conn)["execution_id"]}})
+
+
 def test_light_withdrawal_uses_real_decision_without_invented_audit(research):
     from edara.framework.execution.context import execution_scope, job_scope, selection_maintenance_scope, require_job
     from edara.framework.domain.contracts import FrameworkError
-    from tests.framework.test_policy_maintenance import _selected, _policy_step, _job, _withdraw
     import pytest
-    db, service, contract = _selected(research)
+    db, service, contract = _maintenance_selected(research)
     service.apply_review_policy(service.review_policy_preview(), idempotency_key="light",
                                 execution_context={"source": "test", "actor": "operator"})
     calls = db.fetchone("SELECT COUNT(*) n FROM calls")["n"]
     with execution_scope(db, kind="policy", budget_microusd=100_000) as execution:
-        action, maintenance, decision = _policy_step(db, execution, contract, service.selection_revision(), audit=False)
-        planner = _job(db, "saved-planner", "policy_decision", "policy",
+        action, maintenance, decision = _maintenance_step(db, service, execution, contract, service.selection_revision())
+        planner = _maintenance_job(db, "saved-planner", "policy_decision", "policy",
             {"step_id": "selection-step", "policy_run_id": "policy-run"}, execution["execution_id"],
             execution["execution_id"], status="done", result=decision)
         db.execute("UPDATE policy_steps SET decision_job_id=? WHERE step_id='selection-step'", (planner,))
@@ -90,7 +154,7 @@ def test_light_withdrawal_uses_real_decision_without_invented_audit(research):
             with pytest.raises(FrameworkError) as rejected:
                 require_job(db.conn, maintenance)
             assert rejected.value.code == "runtime_maintenance_only"
-            _withdraw(service, contract, maintenance)
+            _withdraw_selection(service, contract, maintenance)
     assert service.current_selection() is None
     assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == calls
     assert not db.fetchone("SELECT 1 FROM jobs WHERE kind='policy_audit'")

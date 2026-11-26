@@ -13,6 +13,8 @@ def identity(execution_id, plan_id):
     return 'preparation-' + store.digest([execution_id, plan_id])
 
 def get(conn, execution_id, plan_id):
+    if not store.has_table(conn, 'jobs'):
+        return None
     job = store.row(conn, 'SELECT * FROM jobs WHERE job_id=?', (identity(execution_id, plan_id),))
     if not job: return None
     result = json.loads(job.get('result') or '{}')
@@ -58,22 +60,123 @@ def active_view(conn):
     context=current_context(conn) or {}
     result=[]
     where=' AND execution_id=?' if context.get('execution_id') else ''
+    has_ckpts = store.has_table(conn, 'research_tree_checkpoints')
+    ckpt_cols = {r['name'] for r in store.rows(conn, 'PRAGMA table_info(research_tree_checkpoints)')} if has_ckpts else set()
+    has_research = store.has_table(conn, 'research_versions') and store.has_table(conn, 'research_heads')
     for job in store.rows(conn,"SELECT job_id,execution_id,payload,result,status FROM jobs WHERE kind='experiment_preparation'"+where, (context['execution_id'],) if where else ()):
         payload=json.loads(job['payload']);value=json.loads(job['result'] or '{}')
         root=store.row(conn,"SELECT j.status,j.error,json_extract(j.result,'$.error') boundary_error,e.desired_control FROM jobs j JOIN execution_state e ON e.execution_id=j.job_id WHERE j.job_id=?",(job['execution_id'],))
         state=value.get('task_state','waiting' if job['status'] in {'waiting','blocked'} else job['status'])
         effective=root['status'] if root and root['status'] in {'paused','stopped','failed','draining'} else state
         if root and root['status']=='waiting' and state not in {'completed','done'}:effective='waiting'
-        head=store.row(conn,'SELECT h.version_id FROM research_versions v JOIN research_heads h ON h.artifact_id=v.artifact_id WHERE v.version_id=?',(payload['plan_version_id'],))
-        if head and head['version_id']!=payload['plan_version_id']:effective='superseded'
-        result.append({'task_id':job['job_id'],'plan_version_id':payload['plan_version_id'],
+        plan_ver=payload['plan_version_id']
+        head=store.row(conn,'SELECT h.version_id FROM research_versions v JOIN research_heads h ON h.artifact_id=v.artifact_id WHERE v.version_id=?',(plan_ver,)) if has_research else None
+        if head and head['version_id']!=plan_ver:effective='superseded'
+        if effective != 'superseded':
+            resolutions = store.values(conn, 'design_resolutions', plan_version_id=plan_ver)
+            if any(
+                r.get('disposition') == 'superseded_by_upstream'
+                and r.get('execution_id') in {None, job['execution_id']}
+                and r.get('task_id') in {None, job['job_id']}
+                for r in resolutions
+            ):
+                effective = 'superseded'
+        if effective != 'superseded' and has_ckpts and {'version_id', 'stage_status', 'branch_id'} <= ckpt_cols:
+            if 'execution_id' in ckpt_cols:
+                inv = store.row(
+                    conn,
+                    "SELECT 1 FROM research_tree_checkpoints c "
+                    "WHERE c.stage_status='invalidated' AND c.execution_id=? "
+                    "AND (c.version_id=? OR c.branch_id IN ("
+                    "  SELECT branch_id FROM research_tree_checkpoints WHERE version_id=? AND execution_id=?"
+                    ")) LIMIT 1",
+                    (job['execution_id'], plan_ver, plan_ver, job['execution_id']),
+                )
+            else:
+                inv = store.row(
+                    conn,
+                    "SELECT 1 FROM research_tree_checkpoints WHERE version_id=? AND stage_status='invalidated' LIMIT 1",
+                    (plan_ver,),
+                )
+            if inv:
+                effective = 'superseded'
+        result.append({'task_id':job['job_id'],'plan_version_id':plan_ver,
             'state':state,'effective_state':effective,'execution_id':job['execution_id'],
             'wait_reason':value.get('wait_reason') or ('technical' if root and root['status'] in {'paused','failed','waiting'} and (root['error'] or root['boundary_error']) else None),'outcome':value.get('outcome')})
     return result
 
 
+def resolve_superseded_design(
+    conn,
+    execution_id,
+    plan_version_id,
+    *,
+    upstream_trigger_id,
+    job_id=None,
+    owner_token=None,
+    control_revision=None,
+):
+    """Record superseded_by_upstream design resolution and supersede obsolete preparation work."""
+    task = get(conn, execution_id, plan_version_id)
+    target_job = (task['job_id'] if task else None) or (job_id if job_id and job_id != execution_id else None)
+    record_job_id = job_id or (task['job_id'] if task else execution_id)
+    outcome = (task or {}).get('outcome') or {}
+    source_job_id = outcome.get('source_job_id')
+    if not source_job_id:
+        for step in reversed(store.values(conn, 'preparation_steps', plan_version_id=plan_version_id)):
+            step_outcome = step.get('outcome') or {}
+            if step_outcome.get('status') == 'needs_design' and step_outcome.get('source_job_id'):
+                source_job_id = step_outcome['source_job_id']
+                break
+    context = current_context(conn) or {}
+    token = owner_token or (context.get('owner_token') if context.get('execution_id') == execution_id else None)
+    revision = control_revision if control_revision is not None else (
+        context.get('control_revision') if context.get('execution_id') == execution_id else None
+    )
+    if revision is None and token is not None and store.has_table(conn, 'execution_state'):
+        state = store.row(conn, 'SELECT control_revision FROM execution_state WHERE execution_id=?', (execution_id,))
+        revision = state['control_revision'] if state else None
+    rt = RuntimeService(conn)
+    supersession = None
+    with store.transaction(conn):
+        if not store.has_table(conn, 'experiment_design_resolutions'):
+            store.initialize(conn)
+        if target_job and token is not None and revision is not None:
+            supersession = rt.supersede_scientific_work(
+                target_job,
+                token,
+                revision,
+                reason=f'superseded_by_upstream:{upstream_trigger_id}',
+            )
+        payload = {
+            'disposition': 'superseded_by_upstream',
+            'plan_version_id': plan_version_id,
+            'version_id': plan_version_id,
+            'execution_id': execution_id,
+            'upstream_trigger_id': upstream_trigger_id,
+            **({'task_id': task['job_id']} if task else {}),
+            **({'source_job_id': source_job_id} if source_job_id else {}),
+        }
+        resolution = store.put(conn, 'design_resolutions', plan_version_id, record_job_id, payload)
+        rt._event(
+            'preparation_superseded_by_upstream',
+            record_job_id,
+            {
+                'execution_id': execution_id,
+                'plan_version_id': plan_version_id,
+                'upstream_trigger_id': upstream_trigger_id,
+                'resolution_id': resolution['id'],
+            },
+        )
+    return {**resolution, **({'supersession': supersession} if supersession is not None else {})}
+
+
 def candidate_outputs(conn, task_id):
     """Verify old drafts without claiming their scientific analysis was accepted."""
+    if (not store.has_table(conn, 'execution_operations')
+            or not store.has_table(conn, 'execution_attempts')
+            or not store.has_table(conn, 'jobs')):
+        return []
     from ..execution.operations import OperationService
     from ..execution.output_contract import OutputContract
     from ..execution.output import _decode_proof
@@ -151,7 +254,11 @@ def recover_candidates(service, task_id, request):
 
 def resume_resolved_design(conn, execution_id):
     """Resume the original delegation after a Designer retained the same Plan."""
-    if not store.has_table(conn,'experiment_design_resolutions'):return
+    if (not store.has_table(conn, 'experiment_design_resolutions')
+            or not store.has_table(conn, 'policy_steps')
+            or not store.has_table(conn, 'policy_runs')
+            or not store.has_table(conn, 'jobs')):
+        return
     for resolution in store.values(conn,'design_resolutions'):
         if resolution['disposition']!='keep_plan':continue
         task=store.row(conn,'SELECT * FROM jobs WHERE job_id=?',(resolution['task_id'],))
@@ -177,82 +284,9 @@ def resume_resolved_design(conn, execution_id):
 
 
 def verified_design_resume(conn, step, decision):
-    """A continuation references its original program route and Designer receipt."""
-    intent=json.loads(step.get('intent_json') or '{}')
-    if intent.get('kind')!='preparation_resume': return False
-    source=store.row(conn,'SELECT * FROM policy_steps WHERE step_id=?',(intent.get('source_step_id'),))
-    if not source:raise FrameworkError('stale_decision','Original preparation step is missing')
-    from ..policy.author_review import verified_preparation_route
-    if not verified_preparation_route(conn,source,decision):
-        return False  # Historical paid selections retain their original compiler path.
-    resolution=store.get(conn,intent.get('resolution_id'))
-    task=store.row(conn,'SELECT * FROM jobs WHERE job_id=?',(intent.get('task_id'),))
-    run=store.row(conn,'SELECT execution_id FROM policy_runs WHERE policy_run_id=?',(step['policy_run_id'],))
-    prior=json.loads(source['result_json'] or '{}')
-    valid=(source['policy_run_id']==step['policy_run_id'] and source['action']=='implement_experiment'
-        and source['status'] in {'done','done_recovered'} and source.get('action_job_id')==step.get('action_job_id')
-        and json.loads(source['decision_json'])==decision and not step.get('decision_job_id') and not step.get('audit_job_id')
-        and resolution and resolution.get('fact_kind')=='design_resolutions' and resolution.get('disposition')=='keep_plan'
-        and resolution.get('task_id')==intent.get('task_id') and resolution.get('version_id')==decision.get('target_version')
-        and resolution.get('plan_version_id')==decision.get('target_version')
-        and prior.get('task_id')==intent.get('task_id') and prior.get('source_job_id')==resolution.get('source_job_id')
-        and task and run and task.get('execution_id')==run.get('execution_id')
-        and json.loads(task['payload']).get('plan_version_id')==decision.get('target_version')
-        and step['step_id']=='pstep-'+store.digest([task['job_id'],resolution['id'],'resume'])[:16]
-        and step.get('idempotency_key')=='preparation-resume:'+resolution['id'])
-    if valid:
-        author=store.row(conn,'SELECT kind,status,result FROM jobs WHERE job_id=?',(resolution['job_id'],))
-        result=json.loads((author or {}).get('result') or '{}')
-        valid=(author and author['kind']=='policy_author_experiment_plan' and author['status']=='done'
-            and result.get('version_id')==decision['target_version']
-            and result.get('design_resolution')==resolution.get('result',{}).get('design_resolution')
-            and result.get('design_resolution',{}).get('keep_plan') is True)
-    if not valid:raise FrameworkError('stale_decision','Preparation continuation differs from its exact retained-Plan resolution')
-    return True
+    """Legacy policy_steps preparation resume is retired."""
+    return False
 
 
 def recovery_preview(conn, execution_id):
-    from ..research.service import ResearchService
-    from ..execution.correction import consumed_output_receipt
-    from .bindings import effective_config
-    from ..policy.offers import offer_to_decision
-    from ..policy.research_observation import snapshot, scientific_binding
-    from .responsibility import preparation_authorized
-    rt=RuntimeService(conn);e=rt.get_execution(execution_id);rt.assert_quiescent()
-    if (current_context(conn) or e['status'] not in {'paused','waiting'} or e['desired_control']=='stop'
-            or not preparation_authorized(conn,e['config'])):
-        raise FrameworkError('technical_recovery_state','Only an inactive preparation task may be attached')
-    steps=store.rows(conn,"SELECT s.* FROM policy_steps s JOIN policy_runs r ON r.policy_run_id=s.policy_run_id WHERE r.execution_id=? AND s.action='implement_experiment' AND s.status NOT IN ('done','done_recovered','stale') ORDER BY s.step",(execution_id,))
-    if not steps or len({s['target'] for s in steps})!=1:raise FrameworkError('technical_recovery_scope','One exact pending Plan task is required')
-    task=get(conn,execution_id,steps[0]['target'])
-    if not task:raise FrameworkError('technical_recovery_binding','Original preparation task is missing')
-    candidates=candidate_outputs(conn,task['job_id'])
-    if not candidates:raise FrameworkError('technical_recovery_binding','No interpretable saved drafts are available')
-    research=ResearchService(conn);plan=research.get_version(steps[0]['target'])
-    if research._version_issues(plan) or research.eligibility(plan['version_id'])['qualification']!='eligible':
-        raise FrameworkError('runtime_inputs_changed','The original Plan is no longer eligible')
-    decisions=[]
-    for s in steps:
-        selection=json.loads(s['selection_json']);decision=json.loads(s['decision_json'])
-        if offer_to_decision(json.loads(s['offer_json']),selection).model_dump(mode='json')!=decision:raise FrameworkError('technical_recovery_decision','Original decision changed')
-        calls=store.rows(conn,'SELECT operation_id FROM execution_operations WHERE execution_id=? AND job_id=?',(execution_id,s['decision_job_id']))
-        if len(calls)!=1 or consumed_output_receipt(conn,calls[0]['operation_id'],job_id=s['decision_job_id'])['result']!=selection:raise FrameworkError('technical_recovery_decision','Original Policy receipt is missing')
-        decisions.append({'step_id':s['step_id'],'operation_id':calls[0]['operation_id'],'decision_sha256':store.digest(decision)})
-    budgets={'topic':rt.budget(),'execution':e['budget']}
-    if any(b['outstanding_hold_microusd'] or b['blocked'] or b['available_microusd']<=0 for b in budgets.values()):raise FrameworkError('technical_recovery_liability','Resolve original liabilities first')
-    current=snapshot(conn,protocol=e['config']['policy_protocol']);original=json.loads(steps[0]['observation_json'])
-    if scientific_binding(original)!=scientific_binding(current):raise FrameworkError('runtime_inputs_changed','Scientific bindings changed')
-    jobs=store.rows(conn,'SELECT job_id,status,error,result,finished_at,payload FROM jobs WHERE execution_id=? AND status<>?',(execution_id,'done'))
-    value={'protocol':PROTOCOL,'execution_id':execution_id,'policy_run_id':steps[0]['policy_run_id'],'step_id':steps[0]['step_id'],
-        'task_id':task['job_id'],'control_revision':e['control_revision'],'config_sha256':e['config_sha256'],
-        'effective_config_sha256':store.digest(effective_config(conn,execution_id=execution_id)),
-        'decision_sha256':decisions[0]['decision_sha256'],'scientific_binding_sha256':store.digest(scientific_binding(current)),
-        'action_inputs':{j['job_id']:store.digest(json.loads(j['payload'])) for j in jobs},'budgets':budgets,
-        'prior_failure':{'root_job':{k:e.get(k) for k in ['status','error','result']},
-            'step':{k:steps[0][k] for k in ['step_id','status','error','result_json']},
-            'jobs':[{k:j[k] for k in ['job_id','status','error','result','finished_at']} for j in jobs if j['job_id']!=execution_id]},
-        'original_decisions':decisions,'candidates':[{k:v for k,v in c.items() if k!='implementation'}|{
-             'file_hashes':{p:hashlib.sha256(text.encode('utf8')).hexdigest() for p,text in c['implementation']['files'].items()},
-             'proposed_analysis':c['implementation']['analysis_definition'],'accepted':False} for c in candidates],
-        'next_action':'recover_separate_drafts_then_designer','worker_started':False,'applied_state':'paused'}
-    return {**value,'preview_id':store.digest(value),'applicable':True,'blocking_reasons':[]}
+    raise FrameworkError('technical_recovery_state', 'Legacy policy recovery modules are retired')

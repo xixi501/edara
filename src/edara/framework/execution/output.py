@@ -73,7 +73,7 @@ def preview_recovery(conn, operation_id, *, legacy_contract=None):
     from .correction import correction_preview
     value = _preview_recovery(conn, operation_id, legacy_contract=legacy_contract)
     operation = OperationService(conn).get(operation_id)
-    from .model_recovery import state
+    from ..providers.resilience import state
     transport = state(conn, operation) if operation and not operation['profile'].get('effect_type') else None
     return {**value, "correction": correction_preview(conn, operation_id), 'transport_recovery': transport}
 
@@ -237,10 +237,6 @@ def process_captured(conn, operation_id, *, job_id):
                 final_reason="No unique content-preserving syntax interpretation: " + str(recovery_error))
             issue.operation_id = operation_id
             raise issue from error
-    from ..policy.selection_note_recovery import verified_output
-    recovered = verified_output(conn, operation_id, job_id=job_id)
-    if recovered is not None:
-        return recovered
     contract = _contract(operation)
     if contract is None:
         return {**proof, "raw_result": proof["result"], "metadata": {}, "changes": []}
@@ -266,18 +262,6 @@ def processed_receipt(conn, operation_id, *, job_id=None, request=None, legacy_c
 def _processed_receipt(conn, operation_id, *, job_id=None, request=None, legacy_contract=None):
     """Read-only verified payload, alongside the unchanged captured JSON result."""
     proof = _proof(conn, operation_id, job_id, request)
-    from ..policy.source_review_reference_recovery import verified_output as verified_source_review
-    interpreted = verified_source_review(conn, operation_id, job_id=job_id, request=request)
-    if interpreted is not None:
-        return interpreted
-    from ..policy.plan_design_recovery import verified_output as verified_plan
-    interpreted = verified_plan(conn, operation_id, job_id=job_id, request=request)
-    if interpreted is not None:
-        return interpreted
-    from ..policy.selection_note_recovery import verified_output
-    recovered = verified_output(conn, operation_id, job_id=job_id, request=request)
-    if recovered is not None:
-        return recovered
     operation = OperationService(conn).get(operation_id)
     contract = _contract(operation, legacy_contract)
     if contract is None:
@@ -297,11 +281,6 @@ def _processed_receipt(conn, operation_id, *, job_id=None, request=None, legacy_
 
 def record_semantic_failure(conn, operation_id, error, validator_id):
     """A consumer contract error is not a negative scientific verdict."""
-    from .capacity_recovery import receipt as capacity_receipt
-    from .wire_downgrade import receipt as wire_downgrade_receipt
-    recovered = capacity_receipt(conn, operation_id) or wire_downgrade_receipt(conn, operation_id)
-    if recovered:
-        operation_id = recovered['operation_id']
     proof = OperationService(conn).saved_result(operation_id)
     issue = error if isinstance(error, OutputIssue) else OutputIssue(str(error), classification="semantic_contract",
         original_error={"code": getattr(error, "code", type(error).__name__), "message": str(error)},
@@ -316,102 +295,51 @@ def record_semantic_failure(conn, operation_id, error, validator_id):
     return issue
 
 
-def _current_core_output(conn, operation, decision):
-    """An old step label cannot hide an unpublished, still-current Core output."""
-    if decision.get('action') != 'organize_evidence':
-        return None
-    from ..policy import research_rounds, topic_core
-    params = decision.get('parameters') or {}
-    kind = params.get('core_operation')
-    if kind not in topic_core.ROLES or (operation['request'].get('output_contract') or {}).get('role') != topic_core.ROLES[kind]:
-        return None
-    packet = json.loads(operation['request']['user'])
-    identity = research_rounds.execution_round(conn, operation['execution_id'])
-    if identity != research_rounds.scope_id(conn) or packet.get('round_id') != identity:
-        return 'stale'
-    if topic_core.saved_output(conn, kind, packet):
-        return 'published'
-    try:
-        current = topic_core.action_packet(conn, kind, params.get('core_target'))
-    except FrameworkError:
-        return 'stale'
-    return 'current' if packet == current else 'stale'
-
-
 @scoped_read
 def pending_outputs(conn):
-    """All unresolved consumer contract failures, without paid observation."""
-    if not has_table(conn, "execution_processing"):
+    """All unresolved consumer contract failures projected from execution_processing."""
+    if not has_table(conn, "execution_processing") or not has_table(conn, "execution_operations"):
         return []
     pending = []
-    failures = rows(conn, "SELECT DISTINCT p.operation_id FROM execution_processing p "
+    failures = rows(
+        conn,
+        "SELECT DISTINCT p.operation_id, o.job_id AS origin_job_id "
+        "FROM execution_processing p "
+        "LEFT JOIN execution_operations o ON o.operation_id=p.operation_id "
         "WHERE p.status='invalid' AND (p.processor_version LIKE 'structured-output-processing/%' "
-        "OR p.processor_version LIKE 'output-semantic/%' OR p.error_code='model_json_shape')")
-    steps_by_action = {}
-    if failures and has_table(conn, 'policy_steps'):
-        for saved in rows(conn, 'SELECT step_id,action_job_id,status FROM policy_steps ORDER BY rowid'):
-            steps_by_action.setdefault(saved['action_job_id'], saved)
+        "OR p.processor_version LIKE 'output-semantic/%' OR p.error_code='model_json_shape')",
+    )
+    from .correction import correction_preview
+    from .output_contract import SOURCE_DRAFT_ROLES
+    operations = OperationService(conn)
+    has_jobs = has_table(conn, "jobs")
     for failure in failures:
-        header = row(conn, 'SELECT operation_id,job_id,execution_id FROM execution_operations WHERE operation_id=?', (failure['operation_id'],))
-        if not header:
+        origin_job_id = failure.get("origin_job_id")
+        if not origin_job_id:
             continue
-        job_id, seen, step, preparation = header["job_id"], set(), None, None
-        while job_id and job_id not in seen:
-            seen.add(job_id)
-            job = row(conn, "SELECT job_id,parent_job_id,kind FROM jobs WHERE job_id=?", (job_id,))
-            if not job:
-                break
-            if job.get('kind')=='experiment_preparation':
-                preparation=row(conn,"SELECT json_extract(payload,'$.plan_version_id') AS identity FROM jobs WHERE job_id=?", (job_id,))['identity']
-            step = steps_by_action.get(job_id)
-            if step:
-                break
-            job_id = job.get("parent_job_id")
-        if not step and preparation and has_table(conn,'policy_steps'):
-            step=row(conn,"SELECT s.step_id,s.action_job_id,s.decision_json,s.status FROM policy_steps s JOIN policy_runs r ON r.policy_run_id=s.policy_run_id "
-                "WHERE r.execution_id=? AND s.target=? AND s.action='implement_experiment' AND s.status NOT IN ('done','done_recovered','stale') ORDER BY s.step LIMIT 1",
-                (header['execution_id'],preparation))
-        # Only unfinished action consumers influence the scientific task menu.
-        # Planner/audit failures remain on their own current step, not new work.
-        if not step or step["status"] in {"done", "done_recovered", "isolated"}:
+        origin_job_status = (
+            row(conn, "SELECT status FROM jobs WHERE job_id=?", (origin_job_id,))
+            if has_jobs else None
+        )
+        if origin_job_status and origin_job_status["status"] in {"done", "completed", "cancelled", "stopped"}:
             continue
-        decision = json.loads(row(conn, 'SELECT decision_json FROM policy_steps WHERE step_id=?',
-                                  (step['step_id'],))["decision_json"])
-        if step['status'] == 'stale' and decision.get('action') != 'organize_evidence':
+        operation = operations.get(failure["operation_id"])
+        if not operation:
             continue
-        # A fresh-round Core step was historically compared to the global
-        # contract head. Keep its label, but derive pending work from exact inputs.
-        operation = OperationService(conn).get(failure['operation_id'])
-        core_state = _current_core_output(conn, operation, decision)
-        if core_state == 'published' or step['status'] == 'stale' and core_state != 'current':
+        if (operation["request"].get("output_contract") or {}).get("role") == "output_correction":
             continue
-        if (operation['request'].get('output_contract') or {}).get('role') == 'output_correction':
+        origin_job = row(conn, "SELECT * FROM jobs WHERE job_id=?", (operation["job_id"],)) if has_jobs else None
+        if origin_job and origin_job["kind"] in SOURCE_DRAFT_ROLES and origin_job["status"] == "done":
             continue
-        origin_job = row(conn, 'SELECT * FROM jobs WHERE job_id=?', (operation['job_id'],))
-        from .output_contract import SOURCE_DRAFT_ROLES
-        if origin_job and origin_job['kind'] in SOURCE_DRAFT_ROLES and origin_job['status'] == 'done':
-            # The original consumer already committed this draft. Its retained
-            # failure cannot make a different unfinished child look runnable.
+        if origin_job and origin_job["status"] in {"done", "completed", "cancelled", "stopped"}:
             continue
-        from ..policy.audit_recovery import preview_output_recovery
-        # Core is verified below against its exact current packet and consumed
-        # receipt. A general correction preview would repeat that full proof.
-        preview = ({"status": "blocked"} if core_state is not None else
-                   preview_output_recovery(conn, operation["operation_id"]))
+        preview = _preview_recovery(conn, operation["operation_id"])
         semantic = row(conn, "SELECT error FROM execution_processing WHERE operation_id=? AND status='invalid' "
             "AND processor_version LIKE 'output-semantic/%' ORDER BY rowid DESC LIMIT 1", (operation["operation_id"],))
-        status = "blocked" if semantic or preview["status"] != "ready" else "ready"
-        if (preview.get("recovery_kind") == "plan_design" and preview.get("existing_processing")
-                and preview.get("consumer_valid") is True):
-            status = "ready"
+        status = "blocked" if semantic or preview.get("status") != "ready" else "ready"
         correction = None
-        source_draft = (origin_job and origin_job.get("kind") in SOURCE_DRAFT_ROLES
-                        and (operation["request"].get("output_contract") or {}).get("role") == origin_job["kind"])
-        if (operation.get("raw") is not None and origin_job and (source_draft or
-                decision.get("action") == "author_artifact"
-                and origin_job.get("kind") == "policy_author_" + str(decision.get("artifact_kind")))):
-            from .correction import correction_preview
-            correction = preview.get("correction") or correction_preview(conn, operation["operation_id"])
+        if operation.get("raw") is not None:
+            correction = correction_preview(conn, operation["operation_id"])
             if correction.get("status") in {"available_to_original_consumer", "corrected_pending_consumer", "not_needed"} and (
                     correction.get("consumer_valid") is True or
                     correction.get("consumer_correctable") is True
@@ -419,46 +347,10 @@ def pending_outputs(conn):
                     and (correction.get("remaining_attempts", 0) > 0 or correction.get("existing_attempt_pending"))
                     and not correction.get("budget_blockers")):
                 status = "ready"
-        if core_state == 'current':
-            from ..policy import topic_core
-            kind = decision['parameters']['core_operation']
-            try:
-                original = topic_core.unpublished_output(conn, kind, json.loads(operation['request']['user']))
-                status = 'ready' if original and original['call_id'] == operation['operation_id'] else 'blocked'
-            except FrameworkError:
-                status = 'blocked'
-        from .shape_recovery import preview as shape_preview
-        shape = shape_preview(conn, operation['operation_id'])
-        if shape and shape['status'] in {'corrected_pending_consumer', 'available_to_original_consumer'}:
-            correction = shape
-            status = 'ready'
-        stale_reasons = ['core_scope_changed'] if core_state == 'stale' else []
-        if has_table(conn, "research_heads"):
-            from ..research.service import ResearchService
-            current = ResearchService(conn).current_contract()
-            if current and decision.get("contract_version") and decision["contract_version"] != current["version_id"]:
-                stale_reasons.append("topic_contract_changed")
-            target = decision.get("target_version")
-            if target and has_table(conn, "research_versions"):
-                current_target = row(conn, "SELECT h.version_id FROM research_versions v LEFT JOIN research_heads h "
-                                     "ON h.artifact_id=v.artifact_id WHERE v.version_id=?", (target,))
-                if not current_target or current_target["version_id"] != target:
-                    stale_reasons.append("target_version_changed")
-            if has_table(conn, "research_versions"):
-                for parent in decision.get("parent_versions", []):
-                    current_parent = row(conn, "SELECT h.version_id FROM research_versions v LEFT JOIN research_heads h "
-                                         "ON h.artifact_id=v.artifact_id WHERE v.version_id=?", (parent,))
-                    if not current_parent or current_parent["version_id"] != parent:
-                        stale_reasons.append("parent_version_changed")
-                        break
-        if stale_reasons:
-            status = "stale"
         failed_source = None
         if (origin_job and has_table(conn, "papers") and
                 row(conn, "SELECT 1 FROM papers WHERE paper_id=?", (origin_job["paper_id"],))):
             failed_source = {"paper_id": origin_job["paper_id"], "section_ids": []}
-            # Atomizer prompts contain text; their persisted job carries the
-            # exact section identity. Never infer identity from text or prefixes.
             candidates = []
             for content in (origin_job.get("payload"), operation["request"].get("user")):
                 try:
@@ -471,17 +363,12 @@ def pending_outputs(conn):
                 if row(conn, "SELECT 1 FROM sections WHERE paper_id=? AND section_id=?",
                        (origin_job["paper_id"], candidates[0])):
                     failed_source["section_ids"] = [candidates[0]]
-        source_repair = None
-        if failed_source and origin_job.get("kind") == "link" and status != "stale":
-            from ..p1a.agents import source_relation_repair_status
-            source_repair = source_relation_repair_status(conn, operation["operation_id"])
-            if source_repair is not None:
-                status = source_repair["status"]
-        pending.append({"operation_id": operation["operation_id"], "origin_job_id": operation["job_id"],
-            "step_id": step["step_id"], "action_job_id": step["action_job_id"], "status": status,
-            "decision": decision, "stale_reasons": stale_reasons,
+        pending.append({
+            "operation_id": operation["operation_id"],
+            "origin_job_id": operation["job_id"],
+            "status": status,
             "failed_source": failed_source,
-            **({"source_draft_repair": source_repair} if source_repair is not None else {}),
             **({"correction": correction} if correction is not None else {}),
-            "diagnostics": json.loads(semantic["error"]) if semantic else preview.get("diagnostics")})
+            "diagnostics": json.loads(semantic["error"]) if semantic else preview.get("diagnostics"),
+        })
     return pending

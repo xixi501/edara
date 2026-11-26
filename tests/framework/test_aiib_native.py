@@ -12,9 +12,26 @@ from edara.framework.bench.aiib_batch import Observer, export_cohort, run_batch,
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.service import RuntimeService
 from edara.framework.execution.store import digest
+from edara.framework.research.fake import FakeStageClient
 from edara.framework.scout.boundary import rejection
-from tests.framework.test_policy_offer_integration import BootstrapResponse
 from tests.framework.test_topic_batch import ManualWorkers
+
+
+class BootstrapResponse(FakeStageClient):
+    def response(self, request):
+        if "user_topic" in request:
+            return {"verdict": "approve", "coverage": "The proposed scope preserves the supplied question.",
+                    "issues": [], "required_changes": [], "reason": "Bounded neutral offline startup fixture."}
+        return {"topic": request["topic"], "scope": "Compare prospective allocation decisions under declared demand.",
+                "research_questions": ["How does reserve allocation change missed infrequent demand?",
+                                       "Which allocation assumptions limit this comparison?"],
+                "scope_question_indices": [1, 2],
+                "required_question_indices_by_stage": {"idea": [1], "method": [1, 2], "proposal": [1, 2]},
+                "query_directions": [{"name": "allocation contrast", "queries": ["reserve allocation missed demand"]},
+                                     {"name": "boundary assumptions", "queries": ["allocation comparison assumptions"]}],
+                "inclusion": ["Use explicit resource allocation scenarios."],
+                "exclusion": ["No casino or real-money gambling simulation."],
+                "min_papers": 1, "max_papers": 3}
 
 
 @pytest.fixture

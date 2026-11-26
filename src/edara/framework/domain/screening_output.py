@@ -25,13 +25,6 @@ def bind_screening_schema(schema, *, reviewer=False):
             screening["required"].append(name)
     screening["properties"]["basis"]["description"] = "Explicit evidence basis; never inferred from the screening reason."
     screening["properties"]["span_ids"]["description"] = "Exact actually read source spans for read_spans; an explicit empty array for catalog."
-    catalogue = {"basis": {"const": "catalog"}, "span_ids": {"const": [], "maxItems": 0}}
-    if not reviewer:
-        catalogue["judgment"] = {"const": "excluded"}
-    screening["oneOf"] = [
-        {"properties": {"basis": {"const": "read_spans"}, "span_ids": {"minItems": 1}}},
-        {"properties": catalogue},
-    ]
 
 
 def screening_errors(value, path, *, reviewer=False):

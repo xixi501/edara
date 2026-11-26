@@ -277,8 +277,8 @@ def test_ui_cli_preserves_review_profile_list(tmp_path, monkeypatch):
     from edara.framework.ui import cli, server
 
     captured = {}
-    monkeypatch.setattr(server, "create_app", lambda workspaces, policy_defaults, data_root=None: captured.update(
-        workspaces=workspaces, defaults=policy_defaults, data_root=data_root) or object())
+    monkeypatch.setattr(server, "create_app", lambda workspaces, policy_defaults, data_root=None, **kwargs: captured.update(
+        workspaces=workspaces, defaults=policy_defaults, data_root=data_root, **kwargs) or object())
     monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: None)
     args = ["--workspace", str(tmp_path)]
     profiles = [str(tmp_path / f"review-{index}.json") for index in range(3)]

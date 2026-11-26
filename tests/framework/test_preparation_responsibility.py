@@ -7,14 +7,33 @@ from pydantic import ValidationError
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope
 from edara.framework.execution.correction import validate_preparation_output
-from edara.framework.experiments.responsibility import POLICY, external_gaps
+from edara.framework.experiments.responsibility import POLICY, design_tasks, external_gaps
 from edara.framework.experiments.preparation_tools import tool_schemas
 from edara.framework.experiments.resources import ResourceService
-from edara.framework.research.fake import FakeStageClient, fake_reviewers
-from tests.framework.test_research_versions import research
+from edara.framework.experiments import store
+from edara.framework.policy import reopening
+from edara.framework.policy.plan_revision import LOCKED_FIELDS
+from edara.framework.research.fake import FakeStageClient
+from edara.framework.research.models import ExecutionContext, VersionRequest
+from tests.framework.test_experiment_effects import job
+from tests.framework.test_research_versions import approve, research
 from tests.framework.test_preparation_loop import prepare_authority, config, ReceiptBackend
 from tests.framework.experiment_fixture import JSONClient, implementation
-from tests.framework.test_policy_research_loop import ObservingPolicy, decision_for, run_policy
+
+
+def _plan_author_output(packet, payload):
+    if packet.get('author_contract_version') not in {'experiment-plan-design/v3', 'experiment-plan-design/v4'}:
+        return payload
+    value = deepcopy(payload)
+    value['resource_requirements'] = {'model_api': [], 'compute': [], 'access': []}
+    value.pop('design_contract', None)
+    if packet.get('base_version_id'):
+        return {
+            'base_version_id': packet['base_version_id'],
+            'replacements': {k: v for k, v in value.items() if k not in LOCKED_FIELDS and v != packet['target'].get(k)},
+            'reason': 'Resolve the exact independently reviewed design findings.',
+        }
+    return value
 
 
 def packet(owned=True):
@@ -83,7 +102,7 @@ def test_new_start_uses_system_policy_but_original_start_replay_keeps_frozen_pol
 
 @pytest.mark.parametrize('keep_plan',[False,True])
 def test_policy_designer_review_and_preparation_finish_without_user_authorship(research,monkeypatch,keep_plan):
-    db,svc,_=research
+    db,svc,contract=research
     svc.apply_review_policy(svc.review_policy_preview(policy_version='research-stage/light-plan-v1',author_review_routing='author-review/v1'),
         idempotency_key='system-preparation-light',execution_context={'source':'test','actor':'fixture'})
     experiments,base,mandate=prepare_authority(research,models=True)
@@ -100,8 +119,7 @@ def test_policy_designer_review_and_preparation_finish_without_user_authorship(r
             if keep_plan:
                 return {'keep_plan':True,'plan_version_id':p['retain_plan_version'],'reason':'Retain the reviewed scientific definition; correct the implementation instead'}
             value=deepcopy(base['payload']);value.update(objective='Refined prospective design',seeds=[17],mandate_version=p['mandate_version'])
-            from tests.framework.test_policy_experiments import plan_author_output
-            return plan_author_output(p, value)
+            return _plan_author_output(p, value)
     seen=[]
     def prepare(p):
         assert p['delegated_task']['reason'] and p['delegated_task']['expected_information_or_resolution']
@@ -134,42 +152,69 @@ def test_policy_designer_review_and_preparation_finish_without_user_authorship(r
         if not any(h['action']=='run_preflight' for h in history):return {'action':'run_preflight','reason':'Generate synthetic results now','parameters':{'implementation_id':bundle,'node_id':'preflight','input':{'fixture':True}}}
         if not any(h['action']=='verify_implementation' for h in history):return {'action':'verify_implementation','reason':'Use the independent verifier','parameters':{'implementation_id':bundle}}
         return {'action':'finish','reason':'Prepare only; await later execution permission','parameters':{'implementation_id':bundle}}
-    def choose(view):
-        plan=next(v for v in view['research']['artifacts'] if v['artifact_id']==base['artifact_id'])
-        if plan['payload']['objective']!='Refined prospective design' and view.get('preparation_design_tasks'):
-            source=next(b for b in view['plan_reopen_candidates'] if b['target_version']==plan['version_id'])
-            basis={k:source[k] for k in ['target_version','trigger_kind','trigger_ref']}
-            basis.update(affected_fields=['objective','seeds'],reason='The actual preparation result requests a concrete design choice')
-            return decision_for(view,'author_artifact',target=plan,artifact_kind='experiment_plan',
-                parent_versions=[base['payload']['proposal_version_id']],parameters={'target_rq_ids':['rq-1'],'reopen_basis':basis},
-                proposed_change='Refine the prospective design using declared resources, retaining the original hypothesis')
-        if any(p['plan_version_id']==plan['version_id'] for p in view['experiments'].get('preparations',[])):
-            return decision_for(view,'conclude',target=plan,parameters={'status':'preparation_ready','scope':'Only the bounded preparation is verified'})
-        return decision_for(view,'implement_experiment',target=plan)
-    class Policy(ObservingPolicy):
-        def select(self,offers,observation,**kwargs):
-            selected=super().select(offers,observation,**kwargs)
-            offer=next(o for o in offers if o['offer_id']==selected.offer_id)
-            if offer['action']=='author_artifact':
-                refs=offer['catalog']
-                task={**selected.research_task,
-                    'problem_refs':[] if offer.get('operation')=='reopen' else [k for k,v in refs.items() if v['kind']=='problem'][:1],
-                    'target_rq_refs':[k for k,v in refs.items() if v['kind']=='rq' and v['id']=='rq-1']}
-                selected=selected.model_copy(update={'research_task':task})
-            return selected
-    policy=Policy(choose)
-    result,dispatcher=run_policy(db,policy,steps=None,policy_config=cfg|{'policy_protocol':'research/offers-v2'},
-        experiment_clients={'implementation':JSONClient(db,prepare),'experiment_plan':Designer(db),
-            'reference_analyst':JSONClient(db,{'files':{'reference.py':'# independent'},'entrypoint':'reference.py'}),
-            'implementation_verifier':JSONClient(db,{'verdict':'accepted','reason':'Fixed independent check','findings':[],'coverage':['protocol','analysis','isolation']})},
-        experiment_backend=backend,experiment_transport=transport,reviewers=fake_reviewers(db))
-    assert result['status']=='preparation_ready',result
+
+    ref_client=JSONClient(db,{'files':{'reference.py':'# independent'},'entrypoint':'reference.py'})
+    ver_client=JSONClient(db,{'verdict':'accepted','reason':'Fixed independent check','findings':[],'coverage':['protocol','analysis','isolation']})
+    with execution_scope(db,kind='experiment',config=cfg,budget_microusd=100_000):
+        import time
+        time.sleep(0.01)
+        step1_job=job(db,'prep-step-1')
+        first=experiments.implement(
+            {'job_id':step1_job,'plan_version_id':base['version_id'],'mandate_version':mandate['mandate_version'],
+             'delegated_task':{'reason':'Prepare the reviewed Plan','expected_information_or_resolution':'Verified preparation bundle'},
+             'idempotency_key':'prep-1','reason':'Prepare the reviewed Plan'},
+            JSONClient(db,prepare),reference_client=ref_client,verifier=ver_client,backend=backend,transport=transport)
+        assert first['status']=='needs_design'
+        pending_tasks=design_tasks(db.conn,base['version_id'])
+        assert len(pending_tasks)==1
+        reopen_list=reopening.candidates(db.conn,base['version_id'])
+        assert any(c['trigger_kind']=='implementation_finding' for c in reopen_list)
+        designer_packet={
+            'author_contract_version':'experiment-plan-design/v4',
+            'base_version_id':base['version_id'],
+            'retain_plan_version':base['version_id'],
+            'target':base['payload'],
+            'upstream':[svc.get_version(base['payload']['proposal_version_id'])],
+            'mandate_version':mandate['mandate_version'],
+            'experimental_materials':{
+                'target_rq_ids':['rq-1'],
+                'preparation_responsibility':POLICY,
+                'design_tasks':pending_tasks,
+            },
+        }
+        authored=Designer(db).response(designer_packet)
+        res_job=job(db,'prep-design-res')
+        if keep_plan:
+            assert authored['keep_plan'] is True
+            store.put(db.conn,'design_resolutions',base['version_id'],res_job,{
+                'disposition':'keep_plan','plan_version_id':base['version_id'],
+                'source_job_id':first['source_job_id'],'task_id':first['task_id']})
+            target_plan=base
+        else:
+            updated_payload={**base['payload'],**authored['replacements'],'mandate_version':mandate['mandate_version']}
+            target_plan=svc.create_version(VersionRequest(
+                artifact_id=base['artifact_id'],kind='experiment_plan',expected_head=base['version_id'],
+                topic_contract_version=contract['version_id'],
+                dependency_version_ids=tuple(d['version_id'] for d in base['dependencies']),
+                payload=updated_payload,idempotency_key='prep-revise-plan',
+                reason='Refine the prospective design using declared resources',
+                execution_context=ExecutionContext(source='test',actor='designer')))
+            qualification=approve(db,svc,target_plan,key='prep-revise-review')
+            assert qualification['required_reviewer_count']==qualification['completed_reviewer_count']==1
+            store.put(db.conn,'design_resolutions',base['version_id'],res_job,{
+                'disposition':'new_plan','plan_version_id':base['version_id'],
+                'new_plan_version_id':target_plan['version_id'],
+                'source_job_id':first['source_job_id'],'task_id':first['task_id']})
+        step2_job=job(db,'prep-step-2')
+        second=experiments.implement(
+            {'job_id':step2_job,'plan_version_id':target_plan['version_id'],'mandate_version':mandate['mandate_version'],
+             'delegated_task':{'reason':'Prepare the reviewed Plan' if keep_plan else 'Finish bounded preparation',
+                               'expected_information_or_resolution':'Verified preparation bundle'},
+             'idempotency_key':'prep-1' if keep_plan else 'prep-2',
+             'reason':'Prepare the reviewed Plan' if keep_plan else 'Finish bounded preparation'},
+            JSONClient(db,prepare),reference_client=ref_client,verifier=ver_client,backend=backend,transport=transport)
+        assert second['status'] in {'ready','prepared','preparation_ready'}
     assert len(gets)==1 and not db.fetchone('SELECT 1 FROM policy_science_requests')
     assert svc.get_version(base['version_id'])==old
-    reviews=[d for d in dispatcher.dispatched if d['action']=='review_version']
-    assert len(reviews)==(0 if keep_plan else 1)
-    if reviews:
-        qualification=svc.eligibility(reviews[0]['target_version'])
-        assert qualification['required_reviewer_count']==qualification['completed_reviewer_count']==1
-    assert not any(d['action']=='execute_experiment' for d in dispatcher.dispatched)
-    assert not policy.audited
+    assert not store.values(db.conn,'commitments')
+    assert design_tasks(db.conn,base['version_id'])==[]

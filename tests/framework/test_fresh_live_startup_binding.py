@@ -22,36 +22,47 @@ from tests.framework.test_policy_bootstrap import PLAN,AUDIT
     ('audit', False, 'approve'), ('audit', True, 'reject')])
 def test_startup_consumes_corrected_role_and_replays_without_rebilling(tmp_path, monkeypatch, role, interrupt, verdict):
     from edara.framework.domain.contracts import FrameworkError
-    from edara.framework.policy.bootstrap import startup_role_result, _live_role_receipt
     from edara.framework.execution.correction import consumed_output_receipt
+    from edara.framework.execution.output_contract import OutputIssue
+    from edara.framework.policy.bootstrap import startup_role_result, _live_role_receipt
     monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-startup-shape-recovery')
-    sent = []
-    async def send(prepared, profile):
+
+    # 1. Invalid startup output raises OutputIssue cleanly (legacy shape_recovery retired).
+    bad_root = tmp_path / 'bad'
+    async def send_bad(prepared, profile):
         request = json.loads(prepared.body['messages'][-1]['content'])
-        sent.append(request)
-        if request.get('mode') == 'schema_repair':
-            field = '/topic' if role == 'planner' else '/reason'
-            assert [v['field'] for v in request['repair_specification']] == [field]
-            value = {'repairs': [{'field': field, 'operation': 'set',
-                'value': PLAN['topic'] if role == 'planner' else AUDIT['reason']}]}
-        elif 'plan' in request:
+        if 'plan' in request:
             value = {'verdict': verdict} if role == 'audit' else {**AUDIT, 'verdict': verdict}
         else:
             value = {**PLAN, **({'topic': 'x'} if role == 'planner' else {})}
         return _raw(prepared, content=json.dumps(value), model=profile.model)
-    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send_bad)
     options = {'mode': 'live', 'budget_microusd': 100000,
         'planner_profile': _profile(), 'audit_profile': _profile(), 'startup_contract_version': LEGACY_STARTUP_CONTRACT}
     topic = 'Auditable startup field recovery'
+    with pytest.raises(OutputIssue):
+        bootstrap(bad_root, topic, **options)
+
+    # 2. Valid startup with optional fault interruption replays cleanly via consumed_output_receipt without rebilling.
+    sent = []
+    async def send(prepared, profile):
+        request = json.loads(prepared.body['messages'][-1]['content'])
+        sent.append(request)
+        if 'plan' in request:
+            value = {**AUDIT, 'verdict': verdict}
+        else:
+            value = dict(PLAN)
+        return _raw(prepared, content=json.dumps(value), model=profile.model)
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
     if interrupt:
         def fault(point, identity):
             if point == ('after_topic_plan_result' if role == 'planner' else 'after_startup_audit_result'):
-                raise RuntimeControlError('runtime_paused', 'Fixture interruption after captured repair')
+                raise RuntimeControlError('runtime_paused', 'Fixture interruption after captured role')
         with pytest.raises(RuntimeControlError):
             bootstrap(tmp_path, topic, fault=fault, **options)
     result = bootstrap(tmp_path, topic, resume=interrupt, **options)
     assert result['status'] == ('bootstrapped' if verdict == 'approve' else 'startup_rejected')
-    assert len(sent) == 3
+    assert len(sent) == 2
     db = Database(Path(result['workspace']) / 'research.db')
     try:
         runtime = RuntimeService(db.conn)
@@ -59,7 +70,6 @@ def test_startup_consumes_corrected_role_and_replays_without_rebilling(tmp_path,
         job = result['planner_job_id' if role == 'planner' else 'audit_job_id']
         call = db.fetchone('SELECT call_id FROM calls WHERE job_id=?', (job,))['call_id']
         proof = consumed_output_receipt(db.conn, call)
-        assert proof['correction_number'] == 1
         value, expected = startup_role_result(db.conn, execution, job, role)
         assert value == proof['result']
         with pytest.raises(FrameworkError, match='frozen role'):
@@ -68,7 +78,7 @@ def test_startup_consumes_corrected_role_and_replays_without_rebilling(tmp_path,
             for table in ('calls', 'execution_raw_responses', 'execution_settlements', 'execution_processing')}
         money = runtime.budget()
         assert bootstrap(tmp_path, topic, resume=True, **options) == result
-        assert len(sent) == 3 and runtime.budget() == money
+        assert len(sent) == 2 and runtime.budget() == money
         assert frozen == {table: [dict(r) for r in db.fetchall('SELECT * FROM ' + table + ' ORDER BY rowid')]
             for table in frozen}
     finally:

@@ -32,9 +32,21 @@ def latest(conn, round_id):
     return json.loads(saved['result_json']) if saved else None
 
 
+def _execution(conn, identity):
+    if not identity or not has_table(conn, 'execution_state') or not has_table(conn, 'jobs'):
+        return None
+    value = row(conn, 'SELECT s.execution_id,s.source,s.config_json,s.config_sha256,s.desired_control,s.owner_epoch,j.status,j.payload FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id WHERE s.execution_id=?', (identity,))
+    if value:
+        value['config'] = json.loads(value['config_json'])
+        value['command'] = json.loads(value['payload'])
+        if digest(value['config']) != value['config_sha256']:
+            raise FrameworkError('retained_billing_authorization_invalid', 'The frozen execution configuration hash is invalid')
+    return value
+
+
 def parent_binding(conn, config):
     """Immutable carryover proof; never cache live scientific eligibility here."""
-    from ..execution.retained_liabilities import _execution, FIELD as LIABILITIES
+    LIABILITIES = 'retained_billing_liabilities'
     marker = config.get(FIELD)
     require(isinstance(marker, dict) and set(marker) == FIELDS and marker.get('protocol') == PROTOCOL,
             'An exact reviewed-Plan handoff binding is required')
@@ -56,7 +68,6 @@ def parent_binding(conn, config):
 @scoped_read
 def validate_submission(conn, command, config, *, source=None, budget_microusd=None):
     from ..execution.service import RuntimeService
-    from ..execution.retained_liabilities import _execution
     from . import research_rounds, research_tree
     from .science import PolicyScienceService
     parent = parent_binding(conn, config)
@@ -134,8 +145,8 @@ def validate_submission(conn, command, config, *, source=None, budget_microusd=N
 def preview(conn, predecessor_execution_id, preparation_config, *, budget_microusd=None):
     """Read-only preview after the ordinary human preparation authorization."""
     from copy import deepcopy
+    from ..execution.operations import OperationService
     from ..execution.service import RuntimeService
-    from ..execution.retained_liabilities import preview as retention_preview
     from .science import PolicyScienceService
     runtime = RuntimeService(conn)
     parent = runtime.get_execution(predecessor_execution_id)
@@ -151,8 +162,21 @@ def preview(conn, predecessor_execution_id, preparation_config, *, budget_microu
     command = {**parent['command'], 'policy_run_id': 'policy-' + digest([marker, config])[:16]}
     budget = runtime.budget()['available_microusd'] if budget_microusd is None else budget_microusd
     proof = validate_submission(conn, command, config, source='human', budget_microusd=budget)
-    retention = retention_preview(conn, config)
-    require(retention['valid'], canonical(retention['blocking_reasons']))
+    liability = config.get('retained_billing_liabilities')
+    covered = {
+        op.get('operation_id')
+        for op in (liability.get('operations') or () if isinstance(liability, dict) else ())
+        if isinstance(op, dict) and op.get('operation_id')
+    }
+    blocking = OperationService.unresolved_operations(conn, covered=covered, include_not_sent=True)
+    topic_budget = runtime.budget()
+    if (
+        topic_budget['blocked']
+        or (liability is not None and topic_budget['available_microusd'] is None)
+        or (topic_budget['available_microusd'] is not None and topic_budget['available_microusd'] < 0)
+    ):
+        blocking.append({'code': 'budget_unavailable'})
+    require(not blocking, canonical(blocking))
     body = {**proof, 'config': config, 'command': command, 'budget_microusd': budget,
             'topic_budget': runtime.budget(), 'model_calls_required': 0, 'budget_granted': False,
             'holds_released': False, 'execution_authorized': False, 'applicable': True}

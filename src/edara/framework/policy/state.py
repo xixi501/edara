@@ -153,8 +153,8 @@ def decide(state: MissionState) -> dict:
 
 
 def plan(workspace: str | Path, *, readonly_static: bool = False) -> dict:
-    from .research_observation import build
-    observation = build(workspace, readonly_static=readonly_static)
-    return {"schema_version": "policy-research/v1", "state": observation["research"],
-            "observation": observation, "decision": None,
-            "legal_actions": observation["legal_actions"], "status": "awaiting_policy_decision"}
+    state = inspect(workspace, readonly_static=readonly_static)
+    state_dict = state.to_dict()
+    return {"schema_version": "policy-research/v2", "state": state_dict,
+            "observation": state_dict, "decision": decide(state),
+            "legal_actions": [], "status": "inspected"}

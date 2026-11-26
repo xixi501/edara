@@ -12,7 +12,6 @@ from edara.framework.research.references import review_catalog
 from edara.framework.research.store import digest
 from tests.framework.test_execution_operations import db
 from tests.framework.test_research_versions import research, idea_request
-from tests.framework.test_policy_run_requirements import searched
 
 
 def test_reference_catalog_preserves_all_paths_and_walks_evidence_once(monkeypatch):
@@ -163,19 +162,25 @@ def test_new_version_invalidates_prior_eligibility_without_changing_history(rese
     assert service.get_version(first['version_id']) == before
 
 
-def test_completion_does_not_load_unrelated_job_bodies(searched):
-    from edara.framework.policy.run_requirements import _completion_records, completion
-    db, mandate = searched
-    # A large historical writer body is not a search/disposition proof input.
+def test_completion_does_not_load_unrelated_job_bodies(research):
+    from edara.framework.policy.verify_ledger import verify_connection
+    db, _, _ = research
     db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
         ('unrelated', '', 'policy_author_method', 'p2', 'done', '{"unused":"' + 'x' * 200000 + '"}', 'fixture'))
     db.conn.commit()
-    jobs, _, _ = _completion_records(db.conn, mandate['topic_contract_version'], mandate['version_id'])
-    assert 'payload' not in jobs['unrelated'] and 'result' not in jobs['unrelated']
-    before = db.conn.total_changes; db.conn.execute('PRAGMA query_only=ON')
-    result = completion(db.conn, mandate, mode='fake')
-    assert result['search_completed'] and not result['completed']
-    assert db.conn.total_changes == before
+    before = db.conn.total_changes
+    db.conn.execute('PRAGMA query_only=ON')
+    def authorize(action, table, column, *_):
+        if action == sqlite3.SQLITE_READ and table == 'jobs' and column in {'payload', 'result'}:
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+    try:
+        db.conn.set_authorizer(authorize)
+        report = verify_connection(db.conn, full=False)
+        assert report['ok'] and not report['issues']
+        assert db.conn.total_changes == before
+    finally:
+        db.conn.set_authorizer(None)
 
 
 def test_source_ownership_does_not_read_foreign_bodies_or_cross_executions(db):

@@ -52,10 +52,20 @@ class ManualWorkers(PolicyWorkerManager):
         self.alive.discard(entry['policy_run_id'])
 
 
+def _batch_config():
+    from edara.framework.policy.runtime import freeze_runtime_config
+    return freeze_runtime_config({
+        **config(),
+        'policy_protocol': 'tree-pipeline/v2',
+        'engine': 'tree',
+    })
+
+
 def fixture_batch(tmp_path, *, count=3, maximum=2, workers=None):
     workers = workers or ManualWorkers()
+    cfg = _batch_config()
     entries = [{'entry_id': 'topic-' + str(i), 'workspace': str(_legacy(tmp_path / ('topic-' + str(i)))),
-        'allocation_microusd': 1000, 'config': config()} for i in range(count)]
+        'allocation_microusd': 1000, 'config': deepcopy(cfg)} for i in range(count)]
     manifest = {'batch_id': 'fixed-batch', 'authorized_total_microusd': 1000 * count,
                 'max_active_topics': maximum, 'entries': entries, 'accounts': [], 'resources': []}
     return BatchService(tmp_path / 'data' / 'batch-registry.db', worker_manager=workers), manifest, workers
@@ -317,59 +327,66 @@ def test_unknown_original_operation_keeps_hold_while_another_topic_runs(tmp_path
 
 @pytest.mark.parametrize('count', [1, 2])
 def test_authorized_closed_unknown_resumes_original_batch_and_retains_fee(tmp_path, count):
+    import base64
+    from edara.framework.domain.live import RawModelResponse
+    from edara.framework.providers import resilience
     from tests.framework.test_execution_operations import _prepare, _raw
     from tests.framework.test_p1a_live_ledger import _profile
-    from tests.framework.test_model_transport_recovery import config as recovery_config, unknown
-    from edara.framework.execution import model_recovery
     batch, manifest, workers = fixture_batch(tmp_path, count=count, maximum=1)
     manifest['max_admitted_topics'] = 1
     manifest['authorized_total_microusd'] = count * 1_000_000
+    recovery_policy = {
+        'model_transport': {**deepcopy(resilience.DEFAULT_MODEL), 'backoff_seconds': [0, 0], 'jitter_fraction': 0},
+        'core_review_completion': deepcopy(resilience.DEFAULT_REVIEW),
+    }
     for item in manifest['entries']:
         item['allocation_microusd'] = item['config']['budget_microusd'] = 1_000_000
-        item['config'].update(recovery_config(retry_closed_unknown=False))
+        item['config']['recovery_policy'] = deepcopy(recovery_policy)
         item['config']['p2_model_config'] = _profile().model_dump(mode='json')
     batch.create(manifest, idempotency_key='create')
     first = batch.tick(manifest['batch_id'])['entries'][0]
     db = Database(Path(first['workspace']) / 'research.db')
     try:
         with execution_scope(db, kind='policy', execution_id=first['execution_id']):
-            operations, prepared = _prepare(db, identity='closed-timeout')
-            operations.claim('closed-timeout')
-            operations.record_failure('closed-timeout', 1, unknown(prepared))
+            operations, prepared = _prepare(db, identity='transient-http')
+            operations.claim('transient-http')
+            http_500 = RawModelResponse(
+                status_code=500, headers={}, request_fingerprint=prepared.request_fingerprint,
+                body_base64=base64.b64encode(json.dumps({'error': {'code': 'internal_error', 'message': 'Transient'}}).encode()).decode(),
+            )
+            operations.capture_raw('transient-http', 1, http_500)
+            operations.record_failure('transient-http', 1, FrameworkError('provider_http_error', 'HTTP 500'))
             RuntimeService(db.conn).finish(first['execution_id'], 'waiting')
         workers.alive.discard(first['policy_run_id'])
         held = RuntimeService(db.conn).budget()['unknown_hold_microusd']
+        assert held > 0
         grants = [tuple(r) for r in db.conn.execute('SELECT * FROM execution_grants')]
-        batch.control(manifest['batch_id'], first['entry_id'], 'resume', idempotency_key='unapproved-resume')
-        assert batch.tick(manifest['batch_id'])['entries'][0]['transport_dispatch_blockers']
-        assert len(workers.launches) == 1
-        batch.control(manifest['batch_id'], first['entry_id'], 'pause', idempotency_key='pause-for-adoption')
-        value = model_recovery.preview(db.conn, first['execution_id'])
-        assert value['applicable']
-        model_recovery.apply(db.conn, first['execution_id'], expected_preview_id=value['preview_id'],
-            expected_control_revision=value['control_revision'], idempotency_key='authorize', reason='Explicit bounded recovery')
-        batch.control(manifest['batch_id'], first['entry_id'], 'resume', idempotency_key='approved-resume')
+        assert resilience.preview(db.conn, first['execution_id'])['applicable'] is False
+        with pytest.raises(FrameworkError, match='providers.resilience'):
+            resilience.apply(db.conn, first['execution_id'], expected_preview_id='x', expected_control_revision=0,
+                             idempotency_key='retired', reason='Retired')
+        batch.control(manifest['batch_id'], first['entry_id'], 'resume', idempotency_key='resilience-resume')
         state = batch.tick(manifest['batch_id'])
         assert len(workers.launches) == 2
         assert state['entries'][0]['execution_id'] == first['execution_id']
         assert not state['entries'][0]['transport_dispatch_blockers']
         if count == 2:
             assert state['entries'][1]['execution_id'] is None
-        assert len(operations.get('closed-timeout')['attempts']) == 1
+        assert len(operations.get('transient-http')['attempts']) == 1
         with execution_scope(db, kind='policy', execution_id=first['execution_id']):
             operations.clock = lambda: 1000
-            operations.retry_state('closed-timeout', schedule=True)
+            operations.retry_state('transient-http', schedule=True)
             operations.clock = lambda: 2000
-            assert operations.claim('closed-timeout')['attempt_number'] == 2
-            operations.capture_raw('closed-timeout', 2, _raw(prepared))
-            operations.process_saved('closed-timeout')
+            assert operations.claim('transient-http')['attempt_number'] == 2
+            operations.capture_raw('transient-http', 2, _raw(prepared))
+            operations.process_saved('transient-http')
             RuntimeService(db.conn).finish(first['execution_id'], 'waiting')
         workers.alive.discard(first['policy_run_id'])
         batch.control(manifest['batch_id'], first['entry_id'], 'resume', idempotency_key='resume-after-receipt')
         batch.tick(manifest['batch_id'])
         batch.tick(manifest['batch_id'])
         assert len(workers.launches) == 3  # Retained fees do not strand later work.
-        assert len(operations.get('closed-timeout')['attempts']) == 2
+        assert len(operations.get('transient-http')['attempts']) == 2
         assert RuntimeService(db.conn).budget()['unknown_hold_microusd'] == held
         assert [tuple(r) for r in db.conn.execute('SELECT * FROM execution_grants')] == grants
     finally:

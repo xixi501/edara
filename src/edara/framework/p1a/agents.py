@@ -123,7 +123,7 @@ class Atomizer:
         system = ATOMIZER_SYSTEM
         atom_limit = statement_limit = 1
         if evidence_target is not None:
-            from ..policy.atom_evidence import validate_target
+            from ..scout.query import validate_target
             evidence_target = validate_target(self.db.conn, evidence_target)
             packet["evidence_target"] = evidence_target
             atom_limit = int(evidence_target["limits"].get("max_atoms_per_section", 4))
@@ -543,3 +543,33 @@ def write_evidence_map(db: Database, workspace: Path, paper_id: str) -> dict:
     db.meta_set("map_written:" + paper_id, "1")
     db.event(paper_id, "evidence_map_written", paper_id, summary)
     return summary
+
+
+def verify_evidence_entailment(
+    db: Database,
+    paper_id: str,
+    *,
+    verifier_client,
+    extractor_family: str = "",
+    job_id: str | None = None,
+) -> dict:
+    """Stage 2b hook: run cross-family EntailmentVerifier over admitted paper evidence."""
+    from .entailment import EntailmentVerifier
+
+    rows = db.fetchall(
+        "SELECT e.evidence_id, e.paper_id, e.section_id, e.kind, e.claim, e.payload, e.quote, "
+        "p.title AS paper_title, s.title AS section_title, s.text AS section_text "
+        "FROM evidence e "
+        "LEFT JOIN papers p ON p.paper_id = e.paper_id "
+        "LEFT JOIN sections s ON s.section_id = e.section_id "
+        "WHERE e.paper_id=? AND e.status='admitted' ORDER BY e.rowid",
+        (paper_id,),
+    )
+    items = [dict(r) for r in rows]
+    return EntailmentVerifier().verify_batch(
+        db.conn,
+        items,
+        verifier_client=verifier_client,
+        extractor_family=extractor_family,
+        job_id=job_id,
+    )

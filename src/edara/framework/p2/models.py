@@ -125,7 +125,7 @@ class ExperimentCard(Contract):
 class P2IdeaDraft(Contract):
     title: str = Field(min_length=4)
     gap_id: str = Field(min_length=1)
-    operator: Literal["transfer", "combine", "resolve_conflict", "boundary_test", "measurement", "substitute"]
+    operator: str = Field(default="novel_mechanism", min_length=2, max_length=64)
     mechanism: str = Field(min_length=8)
     prediction: str = Field(min_length=8)
     falsifier: str = Field(min_length=8)

@@ -166,17 +166,30 @@ def workbench_snapshot(conn, *, review_configured=False):
 @scoped_read
 def full_workbench_snapshot(conn, *, review_configured=False):
     """One read transaction; human commands are separate from Policy's action menu."""
-    from ..policy.research_observation import snapshot
+    from ..execution.service import RuntimeService
+    from ..policy.science import PolicyScienceService
+    from .current import snapshot as current_snapshot
     owns = not conn.in_transaction
     if owns:
         conn.execute("BEGIN")
     try:
-        # These two Policy-only projections are not returned by this UI route.
-        # Dispatch and scientific completion keep the full default verification.
-        observed = snapshot(conn, include_action_menu=False, include_search_audit=False)
-        research, service = observed["research"], ResearchService(conn)
-        research = {**research, "candidates": observed["candidates"]}
-        runtime = {**observed["runtime"], "executions": [http_execution_view(conn, item) for item in observed["runtime"]["executions"]]}
+        current = current_snapshot(conn, review_configured=review_configured)
+        service = ResearchService(conn)
+        research_full = service.snapshot()
+        science_full = PolicyScienceService(conn).observation(include_history=True)
+        runtime_service = RuntimeService(conn)
+        exec_list = (
+            [http_execution_view(conn, item) for item in runtime_service.executions()]
+            if has_table(conn, "execution_state")
+            else []
+        )
+        budget = runtime_service.budget()
+        runtime = {"schema_version": "execution-state/v1", "executions": exec_list, "budget": budget}
+        active_cands = set(science_full.get("active_candidate_artifact_ids", []))
+        research = {
+            **research_full,
+            "candidates": [{**v, "active": v["artifact_id"] in active_cands} for v in research_full["artifacts"] if v["kind"] == "idea"],
+        }
         contract = research["topic_contract"]
         actions = [_action("edit_topic_contract", True, {"expected_version": (contract or {}).get("version_id")})]
         for version in research["artifacts"]:
@@ -191,12 +204,36 @@ def full_workbench_snapshot(conn, *, review_configured=False):
                 actions.append(_action(action, action in execution["available_actions"],
                     {"execution_id": execution["execution_id"], "expected_control_revision": execution["control_revision"]},
                     "cli_resume_required" if action == "resume" and not execution["http_resume_supported"] else "control_not_available"))
-        return {"schema_version": "workbench/v1", "research": research, "requires_live_mode": service._workspace_live(),
-                "policy": {**{key: observed.get(key) for key in ("mandate", "focus", "families", "problems", "strategy_windows", "requests", "conclusions", "author_review_routing", "pending_author_reviews", "outcomes", "current_task", "historical_context", "atom_evidence_needs", "research_tree")},
-                           **({'problems':observed['current_task']['current_findings'],
-                               'research_goals':observed['current_task']['research_goals']} if observed.get('current_task') else {})},
-                "runtime": runtime, "budget": observed["budget"], "snapshot_token": observed["scientific_snapshot_token"],
-                "ui_actions": actions}
+        current_policy = current.get("policy") or {}
+        current_task = current_policy.get("current_task")
+        policy_view = {
+            "mandate": science_full.get("mandate"),
+            "focus": current_policy.get("focus") or science_full.get("focus"),
+            "families": science_full.get("families", []),
+            "problems": (current_task or {}).get("current_findings", science_full.get("problems", [])),
+            "strategy_windows": science_full.get("strategy_windows", []),
+            "requests": science_full.get("requests", []),
+            "conclusions": science_full.get("conclusions", []),
+            "author_review_routing": current_policy.get("author_review_routing"),
+            "pending_author_reviews": [],
+            "outcomes": science_full.get("outcomes", []),
+            "current_task": current_task,
+            "historical_context": [],
+            "atom_evidence_needs": [],
+            "research_tree": current_policy.get("research_tree"),
+        }
+        if current_task:
+            policy_view["research_goals"] = current_task.get("research_goals", [])
+        return {
+            "schema_version": "workbench/v1",
+            "research": research,
+            "requires_live_mode": service._workspace_live(),
+            "policy": policy_view,
+            "runtime": runtime,
+            "budget": budget,
+            "snapshot_token": current["snapshot_token"],
+            "ui_actions": actions,
+        }
     finally:
         if owns:
             conn.rollback()
@@ -374,26 +411,16 @@ def _browse_evidence(service, *, rq_id=None, version_id=None, relation=None, sta
         constrained = {item["evidence_id"] for item in version["evidence"]}
     related = set()
     if rq_id or relation:
-        from ..policy.research_observation import snapshot
-        observed = snapshot(conn)
+        research_snap = service.snapshot()
         if rq_id:
-            topic = (observed["research"]["topic_contract"] or {}).get("payload", {})
+            topic = (research_snap["topic_contract"] or {}).get("payload", {})
             if rq_id not in topic.get("scope_rq_ids", []):
                 raise FrameworkError("invalid_scope", "Evidence question filter must be in the current contract scope")
             linked = set()
-            for artifact in observed["research"]["artifacts"]:
+            for artifact in research_snap["artifacts"]:
                 if rq_id in _version_rqs(service, artifact):
                     linked.update(e["evidence_id"] for e in artifact["evidence"])
-            for question in observed.get("rq_evidence", []):
-                if question["rq_id"] == rq_id:
-                    for assessment in question["relations"]:
-                        linked.update(assessment.get("evidence_refs", []))
             constrained = linked if constrained is None else constrained & linked
-        for item in observed.get("evidence_assessments", []):
-            if item.get("applicable"):
-                for assessment in item.get("assessments", []):
-                    if assessment.get("verdict") == relation:
-                        related.update(assessment.get("evidence_refs", []))
     if constrained is not None:
         clauses.append("e.evidence_id IN (" + ",".join("?" for _ in constrained) + ")" if constrained else "0")
         values.extend(sorted(constrained))
@@ -547,9 +574,19 @@ def register_workbench_routes(app, get_workspace):
 
     @app.get(prefix + '/topic-core')
     def topic_core_detail(run_id: str):
-        from ..policy import topic_core, research_rounds
+        from ..policy import research_rounds
         with _read_service(get_workspace(run_id)) as service:
-            return topic_core.projection(service.conn, round_id=research_rounds.scope_id(service.conn), detail=True)
+            return {
+                'protocol': 'idea-first-evidence/v3',
+                'round_id': research_rounds.scope_id(service.conn),
+                'core_set_id': None,
+                'status': 'retired',
+                'stage': 'retired',
+                'usable_for_idea': False,
+                'members': [],
+                'operations': [],
+                'blocking_reasons': [],
+            }
 
     @app.get(prefix + '/workbench-history')
     def history(run_id: str, collection: str = 'decisions', cursor: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
@@ -565,9 +602,35 @@ def register_workbench_routes(app, get_workspace):
 
     @app.get(prefix + '/atom-evidence')
     def atom_evidence(run_id: str):
-        from ..policy.atom_evidence import observation
         with _read_service(get_workspace(run_id)) as service:
-            return {'needs': observation(service.conn)}
+            needs = []
+            if has_table(service.conn, 'policy_evidence_needs'):
+                from ..policy import research_rounds
+                scope = research_rounds.scope_id(service.conn)
+                for item in rows(service.conn, 'SELECT need_id, target_json, created_at FROM policy_evidence_needs ORDER BY created_at, need_id'):
+                    target = json.loads(item['target_json'])
+                    if scope is not None and not research_rounds.allows_evidence(service.conn, target['atom_id'], round_id=scope):
+                        continue
+                    rounds_rows = (
+                        rows(
+                            service.conn,
+                            'SELECT job_id, ordinal, status, result_json FROM policy_evidence_rounds WHERE need_id=? ORDER BY ordinal',
+                            (target['need_id'],),
+                        )
+                        if has_table(service.conn, 'policy_evidence_rounds')
+                        else []
+                    )
+                    needs.append({
+                        'need_id': target.get('need_id', item['need_id']),
+                        'target': target,
+                        'rounds': len(rounds_rows),
+                        'status': 'retired',
+                        'history': [
+                            {**{k: v for k, v in r.items() if k != 'result_json'}, 'result': json.loads(r['result_json'] or '{}')}
+                            for r in rounds_rows
+                        ],
+                    })
+            return {'needs': needs}
 
     @app.get(prefix + "/versions/{version_id}")
     def version_detail(run_id: str, version_id: str):

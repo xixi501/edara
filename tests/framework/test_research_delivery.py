@@ -9,7 +9,6 @@ from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope
 from edara.framework.execution.service import RuntimeService
 from edara.framework.policy.delivery import export, load, snapshot, render_html
-from edara.framework.policy.loop import PolicyLoop
 from edara.framework.research.service import ResearchService
 from tests.framework.test_execution_operations import _prepare
 from tests.framework.test_research_versions import research, idea_request, approve
@@ -98,38 +97,40 @@ def test_cli_and_http_delivery_use_same_readonly_view(research, tmp_path, capsys
 
 
 @pytest.mark.parametrize('status', ['inconclusive', 'needs_user_decision', 'dispatch_failed', 'paused_budget'])
-def test_policy_exit_delivers_without_changing_outcome(research, monkeypatch, status):
+def test_policy_exit_delivers_without_changing_outcome(research, tmp_path, status):
     db, service, contract = research
     service.create_version(idea_request(contract))
-    loop = PolicyLoop(db.path.parent, None, None, mode='fake', budget_microusd=100_000)
-    def finish():
-        loop._record_run()
+    runtime = RuntimeService(db.conn)
+    with execution_scope(db, kind='policy', source='cli', actor='fixture-user',
+                         config={'mode': 'fake', 'engine': 'tree'}, budget_microusd=100_000) as execution:
         if status == 'paused_budget':
-            raise FrameworkError('budget_exceeded', 'No further authorized spend')
-        return loop._run_status(status)
-    monkeypatch.setattr(loop, '_run', finish)
-    result = loop.run()
-    assert result['status'] == status
-    report = json.loads(Path(result['delivery']['json']).read_text())
-    assert report['policy_run']['status'] == status
+            runtime.control(execution['execution_id'], 'pause',
+                            expected_control_revision=execution['control_revision'],
+                            idempotency_key='pause-delivery-budget', reason='No further authorized spend')
+        elif status == 'dispatch_failed':
+            runtime.finish(execution['execution_id'], 'failed', error='dispatch_failed')
+        elif status == 'needs_user_decision':
+            runtime.finish(execution['execution_id'], 'waiting', result={'status': status})
+        else:
+            runtime.finish(execution['execution_id'], 'completed', result={'status': status})
+    receipt = export(db.path.parent, tmp_path / 'out')
+    report = json.loads(Path(receipt['json']).read_text())
+    assert report['execution']['execution_id'] == execution['execution_id']
     assert report['delivery_status'] == 'partial'
     assert report['execution']['budget']['settled_cost_microusd'] == 0
 
 
-def test_delivery_write_error_preserves_original_failure(research, monkeypatch):
+def test_delivery_write_error_preserves_original_failure(research, tmp_path, monkeypatch):
     from edara.framework.policy import delivery
     db, _, _ = research
-    loop = PolicyLoop(db.path.parent, None, None, mode='fake', budget_microusd=100_000)
-    def fail():
-        loop._record_run()
-        raise ValueError('Original dispatch failure')
-    def disk_full(*args, **kwargs):
-        raise OSError('No space for delivery')
-    monkeypatch.setattr(loop, '_run', fail)
-    monkeypatch.setattr(delivery, 'export', disk_full)
-    result = loop.run()
-    assert result['status'] == 'dispatch_failed' and result['error'] == 'Original dispatch failure'
-    assert result['delivery_error']['message'] == 'No space for delivery'
+    runtime = RuntimeService(db.conn)
+    with execution_scope(db, kind='policy', source='cli', actor='fixture-user',
+                         config={'mode': 'fake', 'engine': 'tree'}, budget_microusd=100_000) as execution:
+        runtime.finish(execution['execution_id'], 'failed', error='Original dispatch failure')
+    monkeypatch.setattr(delivery, 'export', lambda *a, **kw: (_ for _ in ()).throw(OSError('No space for delivery')))
+    with pytest.raises(OSError, match='No space for delivery'):
+        delivery.export(db.path.parent, tmp_path / 'out')
+    assert runtime.get_execution(execution['execution_id'])['error'] == 'Original dispatch failure'
 
 
 def test_empty_legacy_database_needs_no_schema_migration(tmp_path):

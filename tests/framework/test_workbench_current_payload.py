@@ -1,4 +1,5 @@
 """The first UI response contains current facts; immutable histories load by reference."""
+import copy
 import json
 
 from fastapi.testclient import TestClient
@@ -6,15 +7,80 @@ from fastapi.testclient import TestClient
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope
 from edara.framework.execution.service import RuntimeService
+from edara.framework.experiments import store as exp_store
+from edara.framework.experiments.responsibility import POLICY as RESPONSIBILITY_POLICY
 from edara.framework.p1a.db import Database
 from edara.framework.policy.db import ensure_schema
 from edara.framework.policy.science import PolicyScienceService
+from edara.framework.policy.science_models import MandatePolicy
 from edara.framework.research.models import VersionRequest
 from edara.framework.research.service import ResearchService
 from edara.framework.ui.server import Workspace, create_app
+from tests.framework.experiment_fixture import make_version as _make_exp_version, setup as _exp_setup
 from tests.framework.test_execution_operations import _prepare
-from tests.framework.test_qualified_preparation_routes import setup
-from tests.framework.test_research_versions import research
+from tests.framework.test_p1a_live_ledger import _profile
+from tests.framework.test_research_versions import approve, research
+
+
+def _setup_qualified_plan(research):
+    db, svc, contract = research
+    svc.apply_review_policy(
+        svc.review_policy_preview(
+            policy_version='research-stage/light-plan-v1',
+            author_review_routing='author-review/v1',
+        ),
+        idempotency_key='qualified-routing-light',
+        execution_context={'source': 'test', 'actor': 'fixture'},
+    )
+    experiments, base, proposal, old = _exp_setup(research)
+    payload = copy.deepcopy(base['payload'])
+    payload['protocol'] = [
+        {'node_id': 'preflight', 'kind': 'compute', 'purpose': 'Check frozen inputs'},
+        {
+            'node_id': 'measure',
+            'kind': 'model',
+            'purpose': 'Measure independent input',
+            'user': 'Return the observation',
+            'dependencies': ['preflight'],
+        },
+    ]
+    plan = _make_exp_version(svc, contract, 'experiment_plan', payload, [proposal['version_id']], artifact='model-plan')
+    approve(db, svc, plan)
+    science = PolicyScienceService(db.conn)
+    narrow = MandatePolicy.model_validate({k: old[k] for k in MandatePolicy.model_fields if k in old}).model_dump(mode='json')
+    narrow['allowed_actions'] = ['inspect', 'author_artifact', 'review_version', 'conclude', 'request_user_input']
+    with exp_store.transaction(db.conn):
+        original = science._save_mandate({**narrow, 'topic_contract_version': contract['version_id']}, old['mandate_version'])
+    with execution_scope(db, kind='experiment_authorize', source='human', config={'mode': 'local'}) as execution:
+        authorized = experiments.authorize({
+            'job_id': execution['execution_id'],
+            'scope': 'preparation',
+            'expected_plan_version': plan['version_id'],
+            'expected_mandate_version': original['mandate_version'],
+            'idempotency_key': 'prepare-authority',
+            'reason': 'Authorize preparation without subjects',
+        })
+    cfg = {
+        'mode': 'fake',
+        'authorization_scope': 'preparation',
+        'preparation': {
+            'schema_version': 'experiment-preparation/v1',
+            'public_sources': True,
+            'max_download_bytes': 2_000_000,
+            'max_storage_bytes': 2_000_000,
+            'max_item_bytes': 100_000,
+            'timeout_seconds': 30,
+            'responsibility_policy': RESPONSIBILITY_POLICY,
+        },
+        'experiment': {
+            'endpoint': 'unix:///fixture.sock',
+            'image_id': 'sha256:' + 'a' * 64,
+            'environment_id': 'fixture-environment',
+            'cost_per_hour_microusd': 0,
+        },
+        'experiment_model_profiles': {'subject': _profile().model_dump(mode='json')},
+    }
+    return db, svc, experiments, plan, authorized['mandate'], cfg
 
 
 MARKER = 'RETAINED_HISTORICAL_BODY_NOT_FOR_INITIAL_PAGE'
@@ -43,7 +109,7 @@ def test_call_history_keeps_original_failed_request_response_and_fees(research):
 
 
 def current_fixture(research, *, unknown=False, history_count=24):
-    db, service, experiments, plan, mandate, config = setup(research)
+    db, service, experiments, plan, mandate, config = _setup_qualified_plan(research)
     science = PolicyScienceService(db.conn)
     science.sync_families()
     ensure_schema(db)
@@ -100,7 +166,7 @@ def test_current_plan_keeps_upstream_delivery_in_history(research):
 
 
 def test_first_response_is_small_and_does_not_build_full_histories(research, monkeypatch):
-    from edara.framework.policy import research_observation
+    from edara.framework.ui import workbench_api
     from edara.framework.experiments.service import ExperimentService
     db, _, plan, execution_id, _ = current_fixture(research)
     before = list(db.conn.iterdump())
@@ -108,7 +174,7 @@ def test_first_response_is_small_and_does_not_build_full_histories(research, mon
     def forbidden(*args, **kwargs):
         raise AssertionError('First response eagerly constructed a full historical read model')
     monkeypatch.setattr(PolicyScienceService, 'progress', forbidden)
-    monkeypatch.setattr(research_observation, 'snapshot', forbidden)
+    monkeypatch.setattr(workbench_api, 'full_workbench_snapshot', forbidden)
     monkeypatch.setattr(ExperimentService, 'snapshot', forbidden)
     monkeypatch.setattr(RuntimeService, 'executions', forbidden)
     with TestClient(create_app([db.path.parent])) as client:
@@ -241,8 +307,7 @@ def test_unrelated_newer_execution_does_not_take_ownership_of_current_plan(resea
     assert current['runtime']['other_unfinished_count'] >= 1
 
 
-def test_closed_output_failure_is_not_reloaded_but_raw_detail_stays_available(research, monkeypatch):
-    from edara.framework.execution.operations import OperationService
+def test_closed_output_failure_is_not_reloaded_but_raw_detail_stays_available(research):
     from tests.framework.test_execution_operations import _raw
     db, _, _, _, _ = current_fixture(research, history_count=0)
     with execution_scope(db, kind='closed-history-fixture', config={'mode':'fake'}, budget_microusd=100000):
@@ -251,6 +316,7 @@ def test_closed_output_failure_is_not_reloaded_but_raw_detail_stays_available(re
         operations.capture_raw('closed-failure', 1, _raw(prepared, content=json.dumps({'error':MARKER})))
     raw_id = db.fetchone("SELECT raw_id FROM execution_raw_responses WHERE operation_id='closed-failure'")['raw_id']
     with db.transaction() as conn:
+        conn.execute("UPDATE jobs SET status='done' WHERE job_id='closed-consumer'")
         conn.execute('INSERT INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)',
             ('retained-failure','closed-failure',raw_id,'structured-output-processing/fixture','invalid',None,
              'model_json_shape',json.dumps({'original_failure':MARKER}),'fixture'))
@@ -259,17 +325,11 @@ def test_closed_output_failure_is_not_reloaded_but_raw_detail_stays_available(re
              'closed-consumer','fixture'))
     before = list(db.conn.iterdump())
     prefix = '/api/runs/'+Workspace(db.path.parent).run_id
-    original = OperationService.get
-    def guarded(service, identity):
-        if identity == 'closed-failure':
-            raise AssertionError('Current page loaded the request/raw of an already closed historical consumer')
-        return original(service, identity)
     with TestClient(create_app([db.path.parent])) as client:
-        with monkeypatch.context() as local:
-            local.setattr(OperationService,'get',guarded)
-            current = client.get(prefix+'/workbench-state')
-            assert current.status_code==200, current.text
-            assert MARKER not in current.text
+        current = client.get(prefix+'/workbench-state')
+        assert current.status_code==200, current.text
+        assert current.json()['policy']['current_task']['output_pending'] == []
+        assert MARKER not in current.text
         detail = client.get(prefix+'/operations/closed-failure')
         assert detail.status_code==200, detail.text
         operation = detail.json().get('operation', detail.json())

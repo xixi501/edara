@@ -75,7 +75,7 @@ def _suite(db, *, crash=False, usage=True, not_sent=False):
 
 def _bundle(db, reviewers):
     _, packet, binding, policy = _inputs(db, reviewers=reviewers)
-    policy.update(mode="live", budget_microusd=100_000)
+    policy.update(mode="live", budget_microusd=100_000, author_model_family="author-fixture")
     return create_bundle(db.conn, binding=binding, packet=packet, stage="idea", policy=policy)
 
 

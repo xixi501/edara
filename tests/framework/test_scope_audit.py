@@ -63,10 +63,8 @@ def test_scope_audit_wire_is_opt_in():
 
 @pytest.mark.parametrize('user_secondary', [False, True])
 def test_claim_bound_startup_projects_only_required_work(tmp_path, research, user_secondary):
-    from edara.framework.policy.actions import ResearchActions
-    from edara.framework.policy.observation_projection import compact_decision_observation, compact_policy_observation
+    from edara.framework.research.models import ExecutionContext, VersionRequest
     from edara.framework.research.service import contract_payload
-    from tests.framework.test_research_dfs import method as make_method
     from tests.framework.test_research_versions import approve, idea_request
 
     user = 'Propose a testable main hypothesis.'
@@ -99,7 +97,7 @@ def test_claim_bound_startup_projects_only_required_work(tmp_path, research, use
     assert (secondary in payload['optional_extensions']) is not user_secondary
     assert auditor.calls[0][1]['plan']['required_validation_ids_by_stage']['method'] == []
     assert planner.calls[0][1]['context']['scope_audit_protocol'] == CLAIM_BOUND_PROTOCOL
-    assert len(payload['validation_requirements']) == 2  # Preserve the original proposals for audit.
+    assert len(payload['validation_requirements']) == 2
     with pytest.raises(FrameworkError, match='deferred design suggestions'):
         contract_payload({**payload, 'required_validation_ids_by_stage': {
             **payload['required_validation_ids_by_stage'], 'method': ['val-1']}})
@@ -108,23 +106,19 @@ def test_claim_bound_startup_projects_only_required_work(tmp_path, research, use
             'origin': 'scientific_necessity', 'source_ref': 'validation:val-1',
             'reason': 'An invalid circular-in-substance justification.'}}})
 
-    author_topic = ResearchActions._topic(None, result['contract'], 'method')
-    assert author_topic['required_rq_ids'] == required
-    assert author_topic['user_constraints'] == constraints
-    assert 'validation:val-1' not in author_topic['requirement_basis']
-    observation = {'research': {'topic_contract': result['contract']}}
-    for project in (compact_decision_observation, compact_policy_observation):
-        policy_topic = project(observation)['research']['topic_contract']['payload']
-        assert [q['rq_id'] for q in policy_topic['questions']] == required
-        assert 'validation_requirements' not in policy_topic
-    assert len(payload['validation_requirements']) == 2
-
     db, service, _ = research
     contract = service.register_contract(payload, expected_version=service.current_contract()['version_id'])
     idea = service.create_version(idea_request(contract, key='claim-bound-idea'))
     assert approve(db, service, idea, key='claim-bound-idea-review')['qualification'] == 'eligible'
     if not user_secondary:
-        method = make_method(service, contract, idea, 'claim-bound-method')
+        method = service.create_version(VersionRequest(
+            artifact_id='claim-bound-method', kind='method', expected_head=None,
+            topic_contract_version=contract['version_id'], dependency_version_ids=(idea['version_id'],),
+            idempotency_key='create-claim-bound-method', reason='Explicit offline method design',
+            execution_context=ExecutionContext(source='test', actor='author'),
+            payload={'title': 'Measure the contrast', 'steps': ['Measure each unit.'],
+                     'validation': ['Compare unit measurements.'], 'required_evidence': ['e1']},
+        ))
         packet = service.review_packet(method['version_id'])
         assert packet['topic']['user_constraints'] == constraints
         assert packet['topic']['required_rq_ids'] == ['rq-1']

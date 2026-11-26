@@ -6,20 +6,20 @@ import pytest
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope, job_scope
-from edara.framework.policy.dispatch import Dispatcher
+from edara.framework.execution.store import transaction
 from edara.framework.policy.entrypoints import start_job
 from edara.framework.policy.author_contract import idea_output_schema
-from edara.framework.policy.action_contract import ConciseCriterion, ConciseSelectionTask
-from edara.framework.policy.models import PolicyDecision
-from edara.framework.policy.offers import OfferSelection, offer_to_decision, offers_from_view
-from edara.framework.policy.research_observation import snapshot
+from edara.framework.policy.program_schedule import next_program_obligation
 from edara.framework.policy.science import PolicyScienceService
 from edara.framework.research.fake import fake_reviewers
 from edara.framework.research.idea_portfolio import (
     IdeaPortfolioConfig,
     FakeIdeaPortfolioClient,
+    build_packet,
+    create_or_reuse,
     get,
     heuristic_review,
+    latest_for_candidates,
     project_status,
     require_current,
     validate_output,
@@ -27,13 +27,132 @@ from edara.framework.research.idea_portfolio import (
 from edara.framework.bench.idea_portfolio_report import build_report
 from edara.framework.research.service import ResearchService
 from edara.framework.research.store import digest
+from edara.framework.ui.current import snapshot
 from tests.framework.test_research_versions import (
     approve,
     idea_request,
+    promotion,
     research,
 )
 from tests.framework.experiment_fixture import make_version
-from tests.framework.test_policy_experiments import authorize
+
+
+def authorize(db, science, key="authorize-experiments"):
+    with execution_scope(
+        db,
+        kind="research_response",
+        source="human",
+        actor="fixture-user",
+        config={"mode": "local"},
+        budget_microusd=0,
+    ) as execution:
+        return science.authorize_experiments(
+            expected_mandate_version=science.mandate()["version_id"],
+            idempotency_key=key,
+            reason="Authorize a controlled offline experimental continuation.",
+            job_id=execution["execution_id"],
+        )
+
+
+class _LocalPortfolioDispatcher:
+    def __init__(self, db, service, contract, science, *, portfolio_reviewer, portfolio_reviewer_descriptor, p2_clients=None):
+        self.db = db
+        self.service = service
+        self.contract = contract
+        self.science = science
+        self.portfolio_reviewer = portfolio_reviewer
+        self.portfolio_reviewer_descriptor = portfolio_reviewer_descriptor
+        self.p2_clients = p2_clients or {}
+
+    def dispatch(self, decision, *, key):
+        action = decision["action"]
+        mandate = self.science.mandate()
+        if action == "review_portfolio":
+            candidate_ids = list(decision["parameters"]["candidate_version_ids"])
+            reused = latest_for_candidates(self.db.conn, candidate_ids)
+            if reused is not None:
+                try:
+                    reused = require_current(self.db.conn, self.service, reused["portfolio_id"])
+                except FrameworkError:
+                    reused = None
+            if reused is not None:
+                return {"status": "done", "portfolio_id": reused["portfolio_id"], "receipt": reused["receipt"]}
+            packet = build_packet(self.db.conn, self.service, mandate, self.service.snapshot()["artifacts"])
+            job = start_job(
+                self.db,
+                kind="policy_review_portfolio",
+                phase="policy_actions",
+                payload={"step_id": key, "decision": decision},
+                action_budget_microusd=1000,
+            )
+            try:
+                prompt_packet = {
+                    key_name: value
+                    for key_name, value in packet.items()
+                    if key_name != "portfolio_lineage"
+                }
+                raw = self.portfolio_reviewer.complete_json(
+                    "Compare portfolio directions",
+                    json.dumps(prompt_packet),
+                    job_id=job,
+                    kind="policy_review_portfolio",
+                )
+                output = validate_output(packet, raw)
+                saved = create_or_reuse(
+                    self.db.conn,
+                    research=self.service,
+                    packet=packet,
+                    output=output,
+                    reviewer=self.portfolio_reviewer_descriptor,
+                    job_id=job,
+                    call_ids=(),
+                    cost_microusd=0,
+                )
+                return {"status": "done", "portfolio_id": saved["portfolio_id"], "receipt": saved["receipt"]}
+            except FrameworkError as error:
+                with transaction(self.db.conn):
+                    self.db.conn.execute(
+                        "UPDATE jobs SET status='failed', error=? WHERE job_id=?",
+                        (str(error), job),
+                    )
+                raise
+        if action == "select_candidate":
+            portfolio_id = decision["parameters"]["portfolio_id"]
+            portfolio = require_current(self.db.conn, self.service, portfolio_id)
+            winner = decision["target_version"]
+            if portfolio["receipt"]["winner_version_id"] != winner:
+                raise FrameworkError("idea_portfolio_frontier_mismatch", "Selected candidate must match deterministic frontier winner")
+            job = start_job(
+                self.db,
+                kind="policy_select_candidate",
+                phase="policy_actions",
+                payload={"step_id": key, "decision": decision},
+                action_budget_microusd=0,
+            )
+            ver = self.service.get_version(winner)
+            command = promotion(self.service, ver, key=key)
+            if decision.get("expected_selection_revision") is not None:
+                command = command.model_copy(
+                    update={"expected_selection_revision": decision["expected_selection_revision"]}
+                )
+            receipt = self.service.promote(command)
+            with transaction(self.db.conn):
+                self.db.conn.execute(
+                    "UPDATE jobs SET status='done' WHERE job_id=?",
+                    (job,),
+                )
+            from edara.framework.policy import research_tree as tree
+
+            if tree.branch_for(self.db.conn, winner) is not None:
+                tree.focus_selected_winner(self.db.conn, winner, step_id=key)
+            return {"status": "done", "idea_portfolio": portfolio, "version_id": winner, **receipt}
+        if action == "author_artifact" and decision.get("artifact_kind") == "method":
+            parent = decision["parent_versions"][0]
+            packet = {"upstream": [self.service.get_version(parent)], "evidence": self.service.get_version(parent).get("evidence", [])}
+            authored = self.p2_clients["method"].complete_json("Author method", json.dumps(packet), job_id=key, kind="policy_author_method")
+            ver = make_version(self.service, self.contract, "method", authored, [parent], artifact="method-portfolio")
+            return {"status": "done", "kind": "method", "version_id": ver["version_id"]}
+        raise AssertionError(f"Unsupported local dispatch action: {action}")
 
 
 CONFIG = {
@@ -87,10 +206,11 @@ def _configured(research, client=None):
     candidates = _candidates(db, service, contract)
     science.sync_families()
     reviewer = client or FakeIdeaPortfolioClient(db)
-    dispatcher = Dispatcher(
-        db.path.parent,
-        mode="fake",
-        reviewers=fake_reviewers(db),
+    dispatcher = _LocalPortfolioDispatcher(
+        db,
+        service,
+        contract,
+        science,
         portfolio_reviewer=reviewer,
         portfolio_reviewer_descriptor={
             "reviewer_id": "fixture-idea-portfolio-reviewer",
@@ -108,35 +228,17 @@ def _dispatch(db, dispatcher, decision, *, key):
         budget_microusd=1000,
         config={"mode": "fake", "policy_protocol": "research/v1"},
     ):
-        job = start_job(
-            db,
-            kind="policy_action",
-            phase="policy_actions",
-            payload={"step_id": key, "decision": decision.model_dump(mode="json")},
-            action_budget_microusd=1000,
-        )
-        dispatcher.set_execution_context(
-            {"source": "test", "actor": "fixture", "policy_step_id": key},
-            decision,
-        )
-        with job_scope(db, job):
-            return dispatcher.dispatch(decision)
+        return dispatcher.dispatch(decision, key=key)
 
 
 def _review_decision(contract, mandate, candidate_ids):
-    return PolicyDecision(
-        action="review_portfolio",
-        mandate_version=mandate["mandate_version"],
-        observation_id="fixture-observation",
-        contract_version=contract["version_id"],
-        parent_versions=tuple(candidate_ids),
-        reason="Evaluate the frozen Idea directions once",
-        proposed_change="Compare evidence-grounded novelty and actionability",
-        expected_information_or_resolution="A deterministic trusted frontier",
-        strategy={"kind": "review_portfolio", "mechanism": "Grounded quality diversity"},
-        budget_microusd=1000,
-        parameters={"candidate_version_ids": list(candidate_ids)},
-    )
+    return {
+        "action": "review_portfolio",
+        "mandate_version": mandate["mandate_version"],
+        "contract_version": contract["version_id"],
+        "parent_versions": tuple(candidate_ids),
+        "parameters": {"candidate_version_ids": list(candidate_ids)},
+    }
 
 
 def _select_decision(
@@ -148,37 +250,15 @@ def _select_decision(
     *,
     expected_selection_revision=0,
 ):
-    return PolicyDecision(
-        action="select_candidate",
-        mandate_version=mandate["mandate_version"],
-        observation_id="fixture-observation",
-        contract_version=contract["version_id"],
-        target_version=winner,
-        expected_head=winner,
-        expected_selection_revision=expected_selection_revision,
-        reason="Select the deterministic trusted-frontier winner",
-        proposed_change="Select the reviewed frontier winner",
-        expected_information_or_resolution="Continue the strongest trusted direction",
-        strategy={"kind": "select_candidate", "mechanism": "Trusted frontier"},
-        budget_microusd=0,
-        parameters={
-            "portfolio_id": portfolio_id,
-            "comparison": [
-                {
-                    "version_id": identity,
-                    "reason": "Compared in the frozen portfolio",
-                    "criteria": [
-                        {
-                            "criterion": "trusted_frontier",
-                            "assessment": "Evaluated by the frozen portfolio receipt.",
-                            "evidence_refs": [],
-                        }
-                    ],
-                }
-                for identity in candidate_ids
-            ],
-        },
-    )
+    return {
+        "action": "select_candidate",
+        "mandate_version": mandate["mandate_version"],
+        "contract_version": contract["version_id"],
+        "target_version": winner,
+        "expected_head": winner,
+        "expected_selection_revision": expected_selection_revision,
+        "parameters": {"portfolio_id": portfolio_id},
+    }
 
 
 def test_portfolio_is_ready_only_after_three_independent_reviewed_directions(research):
@@ -189,45 +269,20 @@ def test_portfolio_is_ready_only_after_three_independent_reviewed_directions(res
     assert status["initial_candidate_count"] == 3
     assert status["eligible_count"] == 3
     assert status["review_ready"] is True
-    view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
-    offers = offers_from_view(view)
-    assert not [
-        item for item in offers
-        if item.enabled and item.action == "author_artifact" and item.artifact_kind == "method"
-    ]
-    from edara.framework.policy.action_contract import binding_errors
-    assert "idea_portfolio_selection_required" in binding_errors(
-        "author_artifact", "method", "create", None,
-        (candidates[0]["version_id"],), view,
-    )
-    review = [item for item in offers if item.action == "review_portfolio"]
-    assert len(review) == 1 and review[0].enabled
-    assert set(review[0].parent_versions) == {item["version_id"] for item in candidates}
-    aliases = [
-        alias
-        for alias, item in review[0].catalog.items()
-        if item["kind"] == "version" and item["id"] in review[0].parent_versions
-    ]
-    decision = offer_to_decision(
-        review[0],
-        OfferSelection(
-            offer_id=review[0].offer_id,
-            reason="Review the frozen directions once",
-            research_task={
-                "purpose": "Compare the frozen Idea directions",
-                "candidate_refs": aliases,
-            },
-        ),
-    )
-    assert decision.action == "review_portfolio"
-    assert set(decision.parameters["candidate_version_ids"]) == set(review[0].parent_versions)
+    assert status["selection_ready"] is False
+    obl = next_program_obligation({"idea_portfolio": status})
+    assert obl is not None and obl["action"] == "review_portfolio"
+    packet = build_packet(db.conn, service, mandate, service.snapshot()["artifacts"])
+    assert set(packet["candidate_mapping"].values()) == {item["version_id"] for item in candidates}
 
 
-def test_eligible_first_direction_cannot_block_a_new_portfolio_candidate(research, monkeypatch):
+def test_eligible_first_direction_cannot_block_a_new_portfolio_candidate(research):
+    from edara.framework.policy import research_tree as tree
+
     db, service, contract = research
     science = PolicyScienceService(db.conn)
     science.initialize()
-    science.ensure_mandate(
+    mandate = science.ensure_mandate(
         contract["version_id"],
         idea_portfolio=IdeaPortfolioConfig.model_validate(CONFIG),
     )
@@ -253,36 +308,12 @@ def test_eligible_first_direction_cannot_block_a_new_portfolio_candidate(researc
         "qualification"
     ] == "eligible"
     science.sync_families()
-    view = snapshot(
-        db.conn,
-        protocol="research/offers-v2",
-        budget_microusd=1000,
-    )
-    assert view["idea_portfolio"]["initial_candidate_count"] == 1
-    assert view["idea_portfolio"]["coverage_missing"] is True
-
-    from edara.framework.policy import reopening
-    from edara.framework.policy.action_contract import binding_errors
-
-    monkeypatch.setattr(reopening, "advancing", lambda view: True)
-    errors = binding_errors(
-        "author_artifact",
-        "idea",
-        "create",
-        None,
-        (),
-        view,
-    )
-    assert "qualified_route_progress_available" not in errors
-    offers = offers_from_view(view)
-    new_candidates = [
-        item for item in offers
-        if item.action == "author_artifact"
-        and item.artifact_kind == "idea"
-        and item.operation == "create"
-    ]
-    assert len(new_candidates) == 1
-    assert new_candidates[0].enabled is True
+    status = project_status(db.conn, service, mandate, service.snapshot()["artifacts"])
+    assert status["initial_candidate_count"] == 1
+    assert status["coverage_missing"] is True
+    obl = next_program_obligation({"idea_portfolio": status})
+    assert obl is not None and obl["action"] == "author_artifact" and obl["target"] is None
+    assert tree.action_errors(None, {"action": "author_artifact", "artifact_kind": "idea"}) == []
 
 
 def test_one_portfolio_review_freezes_receipt_and_controls_selection(research):
@@ -628,24 +659,10 @@ def test_second_winner_invalidation_requests_user_instead_of_reopening_again(res
     assert status["reselect_exhausted"] is True
     assert status["review_ready"] is False
     assert status["selection_ready"] is False
-    view = snapshot(
-        db.conn,
-        protocol="research/offers-v2",
-        budget_microusd=1000,
-    )
-    assert not [
-        item for item in offers_from_view(view)
-        if item.action == "review_portfolio" and item.enabled
-    ]
-    from edara.framework.policy.action_contract import binding_errors
-    assert "idea_portfolio_reselection_limit" in binding_errors(
-        "review_portfolio",
-        None,
-        "review",
-        None,
-        tuple(item["version_id"] for item in status["candidates"]),
-        view,
-    )
+    with pytest.raises(FrameworkError) as exc:
+        build_packet(db.conn, service, mandate, service.snapshot()["artifacts"])
+    assert exc.value.code == "idea_portfolio_reselection_limit"
+    assert next_program_obligation({"idea_portfolio": status}) is None
 
 
 def test_selected_winner_can_use_one_downstream_reopen_after_its_local_repair(research):
@@ -693,31 +710,14 @@ def test_selected_winner_can_use_one_downstream_reopen_after_its_local_repair(re
         ),
         key="repaired-portfolio-select",
     )
-    view = snapshot(
-        db.conn,
-        protocol="research/offers-v2",
-        budget_microusd=1000,
+    winner_id = reviewed["receipt"]["winner_version_id"]
+    after_status = project_status(
+        db.conn, service, mandate, service.snapshot()["artifacts"]
     )
-    from edara.framework.policy.action_contract import binding_errors
-
-    reopen_errors = binding_errors(
-        "author_artifact",
-        "idea",
-        "reopen",
-        reviewed["receipt"]["winner_version_id"],
-        (),
-        view,
-    )
-    assert "idea_portfolio_repair_limit" not in reopen_errors
-    revise_errors = binding_errors(
-        "author_artifact",
-        "idea",
-        "revise",
-        reviewed["receipt"]["winner_version_id"],
-        (),
-        view,
-    )
-    assert "idea_portfolio_repair_limit" in revise_errors
+    assert after_status["selected_portfolio_valid"] is True
+    assert after_status["winner_reopen_available"] is True
+    assert winner_id not in after_status["repairs_remaining"]
+    assert next_program_obligation({"idea_portfolio": after_status}) is None
 
 
 def test_supported_hard_fail_and_duplicate_group_are_applied_by_receipt(research):
@@ -802,16 +802,7 @@ def test_failed_portfolio_review_is_not_offered_for_automatic_resend(research):
     )
     assert status["review_ready"] is False
     assert status["review_failure"]["status"] == "failed"
-    view = snapshot(
-        db.conn,
-        protocol="research/offers-v2",
-        budget_microusd=1000,
-    )
-    assert not [
-        item
-        for item in offers_from_view(view)
-        if item.action == "review_portfolio" and item.enabled
-    ]
+    assert next_program_obligation({"idea_portfolio": status}) is None
 
 
 def test_read_only_portfolio_report_recomputes_receipt(research, tmp_path):
@@ -870,17 +861,9 @@ def test_default_mandate_never_exposes_portfolio_action(research):
     science = PolicyScienceService(db.conn)
     science.initialize()
     science.ensure_mandate(contract["version_id"])
-    view = snapshot(
-        db.conn,
-        protocol="research/offers-v2",
-        budget_microusd=1000,
-    )
-    assert view.get("idea_portfolio") is None
-    assert not [
-        item
-        for item in offers_from_view(view)
-        if item.action == "review_portfolio"
-    ]
+    view = snapshot(db.conn)
+    assert view["policy"]["mandate"].get("idea_portfolio") is None
+    assert next_program_obligation({"idea_portfolio": None}) is None
 
 
 def test_portfolio_author_schema_restricts_the_direction_operator():
@@ -891,8 +874,6 @@ def test_portfolio_author_schema_restricts_the_direction_operator():
     }
     schema = idea_output_schema(packet)
     assert schema["properties"]["operator"]["enum"] == ["measurement"]
-    assert "portfolio_id" not in ConciseCriterion.model_fields
-    assert "portfolio_id" in ConciseSelectionTask.model_fields
 
 
 def test_one_repaired_but_ineligible_lineage_does_not_consume_a_direction_slot(research):
@@ -937,21 +918,8 @@ def test_one_repaired_but_ineligible_lineage_does_not_consume_a_direction_slot(r
     assert repaired["version_id"] not in status["repairs_remaining"]
     assert status["eligible_count"] == 2
     assert status["review_ready"] is True
-    view = snapshot(
-        db.conn,
-        protocol="research/offers-v2",
-        budget_microusd=1000,
-    )
-    revise = [
-        item
-        for item in offers_from_view(view)
-        if item.action == "author_artifact"
-        and item.operation == "revise"
-        and item.target_version == repaired["version_id"]
-    ]
-    assert len(revise) == 1
-    assert revise[0].enabled is False
-    assert "idea_portfolio_repair_limit" in revise[0].blocking_reasons
+    obl = next_program_obligation({"idea_portfolio": status})
+    assert obl is not None and obl["action"] == "review_portfolio"
 
 
 def test_selected_portfolio_direction_reaches_a_reviewed_plan_in_fake_pipeline(research):
@@ -1124,10 +1092,11 @@ def _tree_configured(research, client=None):
     assert mandate["idea_portfolio"]["protocol"] == "idea-portfolio/v1"
     assert "review_portfolio" in mandate["allowed_actions"]
     reviewer = client or FakeIdeaPortfolioClient(db)
-    dispatcher = Dispatcher(
-        db.path.parent,
-        mode="fake",
-        reviewers=fake_reviewers(db),
+    dispatcher = _LocalPortfolioDispatcher(
+        db,
+        service,
+        contract,
+        science,
         portfolio_reviewer=reviewer,
         portfolio_reviewer_descriptor={
             "reviewer_id": "fixture-idea-portfolio-reviewer",
@@ -1140,35 +1109,17 @@ def _tree_configured(research, client=None):
 
 
 def _dispatch_current(db, dispatcher, decision, *, key):
-    job = start_job(
-        db,
-        kind="policy_action",
-        phase="policy_actions",
-        payload={"step_id": key, "decision": decision.model_dump(mode="json")},
-        action_budget_microusd=1000,
-    )
-    dispatcher.set_execution_context(
-        {"source": "test", "actor": "fixture", "policy_step_id": key},
-        decision,
-    )
-    with job_scope(db, job):
-        return dispatcher.dispatch(decision)
+    return dispatcher.dispatch(decision, key=key)
 
 
 def _method_decision(contract, mandate, parent):
-    return PolicyDecision(
-        action="author_artifact",
-        mandate_version=mandate["mandate_version"],
-        observation_id="fixture-observation",
-        contract_version=contract["version_id"],
-        parent_versions=(parent,),
-        artifact_kind="method",
-        reason="Design the Method from the selected trusted-frontier winner",
-        proposed_change="A prospective method bound to the selected Idea",
-        expected_information_or_resolution="A reviewable Method without new empirical claims",
-        strategy={"kind": "author_artifact", "mechanism": "Selected trusted frontier"},
-        budget_microusd=1000,
-    )
+    return {
+        "action": "author_artifact",
+        "mandate_version": mandate["mandate_version"],
+        "contract_version": contract["version_id"],
+        "parent_versions": (parent,),
+        "artifact_kind": "method",
+    }
 
 
 class _MethodAuthor:
@@ -1333,14 +1284,8 @@ def test_single_eligible_direction_graceful_fallback_after_repairs_exhausted(res
         assert status["single_eligible_fallback"] is True
         assert status["review_ready"] is True
         assert status["review_candidate_ids"] == [good["version_id"]]
-
-        view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
-        review = [
-            item for item in offers_from_view(view)
-            if item.action == "review_portfolio" and item.enabled
-        ]
-        assert len(review) == 1
-        assert review[0].parent_versions == (good["version_id"],)
+        obl = next_program_obligation({"idea_portfolio": status})
+        assert obl is not None and obl["action"] == "review_portfolio"
 
         result = _dispatch_current(
             db,
@@ -1386,16 +1331,7 @@ def test_zero_eligible_directions_clean_exhaustion(research):
         assert status["review_ready"] is False
         assert status["portfolio_exhausted"] is True
         assert status["exhaustion_reason"] == "no_eligible_direction_after_repairs"
-
-        view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
-        offers = offers_from_view(view)
-        expansion = [
-            item for item in offers
-            if item.action in {"seek_evidence", "admit_evidence", "assess_evidence"}
-        ]
-        assert expansion and all(not item.enabled for item in expansion)
-        assert any("idea_portfolio_exhausted" in item.blocking_reasons for item in expansion)
-        assert view["idea_portfolio"]["portfolio_exhausted"] is True
+        assert next_program_obligation({"idea_portfolio": status}) is None
 
 
 def test_eligible_direction_is_locked_while_new_direction_remains_offered(research):
@@ -1406,139 +1342,89 @@ def test_eligible_direction_is_locked_while_new_direction_remains_offered(resear
         first = _tree_idea(service, contract, db, "idea-1", "measurement")
         assert approve(db, service, first, key="lock-review-1")["qualification"] == "eligible"
         assert tree.view(db.conn)["status"] == "active"
-        view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
-        offers = offers_from_view(view)
-        # Portfolio flow is program-scheduled: route navigation is not offered
-        # at all, so an eligible direction cannot be re-focused by the model.
-        focus = [item for item in offers if item.action == "focus_candidate"]
-        assert focus == []
-        revisions = [
-            item for item in offers
-            if item.action == "author_artifact" and item.artifact_kind == "idea"
-            and item.target_version == first["version_id"]
-            and item.operation in {"revise", "reopen"}
-        ]
-        assert revisions and all(not item.enabled for item in revisions)
-        assert any("idea_portfolio_candidate_already_eligible" in item.blocking_reasons
-                   for item in revisions)
-        create = [
-            item for item in offers
-            if item.action == "author_artifact" and item.artifact_kind == "idea"
-            and item.operation == "create"
-        ]
-        assert len(create) == 1 and create[0].enabled
+        status = project_status(db.conn, service, mandate, service.snapshot()["artifacts"])
+        assert first["version_id"] not in status["repairs_remaining"]
+        obl = next_program_obligation({"idea_portfolio": status, "research_tree": tree.view(db.conn)})
+        assert obl is not None and obl["action"] == "author_artifact" and obl["target"] is None
 
 
-def _source_recovery_view(service, contract, version, parent):
-    from edara.framework.domain.live import FocusedResearchScope
-
-    scope = FocusedResearchScope().model_dump(mode="json")
-    scope["protocol"] = "edara.research-scope/candidate-v1"
-    usage = {"queries": 24, "rounds": 1, "reads": 2, "evaluations": 1,
-             "latest_verdict": "needs_more"}
-    qualification = {
-        "review_completed": False,
-        "review_bundle_id": None,
-        "qualification": "undetermined",
-        "blocking_reasons": [{"code": "atom_search_technical_pending"}],
-        "search_obligations": {
-            "atoms": {"targets": [{"atom_id": "atom-1", "atom_sha256": "a" * 64,
-                                   "completed": False}], "unbound": []},
-            "dependency_paths": [],
-        },
-    }
-    candidate = {
-        "version_id": version["version_id"],
-        "artifact_id": version["artifact_id"],
-        "content_hash": version["content_hash"],
-        "operator": version["payload"].get("operator"),
-        "revision_number": version["revision_number"],
-        "repairs_used": 1,
-        "source_revisions": 0,
-        "review_completed": False,
-        "qualification": "undetermined",
-    }
-    return {
-        "budget": {"available_microusd": 100000},
-        "search_recovery_protocol": "candidate-source-revision/v2",
-        "pending_author_reviews": [{
-            "version_id": version["version_id"], "kind": "idea",
-            "qualification": qualification, "review_binding": {"version_id": version["version_id"]},
-        }],
-        "technical_pending": [],
-        "research_scope": scope,
-        "core_evidence_budget": {"stage": {"queries": 0, "reads": 0}, "usage": {"atom-1": usage}},
-        "search_obligations": {
-            "author_basis": {"evidence": {"ev-1": {"search_completed": True}}},
-        },
-        "task_failures": [],
-        "idea_portfolio": {
-            "candidates": [candidate],
-            "config": {"repair_limit_per_lineage": 1},
-            "direction_target": 3,
-        },
-        "research": {
-            "artifacts": [{**version, "eligibility": {
-                "review_completed": False, "qualification": "undetermined",
-                "blocking_reasons": [{"code": "atom_search_technical_pending"}],
-            }}],
-            "current_selection": None,
-        },
-        "mandate": {"allowed_actions": ["author_artifact", "review_version",
-                                         "request_user_input"], "idea_portfolio": {}},
-        "plan_repair_routing": {},
-        "topic_core": {},
-        "search_obligations_protocol": "idea-first-evidence/v3",
-    }
-
-
-def test_search_limit_recovery_blocks_user_decision_and_opens_revision_or_review(research):
-    from edara.framework.policy.action_contract import binding_errors
-    from edara.framework.policy.search_obligations import source_revision
+def test_search_limit_recovery_avances_after_exhaustion_without_infinite_search_loop(research):
+    from edara.framework.research import candidate_comparison as comparison
+    from edara.framework.research.design_oversight import novelty_grounding_status
 
     db, service, contract = research
-    first = service.create_version(
-        idea_request(contract, artifact="idea-1", key="recovery-parent")
+    science = PolicyScienceService(db.conn)
+    science.initialize()
+    mandate = science.ensure_mandate(
+        contract["version_id"],
+        idea_portfolio={"protocol": comparison.PROTOCOL, "oversight_protocol": "research-design/v4"},
     )
-    revised = service.create_version(
-        idea_request(contract, artifact="idea-1", head=first["version_id"],
-                     key="recovery-revision", payload={**first["payload"],
-                     "mechanism": "A source-bounded revision keeps the same direction."})
+    first = service.create_version(idea_request(contract, artifact="idea-1", key="recovery-parent"))
+    second = service.create_version(
+        idea_request(
+            contract,
+            artifact="idea-2",
+            key="recovery-sibling",
+            payload={
+                "title": "Sibling portfolio idea",
+                "gap_id": "g",
+                "operator": "boundary_test",
+                "mechanism": "Sibling mechanism tests an orthogonal boundary condition.",
+                "prediction": "Sibling prediction shifts the boundary observable.",
+                "falsifier": "Sibling falsifier leaves the boundary observable unchanged.",
+                "evidence_ids": ["e1", "e2"],
+                "mechanism_ids": [],
+                "rq_ids": ["rq-1"],
+            },
+        )
     )
-    version = service.get_version(revised["version_id"])
-    view = _source_recovery_view(service, contract, version, first)
-    recovery = source_revision(view, version["version_id"])
-    assert recovery and recovery["searched_evidence_ids"] == ["ev-1"]
-    request = binding_errors("request_user_input", None, "request", None, (), view)
-    assert "candidate_source_revision_available" in request
-    revise = binding_errors("author_artifact", "idea", "revise",
-                            version["version_id"], (first["version_id"],), view)
-    assert "idea_portfolio_repair_limit" not in revise
-    review = binding_errors("review_version", "idea", "review", version["version_id"], (), view)
-    assert "atom_search_technical_pending" not in review
-    assert review == []
+    ordered = [first, second]
+    packet = comparison.build_packet(service, ordered)
+    raw = comparison.fixture_unknown_output(packet)
+    _save_cmp = comparison.create_or_reuse(
+        db.conn,
+        research=service,
+        packet=packet,
+        output=comparison.validate_output(packet, raw),
+        reviewer={"reviewer_id": "cmp-fix", "model_family": "ind", "config_hash": "h"},
+        job_id="cmp-job",
+        call_ids=(),
+        cost_microusd=0,
+    )
+    assert _save_cmp["comparison_id"]
+    with transaction(db.conn):
+        db.conn.execute(
+            "CREATE TABLE IF NOT EXISTS policy_steps ("
+            "step_id TEXT PRIMARY KEY, policy_run_id TEXT, action TEXT, status TEXT, "
+            "action_job_id TEXT, decision_json TEXT)"
+        )
+        for i in (1, 2):
+            db.conn.execute(
+                "INSERT INTO policy_steps VALUES (?, 'run-1', 'seek_evidence', 'done', ?, ?)",
+                (f"ns-{i}", f"job-ns-{i}", json.dumps({"parameters": {"novelty_lineage_id": first["lineage_id"], "novelty_version_id": first["version_id"]}})),
+            )
+    grounding = novelty_grounding_status(db.conn, first)
+    assert grounding["search_exhausted"] is True
+    assert grounding["status"] == "UNVERIFIED_EXHAUSTION"
+    status = comparison.project_status(db.conn, service, mandate, service.snapshot()["artifacts"])
+    obl = next_program_obligation({"idea_portfolio": status, "research_tree": {"active_version_ids": [first["version_id"]]}})
+    assert obl is not None and obl["action"] != "seek_evidence"
 
 
 def test_new_direction_waits_for_the_current_direction_review(research):
+    from edara.framework.policy import research_tree as tree
+
     stack, db, service, contract, science, mandate, _ = _tree_configured(research)
     with stack:
         first = _tree_idea(service, contract, db, "idea-1", "measurement")
-        view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
-        create = [
-            item for item in offers_from_view(view)
-            if item.action == "author_artifact" and item.artifact_kind == "idea"
-            and item.operation == "create"
-        ]
-        assert len(create) == 1 and not create[0].enabled
-        assert "idea_portfolio_active_direction_pending" in create[0].blocking_reasons
+        status_before = project_status(db.conn, service, mandate, service.snapshot()["artifacts"])
+        obl_before = next_program_obligation({"idea_portfolio": status_before, "research_tree": tree.view(db.conn)})
+        assert obl_before is not None and obl_before["action"] == "review_version"
+        assert obl_before["target"] == first["version_id"]
         assert approve(db, service, first, key="sequence-review-1")["qualification"] == "eligible"
-        view = snapshot(db.conn, protocol="research/offers-v2", budget_microusd=1000)
-        create = [
-            item for item in offers_from_view(view)
-            if item.action == "author_artifact" and item.artifact_kind == "idea"
-            and item.operation == "create"
-        ]
-        assert len(create) == 1 and create[0].enabled
+        status_after = project_status(db.conn, service, mandate, service.snapshot()["artifacts"])
+        obl_after = next_program_obligation({"idea_portfolio": status_after, "research_tree": tree.view(db.conn)})
+        assert obl_after is not None and obl_after["action"] == "author_artifact" and obl_after["target"] is None
 
 
 def test_completed_review_survives_post_review_evidence(research):
@@ -1592,7 +1478,7 @@ def test_completed_bundle_wins_over_a_newer_pending_bundle(research):
 
 
 def test_unbound_statement_is_not_offered_for_authoring(research):
-    from edara.framework.policy.search_obligations import author_basis_projection
+    from edara.framework.scout.query import atom_binding
 
     db, service, contract = research
     science = PolicyScienceService(db.conn)
@@ -1607,13 +1493,9 @@ def test_unbound_statement_is_not_offered_for_authoring(research):
          "Observed a bounded effect.", "admitted", "accepted_with_limits",
          "2026-11-10T00:00:00+00:00"))
     db.conn.commit()
-    view = {"evidence": [{"evidence_id": "orphan-statement"}],
-            "evidence_bindings": {"orphan-statement": digest("orphan")},
-            "research": {"artifacts": []}, "topic_core": {}}
-    basis = author_basis_projection(db.conn, view)
-    assert basis["evidence"]["orphan-statement"]["ready"] is False
-    assert "orphan-statement" not in basis["ready_evidence_ids"]
-    assert "technical_basis_unbound" in basis["evidence"]["orphan-statement"]["blocking_reasons"]
+    with pytest.raises(FrameworkError) as exc_target:
+        atom_binding(db.conn, "orphan-statement")
+    assert exc_target.value.code == "atom_evidence_target_invalid"
 
 
 def test_three_reviewed_directions_survive_cross_direction_evidence(research):

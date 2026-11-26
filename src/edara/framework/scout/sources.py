@@ -254,7 +254,8 @@ class _MetadataClient:
             client=client,
         )
 
-    def clone(self):
+    def clone(self, *, disabled_sources=None):
+        del disabled_sources
         return type(self)(
             timeout=self.timeout,
             min_interval_seconds=self.min_interval_seconds,
@@ -584,3 +585,28 @@ class AsyncMultiSearchClient(MultiSearchClient):
         except RuntimeError:
             return asyncio.run(self.asearch(query, max_results=max_results, exclude_title=exclude_title))
         return super().search(query, max_results=max_results, exclude_title=exclude_title)
+
+
+DEFAULT_SEARCH_SOURCES = ("arxiv", "openalex", "crossref", "semantic_scholar")
+
+
+def build_default_multi_search_client(
+    *,
+    sources: tuple[str, ...] | list[str] = DEFAULT_SEARCH_SOURCES,
+    disabled_sources: tuple[str, ...] | set[str] = (),
+    timeout: float = 30.0,
+) -> AsyncMultiSearchClient:
+    """Build a concurrent 4-source AsyncMultiSearchClient across arXiv, OpenAlex, Crossref, and S2."""
+    factories = {
+        "arxiv": lambda: ArxivSearchClient(timeout=timeout),
+        "openalex": lambda: OpenAlexClient(timeout=timeout),
+        "crossref": lambda: CrossrefClient(timeout=timeout),
+        "semantic_scholar": lambda: SemanticScholarClient(timeout=timeout),
+    }
+    clients = []
+    for name in sources:
+        key = str(name or "").strip().lower()
+        if key not in factories:
+            raise FrameworkError("unknown_source", f"Unsupported search source: {name}")
+        clients.append(factories[key]())
+    return AsyncMultiSearchClient(clients, disabled_sources=disabled_sources)

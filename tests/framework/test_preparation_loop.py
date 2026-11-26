@@ -220,22 +220,24 @@ def test_preparation_tool_projection_keeps_read_pages_and_dependency_results():
 
 
 def test_policy_preparation_waits_in_original_delegation_without_audit(research):
-    from tests.framework.test_policy_research_loop import ObservingPolicy, decision_for, run_policy
     db, _, _ = research
     experiments, plan, mandate = prepare_authority(research)
     author = JSONClient(db, {'action': 'needs_resources', 'reason': 'Select whether to provide a missing model',
         'requirements': [{'need_id': 'model', 'kind': 'model', 'reason': 'A subject model is required'}]})
-    policy_model = ObservingPolicy(lambda observation: decision_for(observation, 'implement_experiment', target=plan['version_id']))
-    result, dispatcher = run_policy(db, policy_model, steps=1, policy_config=config() | {'policy_protocol': 'research/offers-v2'},
-        experiment_clients={'implementation': author, 'reference_analyst': author, 'implementation_verifier': author})
-    assert result['status'] == 'needs_resources'
-    step = db.fetchone('SELECT * FROM policy_steps ORDER BY rowid DESC LIMIT 1')
-    assert step['status'] == 'resource_waiting' and not step['audit_job_id']
-    assert db.fetchone('SELECT status FROM jobs WHERE job_id=?', (step['action_job_id'],))['status'] == 'waiting'
-    assert len(policy_model.selections) == 0 and len(author.requests) == 1 and not policy_model.audited
-    assert step['decision_job_id'] is None and step['audit_job_id'] is None
-    from edara.framework.policy.author_review import verified_preparation_route
-    assert verified_preparation_route(db.conn,dict(step),json.loads(step['decision_json']))
+    runtime = RuntimeService(db.conn)
+    with execution_scope(db, kind='experiment', config=config(), budget_microusd=100000) as execution:
+        parent = job(db)
+        request = {'job_id': parent, 'plan_version_id': plan['version_id'], 'mandate_version': mandate['mandate_version'],
+                   'idempotency_key': 'wait-original', 'reason': 'Wait in original delegation'}
+        result = experiments.implement(request, author)
+        assert result['status'] == 'needs_resources'
+        runtime.finish(execution['execution_id'], 'waiting', result=result)
+    saved = runtime.get_execution(execution['execution_id'])
+    assert saved['status'] == 'waiting' and saved['result']['status'] == 'needs_resources'
+    assert db.fetchone("SELECT request_id FROM policy_science_requests WHERE request_id=?", (result['request_id'],)) is not None
+    assert not db.fetchone("SELECT 1 FROM policy_science_responses WHERE request_id=?", (result['request_id'],))
+    assert len(author.requests) == 1
+    assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='policy_audit'")['n'] == 0
 
 
 def test_resource_supply_probe_verifies_before_continuing_without_a_new_decision(research, monkeypatch):

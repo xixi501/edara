@@ -6,6 +6,7 @@ from ..execution.read_scope import memoized_read
 from dataclasses import dataclass
 import asyncio
 import hashlib
+import inspect
 import json
 import os
 import sqlite3
@@ -14,7 +15,7 @@ from typing import Any, Sequence
 from ..domain.contracts import FrameworkError
 from ..p1a.db import now
 from .models import POLICY_VERSION, TRANSITIONS
-from .policy import POLICIES, is_light, reviewer_count, blocking_finding
+from .policy import POLICIES, is_light, normalize_model_family, reviewer_count, blocking_finding
 from .store import canonical as _json, digest as _sha, require_research_job
 from ..execution.store import transaction as _write_transaction
 from .repair_routing import (
@@ -329,135 +330,88 @@ def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
         identities.append(item["reviewer_id"])
     if len(set(identities)) != len(identities) or author in identities:
         _fail("review_independence", "Reviewer, arbiter and author identities must be distinct")
+    if policy.get("require_cross_family") is not None and not bool(policy.get("require_cross_family")):
+        _fail("review_independence", "Cross-family review cannot be disabled")
     author_family = policy.get("author_model_family")
+    if policy.get("mode") == "live" and (not isinstance(author_family, str) or not author_family.strip()):
+        _fail("review_independence", "Live reviews require non-empty author_model_family for cross-family verification")
     if author_family is not None:
         if not isinstance(author_family, str) or not author_family.strip():
             _fail("review_configuration_missing", "The author model family must be a non-empty string")
-        if policy.get("require_cross_family") and policy.get("mode", "live") == "live":
-            if not any(item["model_family"] != author_family for item in reviewers):
-                _fail("review_independence",
-                      "At least one reviewer from a different model family than the author is required")
+        norm_author = normalize_model_family(author_family)
+        if not any(normalize_model_family(item["model_family"]) != norm_author for item in reviewers):
+            _fail("review_independence",
+                  "At least one reviewer from a different model family than the author is required")
+
+
+CANDIDATE_EVIDENCE_PROTOCOLS = frozenset({
+    "candidate-evidence/v1",
+    "candidate-evidence/v2",
+    "candidate-evidence/v3",
+    "candidate-evidence/v4",
+    "candidate-evidence/v5",
+    "candidate-evidence/v6",
+})
 
 
 def _freeze_prompts(policy: dict) -> dict:
+    from .design_oversight import NOVELTY_CRITERION
     from .repair_routing import DESIGN_PROTOCOLS, DESIGN_V4, FIELD_DIRECTORY_PROTOCOLS, ROUTING_PROTOCOLS
-    from .rubrics import (STAGED_PROTOCOLS, LEGACY_PROTOCOL as OLD_RUBRICS, STAGE_SYSTEM,
-                         CALIBRATED_PROTOCOLS, CALIBRATED_SYSTEM, EXPLAINED_PROTOCOLS, EXPLAINED_SYSTEM,
-                         TIMED_PROTOCOLS, TIMED_SYSTEM, INTEGRITY_PROTOCOLS, INTEGRITY_SYSTEM,
-                         RECOVERY_PROTOCOLS, RECOVERY_SYSTEM, CONDITIONAL_CARRY_PROTOCOLS,
-                         CONDITIONAL_CARRY_SYSTEM, PREFLIGHT_PROTOCOL, PREFLIGHT_SYSTEM)
-    stage_duties = policy.get('rubric_protocol') in STAGED_PROTOCOLS
-    reviewer_system = (STAGE_SYSTEM if stage_duties else REVIEW_SYSTEM) + (REVIEW_DELIVERY_SYSTEM if policy.get("review_output_protocol") == "review-delivery/v1" else "")
+    from .rubrics import PROTOCOLS, STAGE_SYSTEM, STAGED_PROTOCOLS
+
+    stage_duties = policy.get("rubric_protocol") in STAGED_PROTOCOLS
+    if policy.get("rubric_protocol") and policy["rubric_protocol"] not in PROTOCOLS:
+        _fail("review_policy_invalid", "Unknown canonical rubric policy")
+    if policy.get("candidate_evidence_protocol"):
+        if policy["candidate_evidence_protocol"] not in CANDIDATE_EVIDENCE_PROTOCOLS:
+            _fail("review_policy_invalid", "Unknown candidate evidence protocol")
+
+    reviewer_system = STAGE_SYSTEM if stage_duties else REVIEW_SYSTEM
     arbiter_system = ARBITER_SYSTEM
-    if policy.get('rubric_protocol') in CALIBRATED_PROTOCOLS:
-        reviewer_system += CALIBRATED_SYSTEM
-        arbiter_system += CALIBRATED_SYSTEM
-    if policy.get('rubric_protocol') in EXPLAINED_PROTOCOLS:
-        reviewer_system += EXPLAINED_SYSTEM
-        arbiter_system += EXPLAINED_SYSTEM
-    if policy.get('rubric_protocol') in TIMED_PROTOCOLS:
-        reviewer_system += TIMED_SYSTEM
-        arbiter_system += TIMED_SYSTEM
-    if policy.get('rubric_protocol') in INTEGRITY_PROTOCOLS:
-        reviewer_system += INTEGRITY_SYSTEM
-        arbiter_system += INTEGRITY_SYSTEM
-    if policy.get('rubric_protocol') in RECOVERY_PROTOCOLS:
-        reviewer_system += RECOVERY_SYSTEM
-        arbiter_system += RECOVERY_SYSTEM
-    if policy.get('rubric_protocol') in CONDITIONAL_CARRY_PROTOCOLS:
-        reviewer_system += CONDITIONAL_CARRY_SYSTEM
-        arbiter_system += CONDITIONAL_CARRY_SYSTEM
-    if policy.get('rubric_protocol') == PREFLIGHT_PROTOCOL:
-        reviewer_system += PREFLIGHT_SYSTEM
-        arbiter_system += PREFLIGHT_SYSTEM
+    if policy.get("review_output_protocol") == "review-delivery/v1":
+        reviewer_system += REVIEW_DELIVERY_SYSTEM
     if is_light(policy.get("policy_version")) and not stage_duties:
         reviewer_system += LIGHT_REVIEW_SYSTEM
-    if policy.get('candidate_evidence_protocol'):
-        from ..policy.candidate_evidence import (
-            COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL,
-            PROTOCOL, LEGACY_PROTOCOL, SYSTEM,
-        )
-        if policy['candidate_evidence_protocol'] not in {
-            LEGACY_PROTOCOL, PROTOCOL, COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL,
-        }:
-            _fail('review_policy_invalid', 'Unknown candidate evidence protocol')
-        reviewer_system += SYSTEM
-        if policy['candidate_evidence_protocol'] in {
-            PROTOCOL, COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL,
-        }:
-            reviewer_system += ('\nEach multi-provider query retains its complete results in source_results. '
-                'A top-level works list is omitted only when it exactly duplicates those results in provider order; '
-                'absence of that duplicate is not absence of search results. Failed providers remain explicit.\n')
-        if policy['candidate_evidence_protocol'] in {
-            COMPACT_PROTOCOL, COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL,
-        }:
-            reviewer_system += ('Source records are stored once in source_library (referenced by source_ref) and unread search abstracts are compacted; '
-                'all IDs, titles, facts, assessments and failures remain explicit.\n')
-        if policy['candidate_evidence_protocol'] in {COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL}:
-            reviewer_system += ('Duplicate search works are stored once in work_library (referenced by work_ref), '
-                'facts duplicating assessments reference assessment_ref, source quotes already in source_library are not repeated, '
-                'and pre-boundary excluded hash lists are summarized by excluded_count; all IDs, titles, findings, limitations and failures remain explicit.\n')
-        if policy['candidate_evidence_protocol'] in {COMPACT_V5_PROTOCOL, COMPACT_V6_PROTOCOL}:
-            reviewer_system += ('Large per-dependency exploration lists prioritize counterevidence and report *_total_count when truncated; '
-                'do not treat bounded exploration summaries as missing searches.\n')
-    if policy.get('rubric_protocol'):
-        from .rubrics import PROTOCOLS, SYSTEM
-        if policy['rubric_protocol'] not in PROTOCOLS:
-            _fail('review_policy_invalid', 'Unknown canonical rubric policy')
-        if policy['rubric_protocol'] == OLD_RUBRICS:
-            reviewer_system += SYSTEM
-    if policy.get('review_purpose') == 'plan_design/v1':
-        reviewer_system += PLAN_DESIGN_SYSTEM
-    if policy.get('review_routing_protocol') in ROUTING_PROTOCOLS:
-        reviewer_system += PLAN_REPAIR_ROUTING_SYSTEM.replace(
-            'plan-repair-routing/v1', policy['review_routing_protocol'])
-        if policy['review_routing_protocol'] in DESIGN_PROTOCOLS:
-            reviewer_system += ("\nReview the current artifact stage. plan_local means editing this artifact. "
-                "For each blocker also return epistemic_status=fact|inference|hypothesis|design_requirement and verification_stage=design. Separate sourced facts, inferences and untested hypotheses. A hypothesis needs grounded premises "
-                "and a discriminating test, not an observed positive result. Resource acquisition receipts belong "
-                "to preparation; missing scientific definitions belong here. Missing public factual inputs require "
-                "evidence_search, not repeated prose revision. Never invent new mandatory tasks from source scope. "
-                "Do not default missing routing to local edits; locate each required change and its prerequisite.")
-    if policy.get('review_routing_protocol') in FIELD_DIRECTORY_PROTOCOLS:
-        reviewer_system = reviewer_system.replace('For every non-pass item,', 'For every current blocking finding,')
-        reviewer_system = reviewer_system.replace('Use plan_local conservatively when the routing basis is incomplete. ', '')
-        reviewer_system += (' Only current stage blockers need a route. Keep advisory findings and future obligations '
-                            'without routes. Name the affected editable fields and cite the supporting evidence. '
-                            'The system binds named field locations to their packet references.')
-    if policy.get('review_routing_protocol') == DESIGN_V4:
-        reviewer_system += (' upstream_change may cite any responsible finding criterion including source:* or '
-                            'contribution_novelty when an upstream version owns the fix. At the idea stage, '
-                            'partial source applicability or counterevidence findings with concrete required_changes '
-                            'carry forward without a blocker route.')
-    if policy.get('review_change_protocol') == 'review-field-changes/v1':
-        field_duty = (
-            'For rubric items cite actual fields of responsible_version, including supplied upstream fields. '
-            'For every non-rubric non-pass item cite nonempty artifact_refs to exact packet:/target/payload/... '
-            'fields; a non-rubric pass may use an empty list. ' if stage_duties else
-            'For every non-pass item cite nonempty artifact_refs '
-            'to exact packet:/target/payload/... fields; pass may use an empty list. ')
-        reviewer_system += ('\nThe change_context contains program-computed field changes, never prior votes. '
-            'Independently judge the complete current artifact. ' + field_duty + 'Unchanged content can still contain '
-            'a newly discovered error. Do not assume a change caused the issue. Requirement classifications cite only '
-            'original text: newly proposed stronger scientific requirements cannot inherit original user authority. '
-            'Historical interpretation references are provenance only, not additional current obligations.\n')
-    from .design_oversight import NOVELTY_CRITERION
+
+    clauses: list[str] = []
+    if policy.get("candidate_evidence_protocol"):
+        clauses.append("Cite supplied source_library/work_library evidence_ids directly; do not invent citations.")
+    if policy.get("review_purpose") == "plan_design/v1":
+        clauses.append("Purpose plan_design/v1: judge complete design computability, units, sampling, and interpretation rules; keep readiness receipts in preparation.")
+    routing_proto = policy.get("review_routing_protocol")
+    if routing_proto in ROUTING_PROTOCOLS:
+        if routing_proto in FIELD_DIRECTORY_PROTOCOLS:
+            clauses.append(
+                f"Routing ({routing_proto}): route each current blocker via plan_local|evidence_search|external_limit|upstream_change|user_scope "
+                "with editable affected_fields and conflict_refs; keep advisory/future obligations unrouted."
+            )
+        else:
+            clauses.append(
+                f"Routing ({routing_proto}): route each non-pass item via plan_local|evidence_search|external_limit|upstream_change|user_scope."
+            )
+        if routing_proto in DESIGN_PROTOCOLS:
+            clauses.append("Include epistemic_status and verification_stage=design on each blocker.")
+        if routing_proto == DESIGN_V4:
+            clauses.append("Partial idea source applicability/counterevidence findings with required_changes carry forward without a blocker route.")
+    if policy.get("review_change_protocol") == "review-field-changes/v1":
+        clauses.append("Judge the complete current artifact independently using change_context; cite nonempty packet:/target/payload/... artifact_refs for non-pass items.")
     if NOVELTY_CRITERION in policy.get("required_criteria", []):
-        reviewer_system += (" Judge contribution_novelty against the supplied frozen related work and exact design. "
-                            "Pass only with admitted source citations and a specific new prediction or test and its value. "
-                            "Use misaligned only for a demonstrated duplicate with admitted source citations. "
-                            "Use partial or insufficient when the difference is plausible but unconfirmed. "
-                            "Report the remaining gap and preserve uncertainty in the design. "
-                            "No search hit, new module names, or a different combination alone is not evidence of novelty. "
-                            "Assess the current contribution, not merely the upstream Idea claim.")
-    if policy.get('review_routing_protocol') == DESIGN_V4:
-        json_footer = ('\nOUTPUT FORMAT: Respond with strictly one valid raw JSON object matching '
-                       'output_schema (beginning with "{" and ending with "}"). Do not emit '
-                       'Markdown headings, prose preambles, or code fences.')
+        clauses.append("Judge contribution_novelty strictly from supplied related work; misaligned only for cited duplicates.")
+    if clauses:
+        reviewer_system += "\n" + "\n".join(clauses)
+    if routing_proto == DESIGN_V4:
+        json_footer = (
+            '\nOUTPUT FORMAT: Respond with strictly one valid raw JSON object matching '
+            'output_schema (beginning with "{" and ending with "}"). Do not emit '
+            'Markdown headings, prose preambles, or code fences.'
+        )
         reviewer_system += json_footer
         arbiter_system += json_footer
-    prompts = {role: {"text": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
-               for role, text in (("reviewer", reviewer_system), ("arbiter", arbiter_system))}
+
+    prompts = {
+        role: {"text": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+        for role, text in (("reviewer", reviewer_system), ("arbiter", arbiter_system))
+    }
     if "prompts" in policy and policy["prompts"] != prompts:
         _fail("review_policy_invalid", "Caller cannot replace the stage-review system instructions")
     return {**policy, "prompts": prompts}
@@ -597,16 +551,7 @@ def _valid_ref(reference: str, packet: dict, *, evidence_ids=None) -> bool:
 
 
 def _validate_or_complete_references(db, client, raw, criteria, packet, *, job_id, operation_id=None, arbiter=False):
-    try:
-        return _validate_output(raw, criteria, packet, arbiter=arbiter)
-    except FrameworkError as error:
-        from ..execution.review_reference_recovery import PROTOCOL, correct
-        if (arbiter or getattr(error, 'diagnostics', {}).get('classification') != PROTOCOL
-                or not hasattr(client, 'profile') or not hasattr(client, 'db')):
-            raise
-        original = operation_id or client.last_call_id
-        completed = correct(client, original, job_id=job_id)
-        return _validate_output(completed, criteria, packet, arbiter=arbiter)
+    return _validate_output(raw, criteria, packet, arbiter=arbiter)
 
 
 def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter: bool) -> dict:
@@ -807,8 +752,8 @@ def _panel_resilience_state(bundle: dict, attempts: list[dict]) -> dict | None:
     primary_ids = {item["reviewer_id"] for item in policy.get("reviewers", [])}
     attempted_ids = {row["reviewer_id"] for row in reviewer_attempts}
     all_primary_attempted = primary_ids <= attempted_ids
-    author_family = policy.get("author_model_family")
-    cross_ok = (not author_family or any(row["model_family"] != author_family for row in complete))
+    norm_author = normalize_model_family(policy.get("author_model_family"))
+    cross_ok = (not norm_author or any(normalize_model_family(row["model_family"]) != norm_author for row in complete))
     failed_seats = [
         {"attempt_id": row["attempt_id"], "reviewer_id": row["reviewer_id"],
          "model_family": row["model_family"], "status": row["status"],
@@ -1034,7 +979,8 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
     if any(item["status"] == "reserved" for item in attempts):
         return {**result, "status": "pending", "blocking_reasons": ["review_attempt_unsettled"]}
     if is_light(bundle["policy"].get("policy_version")):
-        return _light_assessment(bundle, attempts, result)
+        evaluated = _light_assessment(bundle, attempts, result)
+        return _apply_substance_before_style_gate(bundle, evaluated)
     if any(item["role"] == "reviewer" and item["status"] == "complete"
            and any(key.startswith("review_output:") and finding["verdict"] != "pass"
                    for key, finding in item["result"]["items"].items()) for item in attempts):
@@ -1053,7 +999,7 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
             items[criterion]["arbitration"] = resolution
             items[criterion]["passed"] = resolution["decision"] == "dismissed"
     if all(item["passed"] for item in items.values()):
-        return {**result, "status": "pass"}
+        return _apply_substance_before_style_gate(bundle, {**result, "status": "pass"})
     unresolved = [criterion for criterion, item in items.items() if not item["passed"]]
     result["blocking_reasons"] = unresolved
     result["open_requirements"] = [criterion.removeprefix("requirement:") for criterion in unresolved
@@ -1069,7 +1015,68 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
         status = "insufficient"
     else:
         status = "needs_revision"
-    return {**result, "status": status}
+    return _apply_substance_before_style_gate(bundle, {**result, "status": status})
+
+
+def _apply_substance_before_style_gate(bundle: dict, evaluated: dict) -> dict:
+    """Enforce deterministic Substance-before-Style gate before accepting 'pass'."""
+    from ..design.rubrics import CORE_CRITERIA_BY_STAGE, substantive_blocking_criteria
+
+    stage = bundle["stage"]
+    packet = bundle.get("packet") or {}
+    items = evaluated.get("items") or {}
+    substantive = set(substantive_blocking_criteria(stage)) | {
+        "rubric:" + cid for cid in CORE_CRITERIA_BY_STAGE.get(stage, ())
+    }
+    blockers = list(evaluated.get("blocking_reasons") or [])
+    new_verdicts: set[str] = set()
+
+    preflight = packet.get("preflight_audit") or {}
+    if preflight.get("blocking_issues"):
+        if "preflight_blocking_issues" not in blockers:
+            blockers.append("preflight_blocking_issues")
+        new_verdicts.add("misaligned")
+
+    for criterion, item in items.items():
+        votes = item.get("votes") or []
+        dismissed = (item.get("arbitration") or {}).get("decision") == "dismissed"
+        if criterion in substantive and not dismissed:
+            nonpass = [v for v in votes if v.get("verdict") in {"partial", "insufficient", "misaligned"}]
+            if nonpass or not item.get("passed", True):
+                item["passed"] = False
+                item["blocking"] = True
+                if criterion not in blockers:
+                    blockers.append(criterion)
+                new_verdicts.update(v.get("verdict", "partial") for v in nonpass)
+        if criterion.startswith("rubric:") and not dismissed:
+            for vote in votes:
+                if vote.get("verdict") == "pass":
+                    has_art = bool(vote.get("artifact_refs"))
+                    needs_ev = criterion == "rubric:dat-01"
+                    has_ev = (not needs_ev) or bool(vote.get("evidence_ids"))
+                    if not has_art or not has_ev:
+                        item["passed"] = False
+                        item["blocking"] = True
+                        if criterion not in blockers:
+                            blockers.append(criterion)
+                        new_verdicts.add("insufficient")
+        elif criterion == "grounding" and not dismissed:
+            for vote in votes:
+                if vote.get("verdict") == "pass" and not vote.get("evidence_ids"):
+                    item["passed"] = False
+                    item["blocking"] = True
+                    if criterion not in blockers:
+                        blockers.append(criterion)
+                    new_verdicts.add("insufficient")
+
+    if blockers and evaluated.get("status") == "pass":
+        status = (
+            "blocked" if "misaligned" in new_verdicts
+            else "insufficient" if "insufficient" in new_verdicts
+            else "needs_revision"
+        )
+        return {**evaluated, "status": status, "blocking_reasons": blockers}
+    return {**evaluated, "blocking_reasons": blockers} if blockers != evaluated.get("blocking_reasons") else evaluated
 
 
 def _light_assessment(bundle, attempts, result):
@@ -1150,46 +1157,92 @@ def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[
     raw, output, status, code, error = None, None, "complete", None, None
     try:
         raw = reviewer.client.complete_json(system, request, job_id=job_id, kind="research_" + role)
-        calls = _rows(conn, "SELECT call_id,phase,provider FROM calls WHERE job_id=?", (job_id,))
-        if not calls:
-            _fail("review_call_missing", "The client returned without a durable call record")
-        if bundle["policy"].get("mode") and any(row["provider"] != bundle["policy"]["mode"] for row in calls):
-            _fail("review_call_mode", "Provider receipts differ from the frozen review mode")
-        from ..execution.operations import OperationService
-        operations = OperationService(conn)
-        for call in calls:
-            if operations.get(call["call_id"]) is not None:
-                from ..execution.correction import consumed_output_receipt
-                operations.verify_receipt(call["call_id"], job_id, {"system": system, "user": request})
-                receipt = consumed_output_receipt(conn, call["call_id"], job_id=job_id)
-                if receipt["result"] != raw:
-                    _fail("review_response_unbound", "Reviewer output differs from the captured response")
-            elif call["phase"] not in {"received", "fake"}:
-                _fail("review_call_unsettled", "An unsettled call cannot support scientific review")
-        try:
-            output = _validate_or_complete_references(db, reviewer.client, raw, criteria, bundle["packet"],
-                job_id=job_id, arbiter=role == "arbiter")
-        except FrameworkError as exc:
-            from ..execution.output_catalog import semantic_failure
-            raise semantic_failure(db, reviewer.client, exc, "research-review/v1") from exc
+        output = _verify_and_validate_perform(
+            db, conn, bundle, reviewer, role=role, criteria=criteria,
+            system=system, request=request, job_id=job_id, raw=raw,
+        )
     except Exception as exc:
-        code = getattr(exc, "code", "review_client_failed")
-        # Scheduling/control is not a Reviewer verdict. Keep the reserved slot
-        # and its original operation available to run_bundle/recover_bundle.
-        if code in {"retry_waiting", "resource_capacity_wait", "budget_exceeded"} or code.startswith("runtime_"):
-            from ..policy.entrypoints import raise_if_control
-            raise_if_control(exc)
-        error = str(exc)
+        status, code, error, calls = _classify_seat_exception(conn, job_id, exc)
+    else:
         calls = _rows(conn, "SELECT call_id,phase FROM calls WHERE job_id=?", (job_id,))
-        if code in {"model_context_exceeded", "capacity_recovery_exhausted", "model_http_error"} or (
-                _captured_http_error(conn, [row["call_id"] for row in calls])):
-            # Complete provider HTTP error/rejection is known even when its bill is not.
-            # Keep the original raw/hold and never manufacture a scientific vote.
-            status = "unavailable"
-        elif any(row["phase"] in {"prepared", "dispatching", "received_raw", "unknown"} for row in calls):
-            status, code = "unknown", "review_call_unsettled"
+    _record_perform_result(conn, reviewer, attempt_id, job_id, raw=raw, output=output,
+                           status=status, code=code, error=error, calls=calls)
+
+
+async def _aperform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[str] = ()) -> None:
+    conn = db.conn
+    attempt_id = "rra-" + _sha([bundle["bundle_id"], role, reviewer.reviewer_id])[:32]
+    job_id = "job-" + attempt_id
+    criteria = list(disputes) if role == "arbiter" else bundle["policy"]["required_criteria"]
+    user = {"stage": bundle["stage"], "packet": bundle["packet"], "role": role}
+    if role == "arbiter":
+        user["disputed_criteria"] = criteria
+        user["reviews"] = [{"reviewer_id": item["reviewer_id"], "items": item["result"]["items"]}
+                           for item in _attempts(conn, bundle["bundle_id"])
+                           if item["role"] == "reviewer" and item["status"] == "complete"]
+    system = _frozen_system(bundle, role)
+    phase = getattr(reviewer.client, "phase", "research_review")
+    request = _json(user)
+    with conn:
+        conn.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
+                     "VALUES(?,?,?,?,?,?,?,?,?,?)", (job_id, "research", "research_" + role, phase, "running",
+                     _json({"bundle_id": bundle["bundle_id"], "parent_job_id": bundle.get("execution_parent_job_id", bundle["job_id"]),
+                            "reviewer": reviewer.descriptor()}), _sha([system, user]), 1, now(), now()))
+        conn.execute("INSERT INTO research_review_attempts(attempt_id,bundle_id,role,reviewer_id,model_family,"
+                     "config_hash,job_id,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                     (attempt_id, bundle["bundle_id"], role, reviewer.reviewer_id, reviewer.model_family,
+                      reviewer.config_hash, job_id, "reserved", now()))
+        context = require_research_job(conn, job_id)
+        from ..p1a.client import LiveModelClient
+        if context and type(reviewer.client) is LiveModelClient:
+            _record_dispatch(conn, attempt_id, job_id, context, {"system": system, "user": request},
+                             reviewer.client.profile.model_dump(mode="json"), {"kind": "reserved_before_client"})
+    raw, output, status, code, error = None, None, "complete", None, None
+    try:
+        if hasattr(reviewer.client, "acomplete_json") and "complete_json" not in reviewer.client.__dict__:
+            raw = await reviewer.client.acomplete_json(system, request, job_id=job_id, kind="research_" + role)
         else:
-            status = "invalid_output" if code == "review_output_invalid" else "unavailable"
+            raw = reviewer.client.complete_json(system, request, job_id=job_id, kind="research_" + role)
+            if inspect.isawaitable(raw):
+                raw = await raw
+        output = _verify_and_validate_perform(
+            db, conn, bundle, reviewer, role=role, criteria=criteria,
+            system=system, request=request, job_id=job_id, raw=raw,
+        )
+    except Exception as exc:
+        status, code, error, calls = _classify_seat_exception(conn, job_id, exc)
+    else:
+        calls = _rows(conn, "SELECT call_id,phase FROM calls WHERE job_id=?", (job_id,))
+    _record_perform_result(conn, reviewer, attempt_id, job_id, raw=raw, output=output,
+                           status=status, code=code, error=error, calls=calls)
+
+
+def _verify_and_validate_perform(db, conn, bundle, reviewer, *, role, criteria, system, request, job_id, raw):
+    calls = _rows(conn, "SELECT call_id,phase,provider FROM calls WHERE job_id=?", (job_id,))
+    if not calls:
+        _fail("review_call_missing", "The client returned without a durable call record")
+    if bundle["policy"].get("mode") and any(row["provider"] != bundle["policy"]["mode"] for row in calls):
+        _fail("review_call_mode", "Provider receipts differ from the frozen review mode")
+    from ..execution.operations import OperationService
+    operations = OperationService(conn)
+    for call in calls:
+        if operations.get(call["call_id"]) is not None:
+            from ..execution.correction import consumed_output_receipt
+            operations.verify_receipt(call["call_id"], job_id, {"system": system, "user": request})
+            receipt = consumed_output_receipt(conn, call["call_id"], job_id=job_id)
+            if receipt["result"] != raw:
+                _fail("review_response_unbound", "Reviewer output differs from the captured response")
+        elif call["phase"] not in {"received", "fake"}:
+            _fail("review_call_unsettled", "An unsettled call cannot support scientific review")
+    try:
+        return _validate_or_complete_references(db, reviewer.client, raw, criteria, bundle["packet"],
+            job_id=job_id, arbiter=role == "arbiter")
+    except FrameworkError as exc:
+        from ..execution.output_catalog import semantic_failure
+        raise semantic_failure(db, reviewer.client, exc, "research-review/v1") from exc
+
+
+def _record_perform_result(conn, reviewer, attempt_id, job_id, *, raw, output, status, code, error, calls):
     try:
         original = getattr(reviewer.client, "last_raw_result", None)
         captured = original if original is not None else raw
@@ -1272,21 +1325,10 @@ def _abort_unsent_claimed_seats(conn, operations, seats_to_abort: Sequence[dict[
             seat["gate_acquired"] = False
 
 
-def _run_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], *, role: str = "reviewer") -> None:
-    """Execute missing LiveModelClient seats using the SQLite WAL 3-phase pattern:
-
-    1. Phase 1: Short BEGIN IMMEDIATE pre-reservation (jobs, attempts, dispatches)
-       followed by OperationService.prepare() + OperationService.claim() per seat.
-    2. Phase 2: Lock-free concurrent async HTTP I/O via asyncio.gather (zero SQLite
-       connection access inside async HTTP tasks).
-    3. Phase 3: Serialized micro-transactions on the owning thread under asyncio.Lock
-       (capture_raw / record_failure, process_captured, _validate_output, and final updates).
-    """
+def _prepare_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], *, role: str = "reviewer"):
+    """Phase 1a + 1b of the SQLite WAL 3-phase live seat execution."""
     from ..execution.context import require_job
-    from ..execution.correction import consumed_output_receipt
     from ..execution.operations import OperationService
-    from ..execution.output import process_captured
-    from ..execution.output_contract import OutputIssue
     from ..execution.service import RuntimeControlError
     from ..execution.shared_capacity import model_gate
     from ..p1a.client import LiveModelClient
@@ -1426,6 +1468,9 @@ def _run_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], *, r
         ]
 
     async def _async_phases() -> tuple[list[dict[str, Any]], BaseException | None]:
+        from ..execution.correction import consumed_output_receipt
+        from ..execution.output import process_captured
+        from ..execution.output_contract import OutputIssue
         db_lock = asyncio.Lock()
         deferred_recovery: list[dict[str, Any]] = []
         fatal_error: BaseException | None = None
@@ -1648,12 +1693,16 @@ def _run_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], *, r
 
         return deferred_recovery, fatal_error
 
-    deferred_recovery, fatal_error = asyncio.run(_async_phases())
+    return conn, operations, seats, early_control_error, _async_phases
 
+
+def _finalize_live_seats_3phase(db, conn, operations, bundle: dict, role: str, seats: list[dict[str, Any]],
+                                deferred_recovery: list[dict[str, Any]], fatal_error: BaseException | None,
+                                early_control_error: Exception | None) -> None:
+    from ..execution.correction import consumed_output_receipt
     if fatal_error is not None:
         raise fatal_error
 
-    # Finalize any seats that hit OutputIssue / FrameworkError requiring legacy sync recovery.
     for seat in deferred_recovery:
         client = seat["client"]
         try:
@@ -1683,7 +1732,6 @@ def _run_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], *, r
                 conn, db, client, seat, status=status, code=code, error=err_msg, calls=err_calls
             )
 
-    # Finalize any seats that failed non-control preparation in Phase 1b.
     for seat in seats:
         if seat["prep_error"] is not None:
             status, code, err_msg, err_calls = _classify_seat_exception(conn, seat["job_id"], seat["prep_error"])
@@ -1696,10 +1744,38 @@ def _run_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], *, r
         raise_if_control(early_control_error)
 
 
-def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
-               arbiter: Reviewer | None = None,
-               standby_reviewers: Sequence[Reviewer] = ()) -> dict:
-    """Dispatch once per binding; unresolved, invalid or interrupted attempts never silently resend."""
+async def _arun_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], *, role: str = "reviewer") -> None:
+    """Async entrypoint for WAL 3-phase concurrent live seat execution on an active event loop."""
+    conn, operations, seats, early_control_error, _async_phases = _prepare_live_seats_3phase(
+        db, bundle, reviewers, role=role
+    )
+    deferred_recovery, fatal_error = await _async_phases()
+    _finalize_live_seats_3phase(
+        db, conn, operations, bundle, role, seats, deferred_recovery, fatal_error, early_control_error
+    )
+
+
+def _run_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], *, role: str = "reviewer") -> None:
+    """Execute missing LiveModelClient seats using the SQLite WAL 3-phase pattern:
+
+    1. Phase 1: Short BEGIN IMMEDIATE pre-reservation (jobs, attempts, dispatches)
+       followed by OperationService.prepare() + OperationService.claim() per seat.
+    2. Phase 2: Lock-free concurrent async HTTP I/O via asyncio.gather (zero SQLite
+       connection access inside async HTTP tasks).
+    3. Phase 3: Serialized micro-transactions on the owning thread under asyncio.Lock
+       (capture_raw / record_failure, process_captured, _validate_output, and final updates).
+    """
+    conn, operations, seats, early_control_error, _async_phases = _prepare_live_seats_3phase(
+        db, bundle, reviewers, role=role
+    )
+    deferred_recovery, fatal_error = asyncio.run(_async_phases())
+    _finalize_live_seats_3phase(
+        db, conn, operations, bundle, role, seats, deferred_recovery, fatal_error, early_control_error
+    )
+
+
+def _prepare_bundle_run(db, bundle_id: str, reviewers: Sequence[Reviewer],
+                        arbiter: Reviewer | None, standby_reviewers: Sequence[Reviewer]):
     conn = db.conn
     conn.execute("PRAGMA busy_timeout=30000")
     bundle = get_bundle(conn, bundle_id)
@@ -1735,19 +1811,13 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
     except FrameworkError as error:
         with conn:
             conn.execute("UPDATE jobs SET error=? WHERE job_id=? AND status='queued'", (error.code, bundle["job_id"]))
-        return evaluate_bundle(conn, bundle_id)
-    attempts = _attempts(conn, bundle_id)
+        return None, evaluate_bundle(conn, bundle_id)
+    return (conn, bundle, light, resilient, reviewers, arbiter, standby_reviewers), None
+
+
+def _begin_bundle_execution(conn, bundle_id: str, bundle: dict, attempts: list[dict],
+                            reviewers: Sequence[Reviewer], light: bool, resilient: bool):
     from ..execution.context import current_context
-    if attempts and any(item["status"] != "complete" for item in attempts) and current_context(conn):
-        try:
-            recover_bundle(db, bundle_id, reviewers=[*reviewers, *standby_reviewers], arbiter=arbiter, retry_not_sent=True)
-        except FrameworkError as error:
-            from ..execution.service import RuntimeControlError
-            if isinstance(error, RuntimeControlError) or error.code in {"outcome_unknown", "budget_exceeded", "retry_waiting"}:
-                raise
-            if not light and not resilient:
-                return {**evaluate_bundle(conn, bundle_id), "recovery_error": {"code": error.code, "message": str(error)}}
-        attempts = _attempts(conn, bundle_id)
     result = evaluate_bundle(conn, bundle_id)
     unstarted = {item.reviewer_id for item in reviewers} - {item["reviewer_id"] for item in attempts}
     unsettled = any(item["status"] in {"reserved", "unknown"} for item in attempts)
@@ -1755,11 +1825,11 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
             result["status"] != "pending" or any(item["status"] != "complete" for item in attempts)):
         if result["status"] != "pending":
             _settle_parent(conn, bundle, result)
-        return result
+        return None, result
     context = current_context(conn)
     original_job = _row(conn, "SELECT * FROM jobs WHERE job_id=?", (bundle["job_id"],))
     if original_job is None:
-        return evaluate_bundle(conn, bundle_id)
+        return None, evaluate_bundle(conn, bundle_id)
     parent_job_id = bundle["job_id"]
     if context and (original_job.get("execution_id") not in {None, context["execution_id"]} or
                     original_job["status"] not in {"queued", "running"}):
@@ -1776,7 +1846,52 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
         changed = conn.execute("UPDATE jobs SET status='running',started_at=COALESCE(started_at,?),error=NULL "
                                f"WHERE job_id=? AND status IN {statuses}", (now(), parent_job_id)).rowcount
     if not changed:
-        return evaluate_bundle(conn, bundle_id)
+        return None, evaluate_bundle(conn, bundle_id)
+    return bundle, None
+
+
+def _standby_candidates(bundle: dict, attempts: list[dict], standby_reviewers: Sequence[Reviewer]) -> list[Reviewer]:
+    required = reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION))
+    complete_reviewers = [a for a in attempts if a["role"] == "reviewer" and a["status"] == "complete"]
+    has_unsettled = any(a["status"] in {"reserved", "unknown"} for a in attempts if a["role"] == "reviewer")
+    if len(complete_reviewers) >= required or has_unsettled:
+        return []
+    used_ids = {a["reviewer_id"] for a in attempts}
+    used_families = {normalize_model_family(a["model_family"]) for a in complete_reviewers}
+    norm_author = normalize_model_family(bundle["policy"].get("author_model_family"))
+    candidates = [s for s in standby_reviewers if s.reviewer_id not in used_ids]
+    candidates.sort(key=lambda s: (
+        0 if ((not norm_author or normalize_model_family(s.model_family) != norm_author)
+              and normalize_model_family(s.model_family) not in used_families)
+        else 1 if (not norm_author or normalize_model_family(s.model_family) != norm_author)
+        else 2
+    ))
+    return candidates
+
+
+def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
+               arbiter: Reviewer | None = None,
+               standby_reviewers: Sequence[Reviewer] = ()) -> dict:
+    """Dispatch once per binding; unresolved, invalid or interrupted attempts never silently resend."""
+    prepared, early = _prepare_bundle_run(db, bundle_id, reviewers, arbiter, standby_reviewers)
+    if early is not None:
+        return early
+    conn, bundle, light, resilient, reviewers, arbiter, standby_reviewers = prepared
+    attempts = _attempts(conn, bundle_id)
+    from ..execution.context import current_context
+    if attempts and any(item["status"] != "complete" for item in attempts) and current_context(conn):
+        try:
+            recover_bundle(db, bundle_id, reviewers=[*reviewers, *standby_reviewers], arbiter=arbiter, retry_not_sent=True)
+        except FrameworkError as error:
+            from ..execution.service import RuntimeControlError
+            if isinstance(error, RuntimeControlError) or error.code in {"outcome_unknown", "budget_exceeded", "retry_waiting"}:
+                raise
+            if not light and not resilient:
+                return {**evaluate_bundle(conn, bundle_id), "recovery_error": {"code": error.code, "message": str(error)}}
+        attempts = _attempts(conn, bundle_id)
+    bundle, early = _begin_bundle_execution(conn, bundle_id, bundle, attempts, reviewers, light, resilient)
+    if early is not None:
+        return early
     try:
         completed = {item["reviewer_id"] for item in attempts if item["status"] == "complete"}
         attempted_ids = {item["reviewer_id"] for item in attempts}
@@ -1811,30 +1926,20 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
         attempts = _attempts(conn, bundle_id)
         if resilient and standby_reviewers:
             required = reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION))
+            norm_author = normalize_model_family(bundle["policy"].get("author_model_family"))
             complete_reviewers = [a for a in attempts if a["role"] == "reviewer" and a["status"] == "complete"]
-            has_unsettled = any(a["status"] in {"reserved", "unknown"} for a in attempts if a["role"] == "reviewer")
-            if len(complete_reviewers) < required and not has_unsettled:
-                used_ids = {a["reviewer_id"] for a in attempts}
-                used_families = {a["model_family"] for a in complete_reviewers}
-                author_family = bundle["policy"].get("author_model_family")
-                candidates = [s for s in standby_reviewers if s.reviewer_id not in used_ids]
-                candidates.sort(key=lambda s: (
-                    0 if ((author_family is None or s.model_family != author_family) and s.model_family not in used_families)
-                    else 1 if (author_family is None or s.model_family != author_family)
-                    else 2
-                ))
-                for standby in candidates:
-                    if len(complete_reviewers) >= required:
-                        break
-                    if (bundle["policy"].get("require_cross_family") and author_family
-                            and not any(a["model_family"] != author_family for a in complete_reviewers)
-                            and standby.model_family == author_family):
-                        continue
-                    _perform(db, bundle, standby, role="reviewer")
-                    attempts = _attempts(conn, bundle_id)
-                    complete_reviewers = [a for a in attempts if a["role"] == "reviewer" and a["status"] == "complete"]
-                    if any(a["status"] in {"reserved", "unknown"} for a in attempts if a["role"] == "reviewer"):
-                        break
+            for standby in _standby_candidates(bundle, attempts, standby_reviewers):
+                if len(complete_reviewers) >= required:
+                    break
+                if (bundle["policy"].get("require_cross_family", True) and norm_author
+                        and not any(normalize_model_family(a["model_family"]) != norm_author for a in complete_reviewers)
+                        and normalize_model_family(standby.model_family) == norm_author):
+                    continue
+                _perform(db, bundle, standby, role="reviewer")
+                attempts = _attempts(conn, bundle_id)
+                complete_reviewers = [a for a in attempts if a["role"] == "reviewer" and a["status"] == "complete"]
+                if any(a["status"] in {"reserved", "unknown"} for a in attempts if a["role"] == "reviewer"):
+                    break
         _, conflicts, consensus = _findings(bundle, attempts)
         if not light and conflicts and not consensus and arbiter is not None and arbiter.reviewer_id not in completed:
             _perform(db, bundle, arbiter, role="arbiter", disputes=conflicts)
@@ -1842,6 +1947,81 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
     except Exception:
         # Durable reserved attempts and the running parent remain evidence of interruption.
         # A later caller observes pending and must not create another model call.
+        raise
+    _settle_parent(conn, bundle, result)
+    return result
+
+
+async def arun_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
+                      arbiter: Reviewer | None = None,
+                      standby_reviewers: Sequence[Reviewer] = ()) -> dict:
+    """Async bundle runner executing live 3-seat reviews concurrently on the active event loop."""
+    prepared, early = _prepare_bundle_run(db, bundle_id, reviewers, arbiter, standby_reviewers)
+    if early is not None:
+        return early
+    conn, bundle, light, resilient, reviewers, arbiter, standby_reviewers = prepared
+    attempts = _attempts(conn, bundle_id)
+    from ..execution.context import current_context
+    if attempts and any(item["status"] != "complete" for item in attempts) and current_context(conn):
+        try:
+            await arecover_bundle(db, bundle_id, reviewers=[*reviewers, *standby_reviewers], arbiter=arbiter, retry_not_sent=True)
+        except FrameworkError as error:
+            from ..execution.service import RuntimeControlError
+            if isinstance(error, RuntimeControlError) or error.code in {"outcome_unknown", "budget_exceeded", "retry_waiting"}:
+                raise
+            if not light and not resilient:
+                return {**evaluate_bundle(conn, bundle_id), "recovery_error": {"code": error.code, "message": str(error)}}
+        attempts = _attempts(conn, bundle_id)
+    bundle, early = _begin_bundle_execution(conn, bundle_id, bundle, attempts, reviewers, light, resilient)
+    if early is not None:
+        return early
+    try:
+        completed = {item["reviewer_id"] for item in attempts if item["status"] == "complete"}
+        attempted_ids = {item["reviewer_id"] for item in attempts}
+        missing_reviewers = [
+            reviewer for reviewer in reviewers
+            if not (reviewer.reviewer_id in completed or ((light or resilient) and reviewer.reviewer_id in attempted_ids))
+        ]
+        from ..p1a.client import LiveModelClient
+        can_async_live = (
+            (light or resilient)
+            and len(missing_reviewers) > 1
+            and all(
+                type(r.client) is LiveModelClient
+                and "complete_json" not in r.client.__dict__
+                and os.environ.get(r.client.profile.credential_env)
+                for r in missing_reviewers
+            )
+        )
+        if can_async_live:
+            await _arun_live_seats_3phase(db, bundle, missing_reviewers, role="reviewer")
+        else:
+            for reviewer in missing_reviewers:
+                await _aperform(db, bundle, reviewer, role="reviewer")
+                if not light and not resilient and evaluate_bundle(conn, bundle_id)["status"] == "unavailable":
+                    break
+        attempts = _attempts(conn, bundle_id)
+        if resilient and standby_reviewers:
+            required = reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION))
+            norm_author = normalize_model_family(bundle["policy"].get("author_model_family"))
+            complete_reviewers = [a for a in attempts if a["role"] == "reviewer" and a["status"] == "complete"]
+            for standby in _standby_candidates(bundle, attempts, standby_reviewers):
+                if len(complete_reviewers) >= required:
+                    break
+                if (bundle["policy"].get("require_cross_family", True) and norm_author
+                        and not any(normalize_model_family(a["model_family"]) != norm_author for a in complete_reviewers)
+                        and normalize_model_family(standby.model_family) == norm_author):
+                    continue
+                await _aperform(db, bundle, standby, role="reviewer")
+                attempts = _attempts(conn, bundle_id)
+                complete_reviewers = [a for a in attempts if a["role"] == "reviewer" and a["status"] == "complete"]
+                if any(a["status"] in {"reserved", "unknown"} for a in attempts if a["role"] == "reviewer"):
+                    break
+        _, conflicts, consensus = _findings(bundle, attempts)
+        if not light and conflicts and not consensus and arbiter is not None and arbiter.reviewer_id not in completed:
+            await _aperform(db, bundle, arbiter, role="arbiter", disputes=conflicts)
+        result = evaluate_bundle(conn, bundle_id)
+    except Exception:
         raise
     _settle_parent(conn, bundle, result)
     return result
@@ -1908,6 +2088,38 @@ def recover_bundle(db, bundle_id: str, *, job_id: str | None = None, reviewers=(
         raise
 
 
+async def arecover_bundle(db, bundle_id: str, *, job_id: str | None = None, reviewers=(), arbiter=None,
+                          retry_not_sent: bool = False) -> dict:
+    """Async variant of recover_bundle safe inside an active event loop."""
+    from ..execution.context import current_context, require_job
+    import uuid
+
+    conn = db.conn
+    if current_context(conn) is None:
+        _fail("recovery_execution_required", "Saved review recovery requires an explicit execution")
+    bundle = get_bundle(conn, bundle_id)
+    if bundle is None:
+        _fail("review_bundle_missing", "No frozen review bundle exists")
+    if job_id is None:
+        job_id = "job-review-recovery-" + uuid.uuid4().hex
+        with conn:
+            conn.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,attempt,created_at,started_at) "
+                         "VALUES(?,?,?,?,?,?,?,?,?)", (job_id, "research", "research_review_recovery", "research_review",
+                         "running", _json({"bundle_id": bundle_id}), 1, now(), now()))
+            require_job(conn, job_id, publish=True)
+    try:
+        return await _arecover_bundle(db, bundle, job_id, reviewers=reviewers, arbiter=arbiter, retry_not_sent=retry_not_sent)
+    except BaseException as error:
+        code = getattr(error, "code", "review_recovery_failed")
+        status = "blocked" if code in {"outcome_unknown", "budget_exceeded", "retry_waiting",
+                                       "runtime_paused", "runtime_stopped", "runtime_control_changed"} else "failed"
+        with _write_transaction(conn):
+            conn.execute("UPDATE jobs SET status=?,error=?,finished_at=? WHERE status='running' "
+                         "AND kind<>'execution_root' AND (job_id=? OR json_extract(payload,'$.parent_job_id')=?)",
+                         (status, code + ": " + str(error), now(), job_id, job_id))
+        raise
+
+
 def _recovery_consumer(conn, bundle_id, attempt, parent_job_id):
     from ..execution.context import current_context, require_job
     from ..execution.service import RuntimeService
@@ -1924,7 +2136,7 @@ def _recovery_consumer(conn, bundle_id, attempt, parent_job_id):
     return consumer
 
 
-def _start_never_started(db, bundle, attempt, consumer, source):
+def _prepare_never_started(db, bundle, attempt, consumer, source):
     """Prove a journaled slot never entered transport before its first actual call."""
     from ..execution.context import require_job
     from ..execution.service import RuntimeService
@@ -1978,7 +2190,20 @@ def _start_never_started(db, bundle, attempt, consumer, source):
         _record_dispatch(conn, attempt["attempt_id"], consumer, context, request, binding["profile"],
                          {"kind": "never_started", "fenced_dispatches": fenced,
                           "call_count": 0, "operation_count": 0, "send_claim_count": 0})
+    return request
+
+
+def _start_never_started(db, bundle, attempt, consumer, source):
+    request = _prepare_never_started(db, bundle, attempt, consumer, source)
     source.client.complete_json(request["system"], request["user"], job_id=consumer, kind="research_" + attempt["role"])
+
+
+async def _astart_never_started(db, bundle, attempt, consumer, source):
+    request = _prepare_never_started(db, bundle, attempt, consumer, source)
+    if hasattr(source.client, "acomplete_json") and "complete_json" not in source.client.__dict__:
+        await source.client.acomplete_json(request["system"], request["user"], job_id=consumer, kind="research_" + attempt["role"])
+    else:
+        source.client.complete_json(request["system"], request["user"], job_id=consumer, kind="research_" + attempt["role"])
 
 
 def _recover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, retry_not_sent=False):
@@ -2030,14 +2255,87 @@ def _recover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, retry_not
             # consumer receipt, not a replacement independent opinion.
             receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
         except FrameworkError as error:
-            from ..execution.capacity_recovery import preview as capacity_preview
-            from ..execution.shape_recovery import empty_review_proof, prose_adaptation_proof
-            from ..execution.wire_downgrade import captured_wire_rejection
-            if (isinstance(error, OutputIssue) or capacity_preview(conn, call['call_id'])
-                    or empty_review_proof(conn, call['call_id'])
-                    or prose_adaptation_proof(conn, call['call_id'])
-                    or captured_wire_rejection(conn, operations.get(call['call_id']))) and source is not None and hasattr(source.client, 'resume_operation'):
+            if isinstance(error, OutputIssue) and source is not None and hasattr(source.client, 'resume_operation'):
                 source.client.resume_operation(call["call_id"], job_id=consumer)
+            elif getattr(error, 'code', None) in {'operation_not_processed', 'output_not_processed'}:
+                process_captured(conn, call["call_id"], job_id=consumer)
+            else:
+                raise
+            receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
+        criteria = delivered.get("disputed_criteria", []) if attempt["role"] == "arbiter" else bundle["policy"]["required_criteria"]
+        output = _validate_or_complete_references(db, source.client if source else None, receipt["result"], criteria,
+            bundle["packet"], job_id=consumer, operation_id=call["call_id"], arbiter=attempt["role"] == "arbiter")
+        receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
+        recovery_id = "rrr-" + _sha([attempt["attempt_id"], receipt["raw_id"], receipt["processing_id"]])[:32]
+        with _write_transaction(conn):
+            conn.execute("INSERT OR IGNORE INTO research_review_recoveries VALUES(?,?,?,?,?,?,?,?,?)",
+                         (recovery_id, attempt["attempt_id"], call["call_id"], receipt["raw_id"],
+                          receipt["processing_id"], consumer, _json(output), _json(receipt), now()))
+            conn.execute("UPDATE jobs SET status='done',result=?,finished_at=? WHERE job_id=?",
+                         (_json(receipt), now(), consumer))
+        recovered.append(recovery_id)
+    result = {**evaluate_bundle(conn, bundle_id), "recovery_ids": recovered, "recovery_job_id": job_id}
+    with conn:
+        conn.execute("UPDATE jobs SET status='done',result=?,finished_at=? WHERE job_id=?",
+                     (_json(result), now(), job_id))
+    return result
+
+
+async def _arecover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, retry_not_sent=False):
+    from ..execution.operations import OperationService
+    conn, bundle_id = db.conn, bundle["bundle_id"]
+    operations = OperationService(conn)
+    recovered = []
+    for attempt in _attempts(conn, bundle_id):
+        if attempt["status"] == "complete":
+            continue
+        source = next((reviewer for reviewer in [*reviewers, *([arbiter] if arbiter else [])]
+                       if reviewer.reviewer_id == attempt["reviewer_id"]), None)
+        calls = _slot_calls(conn, attempt)
+        consumer = None
+        if not calls and retry_not_sent:
+            consumer = _recovery_consumer(conn, bundle_id, attempt, job_id)
+            await _astart_never_started(db, bundle, attempt, consumer, source)
+            calls = _slot_calls(conn, attempt)
+        if len(calls) != 1:
+            _fail("review_call_missing", "Recovery needs exactly one original operation for this reviewer")
+        call = calls[0]
+        operation = operations.get(call["call_id"])
+        if operation is None:
+            _fail("review_profile_unbound", "Historical calls without a frozen R2 profile cannot acquire recovery qualification")
+        profile_hash, family = _profile_identity(operation["profile"])
+        if profile_hash != attempt["config_hash"] or family != attempt["model_family"]:
+            _fail("review_profile_mismatch", "The saved operation belongs to another reviewer configuration")
+        original = json.loads(call["request_json"])
+        delivered = json.loads(original["user"])
+        if (original.get("system") != _frozen_system(bundle, attempt["role"]) or
+                delivered.get("packet") != bundle["packet"] or delivered.get("stage") != bundle["stage"] or
+                delivered.get("role") != attempt["role"]):
+            _fail("review_request_unbound", "Original review request no longer matches the packet")
+        consumer = consumer or _recovery_consumer(conn, bundle_id, attempt, job_id)
+        if operation.get("raw") is None and retry_not_sent:
+            if source is None or not (hasattr(source.client, "aresume_operation") or hasattr(source.client, "resume_operation")):
+                _fail("review_recovery_client_missing", "An exact original reviewer client is required for not_sent recovery")
+            if source.descriptor() != {key: attempt[key] for key in ("reviewer_id", "model_family", "config_hash")}:
+                _fail("review_configuration_missing", "Recovery cannot change the frozen reviewer")
+            _check_client(db, source, bundle["policy"].get("mode"))
+            if hasattr(source.client, "aresume_operation"):
+                await source.client.aresume_operation(call["call_id"], job_id=consumer)
+            else:
+                source.client.resume_operation(call["call_id"], job_id=consumer)
+        from ..execution.output import process_captured
+        from ..execution.correction import consumed_output_receipt
+        from ..execution.output_contract import OutputIssue
+        with _write_transaction(conn):
+            operations._binding(operation, consumer, publish=True)
+        try:
+            receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
+        except FrameworkError as error:
+            if isinstance(error, OutputIssue) and source is not None and (hasattr(source.client, "aresume_operation") or hasattr(source.client, "resume_operation")):
+                if hasattr(source.client, "aresume_operation"):
+                    await source.client.aresume_operation(call["call_id"], job_id=consumer)
+                else:
+                    source.client.resume_operation(call["call_id"], job_id=consumer)
             elif getattr(error, 'code', None) in {'operation_not_processed', 'output_not_processed'}:
                 process_captured(conn, call["call_id"], job_id=consumer)
             else:

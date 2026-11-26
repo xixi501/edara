@@ -92,8 +92,23 @@ def normalise_cross(raw):
     return value
 
 
-def _allowed(model, raw):
-    fields = getattr(model, "model_fields", {})
+_POLICY_DECISION_FIELDS = frozenset({
+    "action", "role", "target", "new_version", "accept_coverage_gap", "budget_microusd",
+    "reason", "expected_observation", "mandate_version", "observation_id", "target_version",
+    "parent_versions", "family_id", "problem_ids", "evidence_refs", "proposed_change",
+    "expected_information_or_resolution", "expected_head", "contract_version",
+    "expected_selection_revision", "expected_active_path_revision", "artifact_kind",
+    "strategy", "parameters", "transition", "command_protocol", "action_contract_version",
+    "input_contract_version", "review_policy_version",
+})
+_AUDIT_DECISION_FIELDS = frozenset({
+    "verdict", "risk", "reason", "required_changes", "prerequisites",
+    "output_requirements", "carried_limits", "progress_assessments", "compilation",
+})
+
+
+def _allowed(fields_or_model, raw):
+    fields = fields_or_model if isinstance(fields_or_model, (set, frozenset, dict)) else getattr(fields_or_model, "model_fields", {})
     dropped = sorted(set(raw) - set(fields)) if isinstance(raw, dict) else []
     return {key: item for key, item in raw.items() if key in fields}, dropped
 
@@ -106,10 +121,9 @@ def _as_list(value):
 
 def normalise_policy_decision(raw):
     """Normalise provider shape only; preserve all scientific identities and choices."""
-    from .policy.models import PolicyDecision
     if not isinstance(raw, dict):
         raise ValueError("PolicyDecision must be a JSON object")
-    value, dropped = _allowed(PolicyDecision, raw)
+    value, dropped = _allowed(_POLICY_DECISION_FIELDS, raw)
     report = {"kind": "policy_decision", "dropped": dropped, "coerced": []}
     if not isinstance(value.get("parameters"), dict):
         value["parameters"] = {}
@@ -137,10 +151,9 @@ def normalise_policy_decision(raw):
 
 def normalise_audit_decision(raw):
     """Normalise audit text/list shapes without inventing scientific facts."""
-    from .policy.models import AuditDecision
     if not isinstance(raw, dict):
         raise ValueError("AuditDecision must be a JSON object")
-    value, dropped = _allowed(AuditDecision, raw)
+    value, dropped = _allowed(_AUDIT_DECISION_FIELDS, raw)
     verdicts = {"approve": "approve", "approved": "approve", "通过": "approve", "同意": "approve", "批准": "approve",
                 "reject": "reject", "rejected": "reject", "拒绝": "reject", "驳回": "reject",
                 "revise": "revise", "revision": "revise", "修改": "revise", "修订": "revise", "需修改": "revise"}

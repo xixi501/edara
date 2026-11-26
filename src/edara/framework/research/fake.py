@@ -37,10 +37,6 @@ class FakeStageClient:
             items[criterion] = {"verdict": verdict, "reason": "Explicit offline fixture finding.",
                                 "evidence_ids": evidence_ids[:1] if source_duty and verdict == "pass" else [],
                                 "required_changes": [] if verdict == "pass" else ["Resolve fixture finding."]}
-            from ..policy.candidate_evidence import check_for
-            check = check_for(request['packet'], criterion)
-            if check and verdict == 'pass':
-                items[criterion]['evidence_ids'] = check['allowed_evidence_ids'][:1]
             if request['packet'].get('change_context'):
                 items[criterion]['artifact_refs'] = [] if verdict=='pass' else ['packet:/target/payload/objective']
             from .rubrics import check_for as rubric_for

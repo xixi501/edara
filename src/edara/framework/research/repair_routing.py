@@ -386,10 +386,69 @@ def current_summary(conn, plan, execution_id=None):
 
 def external_confirmation(conn, summary):
     """Return the exact post-Review author confirmation for external limits."""
-    from ..execution.store import rows
+    from ..execution.store import has_table, rows
     identity = (summary or {}).get('plan_version_id')
     review = (summary or {}).get('review_bundle_id')
     if not identity or not review or not summary.get('external_only'):
+        return None
+    expected_execution = (summary or {}).get('execution_id')
+    if has_table(conn, 'execution_commands'):
+        for cmd in rows(
+            conn,
+            "SELECT idempotency_key,execution_id,result_json,created_at "
+            "FROM execution_commands WHERE kind='external_limit_confirmation' ORDER BY rowid DESC",
+        ):
+            if expected_execution and cmd.get('execution_id') != expected_execution:
+                continue
+            try:
+                data = json.loads(cmd['result_json'] or '{}')
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            plan_match = data.get('plan_version_id') == identity
+            review_match = data.get('review_bundle_id') == review or data.get('confirmation_review_bundle_id') == review
+            if not (plan_match and review_match):
+                continue
+            if data.get('confirmed') is True or data.get('protocol') == CONFIRMATION_PROTOCOL or data.get('external_limit_confirmation_protocol') == CONFIRMATION_PROTOCOL:
+                return {
+                    'step_id': data.get('step_id') or cmd['idempotency_key'],
+                    'plan_version_id': identity,
+                    'review_bundle_id': review,
+                    'decision': data.get('decision') or {},
+                    'result': data.get('result') or data,
+                    'created_at': cmd['created_at'],
+                }
+    if has_table(conn, 'reopen_triggers'):
+        from ..policy.tree_store import is_reopen_trigger_confirmed
+        for trg in rows(
+            conn,
+            "SELECT * FROM reopen_triggers WHERE target_version_id=? ORDER BY rowid DESC",
+            (identity,),
+        ):
+            if expected_execution and trg.get('execution_id') != expected_execution:
+                continue
+            try:
+                payload = json.loads(trg['payload_json'] or '{}')
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            proto = payload.get('external_limit_confirmation_protocol') or payload.get('protocol')
+            trg_review = payload.get('confirmation_review_bundle_id') or payload.get('review_bundle_id')
+            if proto != CONFIRMATION_PROTOCOL or trg_review != review:
+                continue
+            if int(trg.get('empirically_validated') or 0) == 0 and trg.get('actor') == 'downstream-experiment' and not is_reopen_trigger_confirmed(conn, trg['trigger_id']):
+                continue
+            return {
+                'step_id': trg['trigger_id'],
+                'plan_version_id': identity,
+                'review_bundle_id': review,
+                'decision': payload.get('decision') or {},
+                'result': payload.get('result') or payload,
+                'created_at': trg['created_at'],
+            }
+    if not has_table(conn, 'policy_steps'):
         return None
     for step in rows(conn, "SELECT s.step_id,s.decision_json,s.result_json,s.created_at,j.execution_id "
                            "FROM policy_steps s LEFT JOIN jobs j ON j.job_id=s.action_job_id "
@@ -401,7 +460,6 @@ def external_confirmation(conn, summary):
             continue
         params = decision.get('parameters') or {}
         handoff = result.get('handoff') or {}
-        expected_execution = (summary or {}).get('execution_id')
         if (expected_execution and step.get('execution_id') != expected_execution):
             continue
         if (params.get('external_limit_confirmation_protocol') != CONFIRMATION_PROTOCOL

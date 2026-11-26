@@ -49,6 +49,7 @@ class ManualWorkers:
 
 def batch(tmp_path, count=3, *, account_capacity=1, engine_capacity=1, workers=None,
           registry_path=None, batch_id='fixed-shared', recovery_policy=None):
+    from edara.framework.policy.runtime import freeze_runtime_config
     registry = registry_path or tmp_path / 'registry.db'
     entries = []
     for number in range(count):
@@ -56,10 +57,12 @@ def batch(tmp_path, count=3, *, account_capacity=1, engine_capacity=1, workers=N
         Database(workspace / 'research.db').close()
         profile = _profile().model_copy(update={'account_id':'alias-' + str(number)})
         config = {'mode':'fake', 'authorization_scope':'research_preparation',
+            'policy_protocol': 'tree-pipeline/v2', 'engine': 'tree',
             'recovery_policy':recovery_policy or {'confirmed_not_sent':{'enabled':False}},
             'research_tree':{'protocol':'priority-dfs/v1','completion_target':'preparation_ready'},
             'preparation':policy(), 'fixture_model_config':profile.model_dump(mode='json'),
             'experiment':{'endpoint':'unix:///shared.sock','image_id':'sha256:'+'a'*64,'environment_id':'fixed','cost_per_hour_microusd':0}}
+        config = freeze_runtime_config(config)
         entries.append({'entry_id':str(number), 'workspace':str(workspace), 'allocation_microusd':100000, 'config':config})
     manifest = {'batch_id':batch_id, 'authorized_total_microusd':count*100000,
         'max_active_topics':count, 'entries':entries,
@@ -309,21 +312,23 @@ def test_actual_worker_threads_automatically_resume_only_dispatchable_capacity_w
         return _raw(prepared, content='{"atoms":[],"statements":[]}', model=profile.model)
     monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
     class FixedLoop:
-        def __init__(self, workspace, *args, config, execution_id, **kwargs):
+        def __init__(self, workspace, config, execution_id):
             self.workspace, self.config, self.execution_id = workspace, config, execution_id
         def run(self):
             db = Database(Path(self.workspace) / 'research.db')
             try:
-                assert current_context(db.conn)['execution_id'] == self.execution_id
-                job = start_job(db, kind='shared-fixture', phase='fixture', payload={'slot':'original'}, reuse_terminal=True)
-                client = LiveModelClient(db, self.config['fixture_model_config'], budget_microusd=100000)
-                client.complete_json('Fixed source extraction', '{}', job_id=job, kind='atomize')
-                RuntimeService(db.conn).finish(self.execution_id, 'completed', result={'status':'completed'})
+                with execution_scope(db, kind='policy', execution_id=self.execution_id):
+                    assert current_context(db.conn)['execution_id'] == self.execution_id
+                    job = start_job(db, kind='shared-fixture', phase='fixture', payload={'slot':'original'}, reuse_terminal=True)
+                    client = LiveModelClient(db, self.config['fixture_model_config'], budget_microusd=100000)
+                    client.complete_json('Fixed source extraction', '{}', job_id=job, kind='atomize')
+                    RuntimeService(db.conn).finish(self.execution_id, 'completed', result={'status':'completed'})
             finally: db.close()
-    monkeypatch.setattr('edara.framework.ui.policy_worker.PolicyLoop', FixedLoop)
-    def runtime_factory(workspace, config):
+        def resume(self, execution_id):
+            return self.run()
+    def runtime_factory(workspace, config, execution_id=None):
         if config['fixture_model_config']['account_id'] == 'alias-1': assert opened.wait(10)
-        return SimpleNamespace(policy=None, dispatcher=None, audit=None, close=lambda: None)
+        return FixedLoop(workspace, config, execution_id)
     workers = PolicyWorkerManager(runtime_factory=runtime_factory)
     service, _, _ = batch(tmp_path, count=2, workers=workers)
     assert opened.wait(10)
@@ -443,20 +448,31 @@ def test_two_batches_cannot_expand_shared_engine_or_account_capacity(tmp_path):
     assert sql(first.path, "SELECT * FROM sc_aliases WHERE alias='account:another-alias'") == []
 
 
-def test_authorized_closed_model_retry_releases_capacity_but_retains_fee(tmp_path,monkeypatch):
-    from tests.framework.test_model_transport_recovery import config, unknown
-    service,workers,_=batch(tmp_path,count=1,recovery_policy=config()['recovery_policy'])
-    sent=[]
-    async def send(prepared,profile):
+def test_authorized_closed_model_retry_releases_capacity_but_retains_fee(tmp_path, monkeypatch):
+    import base64
+    from copy import deepcopy
+    from edara.framework.domain.live import RawModelResponse
+    from edara.framework.providers.resilience import DEFAULT_MODEL, DEFAULT_REVIEW
+    recovery_policy = {
+        'model_transport': {**deepcopy(DEFAULT_MODEL), 'backoff_seconds': [0, 0], 'jitter_fraction': 0},
+        'core_review_completion': deepcopy(DEFAULT_REVIEW),
+    }
+    service, workers, _ = batch(tmp_path, count=1, recovery_policy=recovery_policy)
+    sent = []
+    async def send(prepared, profile):
         sent.append(prepared)
-        if len(sent)==1:raise unknown(prepared)
-        return _raw(prepared,content='{"atoms":[],"statements":[]}',model=profile.model)
-    monkeypatch.setenv('DEEPSEEK_API_KEY','offline-only')
-    monkeypatch.setattr('edara.framework.providers.live.send_raw',send)
-    assert model_call(workers.entries['0'])=={'atoms':[],'statements':[]}
-    assert len(sent)==2
-    tickets=sql(service.path,'SELECT phase,release_reason FROM sc_tickets ORDER BY sequence')
-    assert [x['phase'] for x in tickets]==['released','released']
-    assert tickets[0]['release_reason']=='authorized_closed_model_transfer'
-    holds=sql(workers.entries['0']['workspace']/'research.db','SELECT held_microusd FROM execution_attempts ORDER BY number')
-    assert holds[0]['held_microusd']>0 and holds[1]['held_microusd']==0
+        if len(sent) == 1:
+            return RawModelResponse(
+                status_code=500, headers={}, request_fingerprint=prepared.request_fingerprint,
+                body_base64=base64.b64encode(json.dumps({'error': {'code': 'internal_error', 'message': 'Transient'}}).encode()).decode(),
+            )
+        return _raw(prepared, content='{"atoms":[],"statements":[]}', model=profile.model)
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-only')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    assert model_call(workers.entries['0']) == {'atoms': [], 'statements': []}
+    assert len(sent) == 2
+    tickets = sql(service.path, 'SELECT phase,release_reason FROM sc_tickets ORDER BY sequence')
+    assert [x['phase'] for x in tickets] == ['released', 'released']
+    assert tickets[0]['release_reason'] == 'raw_captured'
+    holds = sql(workers.entries['0']['workspace'] / 'research.db', 'SELECT held_microusd FROM execution_attempts ORDER BY number')
+    assert holds[0]['held_microusd'] > 0 and holds[1]['held_microusd'] == 0

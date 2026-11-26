@@ -15,16 +15,14 @@ from edara.framework.execution.operations import OperationService
 from edara.framework.execution.service import RuntimeService
 from edara.framework.p1a.client import LiveModelClient
 from edara.framework.p1a.db import now
-from edara.framework.policy.loop import PolicyLoop
-from edara.framework.policy.model import PolicyModel
 from edara.framework.providers.live import meter_response, parse_response
+from edara.framework.providers.resilience import DEFAULT_CIRCUIT_BREAKER
 from edara.framework.research.reviews import run_bundle, evaluate_bundle
 from edara.framework.scout.admission import AdmissionRunner
 from edara.framework.scout.db import ensure_schema as ensure_scout
 from tests.framework.test_execution_operations import db, _prepare, _prepared, _job, FIXTURE_OUTPUT
 from tests.framework.test_p1a_live_ledger import _profile
 from tests.framework.test_p1a_max_capacity import Body
-from tests.framework.test_policy_research_loop import TracingDispatcher
 from tests.framework.test_research_recovery import _bundle, _live_suite
 from tests.framework.test_research_versions import research
 
@@ -44,6 +42,7 @@ def _context_finish():
 
 
 def _transport(monkeypatch, value, *, status=400, unknown=False):
+    DEFAULT_CIRCUIT_BREAKER.reset()
     sent = []
     def handle(request):
         sent.append(json.loads(request.content))
@@ -100,8 +99,8 @@ def test_context_rejection_raw_fees_and_same_operation_replay_are_immutable(db, 
     client = LiveModelClient(db, profile, budget_microusd=100_000)
     config = {"profile": profile.model_dump(mode="json"), "recovery_policy": {
         "confirmed_not_sent": {"enabled": True, "max_attempts": 3, "backoff_seconds": [0, 0]}}}
-    expected_error = "model_context_exceeded" if metered else "capacity_recovery_exhausted"
-    expected_calls = 1 if metered else 3
+    expected_error = "model_context_exceeded"
+    expected_calls = 1
     with execution_scope(db, kind="context-fixture", budget_microusd=100_000, config=config):
         _job(db, "original")
         for _ in range(2):
@@ -177,21 +176,32 @@ def test_new_context_classifier_does_not_rewrite_an_old_http_failure_receipt(db,
 
 
 def test_policy_context_rejection_isolates_task_without_a_scientific_decision(research, monkeypatch):
+    from edara.framework.policy.tree_engine import TreePipelineEngine
     db = research[0]
     sent = _transport(monkeypatch, _envelope())
     profile = _profile()
     client = LiveModelClient(db, profile, budget_microusd=100_000)
-    dispatcher = TracingDispatcher(db.path.parent, mode="fake")
-    loop = PolicyLoop(db.path.parent, PolicyModel(client), dispatcher, mode="fake",
-                     budget_microusd=100_000, config={"fixture_model_config": profile.model_dump(mode="json")})
-    result = loop.run()
-    step = db.fetchone("SELECT * FROM policy_steps WHERE policy_run_id=?", (loop.run_id,))
-    diagnostic = json.loads(step["result_json"])
-    assert result["status"] == "waiting_engineering" and step["status"] == "isolated"
-    assert diagnostic["code"] == "capacity_recovery_exhausted" and diagnostic["category"] == "engineering"
-    assert step["decision_json"] == "{}"
-    assert not dispatcher.dispatched and len(sent) == 3
-    assert RuntimeService(db.conn).get_execution(loop.execution_id)["status"] == "waiting"
+    cfg = {
+        "mode": "live",
+        "engine": "tree",
+        "policy_protocol": "tree-pipeline/v2",
+        "execution_profile": "linear_fast",
+        "authorization_scope": "research_plan",
+        "budget_microusd": 100_000,
+        "initial_ideas": 1,
+    }
+    engine = TreePipelineEngine(db.path.parent, config=cfg, mode="live", budget_microusd=100_000, author_client=client)
+    try:
+        with pytest.raises(FrameworkError) as failure:
+            engine.run()
+        assert failure.value.code == "model_context_exceeded"
+        assert engineering_failure_category(failure.value.code) == "engineering_capacity"
+    finally:
+        engine.close()
+    assert len(sent) == 1
+    assert db.fetchone("SELECT COUNT(*) n FROM research_versions")["n"] == 0
+    op = OperationService(db.conn).get(client.last_call_id)
+    assert op["processing"]["error_code"] == "model_context_exceeded"
 
 
 def test_review_context_rejection_keeps_known_technical_cause_even_when_billing_is_unknown(db, monkeypatch):
@@ -202,9 +212,9 @@ def test_review_context_rejection_keeps_known_technical_cause_even_when_billing_
         result = run_bundle(db, bundle, reviewers)
         assert result["status"] == "unavailable" and result["items"] == {} and result["review_ids"] == []
         attempt = db.fetchone("SELECT * FROM research_review_attempts WHERE bundle_id=?", (bundle,))
-        assert attempt["status"] == "unavailable" and attempt["error_code"] == "capacity_recovery_exhausted"
-        assert attempt["result_json"] is None and len(sent) == 3
-        assert "capacity_recovery_exhausted" in evaluate_bundle(db.conn, bundle)["blocking_reasons"]
+        assert attempt["status"] == "unavailable" and attempt["error_code"] == "model_context_exceeded"
+        assert attempt["result_json"] is None and len(sent) == 1
+        assert "model_context_exceeded" in evaluate_bundle(db.conn, bundle)["blocking_reasons"]
         assert RuntimeService(db.conn).budget()["unknown_hold_microusd"] > 0
 
 
@@ -223,10 +233,10 @@ def test_source_context_rejection_does_not_mark_the_source_admission_failed(db, 
         with pytest.raises(FrameworkError) as failure:
             runner.run("source", document=document, mode="live", model_config=_profile().model_dump(mode="json"),
                        budget_microusd=100_000)
-        assert failure.value.code == "capacity_recovery_exhausted"
+        assert failure.value.code == "model_context_exceeded"
     finally:
         runner.close()
     source = db.fetchone("SELECT * FROM scout_hits WHERE hit_id='source'")
     assert source["status"] == "reference" and source["admission_status"] is None
     assert db.fetchone("SELECT COUNT(*) n FROM evidence")["n"] == 0
-    assert db.fetchone("SELECT COUNT(*) n FROM execution_raw_responses")["n"] == len(sent) == 3
+    assert db.fetchone("SELECT COUNT(*) n FROM execution_raw_responses")["n"] == len(sent) == 1

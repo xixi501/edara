@@ -12,6 +12,7 @@ RESEARCH_PROTOCOL = 'qualified-research-reopen/v1'
 UPSTREAM_PROTOCOL = 'research-tree-upstream-reopen/v1'
 PROTOCOLS = {PROTOCOL, RESEARCH_PROTOCOL}
 KINDS = {'idea', 'method', 'proposal', 'experiment_plan'}
+AUTHORIZATION_SCOPES = frozenset({'full_research', 'research_plan', 'research_preparation'})
 
 
 def upstream_reopen(view, action, kind, operation, target):
@@ -19,7 +20,7 @@ def upstream_reopen(view, action, kind, operation, target):
     mandate, tree = view.get('mandate') or {}, view.get('research_tree') or {}
     return bool(view.get('upstream_reopen_protocol') == UPSTREAM_PROTOCOL
         and view.get('qualified_reopen_protocol') == RESEARCH_PROTOCOL
-        and tree.get('authorization_scope') in {'research_plan', 'research_preparation'}
+        and tree.get('authorization_scope') in AUTHORIZATION_SCOPES
         and mandate.get('authorization_scope') == tree.get('authorization_scope')
         and action == 'author_artifact' and operation == 'reopen'
         and kind in {'idea', 'method', 'proposal'} and kind in mandate.get('allowed_artifact_kinds', [])
@@ -71,10 +72,23 @@ def _after(value, boundary):
 
 
 def _used(conn, target_version, trigger_ref, *, exempt_jobs=()):
-    if not has_table(conn, 'policy_science_admissions'): return False
+    if has_table(conn, 'research_tree_checkpoints') and has_table(conn, 'reopen_triggers'):
+        ckpt_cols = {c[1] for c in conn.execute("PRAGMA table_info(research_tree_checkpoints)")}
+        if 'reopen_trigger_id' in ckpt_cols:
+            used = row(
+                conn,
+                "SELECT 1 FROM research_tree_checkpoints c "
+                "JOIN reopen_triggers t ON t.trigger_id = c.reopen_trigger_id "
+                "WHERE t.target_version_id=? AND (t.trigger_ref=? OR t.trigger_id=?) LIMIT 1",
+                (target_version, trigger_ref, trigger_ref),
+            )
+            if used:
+                return True
+    if not has_table(conn, 'policy_science_admissions'):
+        return False
     return any(r['job_id'] not in exempt_jobs for r in rows(conn,
         "SELECT job_id FROM policy_science_admissions WHERE json_extract(data_json,'$.decision.target_version')=? "
-        "AND json_extract(data_json,'$.decision.parameters.reopen_basis.trigger_ref')=?", (target_version,trigger_ref)))
+        "AND json_extract(data_json,'$.decision.parameters.reopen_basis.trigger_ref')=?", (target_version, trigger_ref)))
 
 
 def candidates(conn, target_version, execution_id=None, *, include_consumed=False):
@@ -88,23 +102,76 @@ def candidates(conn, target_version, execution_id=None, *, include_consumed=Fals
     bundle = get_bundle(conn,qualification['review_bundle_id'])
     boundary = max([a.get('finished_at') or bundle['created_at'] for a in bundle['attempts']] or [bundle['created_at']])
     result=[]
+    seen_keys=set()
     def add(kind, identity, source, created):
+        if (kind, identity) in seen_keys:
+            return
         if not _after(created,boundary) or not include_consumed and _used(conn,target_version,identity): return
+        seen_keys.add((kind, identity))
         result.append({'target_version':target_version,'trigger_kind':kind,'trigger_ref':identity,
                        'source_sha256':digest(source),'created_at':created,'review_bundle_id':bundle['bundle_id']})
-    if version['kind'] == 'experiment_plan' and has_table(conn,'experiment_preparation_steps'):
-        for record in rows(conn,"SELECT s.id,s.payload_json,s.created_at,j.execution_id FROM experiment_preparation_steps s "
-                           "JOIN jobs j ON j.job_id=s.job_id WHERE s.plan_version_id=?",(target_version,)):
-            fact=json.loads(record['payload_json']);outcome=fact.get('outcome') or {}
-            if outcome.get('status')!='needs_design' or outcome.get('plan_version_id')!=target_version: continue
-            if execution_id and record['execution_id']!=execution_id: continue
-            if has_table(conn,'experiment_design_resolutions') and row(conn,
-                "SELECT 1 FROM experiment_design_resolutions WHERE plan_version_id=? "
-                "AND json_extract(payload_json,'$.source_job_id')=?",(target_version,outcome.get('source_job_id'))): continue
-            add('implementation_finding',record['id'],fact,record['created_at'])
-            if result and result[-1]['trigger_ref']==record['id']:
-                result[-1]['summary']=outcome.get('reason')
-                result[-1]['question']=(outcome.get('design_task') or {}).get('question')
+    if has_table(conn, 'reopen_triggers'):
+        from .tree_store import is_reopen_trigger_confirmed
+        for record in rows(conn, "SELECT * FROM reopen_triggers WHERE target_version_id=? ORDER BY rowid ASC", (target_version,)):
+            if execution_id and record.get('execution_id') not in {None, execution_id}:
+                continue
+            if int(record.get('empirically_validated') or 0) == 0 and not is_reopen_trigger_confirmed(conn, record['trigger_id']):
+                continue
+            if not _after(record['created_at'], boundary):
+                continue
+            if not include_consumed and (_used(conn, target_version, record['trigger_ref']) or _used(conn, target_version, record['trigger_id'])):
+                continue
+            key = (record['trigger_kind'], record['trigger_ref'])
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            payload = json.loads(record['payload_json'] or '{}')
+            affected = json.loads(record['affected_fields_json'] or '[]')
+            item = {
+                'trigger_id': record['trigger_id'],
+                'target_version': target_version,
+                'trigger_kind': record['trigger_kind'],
+                'trigger_ref': record['trigger_ref'],
+                'source_sha256': record['source_sha256'],
+                'created_at': record['created_at'],
+                'review_bundle_id': bundle['bundle_id'],
+                'empirically_validated': bool(record.get('empirically_validated')),
+                'confirmed': True,
+            }
+            if affected:
+                item['affected_fields'] = affected
+            if record.get('failure_attribution'):
+                item['failure_attribution'] = record['failure_attribution']
+            if payload.get('summary') or payload.get('reason'):
+                item['summary'] = payload.get('summary') or payload.get('reason')
+            if payload.get('question'):
+                item['question'] = payload['question']
+            result.append(item)
+    if version['kind'] == 'experiment_plan':
+        from ..experiments import store as experiment_store
+        resolutions = experiment_store.values(conn, 'design_resolutions', plan_version_id=target_version)
+        resolved_source_jobs = {
+            r.get('source_job_id')
+            for r in resolutions
+            if r.get('source_job_id') and r.get('disposition', 'new_plan') in {'new_plan', 'keep_plan', 'superseded_by_upstream'}
+        }
+        superseded_plan = any(r.get('disposition') == 'superseded_by_upstream' for r in resolutions)
+        if not superseded_plan:
+            for record in experiment_store.values(conn, 'preparation_steps', plan_version_id=target_version):
+                fact = json.loads(record['payload_json'])
+                outcome = fact.get('outcome') or {}
+                if outcome.get('status') != 'needs_design' or outcome.get('plan_version_id') != target_version:
+                    continue
+                if execution_id:
+                    jrow = row(conn, "SELECT execution_id FROM jobs WHERE job_id=?", (record['job_id'],)) if has_table(conn, 'jobs') else None
+                    if not jrow or jrow['execution_id'] != execution_id:
+                        continue
+                if outcome.get('source_job_id') in resolved_source_jobs:
+                    continue
+                add('implementation_finding', record['id'], fact, record['created_at'])
+                if result and result[-1]['trigger_ref'] == record['id']:
+                    result[-1]['summary'] = outcome.get('reason')
+                    result[-1]['question'] = (outcome.get('design_task') or {}).get('question')
     if has_table(conn,'evidence'):
         used_hashes={_evidence_fingerprint(e) for e in version.get('evidence',[])}
         for record in rows(conn,"SELECT evidence_id,created_at FROM evidence WHERE status='admitted' "
@@ -117,7 +184,7 @@ def candidates(conn, target_version, execution_id=None, *, include_consumed=Fals
             if _evidence_fingerprint(evidence) not in used_hashes:
                 add('new_evidence',record['evidence_id'],evidence,record['created_at'])
                 if result and result[-1]['trigger_ref']==record['evidence_id']:result[-1]['summary']=evidence.get('claim')
-    if has_table(conn,'policy_science_responses'):
+    if has_table(conn,'policy_science_responses') and has_table(conn,'policy_science_requests'):
         for record in rows(conn,"SELECT a.response_id,a.data_json,a.created_at,q.data_json AS request_json FROM policy_science_responses a "
                            "JOIN policy_science_requests q ON q.request_id=a.request_id WHERE a.created_at>?",(boundary,)):
             response=json.loads(record['data_json']);request=json.loads(record['request_json']);answer=response.get('answer')
@@ -130,7 +197,7 @@ def candidates(conn, target_version, execution_id=None, *, include_consumed=Fals
             if execution_id and request.get('execution_id') not in {None,execution_id}: continue
             add('user_change',record['response_id'],{'request':request,'response':response},record['created_at'])
             if result and result[-1]['trigger_ref']==record['response_id']:result[-1]['summary']=answer.get('reason') or answer.get('message') or request.get('question')
-    if version['kind'] != 'experiment_plan':
+    if version['kind'] != 'experiment_plan' and has_table(conn, 'research_review_bundles'):
         from ..research.reviews import evaluate_bundle
         from . import research_rounds
         for saved in rows(conn, 'SELECT bundle_id FROM research_review_bundles WHERE created_at>?', (boundary,)):
@@ -182,8 +249,27 @@ def source_for_basis(conn, basis, execution_id=None):
     selected=next((c for c in available if all(c.get(k)==basis.get(k) for k in ('target_version','trigger_kind','trigger_ref'))),None)
     if not selected:raise FrameworkError('qualified_plan_reopen_source_invalid','The original selected new fact is unavailable')
     identity=basis['trigger_ref']
+    if has_table(conn, 'reopen_triggers'):
+        trg = row(
+            conn,
+            "SELECT * FROM reopen_triggers WHERE target_version_id=? AND trigger_kind=? "
+            "AND (trigger_ref=? OR trigger_id=?) ORDER BY rowid DESC LIMIT 1",
+            (basis.get('target_version'), basis.get('trigger_kind'), identity, identity),
+        )
+        if trg:
+            from .tree_store import is_reopen_trigger_confirmed
+            if int(trg.get('empirically_validated') or 0) == 0 and not is_reopen_trigger_confirmed(conn, trg['trigger_id']):
+                raise FrameworkError('reopen_trigger_unconfirmed', 'Tier B reopen trigger requires explicit confirmation receipt')
+            if trg['source_sha256'] != selected['source_sha256']:
+                raise FrameworkError('qualified_plan_reopen_source_invalid', 'The selected fact changed')
+            return {**selected, 'trigger_id': trg['trigger_id'], 'body': json.loads(trg['payload_json'] or '{}')}
     if basis['trigger_kind']=='implementation_finding':
-        saved=row(conn,'SELECT payload_json FROM experiment_preparation_steps WHERE id=?',(identity,));body=json.loads(saved['payload_json'])
+        from ..experiments import store as experiment_store
+        steps = experiment_store.values(conn, 'preparation_steps', plan_version_id=basis.get('target_version'))
+        saved = next((s for s in steps if s.get('id') == identity), None)
+        if not saved:
+            raise FrameworkError('qualified_plan_reopen_source_invalid', 'The original selected new fact is unavailable')
+        body=json.loads(saved['payload_json'])
     elif basis['trigger_kind']=='review_finding':
         from ..research.reviews import get_bundle, evaluate_bundle
         assessment=evaluate_bundle(conn,identity)
@@ -197,14 +283,20 @@ def source_for_basis(conn, basis, execution_id=None):
         from ..research.service import ResearchService
         body=ResearchService(conn)._evidence(identity)
     else:
+        if not has_table(conn, 'policy_science_responses') or not has_table(conn, 'policy_science_requests'):
+            raise FrameworkError('qualified_plan_reopen_source_invalid', 'The original selected new fact is unavailable')
         saved=row(conn,'SELECT a.data_json,q.data_json AS request_json FROM policy_science_responses a '
                   'JOIN policy_science_requests q ON q.request_id=a.request_id WHERE a.response_id=?',(identity,))
+        if not saved:
+            raise FrameworkError('qualified_plan_reopen_source_invalid', 'The original selected new fact is unavailable')
         body={'request':json.loads(saved['request_json']),'response':json.loads(saved['data_json'])}
     if digest(body)!=selected['source_sha256']:raise FrameworkError('qualified_plan_reopen_source_invalid','The selected fact changed')
     return {**selected,'body':body}
 
 
-def basis_errors(basis, target_version, available, payload=None, *, kind='experiment_plan'):
+def basis_errors(basis, target_version, available, payload=None, *, kind='experiment_plan', authorization_scope=None):
+    if authorization_scope is not None and authorization_scope not in AUTHORIZATION_SCOPES:
+        return ['qualified_plan_reopen_scope_invalid']
     if not isinstance(basis,dict) or set(basis)!={'target_version','trigger_kind','trigger_ref','affected_fields','reason'}:
         return ['qualified_plan_reopen_basis_required']
     candidate=next((x for x in available if all(x.get(k)==basis.get(k) for k in ('target_version','trigger_kind','trigger_ref'))),None)
@@ -235,6 +327,10 @@ def verify_reopen(conn, decision):
     failures=basis_errors(basis,target,available,kind=research.get_version(target)['kind'])
     if failures: raise FrameworkError(failures[0],'A qualified design needs a new saved source before reopening')
     source=next(x for x in available if x['trigger_ref']==basis['trigger_ref'])
+    if source.get('trigger_id') and not source.get('empirically_validated'):
+        from .tree_store import is_reopen_trigger_confirmed
+        if not is_reopen_trigger_confirmed(conn, source['trigger_id']):
+            raise FrameworkError('reopen_trigger_unconfirmed', 'Tier B reopen trigger requires explicit confirmation receipt')
     if source['source_sha256']!=params.get('reopen_source_sha256'):
         raise FrameworkError('qualified_plan_reopen_source_changed','The selected source differs from its frozen Offer')
     job=context.get('parent_job_id');ancestry=set()

@@ -19,7 +19,7 @@ class RuntimeControlError(FrameworkError):
     """A control boundary which agents must not turn into a scientific fallback."""
 
 
-from .model_recovery import DEFAULT_MODEL, DEFAULT_REVIEW
+from ..providers.resilience import DEFAULT_MODEL, DEFAULT_REVIEW
 
 DEFAULT_RECOVERY = {'model_transport': DEFAULT_MODEL, 'core_review_completion': DEFAULT_REVIEW}
 TERMINAL = {"completed", "stopped", "failed"}
@@ -199,66 +199,148 @@ class RuntimeService:
                 preparation_handoff = handoff.validate_submission(self.conn, command, frozen,
                     source=source, budget_microusd=budget_microusd)
             source_transition=None
-            mainline_transition=None
             if frozen.get('mainline_transition') is not None:
-                from ..policy import mainline_transition as mainline
-                mainline_transition = mainline.validate_submission(self.conn, command, frozen)
-                if not mainline.latest(self.conn, frozen.get('round_id')):
-                    if source not in {'human', 'cli'} or budget_microusd != mainline_transition['budget_microusd']:
-                        raise RuntimeControlError('mainline_transition_invalid', 'Policy adoption requires the explicit command and remaining budget')
+                raise RuntimeControlError('legacy_continuation_retired', 'Legacy mainline_transition is retired in v2')
             if frozen.get("source_selection_transition") is not None:
                 source_transition=research_rounds.validate_source_selection_transition(self.conn,command,frozen,
                     source=source,budget_microusd=budget_microusd)
-            unstarted_replacement=None
-            route_continuation=None
             if frozen.get('research_route_continuation') is not None:
-                from ..policy import route_continuation as route
-                route_continuation=route.validate_submission(self.conn,command,frozen,
-                    source=source,budget_microusd=budget_microusd)
+                raise RuntimeControlError('legacy_continuation_retired', 'Legacy research_route_continuation is retired in v2')
             if frozen.get("unstarted_execution_replacement") is not None:
-                from .retained_liabilities import validate_unstarted_replacement
-                unstarted_replacement=validate_unstarted_replacement(self.conn,command,frozen,
-                    source=source,budget_microusd=budget_microusd)
+                raise RuntimeControlError('legacy_continuation_retired', 'Legacy unstarted_execution_replacement is retired in v2')
             if frozen.get('retained_billing_liabilities') is not None or (command.get('kind') == 'policy' and frozen.get('engineering_predecessor_execution_id')):
-                from .retained_liabilities import preview
+                from .operations import OperationService
                 fresh_startup=(command.get('kind')=='topic_bootstrap' and source in {'human','cli'}
                     and frozen.get('round_id')==research_rounds.processing_scope(self.conn)
                     and frozen.get('processing_policy')==research_rounds.FRESH_PROCESSING)
                 if frozen.get('retained_billing_liabilities') is not None and ((source not in {'human', 'cli'} and (source, actor) != ('system', 'policy-commander')) or command.get('kind') != 'policy' and not fresh_startup and not core_completion and not preparation_handoff):
                     raise RuntimeControlError('retained_billing_continuation_invalid', 'Only explicit Policy, fresh startup or exactly authorized Core completion may retain the original rejection')
-                retention = preview(self.conn, frozen)
-                if not retention['valid']:
-                    raise RuntimeControlError('retained_billing_continuation_blocked', canonical(retention['blocking_reasons']))
+                liability = frozen.get('retained_billing_liabilities')
+                covered = set()
+                if isinstance(liability, dict):
+                    covered = {op.get('operation_id') for op in (liability.get('operations') or ()) if isinstance(op, dict) and op.get('operation_id')}
+                blockers = OperationService.unresolved_operations(self.conn, covered=covered, include_not_sent=True)
+                budget = self.budget()
+                if budget['blocked'] or (liability is not None and budget['available_microusd'] is None) or (budget['available_microusd'] is not None and budget['available_microusd'] < 0):
+                    blockers.append({'code': 'budget_unavailable'})
+                if blockers:
+                    raise RuntimeControlError('retained_billing_continuation_blocked', canonical(blockers))
             if budget_microusd > 0 and not self.budget()["initialized"]:
                 self.open_budget(budget_microusd, idempotency_key="opening:" + idempotency_key, actor=actor)
             identity = execution_id or "exec-" + uuid.uuid4().hex
+            exec_profile = frozen.get("execution_profile") or "linear_fast"
+            auth_scope = frozen.get("authorization_scope") or "full_research"
             self.conn.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,execution_id,command_id,origin) "
                               "VALUES(?,'execution','execution_root','execution','queued',?,?,0,?,?,?,?)",
                               (identity, canonical(command), digest(request), now(), identity, idempotency_key, source))
-            self.conn.execute("INSERT INTO execution_state(execution_id,source,actor,config_json,config_sha256,created_at) VALUES(?,?,?,?,?,?)",
-                              (identity, source, actor, canonical(frozen), digest(frozen), now()))
+            self.conn.execute(
+                "INSERT INTO execution_state(execution_id,source,actor,config_json,config_sha256,"
+                "execution_profile,authorization_scope,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                (identity, source, actor, canonical(frozen), digest(frozen), exec_profile, auth_scope, now()),
+            )
             self.conn.execute("INSERT INTO execution_scopes VALUES(?,'topic','run',?,0)", ("run:" + identity, budget_microusd))
             receipt={"execution_id":identity,"job_id":identity}
             if preparation_handoff:
                 receipt[handoff.FIELD] = handoff.record(self, preparation_handoff, identity, idempotency_key=idempotency_key)
-            if mainline_transition:
-                receipt['mainline_transition'] = mainline.record(self, mainline_transition, identity,
-                                                                idempotency_key=idempotency_key)
             if source_transition:
                 receipt["source_selection_transition"]=research_rounds.record_source_selection_transition(
                     self,source_transition,identity,idempotency_key=idempotency_key,
                     reason=frozen["source_selection_transition"]["reason"])
-            if unstarted_replacement:
-                from .retained_liabilities import record_unstarted_replacement
-                receipt["unstarted_execution_replacement"]=record_unstarted_replacement(
-                    self,unstarted_replacement,identity,idempotency_key=idempotency_key,
-                    reason=frozen["unstarted_execution_replacement"]["reason"])
-            if route_continuation:
-                receipt['research_route_continuation']=route.record(self,route_continuation,identity,
-                    idempotency_key=idempotency_key)
             self._receipt(idempotency_key, request, "submit", identity, receipt)
             self._event("execution_submitted", identity, request)
             return self.get_execution(identity)
+
+    def _resolve_job_branch_id(self, execution_id, job_id, operation=None):
+        """Resolve a job (or its operation/ancestor chain) to a research_tree_branches.branch_id if bound."""
+        candidates = []
+        if job_id:
+            candidates.append(job_id)
+        if operation and operation.get("job_id") and operation["job_id"] not in candidates:
+            candidates.append(operation["job_id"])
+        if not candidates or not has_table(self.conn, "jobs"):
+            return None
+        has_ckpts = has_table(self.conn, "research_tree_checkpoints")
+        has_branches = has_table(self.conn, "research_tree_branches")
+        ckpt_cols = {c[1] for c in self.conn.execute("PRAGMA table_info(research_tree_checkpoints)")} if has_ckpts else set()
+        branch_cols = {c[1] for c in self.conn.execute("PRAGMA table_info(research_tree_branches)")} if has_branches else set()
+        job_cols = {c[1] for c in self.conn.execute("PRAGMA table_info(jobs)")}
+        has_parent = "parent_job_id" in job_cols
+        has_bindings = "input_bindings_json" in job_cols
+
+        seen = set()
+        queue = list(candidates)
+        while queue:
+            curr = queue.pop(0)
+            if not curr or curr in seen or curr == execution_id:
+                continue
+            seen.add(curr)
+            select_cols = "job_id, payload" + (", parent_job_id" if has_parent else "") + (", input_bindings_json" if has_bindings else "")
+            jrow = row(self.conn, f"SELECT {select_cols} FROM jobs WHERE job_id=?", (curr,))
+            if not jrow:
+                continue
+            for raw_json in (jrow.get("payload"), jrow.get("input_bindings_json") if has_bindings else None):
+                if not raw_json:
+                    continue
+                try:
+                    data = json.loads(raw_json)
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                if isinstance(data.get("branch_id"), str) and data["branch_id"]:
+                    return data["branch_id"]
+                ckpt_id = data.get("checkpoint_id")
+                if ckpt_id and has_ckpts and "checkpoint_id" in ckpt_cols and "branch_id" in ckpt_cols:
+                    found = row(self.conn, "SELECT branch_id FROM research_tree_checkpoints WHERE checkpoint_id=?", (ckpt_id,))
+                    if found and found.get("branch_id"):
+                        return found["branch_id"]
+                decision = data.get("decision") if isinstance(data.get("decision"), dict) else {}
+                for key in ("version_id", "target_version", "target_version_id", "plan_version_id"):
+                    ver_id = data.get(key) or decision.get(key)
+                    if isinstance(ver_id, str) and ver_id:
+                        if has_ckpts and {"version_id", "branch_id"} <= ckpt_cols:
+                            if "execution_id" in ckpt_cols:
+                                found = row(
+                                    self.conn,
+                                    "SELECT branch_id FROM research_tree_checkpoints WHERE version_id=? AND execution_id=? ORDER BY rowid DESC LIMIT 1",
+                                    (ver_id, execution_id),
+                                )
+                            else:
+                                found = row(
+                                    self.conn,
+                                    "SELECT branch_id FROM research_tree_checkpoints WHERE version_id=? ORDER BY rowid DESC LIMIT 1",
+                                    (ver_id,),
+                                )
+                            if found and found.get("branch_id"):
+                                return found["branch_id"]
+                        if has_branches and {"origin_version_id", "branch_id"} <= branch_cols:
+                            if "execution_id" in branch_cols:
+                                found = row(
+                                    self.conn,
+                                    "SELECT branch_id FROM research_tree_branches WHERE origin_version_id=? AND execution_id=? ORDER BY rowid DESC LIMIT 1",
+                                    (ver_id, execution_id),
+                                )
+                            else:
+                                found = row(
+                                    self.conn,
+                                    "SELECT branch_id FROM research_tree_branches WHERE origin_version_id=? ORDER BY rowid DESC LIMIT 1",
+                                    (ver_id,),
+                                )
+                            if found and found.get("branch_id"):
+                                return found["branch_id"]
+            if has_table(self.conn, "research_versions") and has_ckpts and {"version_id", "branch_id"} <= ckpt_cols:
+                rv = row(self.conn, "SELECT version_id FROM research_versions WHERE job_id=? ORDER BY rowid DESC LIMIT 1", (curr,))
+                if rv:
+                    found = row(
+                        self.conn,
+                        "SELECT branch_id FROM research_tree_checkpoints WHERE version_id=? ORDER BY rowid DESC LIMIT 1",
+                        (rv["version_id"],),
+                    )
+                    if found and found.get("branch_id"):
+                        return found["branch_id"]
+            if has_parent and jrow.get("parent_job_id") and jrow["parent_job_id"] not in seen:
+                queue.append(jrow["parent_job_id"])
+        return None
 
     def get_execution(self, execution_id, *, _job_rows=None):
         if not has_table(self.conn, "execution_state"):
@@ -270,6 +352,8 @@ class RuntimeService:
                          budget=self.budget("run:" + execution_id), inflight=self.inflight(execution_id))
             value["command"] = json.loads(value.pop("payload"))
             value["result"] = json.loads(value["result"]) if value["result"] else None
+            value["priority"] = json.loads(value["priority_json"]) if value.get("priority_json") else {}
+            value["branch_states"] = json.loads(value["branch_states_json"]) if value.get("branch_states_json") else {}
             owner = row(self.conn, "SELECT * FROM execution_owner WHERE singleton=1")
             value["worker"] = ({"epoch": owner["epoch"], "heartbeat_at": owner["heartbeat_at"],
                                 "lease_expires_at": owner["expires_at"],
@@ -283,12 +367,48 @@ class RuntimeService:
                 value["blocking_reasons"].append({"code": "control_" + value["desired_control"], "scope": "execution"})
             if value["error"]:
                 value["blocking_reasons"].append({"code": "execution_error", "message": value["error"], "scope": "execution"})
+            blocked_branch_ids = set()
+            branch_outcome_unknown = {}
             if has_table(self.conn, "execution_attempts"):
-                for attempt in rows(self.conn, "SELECT DISTINCT operation_id FROM execution_attempts WHERE execution_id=? AND transport_status='outcome_unknown'", (execution_id,)):
+                seen_unknown_ops = set()
+                for attempt in rows(
+                    self.conn,
+                    "SELECT operation_id, job_id, held_microusd, number FROM execution_attempts "
+                    "WHERE execution_id=? AND transport_status='outcome_unknown' ORDER BY rowid",
+                    (execution_id,),
+                ):
+                    op_id = attempt["operation_id"]
+                    if op_id in seen_unknown_ops:
+                        continue
                     from .operations import OperationService
-                    from .model_recovery import retained_transport
-                    if not retained_transport(self.conn,OperationService(self.conn).get(attempt['operation_id'])):
-                        value["blocking_reasons"].append({"code": "outcome_unknown", "operation_id": attempt["operation_id"], "scope": "dependency"})
+                    from ..providers.resilience import retained_transport
+                    op = OperationService(self.conn).get(op_id)
+                    if not retained_transport(self.conn, op):
+                        seen_unknown_ops.add(op_id)
+                        branch_id = self._resolve_job_branch_id(execution_id, attempt.get("job_id"), op)
+                        if branch_id:
+                            blocked_branch_ids.add(branch_id)
+                            branch_outcome_unknown.setdefault(branch_id, []).append({
+                                "operation_id": op_id,
+                                "job_id": attempt.get("job_id"),
+                                "attempt_number": attempt.get("number"),
+                                "held_microusd": int(attempt.get("held_microusd") or 0),
+                            })
+                            value["blocking_reasons"].append({
+                                "code": "outcome_unknown",
+                                "operation_id": op_id,
+                                "job_id": attempt.get("job_id"),
+                                "branch_id": branch_id,
+                                "scope": "branch",
+                            })
+                        else:
+                            value["blocking_reasons"].append({
+                                "code": "outcome_unknown",
+                                "operation_id": op_id,
+                                "scope": "dependency",
+                            })
+            value["blocked_branch_ids"] = sorted(blocked_branch_ids)
+            value["branch_outcome_unknown"] = branch_outcome_unknown
             job_rows = _job_rows if _job_rows is not None else rows(self.conn,
                 "SELECT job_id,parent_job_id,kind,phase,status,error FROM jobs WHERE execution_id=? AND job_id<>? ORDER BY rowid DESC LIMIT 101",
                 (execution_id, execution_id))
@@ -406,7 +526,7 @@ class RuntimeService:
                 portfolio_review = not requires_eligible_parents(decision.get('action'))
                 for identity in sorted(qualified_parents):
                     qualification = research.eligibility(identity)
-                    from ..policy.plan_completion import draft_authority
+                    from ..policy.research_tree import draft_authority
                     kind = decision.get('artifact_kind') or payload.get('kind')
                     authority = draft_authority(self.conn, kind, sorted(qualified_parents))
                     if authority:
@@ -536,7 +656,7 @@ class RuntimeService:
             if not version or issues and not self._admitted_revision_input(job_id, version, issues, bindings):
                 raise RuntimeControlError("runtime_inputs_changed", "Scientific input is no longer current: " + identity)
         for identity, expected in bindings.get('draft_parent_bindings', {}).items():
-            from ..policy.plan_completion import closing
+            from ..policy.research_tree import closing
             receipt = closing(self.conn)
             parent = research.get_version(identity)
             if not receipt or receipt['execution_id'] != job['execution_id'] or not parent or parent['content_hash'] != expected:
@@ -546,6 +666,15 @@ class RuntimeService:
             if (qualification["qualification"] != "eligible" or
                     any(qualification.get(key) != value for key, value in expected.items())):
                 raise RuntimeControlError("runtime_inputs_changed", "An exact parent's independent Review changed: " + identity)
+        if job.get("execution_id"):
+            branch_id = self._resolve_job_branch_id(job["execution_id"], job_id)
+            if branch_id:
+                exec_state = self.get_execution(job["execution_id"])
+                if exec_state and branch_id in exec_state.get("blocked_branch_ids", ()):
+                    raise RuntimeControlError(
+                        "outcome_unknown",
+                        f"Branch {branch_id} is isolated due to an unresolved outcome_unknown operation",
+                    )
 
     def check_budget(self, execution_id, action_scope_id, quote_microusd):
         self._amount(quote_microusd, zero=True)
@@ -667,6 +796,8 @@ class RuntimeService:
             raise RuntimeControlError("runtime_local_only", "Local research commands have no provider dispatch authority")
         if value["desired_control"] != "run" or value["status"] in TERMINAL | {"paused", "draining"}:
             raise RuntimeControlError("runtime_stopped" if value["desired_control"] == "stop" else "runtime_paused", "Execution does not permit dispatch or publication")
+        if value.get("tree_status") == "draining_backtrack":
+            raise RuntimeControlError("runtime_branch_draining", "Execution is draining in-flight tasks before switching branches")
         if expected_control_revision is not None and value["control_revision"] != expected_control_revision:
             raise RuntimeControlError("runtime_control_changed", "Execution control changed after this work was claimed")
         owner = row(self.conn, "SELECT * FROM execution_owner WHERE singleton=1")
@@ -753,6 +884,144 @@ class RuntimeService:
             self.conn.execute("UPDATE jobs SET status='running',started_at=COALESCE(started_at,?) WHERE job_id=?", (now(), execution_id))
             return self.get_execution(execution_id)
 
+    def _unsuspend_waiting_jobs(self, execution_id):
+        """Restore non-unknown child jobs suspended solely by finish(status='waiting')."""
+        if not has_table(self.conn, "jobs"):
+            return
+        candidates = rows(
+            self.conn,
+            "SELECT job_id FROM jobs WHERE execution_id=? AND job_id<>? AND status='blocked' AND error='execution_waiting'",
+            (execution_id, execution_id),
+        )
+        has_attempts = has_table(self.conn, "execution_attempts")
+        has_calls = has_table(self.conn, "calls")
+        for item in candidates:
+            jid = item["job_id"]
+            if has_attempts and row(
+                self.conn,
+                "SELECT 1 FROM execution_attempts WHERE job_id=? AND transport_status IN ('outcome_unknown','dispatching') LIMIT 1",
+                (jid,),
+            ):
+                continue
+            if has_calls and row(
+                self.conn,
+                "SELECT 1 FROM calls WHERE job_id=? AND phase IN ('unknown','dispatching','received_raw') LIMIT 1",
+                (jid,),
+            ):
+                continue
+            self.conn.execute(
+                "UPDATE jobs SET status='queued', error=NULL, finished_at=NULL WHERE job_id=? AND status='blocked'",
+                (jid,),
+            )
+
+    def update_tree_cursor(
+        self,
+        execution_id: str,
+        *,
+        active_branch_id: str | None = ...,
+        active_checkpoint_id: str | None = ...,
+        tree_status: str | None = None,
+        branch_count: int | None = None,
+        backtrack_depth: int | None = None,
+        priority: dict | None = None,
+        branch_states: dict | None = None,
+        execution_profile: str | None = None,
+        authorization_scope: str | None = None,
+    ) -> dict:
+        """Update execution_state tree cursor projection columns atomically."""
+        with transaction(self.conn):
+            current = self.get_execution(execution_id)
+            if not current:
+                raise RuntimeControlError("execution_missing", execution_id)
+            exec_cols = {c[1] for c in self.conn.execute("PRAGMA table_info(execution_state)")}
+            if "tree_status" not in exec_cols:
+                initialize(self.conn)
+            updates = ["state_seq=COALESCE(state_seq,0)+1"]
+            args = []
+            if active_branch_id is not ...:
+                updates.append("active_branch_id=?")
+                args.append(active_branch_id)
+            if active_checkpoint_id is not ...:
+                updates.append("active_checkpoint_id=?")
+                args.append(active_checkpoint_id)
+            if tree_status is not None:
+                updates.append("tree_status=?")
+                args.append(tree_status)
+            if branch_count is not None:
+                updates.append("branch_count=?")
+                args.append(int(branch_count))
+            if backtrack_depth is not None:
+                updates.append("backtrack_depth=?")
+                args.append(int(backtrack_depth))
+            if priority is not None:
+                updates.append("priority_json=?")
+                args.append(canonical(priority))
+            if branch_states is not None:
+                updates.append("branch_states_json=?")
+                args.append(canonical(branch_states))
+            if execution_profile is not None:
+                updates.append("execution_profile=?")
+                args.append(execution_profile)
+            if authorization_scope is not None:
+                updates.append("authorization_scope=?")
+                args.append(authorization_scope)
+            args.append(execution_id)
+            self.conn.execute(f"UPDATE execution_state SET {', '.join(updates)} WHERE execution_id=?", tuple(args))
+            return self.get_execution(execution_id)
+
+    def begin_branch_drain(self, execution_id: str) -> dict:
+        """Set tree_status='draining_backtrack' without setting jobs.status='draining'."""
+        with transaction(self.conn):
+            current = self.get_execution(execution_id)
+            if not current:
+                raise RuntimeControlError("execution_missing", execution_id)
+            if current["status"] in TERMINAL:
+                raise RuntimeControlError("execution_terminal", "Terminal execution cannot drain branches")
+            if current["desired_control"] != "run":
+                raise RuntimeControlError(
+                    "runtime_stopped" if current["desired_control"] == "stop" else "runtime_paused",
+                    "Branch drain requires desired_control='run'",
+                )
+            exec_cols = {c[1] for c in self.conn.execute("PRAGMA table_info(execution_state)")}
+            if "tree_status" not in exec_cols:
+                initialize(self.conn)
+            self.conn.execute(
+                "UPDATE execution_state SET tree_status='draining_backtrack', state_seq=COALESCE(state_seq,0)+1 "
+                "WHERE execution_id=?",
+                (execution_id,),
+            )
+            return self.get_execution(execution_id)
+
+    def finish_branch_drain(
+        self,
+        execution_id: str,
+        *,
+        branch_id: str | None = ...,
+        checkpoint_id: str | None = ...,
+        tree_status: str = "active",
+        branch_count: int | None = None,
+        backtrack_depth: int | None = None,
+        priority: dict | None = None,
+        branch_states: dict | None = None,
+    ) -> dict:
+        """Complete branch drain after inflight == 0 and update cursor projection."""
+        with transaction(self.conn):
+            current = self.get_execution(execution_id)
+            if not current:
+                raise RuntimeControlError("execution_missing", execution_id)
+            if self.inflight(execution_id) != 0:
+                raise RuntimeControlError("runtime_not_quiescent", "In-flight operations must drain before finishing branch switch")
+            return self.update_tree_cursor(
+                execution_id,
+                active_branch_id=branch_id,
+                active_checkpoint_id=checkpoint_id,
+                tree_status=tree_status,
+                branch_count=branch_count,
+                backtrack_depth=backtrack_depth,
+                priority=priority,
+                branch_states=branch_states,
+            )
+
     def start(self, execution_id, owner_token):
         with transaction(self.conn):
             value = self.assert_dispatch(execution_id, owner_token)
@@ -761,9 +1030,64 @@ class RuntimeService:
             first = next((item for item in queued if json.loads(item["config_json"]).get("mode") != "local"), None)
             if first and first["execution_id"] != execution_id:
                 raise RuntimeControlError("runtime_owned", "Earlier queued execution must run or be stopped first: " + first["execution_id"])
+            if value["status"] == "waiting":
+                self._unsuspend_waiting_jobs(execution_id)
             self.conn.execute("UPDATE jobs SET status='running',started_at=COALESCE(started_at,?) WHERE job_id=?", (now(), execution_id))
-            self.conn.execute("UPDATE execution_state SET owner_epoch=?,acknowledged_revision=control_revision WHERE execution_id=?", (owner_token["epoch"], execution_id))
+            exec_cols = {c[1] for c in self.conn.execute("PRAGMA table_info(execution_state)")}
+            if "tree_status" in exec_cols:
+                self.conn.execute(
+                    "UPDATE execution_state SET owner_epoch=?,acknowledged_revision=control_revision,"
+                    "tree_status=CASE WHEN tree_status IN ('waiting_design','waiting_downstream') THEN 'active' ELSE tree_status END,"
+                    "state_seq=CASE WHEN tree_status IN ('waiting_design','waiting_downstream') THEN COALESCE(state_seq,0)+1 ELSE COALESCE(state_seq,0) END "
+                    "WHERE execution_id=?",
+                    (owner_token["epoch"], execution_id),
+                )
+            else:
+                self.conn.execute("UPDATE execution_state SET owner_epoch=?,acknowledged_revision=control_revision WHERE execution_id=?", (owner_token["epoch"], execution_id))
             return self.get_execution(execution_id)
+
+    def wakeup_execution(self, execution_id: str, *, owner_id: str, ttl_seconds: int = 120) -> dict:
+        """Re-claim lease, reconcile abandoned sends (never resending outcome_unknown), and resume waiting execution."""
+        from .context import current_context, database_path, inherited_execution_context
+        current = self.get_execution(execution_id)
+        if not current:
+            raise RuntimeControlError("execution_missing", execution_id)
+        if current["status"] in TERMINAL:
+            raise RuntimeControlError("execution_terminal", "A terminal execution cannot be woken up")
+        if current["desired_control"] != "run":
+            raise RuntimeControlError(
+                "runtime_stopped" if current["desired_control"] == "stop" else "runtime_paused",
+                "Paused or stopped execution cannot wake up",
+            )
+        owner_token = self.claim_owner(owner_id, ttl_seconds=ttl_seconds)
+        try:
+            ctx = current_context(self.conn)
+            if ctx is None:
+                snap = {
+                    "database": database_path(self.conn),
+                    "execution_id": execution_id,
+                    "owner_token": owner_token,
+                    "control_revision": current["control_revision"],
+                }
+                with inherited_execution_context(snap):
+                    self.reconcile(execution_id)
+            else:
+                self.reconcile(execution_id)
+            with transaction(self.conn):
+                self._unsuspend_waiting_jobs(execution_id)
+                refreshed = self.start(execution_id, owner_token)
+                if current["status"] == "waiting":
+                    self.conn.execute(
+                        "UPDATE execution_state SET error=CASE WHEN error='infra_circuit_open' THEN error ELSE NULL END "
+                        "WHERE execution_id=?",
+                        (execution_id,),
+                    )
+                    refreshed = self.get_execution(execution_id)
+                self._event("execution_woken", execution_id, {"owner_id": owner_id, "epoch": owner_token["epoch"]})
+            return {**refreshed, "owner_token": owner_token}
+        except BaseException:
+            self.release(owner_token)
+            raise
 
     def finish(self, execution_id, status="completed", result=None, error=None):
         from .context import current_context
@@ -881,3 +1205,111 @@ class RuntimeService:
                 self.acknowledge(item["execution_id"])
         self.acknowledge(execution_id)
         return self.get_execution(execution_id)
+
+    def infra_circuit_state(self, execution_id: str, *, branch_id: str = "default") -> dict:
+        """Return deterministic 2-strike execution_infra circuit breaker state for an execution/branch."""
+        ref = f"{execution_id}:{branch_id or 'default'}"
+        strikes = 0
+        if has_table(self.conn, "events"):
+            history = rows(
+                self.conn,
+                "SELECT kind FROM events WHERE paper_id='execution' "
+                "AND kind IN ('execution_infra_strike','execution_infra_reset') AND reference=? ORDER BY rowid ASC",
+                (ref,),
+            )
+            for entry in history:
+                if entry["kind"] == "execution_infra_strike":
+                    strikes += 1
+                else:
+                    strikes = 0
+        circuit_open = strikes >= 2
+        return {
+            "execution_id": execution_id,
+            "branch_id": branch_id or "default",
+            "consecutive_strikes": strikes,
+            "strike_limit": 2,
+            "circuit_open": circuit_open,
+            "status": "blocked" if circuit_open else "ok",
+            "breaker_state": "infra_circuit_open" if circuit_open else "closed",
+            "scientific_backtrack_allowed": False,
+        }
+
+    def infra_circuit_open(self, execution_id: str, *, branch_id: str = "default") -> bool:
+        return bool(self.infra_circuit_state(execution_id, branch_id=branch_id)["circuit_open"])
+
+    def record_execution_infra_strike(
+        self,
+        execution_id: str,
+        *,
+        branch_id: str = "default",
+        failure_attribution: str = "execution_infra",
+        reason: str = "",
+        job_id: str | None = None,
+    ) -> dict:
+        """Track consecutive execution_infra failures; 2 consecutive strikes trip circuit breaker to blocked/infra_circuit_open."""
+        key_branch = branch_id or "default"
+        ref = f"{execution_id}:{key_branch}"
+        with transaction(self.conn):
+            if not has_table(self.conn, "events"):
+                initialize(self.conn)
+            if failure_attribution != "execution_infra":
+                self._event(
+                    "execution_infra_reset",
+                    ref,
+                    {
+                        "execution_id": execution_id,
+                        "branch_id": key_branch,
+                        "failure_attribution": failure_attribution,
+                        "reason": reason,
+                        **({"job_id": job_id} if job_id else {}),
+                    },
+                )
+                return self.infra_circuit_state(execution_id, branch_id=key_branch)
+            current = self.infra_circuit_state(execution_id, branch_id=key_branch)
+            next_strikes = current["consecutive_strikes"] + 1
+            self._event(
+                "execution_infra_strike",
+                ref,
+                {
+                    "execution_id": execution_id,
+                    "branch_id": key_branch,
+                    "strike": next_strikes,
+                    "failure_attribution": "execution_infra",
+                    "reason": reason,
+                    "scientific_backtrack_allowed": False,
+                    **({"job_id": job_id} if job_id else {}),
+                },
+            )
+            if next_strikes >= 2:
+                self._event(
+                    "execution_infra_circuit_opened",
+                    ref,
+                    {
+                        "execution_id": execution_id,
+                        "branch_id": key_branch,
+                        "consecutive_strikes": next_strikes,
+                        "status": "blocked",
+                        "breaker_state": "infra_circuit_open",
+                        "scientific_backtrack_allowed": False,
+                    },
+                )
+                if has_table(self.conn, "jobs") and row(self.conn, "SELECT 1 FROM jobs WHERE job_id=?", (execution_id,)):
+                    self.conn.execute(
+                        "UPDATE jobs SET status='blocked', error=COALESCE(error, ?) "
+                        "WHERE job_id=? AND status NOT IN ('completed','failed','stopped','cancelled')",
+                        ("infra_circuit_open", execution_id),
+                    )
+                if has_table(self.conn, "execution_state") and row(self.conn, "SELECT 1 FROM execution_state WHERE execution_id=?", (execution_id,)):
+                    self.conn.execute(
+                        "UPDATE execution_state SET error=? WHERE execution_id=?",
+                        ("infra_circuit_open", execution_id),
+                    )
+            return self.infra_circuit_state(execution_id, branch_id=key_branch)
+
+    def reset_execution_infra_circuit(self, execution_id: str, *, branch_id: str = "default", reason: str = "non_infra_success") -> dict:
+        return self.record_execution_infra_strike(
+            execution_id,
+            branch_id=branch_id,
+            failure_attribution="non_infra_success",
+            reason=reason,
+        )

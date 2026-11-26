@@ -315,24 +315,58 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
     from .design_oversight import GROUNDED, is_exploratory, novelty_grounding_status, supplementary_admitted_paper_ids
     exploratory = is_exploratory(config.oversight_protocol)
     grounded = config.oversight_protocol == GROUNDED
-    grounding_map = ({v["version_id"]: novelty_grounding_status(conn, v) for v in candidates} if grounded else {})
-    supp_count = len(supplementary_admitted_paper_ids(conn)) if (grounded or config.max_supplementary_papers is not None) else 0
+    grounding_map = (
+        {
+            v["version_id"]: novelty_grounding_status(
+                conn, v, duplicate_found=(v["version_id"] in duplicate_ids)
+            )
+            for v in candidates
+        }
+        if grounded
+        else {}
+    )
+    supp_count = (
+        max((g.get("supplementary_papers", 0) for g in grounding_map.values()), default=0)
+        if grounded
+        else (len(supplementary_admitted_paper_ids(conn)) if config.max_supplementary_papers is not None else 0)
+    )
+    verified_novel_ids = {
+        identity
+        for identity, g in grounding_map.items()
+        if g.get("status") == "VERIFIED_NOVEL" and g.get("novelty_verified") is True and supp_count >= 1
+    }
     eligible = [identity for identity in priority
                 if next(row for row in rows if row["version_id"] == identity)["qualification"] == "eligible"
                 and identity not in duplicate_ids
                 and (not config.oversight_protocol or result and any(
                     aliases[p["candidate_ref"]] == identity and (
-                        (p["novelty_status"] == "contrast_supported" and (not grounded or supp_count >= 1 or grounding_map[identity]["satisfied"]))
+                        (p["novelty_status"] == "contrast_supported" and (not grounded or identity in verified_novel_ids))
                         or (exploratory and p["novelty_status"] == "unconfirmed"
                             and p.get("contrast_basis") and p["contribution_refs"]
-                            and (not grounded or grounding_map[identity]["satisfied"])))
+                            and (not grounded or identity in verified_novel_ids)))
                     for p in result["priority"]))]
     if config.oversight_protocol:
         for row in rows:
-            row['novelty_status'] = next((p['novelty_status'] for p in (result or {}).get('priority', [])
-                                         if aliases[p['candidate_ref']] == row['version_id']), 'unconfirmed')
+            raw_novelty = next((p['novelty_status'] for p in (result or {}).get('priority', [])
+                                if aliases[p['candidate_ref']] == row['version_id']), 'unconfirmed')
             if grounded and row["version_id"] in grounding_map:
-                row['novelty_grounding'] = grounding_map[row["version_id"]]
+                g = grounding_map[row["version_id"]]
+                row['novelty_grounding'] = g
+                verified = row["version_id"] in verified_novel_ids
+                row['novelty_verified'] = verified
+                if g.get("status") == "UNVERIFIED_EXHAUSTION":
+                    badges = list(row.get("badges") or [])
+                    if "[UNVERIFIED_NOVELTY_EXHAUSTION]" not in badges:
+                        badges.append("[UNVERIFIED_NOVELTY_EXHAUSTION]")
+                    row["badges"] = badges
+                    row["novelty_badge"] = "[UNVERIFIED_NOVELTY_EXHAUSTION]"
+                    if raw_novelty == "contrast_supported":
+                        raw_novelty = "unconfirmed"
+                elif g.get("status") == "DUPLICATE_FOUND":
+                    raw_novelty = "duplicate"
+                elif not verified and raw_novelty == "contrast_supported":
+                    raw_novelty = "unconfirmed"
+            row['novelty_status'] = raw_novelty
     unresolved = None
     for identity in priority:
         row = next(item for item in rows if item["version_id"] == identity)
@@ -345,8 +379,11 @@ def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) 
         if row["qualification"] == "eligible" and (not exploratory or identity in eligible):
             unresolved = identity
             break
-        if (not row["review_completed"] or row["repairs_used"] < row["repair_limit"]
-                or (grounded and not (row.get("novelty_grounding") or {}).get("satisfied", True))):
+        g = row.get("novelty_grounding") or {}
+        if (not row["review_completed"]
+                or (row["qualification"] != "eligible" and row["repairs_used"] < row["repair_limit"])
+                or (not grounded and row["repairs_used"] < row["repair_limit"])
+                or (grounded and not row.get("novelty_verified") and not g.get("search_exhausted", False))):
             unresolved = identity
             break
     performed = bool(result or failure)
@@ -557,66 +594,55 @@ def output_schema(packet):
         raise FrameworkError("output_contract_input_invalid", "Comparison candidate aliases must be unique")
     schema = ComparisonOutput.model_json_schema()
     from .design_oversight import is_oversight
-    if not is_oversight(packet.get('oversight_protocol')):
-        schema['$defs']['Priority']['properties'].pop('contrast_basis', None)
-        schema['$defs'].pop('ContrastBasis', None)
     priority = schema["$defs"]["Priority"]
-    priority["properties"]["candidate_ref"] = {"enum": aliases}
-    priority["allOf"] = []
-    if is_oversight(packet.get('oversight_protocol')):
-        priority['allOf'].append({
-            'if':{'properties':{'novelty_status':{'const':'contrast_supported'}},'required':['novelty_status']},
-            'then':{'required':['contrast_basis'], 'properties':{'contrast_basis':{'$ref':'#/$defs/ContrastBasis'}}}})
+    if not is_oversight(packet.get('oversight_protocol')):
+        priority['properties'].pop('contrast_basis', None)
+        schema['$defs'].pop('ContrastBasis', None)
+    else:
+        priority["properties"]["contrast_basis"] = {"$ref": "#/$defs/ContrastBasis"}
+    priority["properties"]["candidate_ref"] = {"type": "string", "enum": aliases}
     has_corpus = "corpus_evidence" in packet
     packet_map = _packet_evidence_map(packet) if has_corpus else {}
     shared_refs = sorted(packet_map)
     shared_work = sorted(identity for identity, paper_id in packet_map.items() if paper_id)
     evidence = {}
+    all_evidence_refs = set(shared_refs) if has_corpus else set()
+    all_contribution_refs = set()
     for card in cards:
         alias = card["candidate_ref"]
-        refs = shared_refs if has_corpus else sorted({e["evidence_id"] for e in card.get("evidence", []) if e.get("evidence_id")})
-        work = shared_work if has_corpus else sorted({e["evidence_id"] for e in card.get("evidence", []) if e.get("evidence_id") and e.get("paper_id")})
-        evidence[alias] = work
-        fields = [f"candidate:{alias}/payload/{field}" for field in ("mechanism", "prediction", "falsifier")
-                  if card.get("payload", {}).get(field)]
-        priority["allOf"].append({
-            "if": {"properties": {"candidate_ref": {"const": alias}}, "required": ["candidate_ref"]},
-            "then": {"properties": {
-                "evidence_refs": {"items": {"enum": refs} if refs else False},
-                "contribution_refs": {"items": {"enum": fields} if fields else False},
-            }},
-        })
-        priority["allOf"].append({
-            "if": {"properties": {"candidate_ref": {"const": alias},
-                                  "novelty_status": {"enum": ["duplicate", "contrast_supported"]}},
-                   "required": ["candidate_ref", "novelty_status"]},
-            "then": {"properties": {"evidence_refs": {"minItems": 1, "items": {"enum": work} if work else False},
-                                      "contribution_refs": {"minItems": 1}}},
-        })
-    priority_array = schema["properties"]["priority"]
-    priority_array.update(minItems=len(aliases), maxItems=len(aliases), allOf=[
-        {"contains": {"additionalProperties": True, "properties": {"candidate_ref": {"const": alias}}, "required": ["candidate_ref"]}}
-        for alias in aliases
-    ])
+        if not has_corpus:
+            all_evidence_refs.update(e["evidence_id"] for e in card.get("evidence", []) if e.get("evidence_id"))
+        evidence[alias] = (
+            shared_work if has_corpus
+            else sorted({e["evidence_id"] for e in card.get("evidence", []) if e.get("evidence_id") and e.get("paper_id")})
+        )
+        all_contribution_refs.update(
+            f"candidate:{alias}/payload/{field}"
+            for field in ("mechanism", "prediction", "falsifier")
+            if card.get("payload", {}).get(field)
+        )
+    sorted_evidence_refs = sorted(all_evidence_refs)
+    sorted_contribution_refs = sorted(all_contribution_refs)
+    priority["properties"]["evidence_refs"]["items"] = (
+        {"type": "string", "enum": sorted_evidence_refs} if sorted_evidence_refs else False
+    )
+    priority["properties"]["contribution_refs"]["items"] = (
+        {"type": "string", "enum": sorted_contribution_refs} if sorted_contribution_refs else False
+    )
+    schema["properties"]["priority"].update(minItems=len(aliases), maxItems=len(aliases))
     pairs = list(itertools.combinations(sorted(aliases), 2))
     pair = schema["$defs"]["PairComparison"]
-    pair["allOf"] = []
     for side in ("left", "right"):
-        pair["properties"][side + "_ref"] = {"enum": aliases}
-        for alias in aliases:
-            pair["allOf"].append({
-                "if": {"properties": {side + "_ref": {"const": alias}}, "required": [side + "_ref"]},
-                "then": {"properties": {side + "_work_refs": {
-                    "items": {"enum": evidence[alias]} if evidence[alias] else False}}},
-            })
-    pair["allOf"].append({
-        "if": {"properties": {"relation": {"const": "duplicate"}}, "required": ["relation"]},
-        "then": {"properties": {"left_work_refs": {"minItems": 1}, "right_work_refs": {"minItems": 1}}},
-    })
-    schema["properties"]["pairings"].update(minItems=len(pairs), maxItems=len(pairs), allOf=[
-        {"contains": {"additionalProperties": True, "properties": {"left_ref": {"const": left}, "right_ref": {"const": right}},
-                      "required": ["left_ref", "right_ref"]}} for left, right in pairs
-    ])
+        pair["properties"][side + "_ref"] = {"type": "string", "enum": aliases}
+    left_work_refs = sorted({ref for left, _ in pairs for ref in evidence[left]})
+    right_work_refs = sorted({ref for _, right in pairs for ref in evidence[right]})
+    pair["properties"]["left_work_refs"]["items"] = (
+        {"type": "string", "enum": left_work_refs} if left_work_refs else False
+    )
+    pair["properties"]["right_work_refs"]["items"] = (
+        {"type": "string", "enum": right_work_refs} if right_work_refs else False
+    )
+    schema["properties"]["pairings"].update(minItems=len(pairs), maxItems=len(pairs))
     return schema
 
 

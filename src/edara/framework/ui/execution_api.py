@@ -123,9 +123,10 @@ class ReconciliationWorkers:
                                                "running", canonical(command), now()))
                                     runtime.bind_job(consumer, identity)
                                 if command.get("processing") == "structured_output":
-                                    from ..policy.audit_recovery import legacy_output_contract, apply_output_recovery
-                                    result = apply_output_recovery(db.conn, command["operation_id"], job_id=consumer,
-                                        legacy_contract=legacy_output_contract(db.conn, command["operation_id"]))
+                                    raise FrameworkError(
+                                        "recovery_retired",
+                                        "Legacy structured-output audit recovery has been retired",
+                                    )
                                 else:
                                     result = operations.reconcile_evidence(command["operation_id"], command["evidence"], job_id=consumer)
                                 with db.conn:
@@ -192,7 +193,7 @@ def resume_worker(app, workspace, execution):
 def http_execution_view(conn, execution, *, recovery_detail=True):
     """Advertise only controls for which this HTTP host has a concrete worker."""
     value = dict(execution)
-    from ..execution.model_recovery import execution_status
+    from ..providers.resilience import execution_status
     value['recovery_state']=execution_status(conn,execution,detail=recovery_detail)
     command = value.get("command") or {}
     kind = command.get("kind")
@@ -244,17 +245,20 @@ def require_http_resume(execution):
 
 
 def output_recovery_view(conn, operation):
-    """Explain saved-output recovery without allocating a consumer or processing row."""
-    from ..policy.audit_recovery import legacy_output_contract, preview_output_recovery
-    contract = legacy_output_contract(conn, operation["operation_id"])
-    return preview_output_recovery(conn, operation["operation_id"], legacy_contract=contract)
+    """Legacy audit-recovery projection is retired."""
+    return {
+        "status": "retired",
+        "applicable": False,
+        "operation_id": operation["operation_id"],
+        "reason": "recovery_retired",
+    }
 
 
 def operation_view(conn, operation):
     history = [dict(item) for item in conn.execute(
         "SELECT * FROM execution_processing WHERE operation_id=? ORDER BY rowid LIMIT 101",
         (operation["operation_id"],))]
-    from ..execution.model_recovery import state
+    from ..providers.resilience import state
     transport = None if operation['profile'].get('effect_type') else state(conn,operation)
     return {**operation, 'transport_recovery': transport, "processing_history": [
         {**item, "result": json.loads(item["result_json"]) if item["result_json"] else None}
@@ -287,35 +291,29 @@ def register_execution_routes(app, get_workspace):
 
     @app.get("/api/runs/{run_id}/executions/{execution_id}/technical-recovery-preview")
     def technical_recovery_preview(run_id: str, execution_id: str, policy: Literal['idea-first-evidence/v3'] | None = None):
-        from ..policy.technical_recovery import preview
         with execution_connection(get_workspace(run_id)) as runtime:
-            return preview(runtime.conn, execution_id, policy=policy)
+            return {
+                "status": "retired",
+                "applicable": False,
+                "execution_id": execution_id,
+                "reason": "recovery_retired",
+            }
 
     @app.post("/api/runs/{run_id}/executions/{execution_id}/technical-recovery")
     def technical_recover(run_id: str, execution_id: str, request: MainlineRecoveryCommand):
-        from ..policy.technical_recovery import apply
-        from contextlib import closing
-        import sqlite3
         workspace = get_workspace(run_id)
         _require_writable_workspace(workspace)
-        try:
-            with closing(sqlite3.connect(workspace.db_path.as_uri() + '?mode=rw', uri=True)) as conn:
-                conn.row_factory = sqlite3.Row
-                # Explicit policy adoption may create a paused successor;
-                # applying a receipt never starts a worker.
-                return apply(conn, execution_id, **request.model_dump())
-        except FrameworkError as error:
-            raise _http_error(error) from error
+        raise _http_error(FrameworkError("recovery_retired", "Legacy technical recovery has been retired"))
 
     @app.get('/api/runs/{run_id}/executions/{execution_id}/model-recovery-preview')
     def model_recovery_preview(run_id: str, execution_id: str):
-        from ..execution.model_recovery import preview
+        from ..providers.resilience import preview
         with execution_connection(get_workspace(run_id)) as runtime:
             return preview(runtime.conn,execution_id)
 
     @app.post('/api/runs/{run_id}/executions/{execution_id}/model-recovery')
     def model_recover(run_id: str, execution_id: str, request: TechnicalRecoveryCommand):
-        from ..execution.model_recovery import apply
+        from ..providers.resilience import apply
         from contextlib import closing
         import sqlite3
         workspace = get_workspace(run_id)
@@ -455,10 +453,7 @@ def register_execution_routes(app, get_workspace):
             if not operation.get("raw") or operation["raw"]["raw_id"] != request.evidence.raw_id:
                 raise FrameworkError("unsupported_evidence", "Reconciliation only consumes this operation's saved raw response")
             if structured:
-                preview = output_recovery_view(runtime.conn, operation)
-                if preview["status"] != "ready":
-                    raise HTTPException(422, {"code": "output_contract_blocked", "message": "Original output is not locally recoverable",
-                                              "diagnostics": preview.get("diagnostics")})
+                raise FrameworkError("recovery_retired", "Legacy structured-output audit recovery has been retired")
             execution = runtime.submit({"kind": "operation_reconciliation", "operation_id": operation_id,
                                         "expected_request_hash": request.expected_request_hash,
                                         "evidence": request.evidence.model_dump(), "reason": request.reason,

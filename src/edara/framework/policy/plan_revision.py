@@ -147,10 +147,26 @@ def assemble_plan(value, packet):
     contract = packet.get("author_contract_version")
     if contract not in PLAN_EDIT_CONTRACTS:
         return value
+    target = packet.get("target")
+    has_revision = "replacements" in value or "definition_moves" in value
+    has_policy = "needs_policy" in value
+    has_keep = "keep_plan" in value or "plan_version_id" in value
+    active_modes = sum((has_revision, has_policy, has_keep))
+    if active_modes > 1:
+        raise FrameworkError(
+            "plan_revision_invalid",
+            "Plan response cannot combine replacements, needs_policy, and keep_plan",
+        )
+    if target is not None and active_modes == 0:
+        raise FrameworkError(
+            "plan_revision_invalid",
+            "Use the exact base version, explicit replacements, needs_policy, or keep_plan",
+        )
     if value.get("keep_plan") is True:
         from .author_contract import keep_plan_payload
         return keep_plan_payload(value, packet)
-    target = packet.get("target")
+    if "keep_plan" in value or "plan_version_id" in value:
+        raise FrameworkError("plan_revision_invalid", "Retaining a Plan requires keep_plan=True and exact plan_version_id")
     if 'needs_policy' in value:
         if (target is None or set(value) != {'base_version_id','needs_policy','reason'}
                 or value['base_version_id'] != packet.get('base_version_id')

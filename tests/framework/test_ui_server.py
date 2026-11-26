@@ -209,10 +209,12 @@ def test_ui_policy_plan(tmp_path):
     client = TestClient(create_app([workspace]))
     run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
     data = client.get(f"/api/runs/{run_id}/policy").json()
-    assert data["schema_version"] == "policy-research/v1"
-    assert data["decision"] is None
+    assert data["schema_version"] == "policy-research/v2"
+    assert data["status"] == "inspected"
+    assert isinstance(data["decision"], dict) and "action" in data["decision"]
     assert all(item["action"] not in {"run_p2", "run_p3", "stop"} for item in data["legal_actions"])
-    assert "topic_contract" in data["state"] and isinstance(data["state"]["candidates"], list)
+    assert data["state"]["research_protocol"] is True
+    assert isinstance(data["state"]["research_blockers"], list)
 
 
 def test_ui_versions_exposes_current_and_history(tmp_path):
@@ -290,7 +292,10 @@ def test_ui_policy_start_fake_worker(tmp_path):
     else:
         raise AssertionError("The unconfigured offline Policy must reach an explicit resource wait")
     current = next(item for item in runs if item["policy_run_id"] == policy_run_id)
-    assert current["historical_policy_status"] == "needs_resources"
+    assert current["status"] == "waiting"
+    assert current["historical_policy_status"] == "waiting"
+    assert current["execution"]["status"] == "waiting"
+    assert current["execution"]["config"]["policy_protocol"] == "tree-pipeline/v2"
     assert "resume" in current["execution"]["available_actions"]
 
 

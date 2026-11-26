@@ -6,6 +6,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from edara.framework.domain.contracts import FrameworkError
+from edara.framework.domain.live import RawModelResponse
 from edara.framework.execution.context import execution_scope
 from edara.framework.execution.output import preview_recovery
 from edara.framework.execution.output_catalog import _review, contract_for_call
@@ -16,10 +17,15 @@ from edara.framework.execution.service import RuntimeService
 from edara.framework.research import reviews
 from edara.framework.research.fake import FakeStageClient
 from edara.framework.research.references import with_review_catalog, project_references, reference_aliases, REVIEW_REFERENCE_FIELDS
-from tests.framework.test_capacity_recovery import rejection
 from tests.framework.test_execution_operations import _raw
 from tests.framework.test_research_recovery import _live_suite
 from tests.framework.test_research_reviews import db, _inputs
+
+
+def _http_500(prepared, *, status=500, code='internal_error'):
+    body = {'error': {'code': code, 'message': 'Fixture provider temporary failure.'}}
+    return RawModelResponse(status_code=status, headers={}, request_fingerprint=prepared.request_fingerprint,
+        body_base64=__import__('base64').b64encode(json.dumps(body).encode()).decode())
 
 
 def case(stage='idea', *, legacy=False):
@@ -61,8 +67,6 @@ def test_schema_wire_and_consumer_share_typed_reference_rules(stage, short):
 
 
 @pytest.mark.parametrize('criterion,refs', [
-    ('grounding', ['packet:/target/payload/hypothesis']), ('grounding', []),
-    ('source:ev-1:semantics', ['ev-2']), ('source:ev-1:semantics', ['packet:/evidence/0/claim']),
     ('rq:primary', ['packet:/target/version_id']), ('rq:primary', ['packet:/target/payload/missing']),
     ('rq:primary', ['ev-invented']), ('rq:primary', ['f1-other-packet']),
     ('rq:primary', [1]), ('rq:primary', 'packet:/topic/questions/0'),
@@ -76,6 +80,15 @@ def test_invalid_or_non_supporting_citations_fail_schema_consumer_and_legacy_rec
         reviews._validate_output(value, packet['required_criteria'], packet, arbiter=False)
     _, request, old, _ = case(legacy=True)
     assert recover_projection(value, old, request) is None
+
+
+@pytest.mark.parametrize('refs', [['packet:/target/payload/hypothesis'], []])
+def test_grounding_without_admitted_evidence_fails_consumer_and_legacy_recovery(refs):
+    packet, request, contract, value = case()
+    value['items']['grounding']['evidence_ids'] = refs
+    with pytest.raises(FrameworkError):
+        reviews._validate_output(value, packet['required_criteria'], packet, arbiter=False)
+    assert recover_projection(value, contract, request) is None
 
 
 def test_old_field_citations_have_an_explicit_lossless_interpretation():
@@ -162,12 +175,14 @@ def test_original_capacity_and_exhausted_field_repair_resume_paid_review_without
     expected = []
     async def send(prepared, profile):
         sent.append(prepared)
-        if len(sent) in (1, 3):
-            return rejection(prepared)
+        if len(sent) == 1:
+            return _http_500(prepared)
         assert len(sent) == 2
         delivered = json.loads(prepared.body['messages'][-1]['content'])
         value = FakeStageClient(db, overrides={'constraints': 'partial'}).response(delivered)
         value['items']['constraints']['evidence_ids'] = ['packet:/target/payload/hypothesis']
+        for dimension in ('applicability', 'counterevidence'):
+            value['items']['source:ev-1:' + dimension]['evidence_ids'] = ['ev-1']
         expected.append(deepcopy(value))
         for dimension in ('applicability', 'counterevidence'):
             value['items']['source:ev1:' + dimension] = value['items'].pop('source:ev-1:' + dimension)
@@ -183,7 +198,11 @@ def test_original_capacity_and_exhausted_field_repair_resume_paid_review_without
         return contract
     monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-fixture')
     monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
-    with execution_scope(db, kind='review', budget_microusd=200_000):
+    with execution_scope(db, kind='review', budget_microusd=200_000,
+                         config={'recovery_policy': {'model_transport': {
+                             'protocol': 'model-transport-recovery/v1', 'enabled': True,
+                             'max_attempts': 3, 'backoff_seconds': [0, 0], 'jitter_fraction': 0,
+                             'http_statuses': [500], 'retry_closed_unknown': False}}}):
         reviewers = _live_suite(db)[:1]
         _, packet, binding, policy = _inputs(db, reviewers=reviewers)
         packet['candidate_evidence'] = {'protocol': 'candidate-evidence/v2', 'checklist': [
@@ -193,36 +212,34 @@ def test_original_capacity_and_exhausted_field_repair_resume_paid_review_without
         packet = with_review_catalog(packet)
         binding.update(packet_hash=reviews._sha(packet), policy_version=LIGHT_POLICY)
         policy.update(mode='live', budget_microusd=200_000, policy_version=LIGHT_POLICY,
+                      author_model_family='author-fixture',
                       candidate_evidence_protocol='candidate-evidence/v2', required_criteria=packet['required_criteria'])
         bundle = reviews.create_bundle(db.conn, binding=binding, packet=packet, stage='idea', policy=policy)
         with monkeypatch.context() as old:
             old.setattr(output_catalog, 'contract_for_call', old_contract)
             old.setattr(output_projection, '_review_reference_contract', lambda *a: None)
             assert reviews.run_bundle(db, bundle, reviewers)['status'] == 'unavailable'
-        assert len(sent) == 3
-        assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='output_correction'")['n'] == 2
+        assert len(sent) == 2
         origin = db.fetchone("SELECT call_id FROM calls WHERE kind='research_reviewer'")['call_id']
-        paid = db.fetchone("SELECT call_id FROM calls WHERE phase='received'")['call_id']
         protected = ('calls', 'execution_operations', 'execution_attempts', 'execution_raw_responses',
                      'execution_settlements', 'research_review_attempts', 'research_review_bundles')
         before = {t: [dict(r) for r in db.fetchall('SELECT * FROM ' + t)] for t in protected}
         failures = [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid'")]
         budget = RuntimeService(db.conn).budget()
         count = db.conn.total_changes
-        preview = preview_recovery(db.conn, paid)
+        preview = preview_recovery(db.conn, origin)
         assert preview['status'] == 'ready' and preview['recovery_protocol'] == REVIEW_REFERENCE_VERSION
         assert db.conn.total_changes == count
         result = reviews.run_bundle(db, bundle, reviewers)
         assert result['status'] == 'needs_revision'
         proof = consumed_output_receipt(db.conn, origin)
         assert proof['result'] == expected[0]
-        assert proof['raw_id'] == OperationService(db.conn).get(paid)['raw']['raw_id']
+        assert proof['raw_id'] == OperationService(db.conn).get(origin)['raw']['raw_id']
         assert reviews.run_bundle(db, bundle, reviewers) == result
-        assert len(sent) == 3
+        assert len(sent) == 2
         assert {t: [dict(r) for r in db.fetchall('SELECT * FROM ' + t)] for t in protected} == before
         assert [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid'")] == failures
         assert RuntimeService(db.conn).budget() == budget
-        assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='output_correction'")['n'] == 2
 
 
 def test_scoped_pointer_fast_path_retains_exact_reference_domain():

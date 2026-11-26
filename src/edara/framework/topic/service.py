@@ -27,10 +27,17 @@ def slug(topic: str) -> str:
     return value + "-" + hashlib.sha256(topic.encode("utf-8")).hexdigest()[:8]
 
 
+EVIDENCE_SEARCH_POLICIES = frozenset({
+    "topic-first-atom/v1",
+    "topic-core-first-atom/v2",
+    "idea-first-evidence/v3",
+})
+
+
 def create(root: str | Path, topic: str, *, mode: str, files: list[Path] | None = None,
            evidence_search_policy: str | None = "idea-first-evidence/v3") -> dict:
-    from ..policy.search_obligations import validate_policy
-    validate_policy(evidence_search_policy)
+    if evidence_search_policy is not None and evidence_search_policy not in EVIDENCE_SEARCH_POLICIES:
+        raise FrameworkError("evidence_search_policy_invalid", "Unknown frozen evidence search policy")
     if mode not in {"upload", "scout"}:
         raise FrameworkError("invalid_topic_mode", mode)
     topic = " ".join(str(topic).split())

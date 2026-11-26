@@ -137,9 +137,7 @@ def test_flat_human_edit_preserves_unchanged_planner_source_record(research):
 
 
 def test_author_and_evidence_packets_apply_object_scope_but_legacy_topic_wire_is_unchanged(research):
-    from edara.framework.policy.actions import ResearchActions
-    from edara.framework.policy.dispatch import Dispatcher
-    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.research.service import ResearchService
     db, service, initial = research
     current = service.register_contract({**raw_contract(initial), "constraint_records": [
         {"text": "State the mechanism in the Idea", "kind": "requirement", "origin": "user", "strength": "required",
@@ -148,29 +146,25 @@ def test_author_and_evidence_packets_apply_object_scope_but_legacy_topic_wire_is
          "applies_to": ["proposal"], "source_ref": "input:proposal"},
         {"text": "Prefer papers with labeled mechanisms", "kind": "requirement", "origin": "planner", "strength": "advisory",
          "applies_to": ["source_selection"], "source_ref": "brief:fixture"}]}, expected_version=initial["version_id"])
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    science.ensure_mandate(current["version_id"])
-    actions = ResearchActions(Dispatcher(db.path.parent, mode="fake"), db)
-    decision = {"contract_version": current["version_id"], "evidence_refs": ["e1"], "problem_ids": []}
-    author_packet = actions._packet(decision, kind="idea")
-    assert author_packet["topic"]["user_constraints"] == ["State the mechanism in the Idea"]
-    assert actions._packet(decision)["topic"]["user_constraints"] == []
-    assert "Prefer papers" not in canonical(author_packet)
+    assert project_constraints(current["payload"], "idea")["user_constraints"] == ["State the mechanism in the Idea"]
+    assert project_constraints(current["payload"], None)["user_constraints"] == []
+    idea = service.create_version(idea_request(current))
+    packet = service.review_packet(idea["version_id"])
+    assert packet["topic"]["user_constraints"] == ["State the mechanism in the Idea"]
+    assert "Prefer papers" not in canonical(packet)
     legacy = {**initial, "payload": contract_payload({**raw_contract(initial), "user_constraints": ["Original flat condition"],
         "out_of_scope": ["Original exclusion"]}, legacy_constraints=True)}
-    expected = {"version_id": legacy["version_id"], "topic": legacy["payload"]["topic"],
-        "scope_rq_ids": legacy["payload"]["scope_rq_ids"], "questions": legacy["payload"]["questions"],
-        "required_rq_ids": legacy["payload"]["required_rq_ids_by_stage"]["idea"],
-        "user_constraints": ["Original flat condition"], "exclusion": ["Original exclusion"]}
-    assert actions._topic(legacy, "idea") == expected
-    assert actions._topic(legacy, None)["user_constraints"] == ["Original flat condition"]
+    assert project_constraints(legacy["payload"], "idea")["user_constraints"] == ["Original flat condition"]
+    assert project_constraints(legacy["payload"], None)["user_constraints"] == ["Original flat condition"]
 
 
 def test_source_admission_does_not_turn_planner_screening_suggestions_into_hard_gates(research, tmp_path):
+    from edara.framework.execution.context import execution_scope
+    from edara.framework.p1b.search import FakeSearchClient
     from edara.framework.scout.admission import AdmissionRunner
+    from edara.framework.scout.fake import heuristic_search
+    from edara.framework.scout.runner import ScoutRunner
     from edara.framework.topic.planner import TopicPlanner
-    from tests.framework.test_policy_source_admission import discover, document
     db, service, initial = research
     brief = TopicBrief.model_validate({**PLAN,
         "inclusion": ["Prefer papers containing a detailed allocation mechanism."],
@@ -180,10 +174,18 @@ def test_source_admission_does_not_turn_planner_screening_suggestions_into_hard_
         **brief.model_dump(mode="json"), "research_questions": [q["question"] for q in initial["payload"]["questions"]]}},
         expected_version=initial["version_id"])
     assert current["payload"]["user_constraints"] == []
-    hit = discover(db)[0]
+    scout = ScoutRunner(db.path.parent, FakeSearchClient(heuristic_search), mode="fake", max_queries=1, max_results=2)
+    try:
+        with execution_scope(db, kind="fixture-discovery", config={"mode": "fake"}, budget_microusd=100_000):
+            scout.run("中文研究问题", ["中文证据"])
+        hit = [dict(r) for r in db.fetchall("SELECT * FROM scout_hits ORDER BY hit_id")][0]
+    finally:
+        scout.close()
+    doc = tmp_path / "source.md"
+    doc.write_text("## Observations\n\nThe bounded observation compares the declared allocation conditions over independent units.\n", encoding="utf-8")
     runner = AdmissionRunner(db.path.parent)
     try:
-        result = runner.run(hit["hit_id"], document=document(tmp_path), mode="fake")
+        result = runner.run(hit["hit_id"], document=doc, mode="fake")
         assert result["status"] == "admitted" and result["evidence"] > 0
         assert result["scientific_acceptance"] is False
         assert db.fetchone("SELECT COUNT(*) n FROM research_versions")["n"] == 0

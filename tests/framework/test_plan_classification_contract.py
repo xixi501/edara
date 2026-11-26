@@ -6,14 +6,45 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from edara.framework.domain.contracts import FrameworkError
+from edara.framework.execution.context import execution_scope
+from edara.framework.execution.correction import correction_preview
 from edara.framework.execution.operations import OperationService
 from edara.framework.execution.output_contract import OutputIssue
 from edara.framework.execution.service import RuntimeService
+from edara.framework.p1a.client import LiveModelClient
+from edara.framework.p1a.db import Database
 from edara.framework.policy.author_contract import plan_output_schema
 from edara.framework.policy.authoring import author_payload
 from edara.framework.policy.plan_revision import assemble_plan
-from tests.framework.test_output_correction import env
+from tests.framework.test_execution_operations import _job, _raw
+from tests.framework.test_p1a_live_ledger import _profile
 from tests.framework.test_plan_source_definitions import packet, edit, source
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    db = Database(tmp_path / "research.db")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline")
+    responses, sent = [], []
+
+    async def send(prepared, profile):
+        sent.append(prepared)
+        item = responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return _raw(prepared, content=json.dumps(item), model=profile.model)
+
+    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
+    client = LiveModelClient(db, _profile(), budget_microusd=100_000)
+    with execution_scope(
+        db,
+        kind="fixture",
+        budget_microusd=100_000,
+        config={"profile": client.profile.model_dump(mode="json")},
+    ) as execution:
+        _job(db, "origin")
+        yield db, client, responses, sent, execution
+    db.close()
 
 
 def classified_packet(*, include_unclassified=False, initial=False):
@@ -87,29 +118,37 @@ def test_typed_requirement_echo_is_corrected_and_replay_is_free(env):
     assert len(sent) == 2
     origin = client.last_call_id
     assert OperationService(db.conn).saved_result(origin)['result'] == bad
-    assert client.last_output_receipt['requires'] == ['independent_stage_review']
+    preview = correction_preview(db.conn, origin)
+    assert preview['status'] == 'corrected_pending_consumer'
+    assert preview['remaining_attempts'] == 0
+    assert preview['scientific_qualification'] == 'not_granted'
     money = RuntimeService(db.conn).budget()
     assert author_payload(db, client, p, job_id='origin', kind='experiment_plan') == result
     assert len(sent) == 2 and RuntimeService(db.conn).budget() == money
 
 
 @pytest.mark.parametrize('legacy', [False, True])
-def test_classification_errors_use_only_the_existing_two_correction_slots(env, legacy):
+def test_classification_errors_use_at_most_one_bounded_repair_slot(env, legacy):
     db, client, responses, sent, _ = env
     p = classified_packet(); bad = edit(requirement_classifications=[declaration()])
     if legacy:
         p.pop('requirement_classification_contract')
         p['output_schema'] = plan_output_schema(p)
-    responses.extend([bad, bad, bad])
+    responses.extend([bad, bad])
     for _ in range(2):
-        with pytest.raises(OutputIssue) as error:
+        with pytest.raises((OutputIssue, FrameworkError)) as error:
             author_payload(db, client, p, job_id='origin', kind='experiment_plan')
-        assert error.value.diagnostics['classification'] == 'correction_exhausted'
-    assert len(sent) == 3
+        if legacy:
+            assert error.value.code == 'output_contract_blocked'
+            assert error.value.diagnostics['classification'] == 'schema'
+            assert 'Output invalid after 1 bounded repair' in str(error.value)
+        else:
+            assert error.value.diagnostics['classification'] == 'schema'
+    assert len(sent) == 2
 
 
 @pytest.mark.parametrize('invalid', [False, True])
-def test_saved_schema_wire_and_original_failure_stay_frozen(env, invalid, monkeypatch):
+def test_saved_schema_wire_and_original_failure_stay_frozen(env, invalid):
     db, client, responses, sent, _ = env
     current = classified_packet(); old = deepcopy(current)
     old.pop('requirement_classification_contract')
@@ -120,29 +159,13 @@ def test_saved_schema_wire_and_original_failure_stay_frozen(env, invalid, monkey
     assert not list(Draft202012Validator(old['output_schema']).iter_errors(value))
     responses.append(value)
     if invalid:
-        # Reproduce the old consumer's uncorrectable diagnostic before upgrading.
-        from edara.framework.policy import authoring
-        with monkeypatch.context() as patch:
-            def legacy_consumer(*args):
-                raise FrameworkError('requirement_classification_unbound',
-                    'Only the exact unclassified original requirement may be classified')
-            patch.setattr(authoring, 'validate_author_payload', legacy_consumer)
-            with pytest.raises(OutputIssue) as error:
-                author_payload(db, client, old, job_id='origin', kind='experiment_plan')
-            assert error.value.diagnostics['classification'] == 'correction_blocked'
-    else:
-        result = author_payload(db, client, old, job_id='origin', kind='experiment_plan')
-    origin = client.last_call_id; saved = OperationService(db.conn).get(origin)['request']
-    failures = [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid'")]
-    if invalid:
         responses.append(edit(objective='Clarify the comparison.'))
-        result = author_payload(db, client, current, job_id='origin', kind='experiment_plan')
+    result = author_payload(db, client, old, job_id='origin', kind='experiment_plan')
+    origin = client.last_call_id; saved = OperationService(db.conn).get(origin)['request']
+    if invalid:
         assert result['objective'] == 'Clarify the comparison.'
         assert not result.get('requirement_classifications')
-        assert client.last_output_receipt['requires'] == ['independent_stage_review']
-        for failure in failures:
-            assert dict(db.fetchone('SELECT * FROM execution_processing WHERE processing_id=?',
-                                    (failure['processing_id'],))) == failure
+        assert correction_preview(db.conn, origin)['status'] == 'corrected_pending_consumer'
     money = RuntimeService(db.conn).budget()
     assert author_payload(db, client, current, job_id='origin', kind='experiment_plan') == result
     assert len(sent) == (2 if invalid else 1) and RuntimeService(db.conn).budget() == money

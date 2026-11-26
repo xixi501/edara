@@ -8,15 +8,12 @@ from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.service import RuntimeControlError, RuntimeService
 from edara.framework.p1a.client import ModelOutputError
 from edara.framework.p1a.db import Database
-from tests.framework.legacy_policy_fixture import PolicyLoop
-from edara.framework.policy.models import PolicyDecision
 from edara.framework.policy.runtime import freeze_runtime_config, load_profile
 from edara.framework.scout.coverage import CoverageJudge
 from edara.framework.topic.models import TopicBrief
 from edara.framework.topic.planner import TopicPlanner
 from tests.framework.test_p1a_live_ledger import _profile
 from tests.framework.test_p2_slice import _runner
-from tests.framework.test_policy_loop import RecordingDispatcher
 from tests.framework.test_ui_server import _workspace
 
 
@@ -48,25 +45,49 @@ def test_standalone_p2_jobs_share_one_real_execution_without_policy_shadow(tmp_p
 
 
 def test_unrecorded_policy_failure_cannot_acquire_an_unbound_retry(tmp_path):
+    import time
+    from edara.framework.policy.tree_engine import TreePipelineEngine
+    from edara.framework.ui.policy_worker import PolicyWorkerManager
     workspace = _workspace(tmp_path)
     calls = []
-    class Policy:
-        def decide(self, observation, *, repair_error=None, job_id=None):
-            calls.append((job_id, repair_error, observation))
+
+    class FailingClient:
+        def complete_json(self, system, user, *, job_id, kind, **kwargs):
+            calls.append((job_id, kind))
             raise ModelOutputError("Fixture malformed response without a captured operation")
-    first = PolicyLoop(workspace, Policy(), RecordingDispatcher(), mode="fake", max_steps=1).run()
-    assert first["status"] == "output_blocked"
-    assert len(calls) == 1
-    _resume(workspace, first["execution_id"], "resume-one")
-    second = PolicyLoop(workspace, Policy(), RecordingDispatcher(), mode="fake", run_id=first["run_id"]).run()
-    assert second["status"] == "output_blocked"
-    assert len(calls) == 1
+
+    cfg = {
+        "mode": "fake",
+        "engine": "tree",
+        "policy_protocol": "tree-pipeline/v2",
+        "execution_profile": "linear_fast",
+        "authorization_scope": "research_preparation",
+        "research_tree": {"protocol": "priority-dfs/v1", "completion_target": "preparation_ready"},
+        "preparation": {"schema_version": "experiment-preparation/v1", "max_download_bytes": 1000,
+                        "max_storage_bytes": 1000, "max_item_bytes": 1000},
+    }
+    manager = PolicyWorkerManager(
+        runtime_factory=lambda ws, c, execution_id=None: TreePipelineEngine(
+            ws, config=c, execution_id=execution_id, mode="fake", budget_microusd=0, author_client=FailingClient()
+        )
+    )
+    started = manager.start(workspace, cfg, idempotency_key="fail-once")
+    exec_id = started["execution_id"]
+    deadline = time.monotonic() + 10.0
     db = Database(workspace / "research.db")
     try:
-        assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE execution_id=? AND phase='policy'",
-                           (first["execution_id"],))["n"] == 1
-        row = db.fetchone("SELECT attempt,decision_job_id FROM policy_steps WHERE policy_run_id=?", (first["run_id"],))
-        assert row["attempt"] == 1 and row["decision_job_id"] == calls[0][0]
+        runtime = RuntimeService(db.conn)
+        while time.monotonic() < deadline:
+            if runtime.get_execution(exec_id)["status"] == "failed":
+                break
+            time.sleep(0.02)
+        assert runtime.get_execution(exec_id)["status"] == "failed"
+        calls_before_resume = len(calls)
+        assert calls_before_resume >= 1
+        with pytest.raises(FrameworkError) as err:
+            runtime.control(exec_id, "resume", expected_control_revision=0, idempotency_key="retry-failed")
+        assert err.value.code == "execution_terminal"
+        assert len(calls) == calls_before_resume
     finally:
         db.close()
 
@@ -206,7 +227,7 @@ def test_combined_function_resume_keeps_identity_outside_frozen_arguments(tmp_pa
 
 def test_observation_counts_orphan_legacy_cost_and_unknown_hold_without_runtime_schema(tmp_path):
     from edara.framework.p1a.db import now
-    from edara.framework.policy.observation import build
+    from edara.framework.storage.readonly import readonly_connection
     db = Database(tmp_path / "research.db")
     try:
         db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,cost_microusd,held_microusd,created_at,updated_at) "
@@ -216,5 +237,11 @@ def test_observation_counts_orphan_legacy_cost_and_unknown_hold_without_runtime_
         assert not db.fetchone("SELECT 1 FROM sqlite_master WHERE name='execution_scopes'")
     finally:
         db.close()
-    observed = build(tmp_path, budget_microusd=100, allow_new_version=False, research_protocol=False)
-    assert observed["budget"] == {"spent_microusd": 42, "remaining_microusd": 58}
+    with readonly_connection(tmp_path / "research.db") as ro_conn:
+        budget = RuntimeService(ro_conn).budget()
+        assert ro_conn.total_changes == 0
+    assert budget["initialized"] is False
+    assert budget["settled_cost_microusd"] == 13
+    assert budget["outstanding_hold_microusd"] == 29
+    assert budget["unknown_hold_microusd"] == 29
+    assert budget["legacy_unattributed_microusd"] == 42

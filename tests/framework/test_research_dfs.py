@@ -130,17 +130,157 @@ def test_non_scientific_wait_never_changes_path(research, kind):
     assert tree.view(db.conn) == before
 
 
-@pytest.mark.parametrize('phase', ['unknown', 'dispatching', 'received_raw'])
-def test_legacy_unresolved_delivery_blocks_other_branch_activation(research, phase):
+@pytest.mark.parametrize('phase', ['sending', 'dispatching', 'outcome_unknown'])
+def test_branch_scoped_unresolved_execution_attempt_blocks_subtree_only(research, phase):
+    from edara.framework.execution.context import inherited_execution_context
+    from edara.framework.execution.operations import OperationService
+    from edara.framework.execution.service import RuntimeControlError, RuntimeService
+    from edara.framework.execution.store import canonical, transaction
+    from edara.framework.policy import tree_store
+    from edara.framework.policy.tree_engine import (
+        TreePipelineEngine,
+        build_world_state_summary,
+        compute_stage_dependency_digest,
+    )
+    from tests.framework.test_execution_operations import _prepared
+
     db, service, contract, science, first, second = setup(research)
-    db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,request_json,cost_microusd,held_microusd,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        ('unknown','original','fixture','fake','fixed',phase,1,'{}',0,31,now(),now()))
-    db.conn.commit()
-    with pytest.raises(FrameworkError) as error:
-        tree.activate(db.conn, first['version_id'], reason='Do not escape the original liability', idempotency_key='select')
-    assert error.value.code == 'research_tree_waiting'
-    assert tree.view(db.conn)['active_branch_id'] is None
-    assert db.fetchone("SELECT held_microusd FROM calls WHERE call_id='unknown'")['held_microusd'] == 31
+    ws = db.path.parent
+    rt = RuntimeService(db.conn)
+    rt.initialize()
+    tree_store.ensure_tree_schema(db.conn)
+    eng = TreePipelineEngine(
+        ws,
+        db=db,
+        mode="fake",
+        config={"execution_profile": "tree_research", "authorization_scope": "research_preparation"},
+    )
+    ex = eng._ensure_execution(idempotency_key=f"dfs-unknown-{phase}")
+    eid = ex["execution_id"]
+    owner = rt.claim_owner("dfs-owner", ttl_seconds=120)
+    rt.start(eid, owner)
+    try:
+        br_a = tree_store.insert_branch(
+            db.conn,
+            branch_id="br-dfs-a",
+            execution_id=eid,
+            artifact_id=first["artifact_id"],
+            kind="idea",
+            fork_reason="initial",
+        )
+        br_b = tree_store.insert_branch(
+            db.conn,
+            branch_id="br-dfs-b",
+            execution_id=eid,
+            artifact_id=second["artifact_id"],
+            kind="idea",
+            fork_reason="divergent_candidate",
+        )
+        summary = build_world_state_summary(topic_contract_version=contract["version_id"])
+        dep = compute_stage_dependency_digest(contract["version_id"], "sha-dfs")
+        ckpt_a = tree_store.insert_checkpoint(
+            db.conn,
+            checkpoint_id="ckpt-dfs-a",
+            execution_id=eid,
+            branch_id=br_a["branch_id"],
+            stage="stage_3",
+            stage_status="active",
+            version_id=first["version_id"],
+            evidence_bundle_sha256="sha-dfs",
+            stage_dependency_digest=dep,
+            world_state_summary=summary,
+            score_metrics={"base_score": 0.9},
+        )
+        tree_store.insert_checkpoint(
+            db.conn,
+            checkpoint_id="ckpt-dfs-b",
+            execution_id=eid,
+            branch_id=br_b["branch_id"],
+            stage="stage_3",
+            stage_status="active",
+            version_id=second["version_id"],
+            evidence_bundle_sha256="sha-dfs",
+            stage_dependency_digest=dep,
+            world_state_summary=summary,
+            score_metrics={"base_score": 0.8},
+        )
+        rt.update_tree_cursor(eid, active_branch_id=br_a["branch_id"], active_checkpoint_id=ckpt_a["checkpoint_id"])
+        with transaction(db.conn):
+            db.conn.execute(
+                "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                ("job-dfs-a", "research", "author", "p2", "running", canonical({"branch_id": br_a["branch_id"]}), now()),
+            )
+            db.conn.execute(
+                "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                ("job-dfs-b", "research", "author", "p2", "running", canonical({"branch_id": br_b["branch_id"]}), now()),
+            )
+        rt.bind_job("job-dfs-a", eid, parent_job_id=eid)
+        rt.bind_job("job-dfs-b", eid, parent_job_id=eid)
+
+        with inherited_execution_context(
+            {
+                "database": str(db.path.resolve()),
+                "execution_id": eid,
+                "owner_token": owner,
+                "control_revision": ex["control_revision"],
+            }
+        ):
+            profile, prepared = _prepared("dfs-branch-a")
+            op_svc = OperationService(db.conn)
+            op_svc.initialize()
+            op_svc.prepare(
+                "op-dfs-a",
+                job_id="job-dfs-a",
+                kind="fixture",
+                profile=profile,
+                prepared=prepared,
+                request={"system": "system", "user": "dfs-branch-a", "prepared": prepared.model_dump(mode="json")},
+            )
+            op_svc.claim("op-dfs-a")
+            if phase != "dispatching":
+                with transaction(db.conn):
+                    db.conn.execute(
+                        "UPDATE execution_attempts SET transport_status=?, billing_status='billing_unknown', held_microusd=31 "
+                        "WHERE operation_id='op-dfs-a' AND number=1",
+                        (phase,),
+                    )
+            else:
+                with transaction(db.conn):
+                    db.conn.execute(
+                        "UPDATE execution_attempts SET held_microusd=31 WHERE operation_id='op-dfs-a' AND number=1"
+                    )
+
+            with pytest.raises(RuntimeControlError) as error:
+                eng.dependency_repair(
+                    origin_branch_id=br_a["branch_id"],
+                    origin_version_id=first["version_id"],
+                    owner_token=owner,
+                    control_revision=ex["control_revision"],
+                )
+            assert error.value.code == "outcome_unknown"
+
+            state = rt.get_execution(eid)
+            if phase == "outcome_unknown":
+                assert br_a["branch_id"] in state["blocked_branch_ids"]
+            assert br_b["branch_id"] not in state["blocked_branch_ids"]
+            rt.check_job_dependencies("job-dfs-b")
+            if phase == "outcome_unknown":
+                assert [c["branch_id"] for c in eng.forward_candidates(execution_id=eid)] == [br_b["branch_id"]]
+            # Sibling subtree repair is NOT blocked by br_a's unresolved attempt.
+            sibling_repair = eng.dependency_repair(
+                origin_branch_id=br_b["branch_id"],
+                origin_version_id=second["version_id"],
+                owner_token=owner,
+                control_revision=ex["control_revision"],
+            )
+            assert br_a["branch_id"] not in sibling_repair["invalidated_branch_ids"]
+            row_att = db.fetchone(
+                "SELECT transport_status, held_microusd FROM execution_attempts WHERE operation_id='op-dfs-a' AND number=1"
+            )
+            assert row_att["transport_status"] == phase
+            assert row_att["held_microusd"] == 31
+    finally:
+        rt.release(owner)
 
 
 def test_no_remaining_candidate_delivers_inconclusive_without_deleting_history(research):

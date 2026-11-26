@@ -12,7 +12,6 @@ from edara.framework.execution.service import RuntimeService
 from edara.framework.policy import research_rounds
 from edara.framework.policy.entrypoints import start_job, finish_job
 from edara.framework.policy.materials import admit_upload, staged_documents, upload_reference
-from edara.framework.policy.source_reading import sources
 from edara.framework.p1a.ingest import paper_identity
 from edara.framework.scout.admission import source_state
 from edara.framework.scout.runner import ScoutRunner
@@ -90,7 +89,8 @@ def test_pdf_is_reparsed_and_extracted_in_new_round_without_rewriting_old_source
     old_ids={e['evidence_id'] for e in protected['evidence']}
     new_ids={e[0] for e in db.conn.execute('SELECT evidence_id FROM evidence WHERE paper_id=?',(current['paper_id'],))}
     assert new_ids and not old_ids&new_ids
-    assert all(item['paper_id']==current['paper_id'] for item in sources(db.conn))
+    assert all(item['paper_id']==current['paper_id'] for item in research_rounds.filter_collection(
+        db.conn, 'sources', [dict(r) for r in db.fetchall("SELECT * FROM papers")]))
     calls=db.fetchone('SELECT COUNT(*) n FROM calls')['n']
     repeated=admit(db,sha,round_id=rid,key='same-round-source')
     assert repeated['reused'] and repeated['paper_id']==current['paper_id']

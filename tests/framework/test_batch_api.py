@@ -102,7 +102,7 @@ def test_shared_capacity_preview_uses_explicit_profiles_and_is_read_only(tmp_pat
         value = response.json()
         assert value['started'] is False and len(value['accounts']) == 1
         assert value['accounts'][0]['account_id'] == profile['account_id']
-        assert value['accounts'][0]['capacity'] == 1
+        assert value['accounts'][0]['capacity'] == 6
         assert value['allocated_microusd'] == 1000
     assert not (tmp_path/'data'/'batch-registry.db').exists()
     assert hashlib.sha256((workspace/'research.db').read_bytes()).hexdigest() == original

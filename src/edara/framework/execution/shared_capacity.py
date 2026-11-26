@@ -296,7 +296,7 @@ class SharedCapacity:
             saved_owner = json.loads(ticket['owner_json'])
             owned = bool(owner and owner['owner_id'] == saved_owner['owner_id'] and owner['epoch'] == saved_owner['epoch'] and owner['expires_at'] > time.time())
             from .operations import OperationService
-            from .model_recovery import operation_policy, failure, PROTOCOL
+            from ..providers.resilience import operation_policy, failure, PROTOCOL
             closed_model = False
             if not raw and attempt and attempt['transport_status'] == 'outcome_unknown':
                 operation = OperationService(conn).get(ticket['operation_id'])
@@ -489,7 +489,7 @@ def account_blocks(conn, execution_id=None):
     """Provider receipts identify account failures; source prose/HTTP never does."""
     from .store import has_table, rows
     from .operations import OperationService
-    from .model_recovery import failure, operation_policy
+    from ..providers.resilience import failure, operation_policy
     if not has_table(conn, 'execution_operations'):
         return []
     saved = rows(conn, 'SELECT operation_id FROM execution_operations' +

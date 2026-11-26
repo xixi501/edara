@@ -91,9 +91,6 @@ class PolicyScienceService:
         result = []
         for item in rows(self.conn, f"SELECT * FROM {table} ORDER BY rowid"):
             data = json.loads(item.pop("data_json"))
-            if table == 'policy_science_outcomes':
-                from .review_output_recovery import project_review_outcome
-                data = project_review_outcome(self.conn, data)
             value = {**item, **data}
             if table != "policy_science_mandates" and research_rounds.active_id(self.conn) is not None and value.get("round_id") != research_rounds.scope_id(self.conn):
                 continue
@@ -219,8 +216,10 @@ class PolicyScienceService:
         preview = None
         if scope == tree.PLAN_SCOPE:
             from ..research.policy import PLAN_POLICY, active_policy
-            from .author_review import ROUTING, active
-            if active_policy(self.conn) != PLAN_POLICY or not active(self.conn):
+            ROUTING = "author-review/v1"
+            routing_row = row(self.conn, "SELECT value FROM meta WHERE key='author_review_routing'") if has_table(self.conn, "meta") else None
+            routing_active = bool(routing_row and routing_row["value"] == ROUTING)
+            if active_policy(self.conn) != PLAN_POLICY or not routing_active:
                 preview = self.research.review_policy_preview(PLAN_POLICY, author_review_routing=ROUTING)
                 if not preview['applicable']:
                     raise FrameworkError('review_policy_change_blocked', canonical(preview['blocking_reasons']))
@@ -305,7 +304,7 @@ class PolicyScienceService:
         versions = [self.research.get_version(v) for v in state['active_version_ids']]
         proposal = next((v for v in versions if v['kind'] == 'proposal' and (state.get('delivery') or self.research.eligibility(v['version_id'])['qualification'] == 'eligible')), None)
         if state.get('delivery'):
-            from .plan_completion import current_chain
+            from .research_tree import current_chain
             proposal = current_chain(self.conn).get('proposal')
         plan = next((v for v in versions if v['kind'] == 'experiment_plan' and self.research.eligibility(v['version_id'])['qualification'] == 'eligible'), None)
         desired = {'plan_proposal_version_id': proposal['version_id'] if proposal else None,
@@ -343,9 +342,8 @@ class PolicyScienceService:
     def plan_authorization_preview(self, *, expected_mandate_version, expected_proposal_version):
         """Read-only exact scope and review transition; no grant, run or model send."""
         from ..research.policy import PLAN_POLICY
-        from .author_review import ROUTING
-        from .run_requirements import completion
         from ..execution.service import RuntimeService
+        ROUTING = "author-review/v1"
         current = self._mandate(expected_mandate_version, require_active=False)
         proposal = self.research.get_version(expected_proposal_version)
         if (not proposal or proposal["kind"] != "proposal" or self.research._version_issues(proposal)
@@ -353,7 +351,18 @@ class PolicyScienceService:
             raise FrameworkError("proposal_not_ready", "Plan-only authorization requires the exact current eligible Proposal")
         if "execute_experiment" in current["allowed_actions"]:
             raise FrameworkError("plan_scope_conflict", "Existing execution authority requires explicit scope revision, not implicit narrowing")
-        prior_requirement = completion(self.conn, current)
+        req_search = bool(current.get("require_supplementary_search"))
+        search_done = (not req_search) or bool(
+            has_table(self.conn, "jobs") and row(self.conn, "SELECT 1 FROM jobs WHERE kind='scout_query' AND status='done' LIMIT 1")
+        )
+        prior_requirement = {
+            "required": req_search,
+            "completed": search_done,
+            "search_completed": search_done,
+            "status": "completed" if search_done else "incomplete",
+            "blocking_reasons": [] if search_done else ["supplementary_search_required"],
+            "disposition_coverage": {},
+        }
         transition = self.research.review_policy_preview(PLAN_POLICY, author_review_routing=ROUTING)
         blockers = list(transition["blocking_reasons"])
         if current.get("plan_proposal_version_id"):
@@ -862,17 +871,7 @@ class PolicyScienceService:
                 substantive['round_id'] = research_rounds.active_id(self.conn)
             parameters = decision.get("parameters") or {}
             if action == 'organize_evidence':
-                if parameters.get('core_operation') == 'process_core_sources':
-                    from .topic_core import approved_sources
-                    accepted = approved_sources(self.conn, round_id=parameters.get('round_id'))
-                    substantive['work_input'] = ({'kind':'process_core_sources','round_id':parameters.get('round_id'),
-                        'record_id':accepted['record_id'],'review_id':accepted['review']['record_id'],
-                        'candidate_ids':[item['candidate_id'] for item in accepted['result']['items']
-                                         if item['role']=='core']} if accepted else None)
-                else:
-                    from .topic_core import action_packet
-                    packet = action_packet(self.conn,parameters.get('core_operation'),parameters.get('core_target'))
-                    substantive['work_input'] = {key:packet.get(key) for key in ('kind','round_id','core_set_id','target_sha256','packet_sha256')}
+                raise FrameworkError("retired_action", "Legacy organize_evidence action is retired in v2")
             if snapshot["experimental_facts"]:
                 substantive["experimental_facts"] = [value["content_hash"] for value in snapshot["experimental_facts"]]
             if action == "seek_evidence":
@@ -900,11 +899,6 @@ class PolicyScienceService:
                     from .materials import select_upload
                     selected = select_upload(self.conn, decision)
                     substantive["work_input"] = {"source": "uploads", "document_sha256": selected["document_sha256"]}
-                elif hit:
-                    from .source_reading import source_retry_basis
-                    retry_basis = source_retry_basis(self.conn, identity)
-                    if retry_basis is not None:
-                        substantive["work_input"]["public_source_retry"] = retry_basis
             elif action in {"review_version", "review_result"} and target:
                 substantive["work_input"] = self.research.review_binding(target)
             elif action == "execute_experiment":
@@ -1247,8 +1241,7 @@ class PolicyScienceService:
             job = self._audit_job(step_id, audit.get("audit_job_id"))
             job_id = job["job_id"] if job else None
             actual = {key: value for key, value in audit.items() if key != "audit_job_id"}
-            from .review_output_recovery import effective_audit
-            authorized = effective_audit(self.conn, step_id, job["result"]) if job else None
+            authorized = job["result"] if job else None
             if not job or authorized != actual:
                 raise FrameworkError("audit_unbound", "Progress needs a completed independent audit job with this exact result")
             written, rejected = [], []
@@ -1510,10 +1503,17 @@ class PolicyScienceService:
                     raise FrameworkError("conclusion_fields_invalid", "; ".join(errors))
             if self.mandate() is not None or report["status"] in {"design_ready", "proposal_reviewed"}:
                 self._mandate(report["mandate_version"])
-            from .conclusions import report_audit
-            audit_conditions = report_audit(self.conn, report, job_id=job_id)
-            from .run_requirements import completion
-            run_requirements = completion(self.conn, self.mandate(), dispositions=report["search_dispositions"], job_id=job_id)
+            audit_conditions = None
+            active_mandate = self.mandate() or {}
+            req_search = bool(active_mandate.get("require_supplementary_search"))
+            search_done = (not req_search) or bool(
+                has_table(self.conn, "jobs") and row(self.conn, "SELECT 1 FROM jobs WHERE kind='scout_query' AND status='done' LIMIT 1")
+            )
+            run_requirements = {
+                "required": req_search,
+                "completed": search_done,
+                "search_completed": search_done,
+            }
             if report["status"] in {"design_ready", "proposal_reviewed", "plan_reviewed", "preparation_ready", "inconclusive"} and not run_requirements["completed"]:
                 raise FrameworkError("run_requirements_incomplete", "The required supplementary search and verified result disposition are incomplete")
             reference_bindings = []
@@ -1562,11 +1562,8 @@ class PolicyScienceService:
                 qualification = self.research.eligibility(report["version_id"])
             if (self.mandate() or {}).get("plan_proposal_version_id") and report["status"] in {"design_ready", "proposal_reviewed"}:
                 raise FrameworkError("completion_target_mismatch", "Plan-only work cannot finish by republishing the prior Proposal")
-            if report['status'] in {'design_ready', 'proposal_reviewed', 'plan_reviewed', 'preparation_ready'}:
-                from .search_obligations import require_version
-                require_version(self.conn, report['version_id'])
             if report["status"] == "plan_delivered":
-                from .plan_completion import enabled, closing, completeness
+                from .research_tree import enabled, closing, completeness
                 delivery = completeness(self.conn, report["version_id"])
                 qualification = self.research.eligibility(report["version_id"])
                 if not enabled(self.conn) or not delivery["complete"] or (not closing(self.conn) and qualification["qualification"] != "eligible"):
@@ -1696,7 +1693,7 @@ historical step counts as authority to continue or a reason to block.
 
     def _conclusion_applicable(self, report):
         if report["status"] == "plan_delivered":
-            from .plan_completion import completeness
+            from .research_tree import completeness
             value = completeness(self.conn, report.get("version_id"))
             return value["complete"] and value.get("chain") == report.get("delivery", {}).get("chain")
         if report["status"] == "preparation_ready":

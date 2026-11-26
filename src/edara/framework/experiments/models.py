@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from typing import Literal
-from pydantic import ConfigDict, Field, ValidationError, model_validator
+from pydantic import Field, ValidationError, model_validator
 from pydantic_core import InitErrorDetails
 
 from ..domain.contracts import Contract, FrameworkError
@@ -24,10 +24,6 @@ class AnalysisDefinition(Contract):
 
 
 class ProtocolNode(Contract):
-    model_config = ConfigDict(json_schema_extra={"allOf": [{
-        "if": {"properties": {"kind": {"const": "model"}}, "required": ["kind"]},
-        "then": {"required": ["user"], "properties": {"user": {"type": "string", "minLength": 1, "pattern": r"\S"}}}
-    }]})
     node_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
     kind: Literal["compute", "model"]
     purpose: str = Field(min_length=3)
@@ -71,11 +67,6 @@ class RequirementSourcePart(Contract):
 
 
 class RequirementClassification(Contract):
-    model_config = ConfigDict(json_schema_extra={'oneOf':[
-        {'required':['verification_stage'],'properties':{'requirement_id':True,'reason':True,
-            'verification_stage':{'enum':['design','preparation','execution']},'parts':{'maxItems':0}}},
-        {'required':['parts'],'properties':{'requirement_id':True,'reason':True,
-            'verification_stage':{'type':'null'},'parts':{'minItems':1}}}]})
     requirement_id: str = Field(min_length=1)
     reason: str = Field(min_length=3)
     verification_stage: Literal['design', 'preparation', 'execution'] | None = Field(default=None, exclude_if=lambda value:value is None)
@@ -117,6 +108,7 @@ class ExperimentPlan(Contract):
     result_informed: bool = False
     limitations: tuple[str, ...] = ()
     validation_independence: str = ""
+    dataset_split_id: str = Field(default="default", min_length=1)
     @model_validator(mode="after")
     def coherent(self):
         for values in (self.rq_ids, self.units, self.conditions, self.seeds,
@@ -267,6 +259,15 @@ class ResultClaim(Contract):
     limitations: tuple[str, ...] = ()
 
 
+OutcomeDisposition = Literal[
+    "positive_supported",
+    "negative_refuted",
+    "null_no_effect",
+    "inconclusive_underpowered",
+    "execution_failed",
+]
+
+
 class ResultAssessment(Contract):
     plan_version_id: str
     rq_ids: tuple[str, ...] = Field(min_length=1)
@@ -276,6 +277,7 @@ class ResultAssessment(Contract):
     deviations: tuple[str, ...] = ()
     limitations: tuple[str, ...] = ()
     unresolved: tuple[str, ...] = ()
+    outcome_disposition: OutcomeDisposition = "positive_supported"
     recommended_action: Literal["revise_plan", "revise_method", "revise_proposal", "seek_evidence",
                                "switch_candidate", "conclude", "synthesize_study"]
 
@@ -290,6 +292,7 @@ class StudySynthesis(Contract):
     figures: tuple[dict, ...] = ()
     limitations: tuple[str, ...] = ()
     unresolved: tuple[str, ...] = ()
+    outcome_disposition: OutcomeDisposition = "positive_supported"
     reproducibility: str = Field(min_length=3)
 
 

@@ -7,12 +7,10 @@ import pytest
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.p2.agents import P2IdeaReviser, ExperimentCardDesigner
 from edara.framework.p3.agents import write_proposal
-from edara.framework.policy.dispatch import Dispatcher
-from tests.framework.legacy_policy_fixture import PolicyLoop
-from edara.framework.policy.models import AuditDecision, PolicyDecision
 from edara.framework.policy.state import inspect
 from edara.framework.research.fake import FakeStageClient, fake_reviewers
-from edara.framework.research.reviews import Reviewer
+from edara.framework.research.models import ExecutionContext, PromotionRequest, ReviewRequest, VersionRequest
+from edara.framework.research.reviews import Reviewer, run_bundle
 from edara.framework.research.service import ResearchService
 from edara.framework.execution.context import execution_scope
 from tests.framework.test_p2_slice import _runner
@@ -30,16 +28,6 @@ def _revise(svc, version, **changes):
     })
 
 
-class _OneDispatch:
-    def decide(self, observation, **kwargs):
-        return PolicyDecision(action="dispatch", role="p2", budget_microusd=1_000_000, reason="Fixture P2 research")
-
-    def audit(self, decision, observation, **kwargs):
-        return AuditDecision(verdict="approve", risk="medium", reason="Fixture conditional approval",
-                             output_requirements=({"text": "Disclose the remaining comparison limitation in the research design.",
-                                                   "required_by": "idea_to_method"},))
-
-
 @pytest.mark.parametrize("condition_passes", [True, False])
 def test_policy_conditions_and_origin_reach_real_stage_reviews(tmp_path, condition_passes):
     runner = _runner(tmp_path)
@@ -47,9 +35,46 @@ def test_policy_conditions_and_origin_reach_real_stage_reviews(tmp_path, conditi
         with execution_scope(runner.db, kind="fixture_ingest", budget_microusd=0):
             ingest = runner._start("ingest", {})
             runner._finish(ingest, runner._ingest(ingest))
-        captured = []
-        original = runner.idea_client.handlers["p2_ideas"]
-        runner.idea_client.handlers["p2_ideas"] = lambda prompt: (captured.append(json.loads(prompt)) or original(prompt))
+        svc = ResearchService(runner.db.conn)
+        svc.initialize()
+        contract = svc.register_contract({
+            "topic": "Fixture contrast", "rq_ids": ["rq-1"], "research_questions": ["Does the contrast hold?"],
+            "scope_rq_ids": ["rq-1"], "required_rq_ids_by_stage": {s: ["rq-1"] for s in ("idea", "method", "proposal")},
+        })
+        ev_row = runner.db.fetchone("SELECT evidence_id FROM evidence WHERE status='admitted' LIMIT 1")
+        if ev_row is None:
+            sec = runner.db.fetchone("SELECT section_id,paper_id FROM sections LIMIT 1")
+            ev_id = "ev-cond-1"
+            runner.db.execute(
+                "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (ev_id, sec["paper_id"], sec["section_id"], "atom", "Bounded contrast evidence.", "{}",
+                 "Bounded contrast evidence.", "admitted", "accepted_with_limits", "2026-01-01T00:00:00Z"),
+            )
+        else:
+            ev_id = ev_row["evidence_id"]
+        gap_id = "gap-cond"
+        runner.db.execute(
+            "INSERT INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            (gap_id, "missing_bridge", "Contrast needs evaluation.", json.dumps([ev_id]), "[]", "[]",
+             "Condition missing.", '["rq-1"]', "2026-01-01T00:00:00Z"),
+        )
+        runner.db.conn.commit()
+        idea = svc.create_version(VersionRequest(
+            artifact_id="idea-cond", kind="idea", expected_head=None,
+            topic_contract_version=contract["version_id"], idempotency_key="idea-cond",
+            reason="Test condition propagation to stage reviews",
+            execution_context=ExecutionContext(source="test", actor="author"),
+            requirements=({"requirement_id": "req-cond-1",
+                           "text": "Disclose the remaining comparison limitation in the research design.",
+                           "required_by": "idea_to_method", "source_ref": "policy-step:step-cond"},),
+            payload={"title": "Bounded contrast", "gap_id": gap_id, "operator": "measurement",
+                     "mechanism": "Measure the contrast under explicit bounds.",
+                     "prediction": "The contrast alters the measured response.",
+                     "falsifier": "The measured response stays unchanged.",
+                     "evidence_ids": [ev_id], "mechanism_ids": [], "rq_ids": ["rq-1"]},
+        ))
         reviewers = fake_reviewers(runner.db)
         if not condition_passes:
             class MissingCondition(FakeStageClient):
@@ -59,25 +84,27 @@ def test_policy_conditions_and_origin_reach_real_stage_reviews(tmp_path, conditi
                     return super().response(request)
             reviewers = [Reviewer(item.reviewer_id, item.model_family, item.config_hash,
                                   MissingCondition(runner.db)) for item in reviewers]
-        dispatcher = Dispatcher(runner.workspace, mode="fake", reviewers=reviewers,
-            p2_clients={key: getattr(runner, key + "_client")
-                        for key in ("atomize", "canonical", "cross", "gap", "idea", "critic", "method")})
-        policy = _OneDispatch()
-        result = PolicyLoop(runner.workspace, policy, dispatcher, mode="fake", execute=True,
-                            audit_model=policy, max_steps=1, budget_microusd=1_000_000).run()
-        assert result["status"] == ("paused" if condition_passes else "dispatch_failed")
-        svc = ResearchService(runner.db.conn)
-        versions = svc.snapshot()["candidates"]
-        assert versions and captured[0]["required_changes"]
-        step = runner.db.fetchone("SELECT step_id FROM policy_steps WHERE policy_run_id=?", (result["run_id"],))["step_id"]
-        for version in versions:
-            context = version["provenance"]["execution_context"]
-            assert context["source"] == "policy"
-            assert context["policy_run_id"] == result["run_id"] and context["policy_step_id"] == step
-            assert version["requirements"][0]["source_ref"] == "policy-step:" + step
+        policy = svc.review_policy(idea["version_id"], reviewers=[r.descriptor() for r in reviewers])
+        bundle = svc.prepare_review(ReviewRequest(
+            version_id=idea["version_id"], expected_head=idea["version_id"],
+            expected_topic_contract_version=contract["version_id"],
+            idempotency_key="cond-review", mode="fake",
+            execution_context=ExecutionContext(source="test", actor="operator"),
+        ), policy)
+        run_bundle(runner.db, bundle["bundle_id"], reviewers)
+        elig = svc.eligibility(idea["version_id"])
+        assert (elig["qualification"] == "eligible") is condition_passes
+        if condition_passes:
+            svc.promote(PromotionRequest(
+                candidate_version_id=idea["version_id"], expected_candidate_head=idea["version_id"],
+                expected_topic_contract_version=contract["version_id"],
+                expected_selection_revision=0, review_bundle_id=elig["review_bundle_id"],
+                binding_fingerprint=elig["binding_fingerprint"], idempotency_key="promote-cond",
+                reason="Condition satisfied", comparison_refs=(idea["version_id"],),
+                execution_context=ExecutionContext(source="test", actor="selector"),
+            ))
         assert bool(svc.current_selection()) == condition_passes
-        assert runner.db.fetchone("SELECT COUNT(*) n FROM calls c LEFT JOIN jobs j ON j.job_id=c.job_id "
-                                 "WHERE c.kind='research_review' AND j.job_id IS NULL")["n"] == 0
+        assert idea["requirements"][0]["source_ref"] == "policy-step:step-cond"
     finally:
         runner.close()
 

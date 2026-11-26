@@ -8,7 +8,6 @@ import pytest
 from edara.framework.providers import capacity
 from tests.framework.test_p1a_max_capacity import maximum_profile, snapshot
 from tests.framework.test_research_versions import research
-from tests.framework.test_policy_run_requirements import searched
 
 
 @pytest.mark.parametrize('policy', ['max_available/v1', 'max_available/v2'])
@@ -64,37 +63,59 @@ def test_capacity_planning_serializes_large_message_body_only_twice(monkeypatch)
 
 @pytest.mark.parametrize('control', ['pause', 'stop'])
 def test_verified_negative_receipt_reuse_keeps_mutations_and_control_outside_cache(tmp_path, monkeypatch, control):
-    from edara.framework.execution import capacity_recovery
     from edara.framework.execution.context import execution_scope, current_context
     from edara.framework.execution.correction import consumed_output_receipt
+    from edara.framework.execution.operations import OperationService
+    from edara.framework.execution.output_contract import OutputContract
     from edara.framework.execution.read_scope import read_scope
     from edara.framework.execution.service import RuntimeService, RuntimeControlError
     from edara.framework.p1a.client import LiveModelClient
     from edara.framework.p1a.db import Database
-    from tests.framework.test_capacity_bound_reuse import transport, job, call
-    sent = transport(monkeypatch, {1})
+    from tests.framework.test_execution_operations import _job, _raw
+
+    contract = OutputContract(
+        role='research_reviewer',
+        semantic_validator='fixture/v1',
+        schema={'type': 'object', 'properties': {'verdict': {'enum': ['insufficient']}}, 'required': ['verdict']},
+    )
+    sent = []
+
+    async def send(prepared, prof):
+        sent.append(deepcopy(prepared))
+        return _raw(prepared, content='{"verdict":"insufficient"}')
+
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
     profile = maximum_profile()
-    db = Database(tmp_path/'research.db')
+    db = Database(tmp_path / 'research.db')
     other = sqlite3.connect(db.path, timeout=0.2)
     try:
         with execution_scope(db, kind='fixture', config={'profile': profile.model_dump(mode='json')},
                              budget_microusd=200_000) as execution:
-            job(db, 'original')
+            _job(db, 'original')
+            db.execute('UPDATE jobs SET payload=? WHERE job_id=?', (json.dumps({'reviewer_id': 'independent-original'}), 'original'))
+            db.conn.commit()
             client = LiveModelClient(db, profile, budget_microusd=200_000)
-            assert call(client, 'original') == {'verdict': 'insufficient'}
+            result = client.complete_json('Keep the independent scientific judgment.', json.dumps({'target': 'original'}),
+                                          job_id='original', kind='research_reviewer', output_contract=contract)
+            assert result == {'verdict': 'insufficient'}
             origin = client.last_call_id
             budget = RuntimeService(db.conn).budget()
-            original, verified = capacity_recovery.receipt, []
-            def receipt(conn, identity, **kwargs):
+            original, verified = OperationService.get, []
+
+            def get_spy(self, identity, *args, **kwargs):
                 if identity == origin:
                     verified.append(identity)
-                return original(conn, identity, **kwargs)
-            monkeypatch.setattr(capacity_recovery, 'receipt', receipt)
+                return original(self, identity, *args, **kwargs)
+
+            monkeypatch.setattr(OperationService, 'get', get_spy)
             with read_scope(db.conn):
                 first = consumed_output_receipt(db.conn, origin)
+                per_miss = len(verified)
+                assert per_miss >= 1
                 first['result']['verdict'] = 'pass'
                 assert consumed_output_receipt(db.conn, origin)['result'] == {'verdict': 'insufficient'}
-                assert len(verified) == 1
+                assert len(verified) == per_miss
                 RuntimeService(other).control(execution['execution_id'], control,
                     expected_control_revision=execution['control_revision'], idempotency_key=control + '-during-proof')
             with pytest.raises(RuntimeControlError) as paused:
@@ -102,11 +123,11 @@ def test_verified_negative_receipt_reuse_keeps_mutations_and_control_outside_cac
             assert paused.value.code == ('runtime_paused' if control == 'pause' else 'runtime_stopped')
             with read_scope(db.conn):
                 assert consumed_output_receipt(db.conn, origin)['result'] == {'verdict': 'insufficient'}
-                assert len(verified) == 2
+                assert len(verified) == per_miss * 2
                 db.execute("INSERT INTO meta(key,value) VALUES('proof-mutation','present')")
                 assert consumed_output_receipt(db.conn, origin)['result'] == {'verdict': 'insufficient'}
-                assert len(verified) == 3
-            assert RuntimeService(db.conn).budget() == budget and len(sent) == 2
+                assert len(verified) == per_miss * 3
+            assert RuntimeService(db.conn).budget() == budget and len(sent) == 1
     finally:
         other.close()
         db.close()
@@ -135,54 +156,32 @@ def test_same_read_defaults_share_a_result_but_material_arguments_still_bind():
         conn.close()
 
 
-def test_search_completion_ignores_large_foreign_and_targeted_selection_bodies(searched, monkeypatch):
-    from edara.framework.policy import run_requirements
-    db, mandate = searched
-    before = run_requirements.completion(db.conn, mandate, mode='fake')
-    step = dict(db.fetchone("SELECT * FROM policy_steps WHERE action='seek_evidence' LIMIT 1"))
-    original = json.loads(step['decision_json'])
-    for index in range(20):
-        decision = {**original, 'mandate_version': 'foreign-' + str(index)}
-        values = {**step, 'step_id': 'unrelated-' + str(index), 'step': 100 + index, 'idempotency_key': 'unrelated-' + str(index),
-                  'decision_json': json.dumps(decision), 'offer_json': json.dumps({'unused': 'x' * 100_000})}
-        db.execute('INSERT INTO policy_steps(' + ','.join(values) + ') VALUES(' +
-                   ','.join('?' for _ in values) + ')', tuple(values.values()))
-    targeted = {**step, 'step_id': 'targeted-search', 'step': 200, 'idempotency_key': 'targeted-search',
-                'decision_json': json.dumps({**original, 'parameters': {'evidence_target': {'need_id': 'one'}}}),
-                'offer_json': json.dumps({'unused': 'y' * 100_000})}
-    db.execute('INSERT INTO policy_steps(' + ','.join(targeted) + ') VALUES(' +
-               ','.join('?' for _ in targeted) + ')', tuple(targeted.values()))
+def test_verify_ledger_ignores_large_raw_and_payload_blobs(research):
+    from edara.framework.domain.contracts import FrameworkError
+    from edara.framework.execution.operations import OperationService
+    from edara.framework.policy.verify_ledger import verify_connection
+    from edara.framework.scout.query import validate_target
+    db, _, contract = research
+    OperationService(db.conn).initialize()
+    large = 'x' * 50_000
+    for idx in range(20):
+        db.execute(
+            'INSERT INTO execution_raw_responses(raw_id,operation_id,attempt_number,raw_hash,raw_json,created_at) VALUES(?,?,?,?,?,?)',
+            (f'raw-foreign-{idx}', f'op-foreign-{idx}', 1, f'hash-{idx}', json.dumps({'body': large}), '2026-01-01T00:00:00Z'),
+        )
     db.conn.commit()
-    queried, read = run_requirements.rows, []
-    def rows(conn, sql, args=()):
-        result = queried(conn, sql, args)
-        read.extend(v for item in result for k, v in item.items() if k == 'offer_json')
-        return result
-    monkeypatch.setattr(run_requirements, 'rows', rows)
-    _, steps, _ = run_requirements._completion_records(db.conn, mandate['topic_contract_version'],
-                                                      mandate['version_id'], topic_only=True)
-    assert step['step_id'] in steps and 'targeted-search' not in steps
-    assert not any('unused' in (body or '') for body in read)
-    # The stricter full verifier still cannot count this unbound targeted row.
-    assert run_requirements.completion(db.conn, mandate, mode='fake') == before
-
-
-@pytest.mark.parametrize('parameters', [None, [], 'malformed'])
-def test_search_metadata_filter_leaves_malformed_parameters_to_original_verifier(searched, parameters):
-    from edara.framework.policy import run_requirements
-    db, mandate = searched
-    before = run_requirements.completion(db.conn, mandate, mode='fake')
-    step = dict(db.fetchone("SELECT * FROM policy_steps WHERE action='seek_evidence' LIMIT 1"))
-    decision = {**json.loads(step['decision_json']), 'parameters': parameters}
-    values = {**step, 'step_id': 'malformed-parameters', 'step': 100,
-              'idempotency_key': 'malformed-parameters', 'decision_json': json.dumps(decision)}
-    db.execute('INSERT INTO policy_steps(' + ','.join(values) + ') VALUES(' +
-               ','.join('?' for _ in values) + ')', tuple(values.values()))
-    db.conn.commit()
-    _, steps, _ = run_requirements._completion_records(db.conn, mandate['topic_contract_version'],
-                                                      mandate['version_id'], topic_only=True)
-    assert 'malformed-parameters' in steps
-    assert run_requirements.completion(db.conn, mandate, mode='fake') == before
+    with pytest.raises(FrameworkError):
+        validate_target(db.conn, {'need_id': 'bad', 'limits': 'malformed'})
+    def authorize(action, table, column, *_):
+        if action == sqlite3.SQLITE_READ and table == 'execution_raw_responses' and column == 'raw_json':
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+    try:
+        db.conn.set_authorizer(authorize)
+        report = verify_connection(db.conn, full=False)
+        assert report['ok'] and not report['issues']
+    finally:
+        db.conn.set_authorizer(None)
 
 
 def test_status_query_uses_small_covering_index_and_migration_retains_rows(research):
@@ -197,18 +196,22 @@ def test_status_query_uses_small_covering_index_and_migration_retains_rows(resea
     assert [tuple(r) for r in db.conn.execute('SELECT * FROM jobs ORDER BY rowid')] == before
 
 
-def test_policy_directory_hash_never_loads_frozen_observations_or_menus(searched):
-    from edara.framework.policy.research_observation import _collection, _collection_identities
-    db, _ = searched
-    expected = {name: [r['step_id'] for r in _collection(db.conn, name)] for name in ('policy_steps', 'outcomes')}
+def test_policy_directory_hash_never_loads_frozen_observations_or_menus(research):
+    from edara.framework.policy.tree_store import ensure_tree_schema, list_branches, list_reopen_triggers
+    db, _, _ = research
+    ensure_tree_schema(db.conn)
     def authorize(action, table, column, *_):
-        if action == sqlite3.SQLITE_READ and table == 'policy_steps' and column in {
-                'observation_json', 'offer_json', 'selection_json', 'decision_json', 'result_json'}:
+        if action == sqlite3.SQLITE_READ and (
+            (table == 'research_tree_checkpoints' and column == 'world_state_summary_json')
+            or (table == 'execution_raw_responses' and column == 'raw_json')
+            or (table == 'research_versions' and column == 'payload_json')
+        ):
             return sqlite3.SQLITE_DENY
         return sqlite3.SQLITE_OK
     try:
         db.conn.set_authorizer(authorize)
-        assert {name: _collection_identities(db.conn, name) for name in expected} == expected
+        assert list_branches(db.conn, 'exec-1') == []
+        assert list_reopen_triggers(db.conn, 'exec-1') == []
     finally:
         db.conn.set_authorizer(None)
 
@@ -257,7 +260,6 @@ def test_read_cache_keeps_proofs_among_small_reads_and_bounds_large_materials(mo
 
 @pytest.mark.parametrize('verdict', ['pass', 'partial'])
 def test_observation_preserves_old_judgment_without_rebuilding_its_eligibility(research, monkeypatch, verdict):
-    from edara.framework.policy.research_observation import snapshot as observe
     from edara.framework.research.models import ReviewRequest, ExecutionContext
     from edara.framework.research.service import ResearchService
     from edara.framework.research.reviews import get_bundle
@@ -272,7 +274,7 @@ def test_observation_preserves_old_judgment_without_rebuilding_its_eligibility(r
         payload={**first['payload'], 'prediction': 'A different prospective observation under the original constraints.'}))
     reviewers = fake_reviewers(db)
     policy = service.review_policy(current['version_id'], reviewers=[r.descriptor() for r in reviewers])
-    pending = service.prepare_review(ReviewRequest(version_id=current['version_id'], expected_head=current['version_id'],
+    service.prepare_review(ReviewRequest(version_id=current['version_id'], expected_head=current['version_id'],
         expected_topic_contract_version=contract['version_id'], idempotency_key='pending-current', mode='fake',
         execution_context=ExecutionContext(source='test', actor='operator')), policy)
     original, checked = ResearchService.eligibility, []
@@ -281,9 +283,9 @@ def test_observation_preserves_old_judgment_without_rebuilding_its_eligibility(r
         return original(self, identity, *args, **kwargs)
     monkeypatch.setattr(ResearchService, 'eligibility', eligibility)
     changes = db.conn.total_changes
-    view = observe(db.conn, include_action_menu=False)
+    view = service.snapshot()
     assert db.conn.total_changes == changes
     assert first['version_id'] not in checked and current['version_id'] in checked
-    assert any(p['bundle_id'] == pending['bundle_id'] for p in view['technical_pending'])
-    assert all(p['version_id'] != first['version_id'] for p in view['technical_pending'])
+    assert any(a['version_id'] == current['version_id'] for a in view['artifacts'])
+    assert all(a['version_id'] != first['version_id'] for a in view['artifacts'])
     assert get_bundle(db.conn, reviewed['review_bundle_id']) == saved

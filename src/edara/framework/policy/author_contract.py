@@ -32,6 +32,32 @@ def keep_plan_payload(value, packet):
     return value
 
 
+def _flatten_nullable_anyof(node):
+    """Replace simple Pydantic nullable anyOf schemas with Draft 2020-12 type lists."""
+    if isinstance(node, dict):
+        if (
+            "anyOf" in node
+            and isinstance(node["anyOf"], list)
+            and len(node["anyOf"]) == 2
+            and {"type": "null"} in node["anyOf"]
+        ):
+            other = next((item for item in node["anyOf"] if item != {"type": "null"}), None)
+            if isinstance(other, dict) and "$ref" not in other and "type" in other and isinstance(other["type"], str):
+                merged = {k: _flatten_nullable_anyof(v) for k, v in node.items() if k != "anyOf"}
+                for k, v in other.items():
+                    if k == "type":
+                        merged["type"] = [v, "null"]
+                    elif k == "enum":
+                        merged["enum"] = [*v, None]
+                    else:
+                        merged[k] = _flatten_nullable_anyof(v)
+                return merged
+        return {k: _flatten_nullable_anyof(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_flatten_nullable_anyof(item) for item in node]
+    return node
+
+
 def plan_output_schema(packet):
     """The author and its consumer share exact task scope, not execution grants."""
     from ..experiments.models import ExperimentPlan
@@ -43,7 +69,7 @@ def plan_output_schema(packet):
             or not packet.get("mandate_version") or not selected or len(set(selected)) != len(selected)
             or not set(selected) <= set(packet.get("topic", {}).get("scope_rq_ids", []))):
         raise FrameworkError("author_contract_invalid", "Plan design requires its exact Proposal, mandate and nonempty authorized question subset")
-    schema = ExperimentPlan.model_json_schema()
+    schema = _flatten_nullable_anyof(ExperimentPlan.model_json_schema())
     # This marker is issued by the consumer, never an author-controlled field.
     schema['properties'].pop('design_contract', None)
     if version != PLAN_REVISION_CONTRACT:
@@ -52,12 +78,16 @@ def plan_output_schema(packet):
             schema.get('$defs', {}).pop(name, None)
     if version != PLAN_SOURCE_CONTRACT:
         schema['properties'].pop('requirement_classifications', None)
-        for name in ('RequirementClassification','RequirementSourcePart'):
-            schema.get('$defs',{}).pop(name,None)
+        for name in ('RequirementClassification', 'RequirementSourcePart'):
+            schema.get('$defs', {}).pop(name, None)
     schema["properties"]["proposal_version_id"] = {"const": parents[0]}
     schema["properties"]["mandate_version"] = {"const": packet["mandate_version"]}
     schema["properties"]["rq_ids"] = {"type": "array", "items": {"enum": sorted(selected)},
         "uniqueItems": True, "minItems": len(selected), "maxItems": len(selected)}
+    keep_eligible = bool(
+        packet.get('retain_plan_version')
+        and (version not in PLAN_EDIT_CONTRACTS or packet.get('retain_plan_eligible') is True)
+    )
     if version in PLAN_EDIT_CONTRACTS:
         resource = resource_schema(packet)
         schema.setdefault('$defs', {}).update(resource.pop('$defs', {}))
@@ -68,40 +98,54 @@ def plan_output_schema(packet):
             requirement_ids = classification_requirement_ids(packet)
         requirement_type = 'RequirementClassification' if version == PLAN_SOURCE_CONTRACT else 'RequirementInterpretation'
         schema['$defs'][requirement_type]['properties']['requirement_id'] = (
-            {'type':'string','enum':requirement_ids} if requirement_ids else False)
+            {'type': 'string', 'enum': requirement_ids} if requirement_ids else False)
         if packet.get('target') is not None:
             base = packet.get('base_version_id')
             if not isinstance(base, str) or not base:
-                raise FrameworkError('author_contract_invalid','A Plan revision must name its exact base version')
-            fields = {key:value for key,value in schema['properties'].items() if key not in LOCKED_FIELDS}
-            schema = {'type':'object','properties':{
-                'base_version_id':{'const':base},
-                'replacements':{'type':'object','properties':fields,'minProperties':1,'additionalProperties':False},
-                'reason':{'type':'string','minLength':3}},
-                'required':['base_version_id','replacements','reason'],'additionalProperties':False,
-                '$defs':schema.get('$defs',{})}
+                raise FrameworkError('author_contract_invalid', 'A Plan revision must name its exact base version')
+            fields = {key: value for key, value in schema['properties'].items() if key not in LOCKED_FIELDS}
+            properties = {
+                'base_version_id': {'const': base},
+                'replacements': {
+                    'type': 'object',
+                    'properties': fields,
+                    'minProperties': 0 if version == PLAN_SOURCE_CONTRACT else 1,
+                    'additionalProperties': False,
+                },
+                'reason': {'type': 'string', 'minLength': 3},
+                'needs_policy': {'enum': list(POLICY_REASONS)},
+            }
             if version == PLAN_SOURCE_CONTRACT:
-                schema['properties']['replacements']['minProperties']=0
-                schema['properties']['definition_moves']={'type':'array','minItems':1,'items':{
-                    'type':'object','properties':{'source':{'type':'string','pattern':'^/'},
-                        'target':{'type':'string','pattern':'^/'},'uses':{'type':'array','items':{'type':'string','pattern':'^/'},'uniqueItems':True}},
-                    'required':['source','target','uses'],'additionalProperties':False}}
-                schema['anyOf']=[{'properties':{'base_version_id':True,'reason':True,'definition_moves':True,
-                    'replacements':{'type':'object','minProperties':1,'additionalProperties':True}}},
-                    {'required':['definition_moves']}]
-    branches = [schema]
-    if version in PLAN_EDIT_CONTRACTS and packet.get('target') is not None:
-        branches.append({'type':'object','properties':{
-            'base_version_id':{'const':packet['base_version_id']},
-            'needs_policy':{'enum':list(POLICY_REASONS)},'reason':{'type':'string','minLength':3}},
-            'required':['base_version_id','needs_policy','reason'],'additionalProperties':False})
-    if packet.get('retain_plan_version') and (version not in PLAN_EDIT_CONTRACTS or packet.get('retain_plan_eligible') is True):
-        branches.append({'type':'object','properties':{'keep_plan':{'const':True},
-            'plan_version_id':{'const':packet['retain_plan_version']},'reason':{'type':'string','minLength':3}},
-            'required':['keep_plan','plan_version_id','reason'],'additionalProperties':False})
-    if len(branches)>1:
-        definitions=schema.pop('$defs',{})
-        schema={'oneOf':branches,'$defs':definitions}
+                properties['definition_moves'] = {
+                    'type': 'array',
+                    'minItems': 1,
+                    'items': {
+                        'type': 'object',
+                        'properties': {
+                            'source': {'type': 'string', 'pattern': '^/'},
+                            'target': {'type': 'string', 'pattern': '^/'},
+                            'uses': {'type': 'array', 'items': {'type': 'string', 'pattern': '^/'}, 'uniqueItems': True},
+                        },
+                        'required': ['source', 'target', 'uses'],
+                        'additionalProperties': False,
+                    },
+                }
+            if keep_eligible:
+                properties['keep_plan'] = {'const': True}
+                properties['plan_version_id'] = {'const': packet['retain_plan_version']}
+            schema = {
+                'type': 'object',
+                'properties': properties,
+                'required': ['reason'] if keep_eligible else ['base_version_id', 'reason'],
+                'additionalProperties': False,
+                '$defs': schema.get('$defs', {}),
+            }
+    if keep_eligible and not (version in PLAN_EDIT_CONTRACTS and packet.get('target') is not None):
+        schema['properties']['keep_plan'] = {'const': True}
+        schema['properties']['plan_version_id'] = {'const': packet['retain_plan_version']}
+        schema['properties']['reason'] = {'type': 'string', 'minLength': 3}
+        schema['required'] = ['reason']
+    schema = _flatten_nullable_anyof(schema)
     return OutputContract(role="policy_author_experiment_plan", schema=schema,
         semantic_validator=version).model_dump(mode="json", by_alias=True)["schema"]
 

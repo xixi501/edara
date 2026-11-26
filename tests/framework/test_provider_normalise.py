@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-from edara.framework.policy.models import AuditDecision, PolicyDecision
-from edara.framework.provider_compat import normalise_audit_decision, normalise_policy_decision
+from edara.framework.provider_compat import (
+    _AUDIT_DECISION_FIELDS,
+    _POLICY_DECISION_FIELDS,
+    normalise_audit_decision,
+    normalise_policy_decision,
+)
 
 
 def test_policy_extra_field_is_dropped_with_report():
@@ -12,7 +16,8 @@ def test_policy_extra_field_is_dropped_with_report():
     })
     assert "observation_id_note" not in value
     assert report["dropped"] == ["observation_id_note"]
-    assert PolicyDecision.model_validate(value).action == "inspect"
+    assert value["action"] == "inspect"
+    assert set(value) <= _POLICY_DECISION_FIELDS
 
 
 def test_audit_text_lists_are_normalised_and_advisory_prerequisites_preserved():
@@ -31,7 +36,8 @@ def test_audit_text_lists_are_normalised_and_advisory_prerequisites_preserved():
     assert value["prerequisites"] == []
     assert "notes" in report["dropped"]
     assert report["advisory"] == ["prerequisite"]
-    AuditDecision.model_validate(value)
+    assert value["verdict"] == "approve"
+    assert set(value) <= _AUDIT_DECISION_FIELDS
 
 
 def test_audit_long_reason_is_bounded_without_fabrication():

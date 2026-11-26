@@ -52,24 +52,36 @@ def reviewer_family(reviewer):
     return getattr(reviewer, "model_family", None)
 
 
+def normalize_model_family(family) -> str:
+    return family.strip().casefold() if isinstance(family, str) else ""
+
+
 def select_reviewers(reviewers, required: int, *, author_family: str | None = None,
-                     require_cross_family: bool = False):
-    """Select reviewers, prioritizing cross-family independence when author_family is known."""
+                     require_cross_family: bool = True, live: bool = False):
+    """Select reviewers, enforcing cross-family independence across all policies and stages."""
     pool = list(reviewers or [])
+    norm_author = normalize_model_family(author_family)
+    if require_cross_family and live and not norm_author:
+        raise FrameworkError(
+            "review_independence",
+            "Author model family is required in live mode to enforce cross-family review",
+        )
     if not pool or not required:
         return pool
-    if author_family:
-        different = [item for item in pool if reviewer_family(item) != author_family]
+    if norm_author:
+        different = [
+            item for item in pool
+            if (fam := normalize_model_family(reviewer_family(item))) and fam != norm_author
+        ]
         if require_cross_family and not different:
             raise FrameworkError(
                 "review_independence",
                 "At least one reviewer from a different model family than the author is required",
             )
-        if len(pool) > required:
-            if len(different) >= required:
-                return different[:required]
-            same = [item for item in pool if reviewer_family(item) == author_family]
-            return [*different, *same][:required]
+        if len(different) >= required:
+            return different[:required]
+        same = [item for item in pool if item not in different]
+        return [*different, *same][:required]
     return pool[:required]
 
 

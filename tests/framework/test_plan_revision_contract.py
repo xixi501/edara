@@ -130,7 +130,7 @@ def test_new_wire_sends_schema_once_and_rejects_packet_contract_substitution():
     messages=wire_messages(request)
     assert '"properties"' not in messages[0].content
     assert json.loads(messages[1].content)['output_schema']==request['output_contract']['schema']
-    changed=deepcopy(p);changed['output_schema']['oneOf'][0]['properties']['reason']={'type':'number'}
+    changed=deepcopy(p);changed['output_schema']['properties']['reason']={'type':'number'}
     with pytest.raises(FrameworkError,match='differs'):
         wire_messages({**request,'user':json.dumps(changed)})
 
@@ -150,11 +150,13 @@ def test_legacy_v2_full_payload_and_wire_remain_unchanged():
     assert '"properties"' in messages[0].content
 
 
-def test_incomplete_closure_stays_ambiguous_even_when_one_grouping_looks_expected():
-    from edara.framework.execution.json_syntax import recover_container_syntax
-    text='{"resource_requirements":{"model":"retained","seeds":[1],"limitations":["retain"]}'
-    with pytest.raises(FrameworkError) as error:recover_container_syntax(text)
-    assert error.value.code=='json_recovery_ambiguous'
+def test_incomplete_closure_is_rejected_by_streamlined_parser():
+    from edara.framework.execution.correction import parse_and_validate
+    text = '{"resource_requirements":{"model":"retained","seeds":[1],"limitations":["retain"]}'
+    with pytest.raises(FrameworkError) as error:
+        parse_and_validate(text, lambda payload: payload)
+    assert error.value.code == 'output_contract_blocked'
+    assert error.value.diagnostics['classification'] == 'schema'
 
 
 @pytest.mark.parametrize('reason', ['scope_change','evidence_needed','scientific_choice','declined'])

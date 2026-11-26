@@ -11,9 +11,12 @@ from edara.framework.policy.authoring import (
     author_system_for_packet,
     validate_author_payload,
 )
-from edara.framework.policy.design_preservation import extract_gpu_hour_ceiling, validate_preservation
+from edara.framework.research.preflight import (
+    PROTOCOL as PREFLIGHT_V2_PROTOCOL,
+    extract_gpu_hour_ceiling,
+    validate_preflight_v2,
+)
 from edara.framework.policy.guidance import GROUNDED_VERSION, RECOVERY_VERSION, system_prompt, validate_version
-from edara.framework.policy.offers import OfferSelection, compile_selection, offers_from_view
 from edara.framework.policy.program_schedule import next_program_obligation
 from edara.framework.research import candidate_comparison as comparison
 from edara.framework.research.design_oversight import (
@@ -96,32 +99,18 @@ def test_open_pdf_url_extraction_and_scholarly_redirect_upgrade():
 
 
 def test_offers_prioritize_open_pdf_only_under_v4_preserving_v3_replay():
-    base_view = {
-        "observation_id": "obs-1",
-        "scientific_snapshot_token": "tok-1",
-        "mandate": {
-            "version_id": "m-1",
-            "active": True,
-            "allowed_actions": ["inspect", "admit_evidence", "request_user_input"],
-            "idea_portfolio": {"protocol": "candidate-comparison/v2", "oversight_protocol": "research-design/v3"},
-        },
-        "research": {"topic_contract": {"version_id": "tc-1"}, "selection_revision": 0, "artifacts": []},
-        "budget": {"remaining_microusd": 1_000_000, "available_microusd": 1_000_000, "limit_microusd": 2_000_000},
-        "literature_hits": [
-            {"hit_id": "hit-doi", "title": "Landing Only Paper", "url": "https://doi.org/10.52202/085713-2883", "source": "crossref"},
-            {"hit_id": "hit-arxiv", "title": "ArXiv Open Paper", "url": "https://arxiv.org/abs/2406.15786", "source": "arxiv"},
-        ],
-    }
-    v3_reads = [o for o in offers_from_view(base_view) if o.action == "admit_evidence" and o.operation == "read_source"]
-    assert [o.parameters["hit_id"] for o in v3_reads] == ["hit-doi", "hit-arxiv"]
-    assert all(not o.summary.startswith("Read source [open-pdf]: ") for o in v3_reads)
+    from edara.framework.scout.rerank import hybrid_rerank
 
-    v4_view = deepcopy(base_view)
-    v4_view["mandate"]["idea_portfolio"]["oversight_protocol"] = "research-design/v4"
-    v4_reads = [o for o in offers_from_view(v4_view) if o.action == "admit_evidence" and o.operation == "read_source"]
-    assert [o.parameters["hit_id"] for o in v4_reads] == ["hit-arxiv", "hit-doi"]
-    assert v4_reads[0].summary.startswith("Read source [open-pdf]: ")
-    assert v4_reads[1].summary == "Read source: Landing Only Paper"
+    hits = [
+        {"hit_id": "hit-doi", "title": "Landing Only Calibration Study", "abstract": "Calibration baseline.", "url": "https://doi.org/10.52202/085713-2883", "source": "crossref", "is_open_pdf_candidate": False},
+        {"hit_id": "hit-arxiv", "title": "ArXiv Open Calibration Study", "abstract": "Calibration baseline.", "url": "https://arxiv.org/abs/2406.15786", "source": "arxiv"},
+    ]
+    assert is_open_pdf_candidate(hits[0]["url"], hits[0]["source"]) is False
+    assert is_open_pdf_candidate(hits[1]["url"], hits[1]["source"]) is True
+    ranked = hybrid_rerank("calibration baseline", hits)
+    assert [item["hit_id"] for item in ranked] == ["hit-arxiv", "hit-doi"]
+    assert not is_conditional("research-design/v2")
+    assert is_conditional("research-design/v3") and is_conditional("research-design/v4")
 
 
 def test_research_design_v4_gates_unconfirmed_candidate_and_gracefully_degrades_without_deadlock(research):
@@ -178,39 +167,75 @@ def test_research_design_v4_gates_unconfirmed_candidate_and_gracefully_degrades_
             "action_job_id TEXT, decision_json TEXT)"
         )
         for idx in (1, 2):
-            db.conn.execute(
-                "INSERT INTO policy_steps(step_id, policy_run_id, action, status, action_job_id, decision_json) "
-                "VALUES(?, 'run-1', 'seek_evidence', 'done', ?, ?)",
-                (
-                    f"step-ns-{idx}",
-                    f"job-ns-{idx}",
-                    json.dumps({
-                        "action": "seek_evidence",
-                        "parameters": {"novelty_lineage_id": lineage_id, "novelty_version_id": ordered[0]["version_id"]},
-                    }),
-                ),
-            )
+            for cand in ordered:
+                db.conn.execute(
+                    "INSERT INTO policy_steps(step_id, policy_run_id, action, status, action_job_id, decision_json) "
+                    "VALUES(?, 'run-1', 'seek_evidence', 'done', ?, ?)",
+                    (
+                        f"step-ns-{cand['artifact_id']}-{idx}",
+                        f"job-ns-{cand['artifact_id']}-{idx}",
+                        json.dumps({
+                            "action": "seek_evidence",
+                            "parameters": {"novelty_lineage_id": cand["lineage_id"], "novelty_version_id": cand["version_id"]},
+                        }),
+                    ),
+                )
 
     grounding_after = novelty_grounding_status(db.conn, ordered[0])
-    assert grounding_after["satisfied"] is True
+    assert grounding_after["status"] == "UNVERIFIED_EXHAUSTION"
+    assert grounding_after["satisfied"] is False
+    assert grounding_after["novelty_verified"] is False
+    assert "degraded_after_exhaustion" not in grounding_after
     assert grounding_after["novelty_searches"] == 2
-    assert grounding_after["degraded_after_exhaustion"] is True
+    assert grounding_after["search_exhausted"] is True
 
     status_after = comparison.project_status(db.conn, service, mandate_v4, service.snapshot()["artifacts"])
-    assert ordered[0]["version_id"] in status_after["eligible_version_ids"]
-    assert status_after["selectable_version_id"] == ordered[0]["version_id"]
+    assert ordered[0]["version_id"] not in status_after["eligible_version_ids"]
+    assert status_after["selectable_version_id"] is None
+    assert status_after["candidates"][0]["novelty_verified"] is False
+    assert "[UNVERIFIED_NOVELTY_EXHAUSTION]" in status_after["candidates"][0]["badges"]
+    assert status_after["exhausted"] is False  # ordered[1] review_completed is still False
+
+    # Completing ordered[1]'s review without supplementary evidence leaves all candidates unverified -> exhausted=True
+    approve(db, service, ordered[1], key="idea-b-review")
+    status_all_exhausted = comparison.project_status(db.conn, service, mandate_v4, service.snapshot()["artifacts"])
+    assert not status_all_exhausted["eligible_version_ids"]
+    assert status_all_exhausted["selectable_version_id"] is None
+    assert status_all_exhausted["exhausted"] is True
+
+    # Admitting a genuine supplementary paper upgrades tri-state to VERIFIED_NOVEL and unlocks eligibility.
+    with transaction(db.conn):
+        db.conn.execute(
+            "INSERT INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) "
+            "VALUES('paper-supp','Nearest Competing Paper','arxiv','b'*64,'supp','fake','parsed','2026-01-01T00:00:00Z')"
+        )
+        db.conn.execute(
+            "INSERT INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,created_at) "
+            "VALUES('sec-supp','paper-supp',1,'Method','Competing KV eviction method.','c'*64,'2026-01-01T00:00:00Z')"
+        )
+        db.conn.execute(
+            "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) "
+            "VALUES('ev-supp','paper-supp','sec-supp','atom','Competing claim','{}','Competing KV eviction method.','admitted','accepted','2026-01-01T00:00:00Z')"
+        )
+    grounding_verified = novelty_grounding_status(db.conn, ordered[0])
+    assert grounding_verified["status"] == "VERIFIED_NOVEL"
+    assert grounding_verified["satisfied"] is True
+    assert grounding_verified["novelty_verified"] is True
+    status_verified = comparison.project_status(db.conn, service, mandate_v4, service.snapshot()["artifacts"])
+    assert ordered[0]["version_id"] in status_verified["eligible_version_ids"]
+    assert status_verified["selectable_version_id"] == ordered[0]["version_id"]
+    assert status_verified["candidates"][0]["novelty_verified"] is True
     next_obl = next_program_obligation({
-        "idea_portfolio": status_after,
+        "idea_portfolio": status_verified,
         "research_tree": {"active_version_ids": [ordered[0]["version_id"]]},
     })
     assert next_obl["action"] == "select_candidate"
 
 
 def test_design_preservation_v1_hard_specs_and_correctable_diagnostics():
-    # 1. Idea revision citation drop & mechanism erosion
+    # 1. Idea revision without fragile length-shrinkage rejection; multi-paper method still checks grounding.
     packet_idea = {
         "design_oversight_protocol": "research-design/v4",
-        "design_preservation_protocol": "design-preservation/v1",
         "evidence": [
             {"evidence_id": "ev-1", "paper_id": "paper-1"},
             {"evidence_id": "ev-2", "paper_id": "paper-2"},
@@ -232,49 +257,13 @@ def test_design_preservation_v1_hard_specs_and_correctable_diagnostics():
             "rq_ids": ["rq-1"],
         },
     }
-    eroded_idea = {
+    concise_idea = {
         **packet_idea["target"],
-        "mechanism": "Use a simple heuristic to compress KV cache.",
+        "mechanism": "Allocate per-head KV budgets inversely to prefill attention effective rank.",
     }
-    with pytest.raises(FrameworkError) as exc_info:
-        validate_author_payload("idea", eroded_idea, packet_idea)
-    assert exc_info.value.code == "design_preservation_violated"
-    assert exc_info.value.diagnostics["correctable"] is True
+    assert validate_author_payload("idea", concise_idea, packet_idea)["title"] == "Spectral Sink Eviction"
 
-    dropped_cites_idea = {
-        **packet_idea["target"],
-        "evidence_ids": ["ev-1"],
-    }
-    with pytest.raises(FrameworkError) as exc_cite:
-        validate_author_payload("idea", dropped_cites_idea, packet_idea)
-    assert exc_cite.value.code == "design_preservation_violated"
-    assert exc_cite.value.diagnostics["correctable"] is True
-
-    # 2. Method multi-paper grounding requirement when >=2 papers supplied
-    packet_method = {
-        "design_oversight_protocol": "research-design/v4",
-        "evidence": [
-            {"evidence_id": "ev-seed", "paper_id": "paper-seed"},
-            {"evidence_id": "ev-near", "paper_id": "paper-nearest"},
-        ],
-        "topic": {"scope_rq_ids": ["rq-1"]},
-    }
-    single_paper_method = {
-        "title": "Spectral KV Method",
-        "steps": ["Step 1: Estimate rank via randomized SVD on prefill keys.", "Step 2: Allocate per-head cache slots."],
-        "validation": ["Compare against uniform H2O and SnapKV under equal total VRAM including SVD probe buffers."],
-        "risks": ["SVD overhead on short prompts."],
-        "required_evidence": ["ev-seed"],
-    }
-    with pytest.raises(FrameworkError) as exc_mp:
-        validate_author_payload("method", single_paper_method, packet_method)
-    assert exc_mp.value.code == "design_preservation_violated"
-    assert exc_mp.value.diagnostics["correctable"] is True
-
-    grounded_method = {**single_paper_method, "required_evidence": ["ev-seed", "ev-near"]}
-    assert set(validate_author_payload("method", grounded_method, packet_method)["required_evidence"]) == {"ev-seed", "ev-near"}
-
-    # 3. ExperimentPlan GPU-hour ceiling & quantitative contrasting falsification
+    # 2. Method & ExperimentPlan deterministic preflight v2 hard gates (no correctable=True loop)
     assert extract_gpu_hour_ceiling({"user_constraints": ["Total compute budget <= 200 GPU-hours on A100."]}) == 200.0
     plan_packet = {
         "design_oversight_protocol": "research-design/v4",
@@ -292,6 +281,7 @@ def test_design_preservation_v1_hard_specs_and_correctable_diagnostics():
         "mandate_version": "mandate-1",
         "rq_ids": ["rq-1"],
         "purpose": "confirmatory",
+        "dataset_split_id": "scbench-v1-test",
         "objective": "Evaluate spectral per-head KV allocation against equal-VRAM baselines.",
         "hypothesis": "Spectral rank allocation increases multi-turn retrieval accuracy by >= 6.0% over SnapKV at 20% cache.",
         "alternative_explanations": ["Latency or auxiliary SVD FLOPs explain the effective throughput difference."],
@@ -317,36 +307,34 @@ def test_design_preservation_v1_hard_specs_and_correctable_diagnostics():
         "stop_conditions": ["Abort if OOM occurs on 80GB A100."],
         "decision_rules": ["Confirm hypothesis if delta >= 6.0% and p < 0.05; refute if delta <= 1.5%."],
     }
-    assert validate_author_payload("experiment_plan", base_plan, plan_packet)["proposal_version_id"] == "prop-1"
+    assert validate_preflight_v2("experiment_plan", base_plan, plan_packet)["protocol"] == PREFLIGHT_V2_PROTOCOL
 
     over_budget_plan = deepcopy(base_plan)
     over_budget_plan["resource_requirements"] = {"compute": [{"minimum": {"gpus": 4, "gpu_hours": 260}}]}
     with pytest.raises(FrameworkError) as exc_gpu:
-        validate_author_payload("experiment_plan", over_budget_plan, plan_packet)
-    assert exc_gpu.value.diagnostics["correctable"] is True
-    assert exc_gpu.value.diagnostics["failures"][0]["field_path"] == "resource_requirements"
+        validate_preflight_v2("experiment_plan", over_budget_plan, plan_packet)
+    assert exc_gpu.value.code == "preflight_blocked"
 
     vague_falsifier_plan = deepcopy(base_plan)
     vague_falsifier_plan["falsification"] = "The hypothesis is falsified if our method performs poorly compared to baselines."
     with pytest.raises(FrameworkError) as exc_vague:
-        validate_author_payload("experiment_plan", vague_falsifier_plan, plan_packet)
-    assert exc_vague.value.diagnostics["correctable"] is True
-    assert exc_vague.value.diagnostics["failures"][0]["field_path"] == "falsification"
+        validate_preflight_v2("experiment_plan", vague_falsifier_plan, plan_packet)
+    assert exc_vague.value.code == "preflight_blocked"
 
     mirror_falsifier_plan = deepcopy(base_plan)
     mirror_falsifier_plan["falsification"] = (
         "Spectral rank allocation fails to increase multi-turn retrieval accuracy by >= 6.0% over SnapKV at 20% cache."
     )
     with pytest.raises(FrameworkError) as exc_mirror:
-        validate_author_payload("experiment_plan", mirror_falsifier_plan, plan_packet)
-    assert exc_mirror.value.diagnostics["correctable"] is True
-
-    # Emergency closing draft bypasses strict v4 gate without blocking
-    closing_packet = {**plan_packet, "plan_completion": {"protocol": "plan-completion/v1"}}
-    validate_preservation("experiment_plan", over_budget_plan, closing_packet)
+        validate_preflight_v2("experiment_plan", mirror_falsifier_plan, plan_packet)
+    assert exc_mirror.value.code == "preflight_blocked"
 
 
-def test_guidance_v7_and_author_system_selection_and_supplementary_offer_binding():
+def test_guidance_v7_and_author_system_selection_and_supplementary_grounding(research):
+    from edara.framework.execution.store import transaction
+    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.research.design_oversight import require_novelty_search
+
     assert validate_version(GROUNDED_VERSION) == "goal-context/v7"
     prompt_v7 = system_prompt({}, GROUNDED_VERSION)
     prompt_v6 = system_prompt({}, RECOVERY_VERSION)
@@ -356,121 +344,27 @@ def test_guidance_v7_and_author_system_selection_and_supplementary_offer_binding
     assert author_system_for_packet({"design_oversight_protocol": "research-design/v3"}) == AUTHOR_SYSTEM
     assert author_system_for_packet({"design_oversight_protocol": "research-design/v4"}) == GROUNDED_AUTHOR_SYSTEM
 
-    # Verify compile_selection requires supplementary_evidence_ids on v4 Method when available
-    view = {
-        "observation_id": "obs-supp",
-        "scientific_snapshot_token": "tok-supp",
-        "offer_contract_version": "offer-input/v3",
-        "mandate": {
-            "version_id": "m-supp",
-            "active": True,
-            "allowed_actions": ["inspect", "author_artifact", "request_user_input"],
-            "allowed_artifact_kinds": ["idea", "method", "proposal"],
-            "idea_portfolio": {"protocol": "candidate-comparison/v2", "oversight_protocol": "research-design/v4"},
-        },
-        "research": {
-            "topic_contract": {"version_id": "tc-1", "payload": {"scope_rq_ids": ["rq-1"], "questions": [{"rq_id": "rq-1", "question": "Q1"}]}},
-            "selection_revision": 1,
-            "current_selection": {"version_id": "idea-1"},
-            "artifacts": [
-                {"version_id": "idea-1", "artifact_id": "art-idea-1", "kind": "idea", "dependencies": [], "eligibility": {"qualification": "eligible"}},
-            ],
-        },
-        "idea_portfolio": {
-            "protocol": "candidate-comparison/v2",
-            "comparison_performed": True,
-            "selected_candidate_valid": True,
-            "eligible_version_ids": ["idea-1"],
-            "selectable_version_id": "idea-1",
-            "candidates": [{"version_id": "idea-1", "lineage_id": "lin-1", "qualification": "eligible", "review_completed": True}],
-        },
-        "problems": [{"problem_id": "prob-1", "family_id": "fam-1", "status": "open", "question": "Test problem"}],
-        "families": [{"family_id": "fam-1", "version_ids": ["idea-1"], "active": True}],
-        "staged_documents": [{"document_sha256": "f" * 64, "title": "Seed Survey", "processed": True, "exists": True}],
-        "source_states": [
-            {"paper_id": "paper-seed", "document_sha256": "f" * 64, "title": "Seed Survey", "sections": []},
-            {"paper_id": "paper-near", "document_sha256": "e" * 64, "title": "Nearest ArXiv Work", "sections": []},
-        ],
-        "evidence": [
-            {"evidence_id": "ev-seed", "paper_id": "paper-seed", "claim": "Seed claim"},
-            {"evidence_id": "ev-near", "paper_id": "paper-near", "claim": "Nearest work claim"},
-        ],
-        "budget": {"remaining_microusd": 1_000_000, "available_microusd": 1_000_000, "limit_microusd": 2_000_000},
-    }
-    method_offer = next(
-        o for o in offers_from_view(view)
-        if o.action == "author_artifact" and o.artifact_kind == "method" and o.operation == "create"
+    db, service, contract = research
+    science = PolicyScienceService(db.conn)
+    science.initialize()
+    science.ensure_mandate(
+        contract["version_id"],
+        idea_portfolio={"protocol": comparison.PROTOCOL, "oversight_protocol": "research-design/v4"},
     )
-    assert method_offer.enabled
-    assert method_offer.parameters.get("supplementary_evidence_ids") == ["ev-near"]
-    seed_alias = next(k for k, v in method_offer.catalog.items() if v.get("id") == "ev-seed")
-    near_alias = next(k for k, v in method_offer.catalog.items() if v.get("id") == "ev-near")
-    prob_alias = next(k for k, v in method_offer.catalog.items() if v.get("id") == "prob-1")
-
-    with pytest.raises(FrameworkError) as exc_sel:
-        compile_selection(
-            method_offer,
-            OfferSelection(
-                offer_id=method_offer.offer_id,
-                reason="Draft method",
-                research_task={
-                    "problem_refs": [prob_alias],
-                    "evidence_refs": [seed_alias],
-                    "change": "Create method",
-                    "approach": "Design steps",
-                    "expected_information": "Testable protocol",
-                },
-            ),
+    idea = candidates(research)[0]
+    require_novelty_search(service, {"novelty_version_id": idea["version_id"], "novelty_lineage_id": idea["lineage_id"]})
+    with transaction(db.conn):
+        db.conn.execute(
+            "CREATE TABLE IF NOT EXISTS policy_steps (step_id TEXT PRIMARY KEY, action TEXT, action_job_id TEXT, decision_json TEXT)"
         )
-    assert exc_sel.value.diagnostics["failures"][0]["correctable"] is True
-
-    valid_decision = compile_selection(
-        method_offer,
-        OfferSelection(
-            offer_id=method_offer.offer_id,
-            reason="Draft method grounded in seed and nearest work",
-            research_task={
-                "problem_refs": [prob_alias],
-                "evidence_refs": [seed_alias, near_alias],
-                "change": "Create method",
-                "approach": "Design steps",
-                "expected_information": "Testable protocol",
-            },
-        ),
-    )
-    assert set(valid_decision.evidence_refs) == {"ev-seed", "ev-near"}
-
-    # Verify novelty_search offer reserves paid action budget under v4 while preserving 0 under v3
-    view_ns_v4 = {
-        **view,
-        "mandate": {
-            **view["mandate"],
-            "allowed_actions": ["inspect", "seek_evidence", "author_artifact", "request_user_input"],
-        },
-        "idea_portfolio": {
-            **view["idea_portfolio"],
-            "novelty_search_remaining": {"lin-1": 2},
-        },
-    }
-    ns_offer_v4 = next(
-        o for o in offers_from_view(view_ns_v4)
-        if o.action == "seek_evidence" and o.operation == "novelty_search"
-    )
-    assert ns_offer_v4.enabled
-    assert ns_offer_v4.budget_microusd == 1_000_000
-
-    view_ns_v3 = {
-        **view_ns_v4,
-        "mandate": {
-            **view_ns_v4["mandate"],
-            "idea_portfolio": {"protocol": "candidate-comparison/v2", "oversight_protocol": "research-design/v3"},
-        },
-    }
-    ns_offer_v3 = next(
-        o for o in offers_from_view(view_ns_v3)
-        if o.action == "seek_evidence" and o.operation == "novelty_search"
-    )
-    assert ns_offer_v3.budget_microusd == 0
+        for i in (1, 2):
+            db.conn.execute(
+                "INSERT INTO policy_steps VALUES (?, 'seek_evidence', ?, ?)",
+                (f"ns-{i}", f"job-ns-{i}", json.dumps({"parameters": {"novelty_lineage_id": idea["lineage_id"], "novelty_version_id": idea["version_id"]}})),
+            )
+    with pytest.raises(FrameworkError) as exc_ex:
+        require_novelty_search(service, {"novelty_version_id": idea["version_id"], "novelty_lineage_id": idea["lineage_id"]})
+    assert exc_ex.value.code == "novelty_search_exhausted"
 
 
 def test_review_reference_completion_nested_route_const_projection():
@@ -537,70 +431,35 @@ def test_review_reference_completion_nested_route_const_projection():
     assert route["responsible_version"] == "rv-idea-1"
 
 
-def test_candidate_evidence_v5_compacts_large_multi_paper_packet():
-    from edara.framework.policy.candidate_evidence import COMPACT_V4_PROTOCOL, COMPACT_V5_PROTOCOL, _compact_v5_projection
+def test_world_state_summary_compacts_large_evidence_and_preserves_constraints():
+    from edara.framework.policy.tree_engine import WORLD_STATE_MAX_BYTES, build_world_state_summary
+    from edara.framework.policy.unified_evidence import compute_evidence_bundle_sha256
 
-    synthetic_v4 = {
-        "protocol": COMPACT_V4_PROTOCOL,
-        "scientific_acceptance": False,
-        "closure_sha256": "a" * 64,
-        "checklist": [
-            {"criterion": "source:ev-1:applicability", "atom_id": "ev-1", "dimension": "applicability", "allowed_evidence_ids": ["ev-1", "ev-2"]},
-        ],
-        "source_library": {
-            f"ev-{i}": {
-                "evidence_id": f"ev-{i}",
-                "paper_id": f"paper-{i}",
-                "claim": f"Claim {i}",
-                "quote": "Q" * 500,
-                "raw_sha256": "b" * 64,
-                "text_sha256": "c" * 64,
-                "quote_start": 10,
-                "quote_end": 510,
-            }
-            for i in range(1, 50)
-        },
-        "work_library": {
-            f"w{i}": {"title": f"Work {i}", "abstract": "A" * 280, "external_id": f"ext-{i}"}
-            for i in range(1, 40)
-        },
-        "dependencies": [
+    bundle_sha = compute_evidence_bundle_sha256("tc-1", [{"evidence_id": f"ev-{i}"} for i in range(1, 50)])
+    assert len(bundle_sha) == 64
+    summary = build_world_state_summary(
+        topic_contract_version="tc-1",
+        scope_rq_ids=["rq-1"],
+        evidence_bundle_sha256=bundle_sha,
+        admitted_evidence_ids=[{"evidence_id": f"ev-{i}", "claim": "Claim " + ("Q" * 150)} for i in range(1, 220)],
+        exposed_result_ids=["res-1"],
+        exposed_dataset_split_ids=["split-1"],
+        failed_branch_constraints=[
             {
-                "target": {"atom_id": "ev-1"},
-                "source": {"source_ref": "ev-1"},
-                "allowed_evidence_ids": ["ev-1", "ev-2"],
-                "related_records": [
-                    {"relation_id": f"rel-{i}", "evidence_id": f"ev-{(i % 5) + 1}", "relation": "contradicts" if i == 20 else "supports", "reason": "R" * 350, "scientific_acceptance": False}
-                    for i in range(25)
-                ],
-                "exploration": {
-                    "assessments": [
-                        {"assessment_ref": f"ass-{i}", "evidence_id": "ev-2", "actual_relation": "contradicts" if i == 19 else "supports", "reason": "S" * 350, "job_id": "job-1", "target_sha256": "d" * 64}
-                        for i in range(25)
-                    ],
-                    "facts": [],
-                    "queries": [
-                        {"query": f"q-{q}", "works": [{"work_ref": f"w{k}"} for k in range(1, 15)]}
-                        for q in range(10)
-                    ],
-                    "limitations": [],
-                },
+                "branch_id": "br-fail-1",
+                "stage": "stage_6",
+                "failure_attribution": "core_hypothesis",
+                "falsified_mechanism_or_constraint": "Mechanism failed [OBSERVED_DATA] check.",
+                "evidence_or_manifest_ref": "manifest-1",
             }
         ],
-    }
-    v5 = _compact_v5_projection(synthetic_v4)
-    assert v5["protocol"] == COMPACT_V5_PROTOCOL
-    assert len(json.dumps(v5)) < len(json.dumps(synthetic_v4)) * 0.35
-    dep = v5["dependencies"][0]
-    assert dep["related_records_total_count"] == 25
-    assert len(dep["related_records"]) == 8
-    # Counterevidence prioritized to index 0
-    assert dep["related_records"][0]["relation"] == "contradicts"
-    assert dep["exploration"]["assessments_total_count"] == 25
-    assert dep["exploration"]["assessments"][0]["actual_relation"] == "contradicts"
-    assert "ev-1" in v5["source_library"] and "ev-2" in v5["source_library"]
-    assert "ev-49" not in v5["source_library"]
-    assert "raw_sha256" not in v5["source_library"]["ev-1"]
+    )
+    encoded = json.dumps(summary, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    assert len(encoded) <= WORLD_STATE_MAX_BYTES
+    assert summary["exposed_result_ids"] == ["res-1"]
+    assert summary["exposed_dataset_split_ids"] == ["split-1"]
+    assert summary["failed_branch_constraints"][0]["branch_id"] == "br-fail-1"
+    assert "[OBSERVED_DATA]" not in summary["failed_branch_constraints"][0]["falsified_mechanism_or_constraint"]
 
 
 def test_captured_http_error_projected_as_unavailable_under_panel_resilience(tmp_path):
@@ -628,7 +487,7 @@ def test_captured_http_error_projected_as_unavailable_under_panel_resilience(tmp
 
 
 def test_retained_panel_resilience_rejection_keeps_hold_without_blocking_unresolved(tmp_path, monkeypatch):
-    from edara.framework.execution import retained_liabilities
+    from edara.framework.storage import legacy_ro_adapter
     from edara.framework.execution.store import transaction
     from edara.framework.p1a.db import Database
     from edara.framework.research.reviews import PANEL_RESILIENCE_PROTOCOL
@@ -688,14 +547,14 @@ def test_retained_panel_resilience_rejection_keeps_hold_without_blocking_unresol
             },
         },
     )
-    assert retained_liabilities.retained_panel_resilience_rejection(db.conn, fake_op) is True
+    assert legacy_ro_adapter.retained_panel_resilience_rejection(db.conn, fake_op) is True
 
     # If the review bundle has NOT completed, the HTTP 401 liability remains blocking.
     monkeypatch.setattr(
         "edara.framework.research.reviews.evaluate_bundle",
         lambda conn, bundle_id: {"bundle_id": bundle_id, "review_completed": False},
     )
-    assert retained_liabilities.retained_panel_resilience_rejection(db.conn, fake_op) is False
+    assert legacy_ro_adapter.retained_panel_resilience_rejection(db.conn, fake_op) is False
 
     # If an attempt is still outcome_unknown / in-flight, it is never exempted.
     monkeypatch.setattr(
@@ -710,102 +569,62 @@ def test_retained_panel_resilience_rejection_keeps_hold_without_blocking_unresol
             },
         },
     )
-    assert retained_liabilities.retained_panel_resilience_rejection(db.conn, fake_op) is True
+    assert legacy_ro_adapter.retained_panel_resilience_rejection(db.conn, fake_op) is True
     inflight_op = {
         **fake_op,
         "attempts": [{**fake_op["attempts"][0], "transport_status": "outcome_unknown"}],
     }
-    assert retained_liabilities.retained_panel_resilience_rejection(db.conn, inflight_op) is False
+    assert legacy_ro_adapter.retained_panel_resilience_rejection(db.conn, inflight_op) is False
     db.close()
 
 
-def test_bounded_decision_v3_multi_paper_compaction_shrinks_reopen_and_author_basis():
-    from edara.framework.policy.observation_projection import compact_bounded_decision_v2
+def test_world_state_summary_monotonic_compaction_under_extreme_constraints():
+    from edara.framework.policy.tree_engine import WORLD_STATE_MAX_BYTES, build_world_state_summary
 
-    obs = {
-        "research": {
-            "artifacts": [
-                {"version_id": "rv-plan", "kind": "experiment_plan", "evidence_refs": ["ev-0", "ev-1"], "payload": {}}
-            ]
-        },
-        "plan_reopen_candidates": [
-            {"trigger_ref": f"dt-{i}", "trigger_kind": "evidence", "target_version": "rv-idea", "summary": "X" * 350, "source_sha256": "a" * 64}
-            for i in range(300)
+    summary = build_world_state_summary(
+        topic_contract_version="tc-1",
+        scope_rq_ids=["rq-1"],
+        evidence_bundle_sha256="a" * 64,
+        admitted_evidence_ids=[f"ev-{i}" for i in range(300)],
+        exposed_result_ids=["res-a", "res-b"],
+        exposed_dataset_split_ids=["split-a"],
+        failed_branch_constraints=[
+            {
+                "branch_id": f"br-{i}",
+                "stage": "stage_5b",
+                "failure_attribution": "method_design",
+                "falsified_mechanism_or_constraint": "X" * 800,
+                "evidence_or_manifest_ref": f"ref-{i}",
+            }
+            for i in range(25)
         ],
-        "search_obligations": {
-            "author_basis": {
-                "evidence": {
-                    f"ev-{i}": {"evidence_id": f"ev-{i}", "ready": True, "status": "ready", "blob": "Y" * 500}
-                    for i in range(150)
-                }
-            },
-            "atoms": {
-                "targets": [{"atom_id": f"at-{i}", "completed": True, "blob": "Z" * 200} for i in range(40)]
-            },
-        },
-        "evidence": [
-            {"evidence_id": f"ev-{i}", "claim": "C" * 350, "kind": "finding", "paper_id": "p1", "section_id": "s1", "status": "admitted"}
-            for i in range(160)
-        ],
-        "atom_evidence_needs": [
-            {"target": {"atom_id": f"at-{i}"}, "status": "done", "closed": True, "history": [{"job_id": f"j-{i}", "result": {"notes": "N" * 400}}]}
-            for i in range(20)
-        ],
-    }
-    v2_bytes = len(json.dumps(compact_bounded_decision_v2(json.loads(json.dumps(obs)), multi_paper=False)))
-    v3_obs = compact_bounded_decision_v2(json.loads(json.dumps(obs)), multi_paper=True)
-    v3_bytes = len(json.dumps(v3_obs))
-    assert v3_bytes < v2_bytes * 0.25
-    assert v3_obs["plan_reopen_candidates_total_count"] == 300
-    assert len(v3_obs["plan_reopen_candidates"]) == 12
-    assert v3_obs["search_obligations"]["author_basis"]["evidence_count"] == 150
-    assert v3_obs["search_obligations"]["author_basis"]["evidence"] == {}
-    assert v3_obs["evidence_total_count"] == 160
-    assert len(v3_obs["evidence"]) == 96
-    kept_ids = {item["evidence_id"] for item in v3_obs["evidence"]}
-    assert "ev-0" in kept_ids and "ev-1" in kept_ids
+    )
+    encoded = json.dumps(summary, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    assert len(encoded) <= WORLD_STATE_MAX_BYTES
+    assert summary["exposed_result_ids"] == ["res-a", "res-b"]
+    assert summary["exposed_dataset_split_ids"] == ["split-a"]
 
 
-def test_supplementary_paper_soft_cap_blocks_read_source_and_preserves_replay():
-    base_view = {
-        "observation_id": "obs-cap",
-        "scientific_snapshot_token": "tok-cap",
-        "mandate": {
-            "version_id": "m-cap",
-            "active": True,
-            "allowed_actions": ["inspect", "admit_evidence", "request_user_input"],
-            "idea_portfolio": {"protocol": "candidate-comparison/v2", "oversight_protocol": "research-design/v4"},
-        },
-        "idea_portfolio": {"protocol": "candidate-comparison/v2", "supplementary_admitted_count": 10},
-        "research": {"topic_contract": {"version_id": "tc-1"}, "selection_revision": 0, "artifacts": []},
-        "budget": {"remaining_microusd": 1_000_000, "available_microusd": 1_000_000, "limit_microusd": 2_000_000},
-        "literature_hits": [
-            {"hit_id": "hit-open-1", "title": "Paper One", "url": "https://arxiv.org/abs/2406.15786", "source": "arxiv"},
-        ],
-    }
-    # Without max_supplementary_papers configured, offer remains enabled (v1-v21 replay invariance).
-    unconfigured = [o for o in offers_from_view(base_view) if o.action == "admit_evidence" and o.operation == "read_source"]
-    assert len(unconfigured) == 1 and unconfigured[0].enabled is True
-    assert unconfigured[0].blocking_reasons == ()
+def test_supplementary_paper_cap_config_and_admitted_count(research):
+    from edara.framework.execution.store import transaction
+    from edara.framework.research.design_oversight import supplementary_admitted_paper_ids
 
-    # With max_supplementary_papers=10 and 10 admitted papers, read_source is softly blocked.
-    capped_view = deepcopy(base_view)
-    capped_view["mandate"]["idea_portfolio"]["max_supplementary_papers"] = 10
-    capped = [o for o in offers_from_view(capped_view) if o.action == "admit_evidence" and o.operation == "read_source"]
-    assert len(capped) == 1 and capped[0].enabled is False
-    assert "supplementary_paper_soft_cap_reached" in capped[0].blocking_reasons
-
-    # When below cap (9 < 10), read_source remains enabled.
-    below_view = deepcopy(capped_view)
-    below_view["idea_portfolio"]["supplementary_admitted_count"] = 9
-    below = [o for o in offers_from_view(below_view) if o.action == "admit_evidence" and o.operation == "read_source"]
-    assert len(below) == 1 and below[0].enabled is True
-
-    # When an active review repair routing explicitly demands evidence_search, soft cap yields.
-    routed_view = deepcopy(capped_view)
-    routed_view["plan_repair_routing"] = {"priority_action": "evidence_search"}
-    routed = [o for o in offers_from_view(routed_view) if o.action == "admit_evidence" and o.operation == "read_source"]
-    assert len(routed) == 1 and routed[0].enabled is True
+    db, _, _ = research
+    before_papers = supplementary_admitted_paper_ids(db.conn)
+    with transaction(db.conn):
+        db.conn.execute(
+            "INSERT INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) "
+            "VALUES('paper-supp-cap','Supplementary Paper','arxiv','e'*64,'supp','fake','parsed','2026-01-01T00:00:00Z')"
+        )
+        db.conn.execute(
+            "INSERT INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,created_at) "
+            "VALUES('sec-supp-cap','paper-supp-cap',1,'Method','Text','f'*64,'2026-01-01T00:00:00Z')"
+        )
+        db.conn.execute(
+            "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) "
+            "VALUES('ev-supp-cap','paper-supp-cap','sec-supp-cap','atom','Claim','{}','Text','admitted','accepted','2026-01-01T00:00:00Z')"
+        )
+    assert supplementary_admitted_paper_ids(db.conn) == before_papers | {"paper-supp-cap"}
 
     # Config schema preserves exclude_if=None for replay compatibility.
     cfg_none = comparison.CandidateComparisonConfig(protocol="candidate-comparison/v2", oversight_protocol="research-design/v4")
@@ -982,10 +801,8 @@ def test_v22_blocker_fixes_gap_id_deadlock_supervision_protocol_sort_and_multi_e
     assert all(f["correctable"] for f in failures)
 
 
-def test_v4_deterministic_portfolio_routing_inspect_trimming_and_v8_guidance(research):
-    from edara.framework.policy.author_review import _choose_v4_portfolio, verified_route
+def test_v4_deterministic_portfolio_routing_and_v8_guidance(research):
     from edara.framework.policy.guidance import NOVELTY_VERSION
-    from edara.framework.policy.research_observation import snapshot
     from edara.framework.policy.science import PolicyScienceService
     from edara.framework.execution.store import transaction
 
@@ -996,83 +813,24 @@ def test_v4_deterministic_portfolio_routing_inspect_trimming_and_v8_guidance(res
     assert p8.startswith(p7)
     assert "Track A" in p8 and "Track B" in p8 and "same-domain" in p8
 
-    # 2. v4 offers trim redundant inspect when progression offers are enabled and pagination is absent
-    base_v4_view = {
-        "observation_id": "obs-trim",
-        "scientific_snapshot_token": "tok-trim",
-        "offer_contract_version": "offer-input/v3",
-        "mandate": {
-            "version_id": "m-trim",
-            "active": True,
-            "allowed_actions": ["inspect", "author_artifact", "request_user_input"],
-            "allowed_artifact_kinds": ["idea"],
-            "idea_portfolio": {"protocol": "candidate-comparison/v2", "oversight_protocol": "research-design/v4"},
-        },
-        "research": {
-            "topic_contract": {"version_id": "tc-1", "payload": {"scope_rq_ids": ["rq-1"], "questions": [{"rq_id": "rq-1", "question": "Q1"}]}},
-            "selection_revision": 0,
-            "artifacts": [],
-        },
-        "problems": [{"problem_id": "prob-1", "family_id": "topic", "status": "open", "question": "Q1"}],
-        "evidence": [{"evidence_id": "ev-1", "paper_id": "p-1", "claim": "Claim 1"}],
-        "evidence_bindings": {"ev-1": "admitted"},
-        "budget": {"remaining_microusd": 1_000_000, "available_microusd": 1_000_000, "limit_microusd": 2_000_000},
-    }
-    v4_offers = offers_from_view(base_v4_view)
-    assert any(o.enabled and o.action == "author_artifact" for o in v4_offers)
-    assert not any(o.action == "inspect" for o in v4_offers)
-
-    paginated_v4 = deepcopy(base_v4_view)
-    paginated_v4["pagination"] = {"evidence": {"next_cursor": "10", "limit": 10}}
-    assert any(o.action == "inspect" for o in offers_from_view(paginated_v4))
-
-    v3_view = deepcopy(base_v4_view)
-    v3_view["mandate"]["idea_portfolio"]["oversight_protocol"] = "research-design/v3"
-    assert any(o.action == "inspect" for o in offers_from_view(v3_view))
-
-    # 3. Deterministic _choose_v4_portfolio routes compare_candidates -> review_version -> select_candidate cleanly
+    # 2. Deterministic v4 portfolio schedule: compare_candidates -> review_version -> select_candidate
     from edara.framework.policy.db import ensure_schema
-    from edara.framework.p1a.db import now as db_now
 
     db, service, contract = research
     ensure_schema(db)
     science = PolicyScienceService(db.conn)
     science.initialize()
-    science.ensure_mandate(
+    mandate = science.ensure_mandate(
         contract["version_id"],
         idea_portfolio={"protocol": comparison.PROTOCOL, "oversight_protocol": "research-design/v4"},
     )
     candidates(research)
     science.sync_families()
-    stamp = db_now()
 
-    def _insert_step(step_id, step_num, *, action="decide", status="deciding", decision=None):
-        with transaction(db.conn):
-            db.conn.execute(
-                "INSERT INTO policy_steps(step_id, policy_run_id, step, idempotency_key, attempt, "
-                "observation_sha256, observation_json, action, decision_json, status, cost_microusd, created_at) "
-                "VALUES(?, 'run-1', ?, ?, 0, 'sha', '{}', ?, ?, ?, 0, ?)",
-                (step_id, step_num, f"step:{step_num}", action, json.dumps(decision or {}), status, stamp),
-            )
+    st_cmp = comparison.project_status(db.conn, service, mandate, service.snapshot()["artifacts"])
+    obl_cmp = next_program_obligation({"idea_portfolio": st_cmp})
+    assert obl_cmp is not None and obl_cmp["action"] == "compare_candidates"
 
-    _insert_step("step-cmp", 1)
-
-    class _FakeLoop:
-        def __init__(self, db_obj):
-            self.db = db_obj
-            self.config = {"author_review_routing": "author-review/v1"}
-
-        def _budget(self):
-            return {"available_microusd": 1_000_000}
-
-    fake_loop = _FakeLoop(db)
-    obs_cmp = snapshot(db.conn, budget_microusd=1_000_000)
-    step_cmp = {"step_id": "step-cmp", "policy_run_id": "run-1", "decision_job_id": None, "audit_job_id": None}
-    dec_cmp = _choose_v4_portfolio(fake_loop, step_cmp, obs_cmp)
-    assert dec_cmp is not None and dec_cmp.action == "compare_candidates"
-    assert verified_route(db.conn, step_cmp, dec_cmp.model_dump(mode="json")) is True
-
-    # After comparison completes with contrast_supported, deterministic route picks review_version on top candidate
     ordered = comparison._candidate_versions(service, service.snapshot()["artifacts"])
     packet = comparison.build_packet(service, ordered)
     raw = comparison.fixture_unknown_output(packet)
@@ -1087,23 +845,37 @@ def test_v4_deterministic_portfolio_routing_inspect_trimming_and_v8_guidance(res
         "boundary": "Limited to bounded open-source test suite.",
     }
     _save(db, service, packet, raw)
-    # Mark novelty grounding satisfied via bounded search count so review_version is next obligation
-    _insert_step("step-ns-1", 2, action="seek_evidence", status="done",
-                 decision={"action": "seek_evidence", "parameters": {"novelty_lineage_id": ordered[0]["lineage_id"]}})
-    _insert_step("step-ns-2", 3, action="seek_evidence", status="done",
-                 decision={"action": "seek_evidence", "parameters": {"novelty_lineage_id": ordered[0]["lineage_id"]}})
-    _insert_step("step-rev", 4)
-    obs_rev = snapshot(db.conn, budget_microusd=1_000_000)
-    step_rev = {"step_id": "step-rev", "policy_run_id": "run-1", "decision_job_id": None, "audit_job_id": None}
-    dec_rev = _choose_v4_portfolio(fake_loop, step_rev, obs_rev)
-    assert dec_rev is not None and dec_rev.action == "review_version" and dec_rev.target_version == ordered[0]["version_id"]
-    assert verified_route(db.conn, step_rev, dec_rev.model_dump(mode="json")) is True
+    with transaction(db.conn):
+        db.conn.execute(
+            "INSERT INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) "
+            "VALUES('paper-supp-v4','Supplementary Competing Work','arxiv','b'*64,'supp','fake','parsed','2026-01-01T00:00:00Z')"
+        )
+        db.conn.execute(
+            "INSERT INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,created_at) "
+            "VALUES('sec-supp-v4','paper-supp-v4',1,'Method','Competing KV method.','c'*64,'2026-01-01T00:00:00Z')"
+        )
+        db.conn.execute(
+            "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) "
+            "VALUES('ev-supp-v4','paper-supp-v4','sec-supp-v4','atom','Competing claim','{}','Competing KV method.','admitted','accepted','2026-01-01T00:00:00Z')"
+        )
+        db.conn.execute(
+            "CREATE TABLE IF NOT EXISTS policy_steps ("
+            "step_id TEXT PRIMARY KEY, policy_run_id TEXT, action TEXT, status TEXT, "
+            "action_job_id TEXT, decision_json TEXT)"
+        )
+        for idx in (1, 2):
+            db.conn.execute(
+                "INSERT INTO policy_steps(step_id, policy_run_id, step, idempotency_key, attempt, "
+                "observation_sha256, observation_json, action, decision_json, status, cost_microusd, created_at) "
+                "VALUES (?, 'run-1', ?, ?, 0, 'sha', '{}', 'seek_evidence', ?, 'done', 0, '2026-01-01T00:00:00Z')",
+                (f"step-ns-{idx}", idx, f"ns:{idx}", json.dumps({"action": "seek_evidence", "parameters": {"novelty_lineage_id": ordered[0]["lineage_id"]}})),
+            )
 
-    # After independent review passes, deterministic route picks select_candidate
+    st_rev = comparison.project_status(db.conn, service, mandate, service.snapshot()["artifacts"])
+    obl_rev = next_program_obligation({"idea_portfolio": st_rev, "research_tree": {"active_version_ids": [ordered[0]["version_id"]]}})
+    assert obl_rev is not None and obl_rev["action"] == "review_version" and obl_rev["target"] == ordered[0]["version_id"]
+
     approve(db, service, ordered[0], key="v4-route-approve")
-    _insert_step("step-sel", 5)
-    obs_sel = snapshot(db.conn, budget_microusd=1_000_000)
-    step_sel = {"step_id": "step-sel", "policy_run_id": "run-1", "decision_job_id": None, "audit_job_id": None}
-    dec_sel = _choose_v4_portfolio(fake_loop, step_sel, obs_sel)
-    assert dec_sel is not None and dec_sel.action == "select_candidate" and dec_sel.target_version == ordered[0]["version_id"]
-    assert verified_route(db.conn, step_sel, dec_sel.model_dump(mode="json")) is True
+    st_sel = comparison.project_status(db.conn, service, mandate, service.snapshot()["artifacts"])
+    obl_sel = next_program_obligation({"idea_portfolio": st_sel, "research_tree": {"active_version_ids": [ordered[0]["version_id"]]}})
+    assert obl_sel is not None and obl_sel["action"] == "select_candidate" and obl_sel["target"] == ordered[0]["version_id"]

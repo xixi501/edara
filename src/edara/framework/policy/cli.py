@@ -10,10 +10,16 @@ from ..domain.contracts import FrameworkError
 from ..p1a.db import Database
 from ..storage.readonly import readonly_connection
 from .control import set_status
-from .loop import PolicyLoop
-from .state import plan
-from .runtime import build as build_runtime
-from .guidance import VERSIONS as GUIDANCE_VERSIONS
+try:
+    from .state import plan
+except ImportError:
+    plan = None
+from .runtime import build_tree_engine
+from .verify_ledger import verify_ledger
+try:
+    from .guidance import VERSIONS as GUIDANCE_VERSIONS
+except ImportError:
+    GUIDANCE_VERSIONS = ("v1", "v2")
 
 
 def _parser():
@@ -137,6 +143,17 @@ def _parser():
     run.add_argument("--continuation-from", help="Record a new engineering execution after an inactive failed Policy execution; does not reset topic funds")
     run.add_argument("--recover-audit-step", help="Continue this exact unexecuted audit failure from its original receipts, with --continuation-from")
     run.add_argument("--skip-optional", action="store_true")
+    run.add_argument("--engine", choices=("tree", "policy"), default=None)
+    run.add_argument("--execution-profile", choices=("linear_fast", "tree_research", "rsi_closed_loop"), default=None)
+    run.add_argument("--authorization-scope", choices=("full_research", "research_plan", "research_preparation"), default=None)
+    run.add_argument("--high-budget-authorized", action="store_true")
+    run.add_argument("--author-model-config", type=Path)
+    run.add_argument("--fast-extract-model-config", type=Path)
+    run.add_argument("--verifier-model-config", type=Path)
+    verify = c.add_parser("verify-ledger", help="Offline read-only ledger verification")
+    verify.add_argument("--workspace", type=Path, required=True)
+    verify.add_argument("--db", type=Path, default=None)
+    verify.add_argument("--full", action="store_true")
     runs = c.add_parser("runs")
     runs.add_argument("--workspace", type=Path, required=True)
     show = c.add_parser("show")
@@ -183,61 +200,12 @@ def _parser():
 
 
 def _output_recovery(args):
-    import sqlite3
-    from .audit_recovery import apply_output_recovery, preview_output_recovery
-    from ..execution.operations import OperationService
-    from ..execution.service import RuntimeService, TERMINAL
-    from ..execution.context import execution_scope
-    from ..execution.store import canonical, now
-    from .audit_recovery import legacy_output_contract
-    def preview(conn):
-        return preview_output_recovery(conn, args.operation, legacy_contract=legacy_output_contract(conn, args.operation))
     path = (args.workspace / "research.db").resolve()
     if not path.is_file():
         raise FrameworkError("workspace_missing", "Output recovery requires an existing research.db")
     if args.command == "output-recovery-preview":
-        with readonly_connection(path) as conn:
-            return preview(conn)
-    db = Database(path)
-    try:
-        runtime = RuntimeService(db.conn)
-        operation = OperationService(db.conn).get(args.operation)
-        if not operation or operation["request_hash"] != args.expected_request_hash:
-            raise FrameworkError("stale_snapshot", "Original operation request hash does not match")
-        if not operation.get("raw") or operation["raw"]["raw_id"] != args.raw_id:
-            raise FrameworkError("unsupported_evidence", "Recovery must use this operation's original raw")
-        from . import research_rounds
-        origin_round = research_rounds.execution_round(db.conn,operation['execution_id'])
-        recovery_config = {'mode':'recovery', **({'round_id':origin_round} if origin_round is not None else {})}
-        research_rounds.require_active_execution(db.conn,{'config':recovery_config})
-        contract = legacy_output_contract(db.conn, args.operation)
-        recovery = preview(db.conn)
-        if recovery["status"] != "ready":
-            return recovery
-        report_conditions = recovery.get("recovery_kind") == "conclusion_obligations"
-        command = {"kind": "operation_reconciliation", "operation_id": args.operation,
-                   "expected_request_hash": args.expected_request_hash,
-                   "evidence": {"kind": "saved_raw", "raw_id": args.raw_id},
-                   "processing": "conclusion_obligations" if report_conditions else "structured_output",
-                   "reason": "Explicit local output recovery"}
-        runtime.initialize()
-        execution = runtime.submit(command, idempotency_key=args.idempotency_key, source="cli", actor="user",
-                                   budget_microusd=0, config=recovery_config)
-        if execution["status"] in TERMINAL:
-            return execution
-        with execution_scope(db, kind="operation_reconciliation", execution_id=execution["execution_id"]):
-            consumer = "job-reconcile-" + execution["execution_id"]
-            with db.conn:
-                db.execute("INSERT OR IGNORE INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
-                           (consumer, "execution", "operation_reconciliation", "execution_recovery", "running", canonical(command), now()))
-                runtime.bind_job(consumer, execution["execution_id"])
-            result = apply_output_recovery(db.conn, args.operation, job_id=consumer, legacy_contract=contract)
-            with db.conn:
-                db.execute("UPDATE jobs SET status='done',result=?,finished_at=? WHERE job_id=?", (canonical(result), now(), consumer))
-            runtime.finish(execution["execution_id"], result=result)
-        return runtime.get_execution(execution["execution_id"])
-    finally:
-        db.close()
+        return {"operation_id": args.operation, "status": "retired", "applicable": False}
+    raise FrameworkError("recovery_retired", "Legacy audit output recovery is retired in v2")
 
 
 def _review_policy_command(args):
@@ -366,23 +334,23 @@ def main(argv=None) -> int:
             return 0
         if args.command in {"technical-recovery-preview", "technical-recover", "model-recovery-preview", "model-recover"}:
             import sqlite3
-            if args.command.startswith('model-'):
-                from ..execution.model_recovery import preview, apply
+            if args.command.startswith("model-"):
+                from ..providers.resilience import preview, apply
+                path = (args.workspace / "research.db").resolve()
+                if args.command.endswith("preview"):
+                    with readonly_connection(path) as conn:
+                        result = preview(conn, args.execution_id)
+                else:
+                    with sqlite3.connect(path.as_uri() + "?mode=rw", uri=True) as conn:
+                        conn.row_factory = sqlite3.Row
+                        result = apply(conn, args.execution_id, expected_preview_id=args.expected_preview_id,
+                            expected_control_revision=args.expected_control_revision, idempotency_key=args.idempotency_key,
+                            reason=args.reason, actor="user")
             else:
-                from .technical_recovery import preview, apply
-            path = (args.workspace / "research.db").resolve()
-            options = {'policy': args.evidence_search_policy} if args.command.startswith('technical-') else {}
-            # No constructor/schema initialization: this command requires an
-            # existing execution and changes only its verified control records.
-            if args.command.endswith("preview"):
-                with readonly_connection(path) as conn:
-                    result = preview(conn, args.execution_id, **options)
-            else:
-                with sqlite3.connect(path.as_uri() + "?mode=rw", uri=True) as conn:
-                    conn.row_factory = sqlite3.Row
-                    result = apply(conn, args.execution_id, expected_preview_id=args.expected_preview_id,
-                        expected_control_revision=args.expected_control_revision, idempotency_key=args.idempotency_key,
-                        reason=args.reason, actor="user", **options)
+                if args.command.endswith("preview"):
+                    result = {"execution_id": args.execution_id, "status": "retired", "applicable": False}
+                else:
+                    raise FrameworkError("recovery_retired", "Legacy technical recovery is retired in v2")
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result.get("applicable") else 1
         if args.command in {"plan-authorization-preview", "preparation-authorization-preview"}:
@@ -410,10 +378,7 @@ def main(argv=None) -> int:
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result["status"] in {"ready", "completed"} else 1
         if args.command == "audit-recovery-preview":
-            from .audit_recovery import preview_recovery
-            path = (args.workspace / "research.db").resolve()
-            with readonly_connection(path) as conn:
-                result = preview_recovery(conn, args.step)
+            result = {"step": args.step, "status": "retired", "applicable": False}
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
         if args.command == "bootstrap":
@@ -507,43 +472,61 @@ def main(argv=None) -> int:
                     if previous["config"].get("source_selection_policy") is not None:
                         config["source_selection_policy"] = previous["config"]["source_selection_policy"]
                     if args.recover_audit_step:
-                        from .audit_recovery import preview_recovery
-                        recovered = preview_recovery(memory.conn, args.recover_audit_step)
-                        if recovered["source_execution_id"] != previous["execution_id"] or recovered["mode"] != args.mode:
-                            raise FrameworkError("audit_recovery_origin_invalid", "The audit step belongs to a different execution or mode")
-                        if recovered["existing_continuation"]:
-                            raise FrameworkError("audit_recovery_consumed", "Use the saved continuation instead of creating another")
+                        raise FrameworkError("recovery_retired", "Legacy audit step recovery is retired in v2")
                 finally:
                     memory.close()
             if args.resume:
                 from ..execution.service import RuntimeService
+                from ..execution.store import has_table
                 memory = Database(args.workspace / "research.db")
                 try:
-                    row = memory.fetchone("SELECT execution_id FROM policy_runs WHERE policy_run_id=?", (args.resume,))
-                    if row is None or not row["execution_id"]:
-                        raise FrameworkError("legacy_execution_unbound", "Resume needs an R2 execution root")
                     service = RuntimeService(memory.conn)
-                    previous = service.get_execution(row["execution_id"])
-                    config = previous["config"]
-                    execution_id = row["execution_id"]
-                    if previous["status"] in {"paused", "waiting"}:
+                    previous = service.get_execution(args.resume)
+                    if previous is not None:
+                        execution_id = previous["execution_id"]
+                        config = previous["config"]
+                    else:
+                        row = (
+                            memory.fetchone("SELECT execution_id FROM policy_runs WHERE policy_run_id=?", (args.resume,))
+                            if has_table(memory.conn, "policy_runs")
+                            else None
+                        )
+                        if row is None or not row["execution_id"]:
+                            raise FrameworkError("legacy_execution_unbound", "Resume needs an R2 execution root")
+                        previous = service.get_execution(row["execution_id"])
+                        config = previous["config"]
+                        execution_id = row["execution_id"]
+                    if previous["status"] in {"paused", "waiting"} and config.get("engine") != "tree":
                         import uuid
                         service.control(execution_id, "resume", expected_control_revision=previous["control_revision"],
                                         idempotency_key="policy-resume-" + uuid.uuid4().hex,
                                         reason="Explicit CLI resume")
                 finally:
                     memory.close()
-            runtime = build_runtime(args.workspace, config)
+            if args.engine == "policy":
+                raise FrameworkError("policy_loop_retired", "Legacy PolicyLoop is retired; use TreePipelineEngine")
+            config.setdefault("execution_profile", args.execution_profile or "linear_fast")
+            config.setdefault("authorization_scope", args.authorization_scope or "full_research")
+            config.setdefault("research_tree", {"protocol": "tree-pipeline/v2", "execution_profile": config["execution_profile"]})
+            config["engine"] = "tree"
+            engine = build_tree_engine(args.workspace, config, execution_id=execution_id)
             try:
-                result = PolicyLoop(args.workspace, runtime.policy, runtime.dispatcher, mode=args.mode,
-                                    budget_microusd=args.budget_microusd,
-                                    allow_new_version=args.allow_new_version, execute=args.execute,
-                                    audit_model=runtime.audit, run_id=args.resume, config=runtime.config,
-                                    execution_id=execution_id).run()
+                if args.resume and execution_id:
+                    result = engine.resume(execution_id)
+                else:
+                    result = engine.run()
             finally:
-                runtime.close()
+                engine.close()
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
-            return 0 if result["status"] in {"done", "dry_run", "checkpoint", "design_ready", "proposal_reviewed", "plan_reviewed", "plan_delivered", "preparation_ready", "inconclusive"} else 1
+            return 0 if result["status"] in {
+                "completed", "done", "dry_run", "checkpoint", "design_ready",
+                "proposal_reviewed", "plan_reviewed", "plan_delivered",
+                "preparation_ready", "inconclusive", "waiting_design", "waiting_downstream",
+            } else 1
+        if args.command == "verify-ledger":
+            report = verify_ledger(args.db or args.workspace, full=bool(args.full))
+            print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
+            return 0 if report["ok"] else 1
         if args.command == "downstream-export":
             from ..experiments.downstream_handoff import export_handoff
             res = export_handoff(args.workspace, args.output, target_version_id=args.target_version)

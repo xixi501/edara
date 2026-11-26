@@ -17,6 +17,7 @@ import uuid
 from pydantic import ValidationError
 
 from ..domain.contracts import FrameworkError
+from ..domain.epistemic import PROSPECTIVE_STAGES, validate_epistemic_tags
 from ..domain.proposal import ArtifactRead, RevisionRecord
 from ..domain.review_packet import _filter_artifact
 from ..p1a.db import now
@@ -169,7 +170,7 @@ def _normalize(value, key=""):
     return value
 
 
-def scientific_payload(kind, payload):
+def scientific_payload(kind, payload, *, admitted_evidence_ids=None, observed_result_ids=None, is_reopen_draft: bool = False):
     from ..experiments.models import PAYLOAD_TYPES
     model = {"idea": P2IdeaDraft, "method": MethodDraft, "proposal": ProposalDraft, **PAYLOAD_TYPES}[kind]
     fields = dict(payload)
@@ -198,12 +199,35 @@ def scientific_payload(kind, payload):
         if source is not None:
             from ..experiments.definition_refs import retain_plan_definition_sources
             normalized = retain_plan_definition_sources(normalized, source)
-        return normalized
     except ValidationError as exc:
         from ..domain.validation import validation_diagnostics
         failure = FrameworkError("invalid_scientific_payload", str(exc))
         failure.diagnostics = validation_diagnostics(exc)
         raise failure from exc
+    if admitted_evidence_ids is None:
+        ev_ids = set(normalized.get("evidence_ids") or ()) | set(normalized.get("required_evidence") or ())
+        for claim in normalized.get("claims") or ():
+            if isinstance(claim, dict):
+                ev_ids.update(claim.get("evidence_ids") or ())
+                ev_ids.update(claim.get("supporting_refs") or ())
+    else:
+        ev_ids = set(admitted_evidence_ids)
+    if observed_result_ids is None:
+        obs_ids = (
+            set(normalized.get("result_ids") or ()) | set(normalized.get("exposed_result_ids") or ())
+            if kind not in PROSPECTIVE_STAGES
+            else frozenset()
+        )
+    else:
+        obs_ids = set(observed_result_ids)
+    validate_epistemic_tags(
+        kind,
+        normalized,
+        admitted_evidence_ids=ev_ids,
+        observed_result_ids=obs_ids,
+        is_reopen_draft=is_reopen_draft,
+    )
+    return normalized
 
 
 class ResearchService:
@@ -339,7 +363,7 @@ class ResearchService:
                 raise FrameworkError("stale_snapshot", "Changing the research contract requires its expected current version")
             amendment = {}
             if research_rounds.active_id(self.conn) and current:
-                from ..execution.retained_liabilities import unresolved
+                from ..execution.operations import OperationService
                 if not human_amendment:
                     raise FrameworkError('research_contract_authority_invalid', 'An active round amendment requires its explicit local human contract command')
                 runtime.assert_local_publish(execution['execution_id'], context['control_revision'])
@@ -347,7 +371,7 @@ class ResearchService:
                 owners = [item for item in runtime.executions() if item['command'].get('kind') == 'policy'
                     and item['status'] not in {'completed','failed','stopped','cancelled'}
                     and item['desired_control'] != 'pause']
-                if owners or unresolved(self.conn, include_not_sent=True):
+                if owners or OperationService.unresolved_operations(self.conn, include_not_sent=True):
                     raise FrameworkError('research_contract_amendment_blocked', 'Pause/drain existing Policy owners and reconcile unresolved operations before amending scope')
                 amendment = {'amendment_protocol':'round-contract-amendment/v1',
                     'round_id':research_rounds.active_id(self.conn), 'execution_id':execution['execution_id'],
@@ -457,18 +481,18 @@ class ResearchService:
         contract = self.current_contract()
         if not contract or contract["version_id"] != request.topic_contract_version:
             raise FrameworkError("stale_snapshot", "Research contract changed")
-        from ..policy.search_obligations import require_topic, require_version
-        from ..policy.plan_completion import draft_authority
+        from ..policy.research_tree import draft_authority
         closing_authority = draft_authority(self.conn, request.kind, request.dependency_version_ids, execution_id=request.execution_context.execution_id)
-        if not closing_authority:
-            require_topic(self.conn)
         core_binding = {}
         if round_id:
-            from ..policy.topic_core import version_binding
-            core_binding = version_binding(self.conn)
-        for identity in request.dependency_version_ids:
-            if not closing_authority:
-                require_version(self.conn, identity)
+            from ..execution.context import current_context
+            ctx = current_context(self.conn)
+            if not ctx or research_rounds.execution_round(self.conn, ctx["execution_id"]) != round_id:
+                raise FrameworkError("research_round_inactive", "A scientific version requires its active round execution")
+            core_binding = {"round_id": round_id}
+            policy_name = research_rounds.effective_policy(self.conn, round_id)
+            if policy_name:
+                core_binding["evidence_search_policy"] = policy_name
         scope = set(contract["payload"]["scope_rq_ids"])
         if not set(payload.get("rq_ids", [])) <= scope or not set(payload.get("rq_coverage", {})) <= scope:
             raise FrameworkError("invalid_scope", "Scientific payload refers to questions outside its contract")
@@ -545,6 +569,15 @@ class ResearchService:
             for identity in payload.get("mechanism_ids", []):
                 materials.append(self._material("mechanism", identity))
         evidence = [self._evidence(identity) for identity in sorted(evidence_ids)]
+        validate_epistemic_tags(
+            request.kind,
+            payload,
+            admitted_evidence_ids={item["evidence_id"] for item in evidence},
+            observed_result_ids=(
+                set(payload.get("result_ids", [])) | set(payload.get("exposed_result_ids", []))
+            ) if request.kind not in PROSPECTIVE_STAGES else frozenset(),
+            is_reopen_draft=bool(request.expected_head and request.finding_ids),
+        )
         research_rounds.require_source_scope(self.conn, evidence, materials)
         requirements_list = [requirements[k] for k in sorted(requirements)]
         if request.kind == 'experiment_plan' and payload.get('design_contract') in {'plan-design/v1','plan-design/v2'}:
@@ -582,13 +615,15 @@ class ResearchService:
             lineage = previous["lineage_id"] if previous else request.artifact_id
             provenance = {"execution_context": context.model_dump(mode="json"), "reason": request.reason,
                           "finding_ids": list(request.finding_ids), "changed_locations": list(request.changed_locations)}
-            from ..policy.search_obligations import enabled as search_required, current_policy
-            if search_required(self.conn):
-                provenance['evidence_search_policy'] = current_policy(self.conn)
+            if not content.get("evidence_search_policy") and has_table(self.conn, "policy_science_mandates"):
+                from ..policy.science import PolicyScienceService
+                search_policy = (PolicyScienceService(self.conn).mandate() or {}).get("evidence_search_policy")
+                if search_policy in {"topic-first-atom/v1", "topic-core-first-atom/v2", "idea-first-evidence/v3"}:
+                    provenance["evidence_search_policy"] = search_policy
             for field in ("round_id", "core_set_id", "core_assessment_ids", "evidence_search_policy"):
                 if content.get(field):
                     provenance[field] = content[field]
-            from ..policy.plan_completion import draft_authority
+            from ..policy.research_tree import draft_authority
             closing_authority = draft_authority(self.conn, request.kind, request.dependency_version_ids, execution_id=context.execution_id)
             if closing_authority:
                 provenance['plan_completion'] = {'protocol':closing_authority['protocol'], 'trigger':closing_authority['trigger'],
@@ -672,9 +707,6 @@ class ResearchService:
             unclassified = projected['unclassified_requirements']
             interpretations = projected['interpretations']
         criteria.extend("requirement:" + r["requirement_id"] for r in due)
-        from ..policy.requirements import review_outputs, review_reference_sets
-        review_duties = review_outputs(self.conn, version)
-        criteria.extend("review_output:" + r["requirement_id"] for r in review_duties)
         allowed = set(topic["scope_rq_ids"])
         result = {"target": {key: version[key] for key in ("version_id", "artifact_id", "kind", "content_hash", "dependencies")} | {
                     "payload": _filter_artifact(version["payload"], allowed)},
@@ -698,9 +730,7 @@ class ResearchService:
                 **({'review_routing_protocol': routing_protocol(self.conn)}
                    if design_oversight_enabled(self.conn)
                    and (version['kind'] in {'idea', 'method', 'proposal'}
-                        or routing_protocol(self.conn) in {'design-repair-routing/v2', 'design-repair-routing/v3', 'design-repair-routing/v4'}) else {}),
-                **({"review_output_requirements": review_duties,
-                    "review_reference_sets": review_reference_sets(self.conn, version, review_duties)} if review_duties else {})}
+                        or routing_protocol(self.conn) in {'design-repair-routing/v2', 'design-repair-routing/v3', 'design-repair-routing/v4'}) else {})}
         if version['kind']=='experiment_plan' and version['payload'].get('design_contract')=='plan-design/v2':
             from .review_changes import review_context
             result['change_context'] = review_context(version, self.get_version(version['parent_version_id']) if version.get('parent_version_id') else None, allowed)
@@ -712,15 +742,6 @@ class ResearchService:
             if version.get('source_payload'):
                 from ..experiments.definition_refs import definition_sources
                 result['definition_sources'] = definition_sources(version['source_payload'])
-        if dynamic:
-            from ..policy.search_obligations import enabled as search_required, projection as search_projection
-            if search_required(self.conn, version):
-                result['search_obligations'] = search_projection(self.conn, version_id=version_id)
-            from ..policy.search_obligations import CANDIDATE_PROTOCOL
-            if version.get('provenance', {}).get('evidence_search_policy') == CANDIDATE_PROTOCOL:
-                from ..policy.candidate_evidence import packet as candidate_packet
-                result['candidate_evidence'] = candidate_packet(self.conn, version)
-                result['required_criteria'].extend(c['criterion'] for c in result['candidate_evidence']['checklist'])
         from ..policy.research_rounds import version_round
         if version_round(version):
             result["round_id"] = version_round(version)
@@ -728,8 +749,6 @@ class ResearchService:
                 result["core_set_id"] = version["provenance"]["core_set_id"]
             if version["provenance"].get("core_assessment_ids"):
                 result["core_assessment_ids"] = version["provenance"]["core_assessment_ids"]
-                from ..policy.topic_core import author_context
-                result["topic_core_context"] = author_context(self.conn, version=version)
         from .rubrics import (packet as rubric_packet, PREFIX, criteria_for, active as active_rubrics,
                              INTEGRITY_PROTOCOLS, RECOVERY_PROTOCOLS, PREFLIGHT_PROTOCOL)
         active_rubric_proto = (active_rubrics(self.conn) or {}).get('protocol')
@@ -846,25 +865,25 @@ class ResearchService:
         strategy = stage_policy(version["kind"], active_policy(self.conn))
         if author_model_family is None:
             author_model_family = ((version.get("provenance") or {}).get("author_profile") or {}).get("model_family")
-        if require_cross_family is None:
-            require_cross_family = bool(
-                oversight_protocol(self.conn) == CONDITIONAL_OVERSIGHT
-                and self._workspace_live()
-                and author_model_family
-            )
+        if require_cross_family is not None and not bool(require_cross_family):
+            raise FrameworkError("review_independence", "Cross-family review cannot be disabled")
+        require_cross_family = True
+        live_ws = self._workspace_live()
         pool = list(reviewers or [])
         if is_light(strategy["policy_version"]):
             reviewers = select_reviewers(
                 pool, strategy["required_reviewers"],
                 author_family=author_model_family,
-                require_cross_family=bool(require_cross_family) and len(pool) >= strategy["required_reviewers"],
+                require_cross_family=bool(require_cross_family),
+                live=live_ws,
             )
             arbiter = None
-        elif require_cross_family and len(pool) >= strategy["required_reviewers"]:
+        else:
             reviewers = select_reviewers(
                 pool, strategy["required_reviewers"],
                 author_family=author_model_family,
-                require_cross_family=True,
+                require_cross_family=bool(require_cross_family),
+                live=live_ws,
             )
         return {"required_criteria": packet["required_criteria"], "reviewers": reviewers, "arbiter": arbiter,
                 "author_id": version["provenance"]["execution_context"]["actor"],
@@ -914,10 +933,6 @@ class ResearchService:
             issues = self._version_issues(version)
             if issues:
                 raise FrameworkError("dependency_stale", canonical(issues))
-            from ..policy.search_obligations import require_version
-            from ..policy.plan_completion import diagnostic_final_review
-            if not diagnostic_final_review(self.conn, request.version_id):
-                require_version(self.conn, request.version_id)
             if not version["evidence"]:
                 raise FrameworkError("evidence_missing", "No admitted scientific motivation was supplied")
             expected_policy = self.review_policy(
@@ -981,29 +996,6 @@ class ResearchService:
         from .reviews import evaluate_bundle
         intrinsic = self._review_packet_body(version_id, dynamic=False)
         matches = self._matching_review_bundles(version_id, intrinsic)
-        matched_completed = bool(
-            matches and evaluate_bundle(self.conn, matches[0]["bundle_id"]).get("review_completed"))
-        from ..policy.search_obligations import projection as search_projection
-        search_work = search_projection(self.conn, version_id=version_id)
-        from ..policy.plan_completion import diagnostic_final_review
-        diagnostic = version['kind'] == 'experiment_plan' and diagnostic_final_review(self.conn, version_id)
-        if search_work['blocking_reasons'] and (not matched_completed or diagnostic):
-            result.update(qualification='undetermined', blocking_reasons=[{'code': code} for code in search_work['blocking_reasons']],
-                          required_actions=['seek_evidence'], search_obligations=search_work)
-            if diagnostic and matches:
-                assessment = evaluate_bundle(self.conn, matches[0]['bundle_id'])
-                result.update(review_bundle_id=matches[0]['bundle_id'], review_completed=assessment.get('review_completed', False),
-                    completed_reviewers=assessment.get('completed_reviewers', 0),
-                    completed_reviewer_count=assessment.get('completed_reviewers', 0), review_ids=assessment.get('review_ids', []))
-            return result
-        from ..policy.requirements import missing as missing_policy_requirements
-        pending = missing_policy_requirements(self.conn, version)
-        if pending and not is_light(strategy["policy_version"]):
-            result.update(qualification="stale", blocking_reasons=pending,
-                          required_actions=["bind_audit_requirements_and_review"])
-            return result
-        if pending:
-            result["advisory_findings"].extend({**item, "status": "open", "blocking": False} for item in pending)
         if not version["evidence"]:
             result.update(qualification="undetermined", blocking_reasons=[{"code": "evidence_missing"}], required_actions=["supply_evidence"])
             return result
@@ -1013,7 +1005,7 @@ class ResearchService:
                 result.update(qualification="stale", blocking_reasons=[{"code": "parent_ineligible", "target": dep["version_id"]}], required_actions=["review_parent"])
                 # Restricted final delivery can receive an independent diagnostic
                 # Review without making an unqualified ancestor scientifically valid.
-                from ..policy.plan_completion import final_review_required, closing
+                from ..policy.research_tree import final_review_required, closing
                 if version['kind'] == 'experiment_plan' and closing(self.conn) and final_review_required(self.conn) and matches:
                     assessment = evaluate_bundle(self.conn, matches[0]['bundle_id'])
                     result.update(review_bundle_id=matches[0]['bundle_id'],

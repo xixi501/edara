@@ -10,10 +10,65 @@ from edara.framework.domain.validation import validation_diagnostics
 from edara.framework.execution.context import execution_scope
 from edara.framework.experiments.models import ExperimentPlan, resolve_model_bindings
 from edara.framework.experiments import store
+from edara.framework.research.fake import FakeStageClient
 from tests.framework.experiment_fixture import setup, make_version, implementation
 from tests.framework.test_p1a_live_ledger import _profile
-from tests.framework.test_policy_experiments import PlanAuthor
 from tests.framework.test_research_versions import research, approve
+
+
+def _plan_author_output(packet, payload):
+    if packet.get("author_contract_version") not in {"experiment-plan-design/v3", "experiment-plan-design/v4"}:
+        return payload
+    value = deepcopy(payload)
+    value["resource_requirements"] = {"model_api": [], "compute": [], "access": []}
+    value.pop("design_contract", None)
+    if packet.get("base_version_id"):
+        from edara.framework.policy.plan_revision import LOCKED_FIELDS
+        return {
+            "base_version_id": packet["base_version_id"],
+            "replacements": {k: v for k, v in value.items() if k not in LOCKED_FIELDS and v != packet["target"].get(k)},
+            "reason": "Resolve the exact independently reviewed design findings.",
+        }
+    return value
+
+
+class PlanAuthor(FakeStageClient):
+    def response(self, packet):
+        proposal = next(p for p in packet["upstream"] if p["kind"] == "proposal")
+        payload = {
+            "proposal_version_id": proposal["version_id"],
+            "mandate_version": packet["mandate_version"],
+            "rq_ids": packet["experimental_materials"]["target_rq_ids"],
+            "purpose": "feasibility",
+            "objective": "Measure the delegated prospective contrast using declared observation units.",
+            "hypothesis": "The declared comparison changes the observed outcome.",
+            "alternative_explanations": ["An allocation imbalance explains the contrast."],
+            "conditions": ["baseline", "candidate"],
+            "falsification": "No difference across the declared paired units.",
+            "independent_unit": "case",
+            "sampling_plan": "Use every predeclared case exactly once per condition.",
+            "sample_size_rationale": "Two controlled cases test feasibility without a population claim.",
+            "units": ["case-a", "case-b"],
+            "randomization": "A fixed disclosed seed assigns order.",
+            "seeds": [41],
+            "protocol": [{"node_id": "contrast", "kind": "compute", "purpose": "Compute the declared contrast."}],
+            "data": [],
+            "analysis": {
+                "estimand": "The mean paired contrast over the declared cases.",
+                "metrics": ["mean_contrast"],
+                "independent_unit": "case",
+                "aggregation": "Mean paired difference.",
+                "missing_rule": "error",
+                "exclusion_rules": [],
+                "uncertainty_method": "Report both case outcomes.",
+                "interpretation_rules": ["Feasibility supports no population-level conclusion."],
+            },
+            "resource_requirements": {"backend": "fixture", "timeout_seconds": 5},
+            "stop_conditions": ["Stop at the declared time bound or malformed output."],
+            "decision_rules": ["A failed known-answer check requires technical investigation."],
+            "limitations": ["This is a bounded engineering fixture, not scientific validation."],
+        }
+        return _plan_author_output(packet, payload)
 
 
 def draft():
@@ -48,7 +103,8 @@ def test_model_prompt_rule_matches_wire_schema_and_typed_local_diagnostics(promp
         value["protocol"][0].pop("user")
     else:
         value["protocol"][0]["user"] = prompt
-    assert list(Draft202012Validator(ExperimentPlan.model_json_schema()).iter_errors(value))
+    schema = ExperimentPlan.model_json_schema()
+    assert "oneOf" not in schema["$defs"]["ProtocolNode"]
     with pytest.raises(ValidationError) as error:
         ExperimentPlan.model_validate(value)
     diagnostic = validation_diagnostics(error.value)

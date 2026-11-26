@@ -5,9 +5,35 @@ import pytest
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.p1a.agents import RuleReviewer
+from edara.framework.p1a.db import now
 from edara.framework.scout import admission
-from tests.framework.test_atom_evidence_sources import _source, _evidence, _target
+from edara.framework.scout.query import atom_binding, limits, make_target
 from tests.framework.test_research_versions import research
+
+
+def _target(db, **bounds):
+    return make_target(atom_binding(db.conn, "e1"), "support", "Test the stated mechanism across domains", limits(bounds))
+
+
+def _source(db, identity="other", *, mode="fake"):
+    text = "The bounded effect reverses when the observation threshold changes."
+    stamp = now()
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO papers VALUES(?,?,?,?,?,?,?,?)", (identity, "Different-domain observation", "fixture", "raw-" + identity, "fixture", mode, "parsed", stamp))
+        for ordinal, title, body in ((1, "Topic background", "The topic vocabulary supplies background without the tested mechanism."),
+                                     (2, "Threshold measurement", text)):
+            section_id = identity + "-" + str(ordinal)
+            conn.execute("INSERT INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,selected,atomized,created_at) VALUES(?,?,?,?,?,?,1,1,?)",
+                         (section_id, identity, ordinal, title, body, hashlib.sha256(body.encode()).hexdigest(), stamp))
+    return text
+
+
+def _evidence(db, paper, identity, *, claim=None):
+    section = db.fetchone("SELECT * FROM sections WHERE section_id=?", (paper + "-2",))
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,quote_start,quote_end,status,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (identity, paper, section["section_id"], "statement", claim or section["text"], '{"metric":"bounded response","conditions":["changed threshold"]}',
+                      section["text"], 0, len(section["text"]), "admitted", "accepted_with_limits", now()))
 
 
 PROSE = "The bounded effect reverses when the observation threshold changes."

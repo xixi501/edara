@@ -1,6 +1,7 @@
 """Current workbench reads over R1/R2; no historical Policy packet construction."""
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 from pathlib import Path
 from urllib.parse import quote
@@ -142,23 +143,338 @@ def history_detail(conn, collection, identity):
 
 
 def _tree(conn):
+    if has_table(conn, 'research_tree_branches') and row(conn, 'SELECT 1 FROM research_tree_branches LIMIT 1'):
+        from ..policy import research_rounds, tree_store
+        exec_row = None
+        round_id = research_rounds.scope_id(conn) if research_rounds.active_id(conn) is not None else None
+        if has_table(conn, 'execution_state'):
+            cols = {item[1] for item in conn.execute('PRAGMA table_info(execution_state)')}
+            if 'active_branch_id' in cols:
+                if round_id is not None:
+                    exec_row = row(
+                        conn,
+                        "SELECT execution_id, active_branch_id, config_json FROM execution_state "
+                        "WHERE active_branch_id IS NOT NULL AND json_extract(config_json,'$.round_id') IS ? "
+                        "ORDER BY rowid DESC LIMIT 1",
+                        (round_id,),
+                    )
+                if exec_row is None:
+                    exec_row = row(
+                        conn,
+                        "SELECT execution_id, active_branch_id, config_json FROM execution_state "
+                        "WHERE active_branch_id IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+                    )
+        if exec_row is not None:
+            execution_id = exec_row['execution_id']
+            config_dict = json.loads(exec_row.get('config_json') or '{}')
+            branch_round = config_dict.get('round_id') or None
+            branches = tree_store.list_branches(conn, execution_id, round_id=branch_round)
+            if not branches:
+                branches = tree_store.list_branches(conn, execution_id)
+            active_branch_id = exec_row.get('active_branch_id')
+        else:
+            latest_branch = row(conn, 'SELECT execution_id, round_id FROM research_tree_branches ORDER BY rowid DESC LIMIT 1')
+            execution_id = latest_branch['execution_id']
+            branch_round = latest_branch.get('round_id')
+            branches = tree_store.list_branches(conn, execution_id, round_id=branch_round)
+            active_branch_id = branches[-1]['branch_id'] if branches else None
+            config_dict = {}
+        if branches:
+            path_branches = tree_store.active_path(conn, execution_id, active_branch_id, round_id=branch_round) if active_branch_id else []
+            path = [b['branch_id'] for b in path_branches]
+            checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id, round_id=branch_round if branch_round is not None else None)
+            if not checkpoints:
+                checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id)
+            by_branch = {}
+            for ckpt in checkpoints:
+                by_branch.setdefault(ckpt['branch_id'], []).append(ckpt)
+            versions, seen_versions = [], set()
+            for bid in path:
+                for ckpt in by_branch.get(bid, []):
+                    vid = ckpt.get('version_id')
+                    if vid and vid not in seen_versions:
+                        seen_versions.add(vid)
+                        versions.append(vid)
+            latest_active = by_branch.get(active_branch_id, [])[-1] if active_branch_id and by_branch.get(active_branch_id) else None
+            tree_cfg = config_dict.get('research_tree') if isinstance(config_dict.get('research_tree'), dict) else {}
+            return {
+                'enabled': True,
+                'protocol': 'tree-pipeline/v2',
+                'status': (latest_active or {}).get('stage_status') or ('active' if active_branch_id else 'selecting'),
+                'active_version_ids': versions,
+                'completion_target': tree_cfg.get('completion_target') or config_dict.get('completion_target'),
+                'authorization_scope': config_dict.get('authorization_scope'),
+                'active_branch_id': active_branch_id,
+                'active_path_revision': len(checkpoints),
+                'final_version_id': (latest_active or {}).get('version_id') if (latest_active or {}).get('stage_status') == 'completed' else None,
+                'detail_url': prefix(conn) + '/research-tree',
+            }
+
     from ..policy import research_tree
     if not research_tree.enabled(conn):
         return None
     cursor = research_tree.current_cursor(conn)
     settings = research_tree.configuration(conn) or {}
-    branches = {item['branch_id']:item['parent_id'] for item in research_tree.branch_metadata(conn)}
+    branches = {item['branch_id']: item['parent_id'] for item in research_tree.branch_metadata(conn)}
     path, identity = [], cursor.get('active_branch_id')
     while identity and identity not in path:
-        path.append(identity); identity = branches.get(identity)
+        path.append(identity)
+        identity = branches.get(identity)
     versions = []
-    if path:
-        versions = [item[0] for item in conn.execute('SELECT t.version_id FROM policy_research_tree_versions t JOIN research_heads h ON h.version_id=t.version_id '
-            'WHERE t.branch_id IN ('+','.join('?' for _ in path)+') ORDER BY t.rowid', tuple(path))]
-    return {'enabled':True,'status':cursor['status'],'active_version_ids':versions,
-            'completion_target':settings.get('completion_target'), 'authorization_scope':settings.get('authorization_scope'),
-            'active_branch_id':cursor.get('active_branch_id'),'active_path_revision':cursor['revision'],
-            'final_version_id':cursor.get('final_version_id'),'detail_url':prefix(conn)+'/research-tree'}
+    if path and has_table(conn, 'policy_research_tree_versions') and has_table(conn, 'research_heads'):
+        versions = [item[0] for item in conn.execute(
+            'SELECT t.version_id FROM policy_research_tree_versions t JOIN research_heads h ON h.version_id=t.version_id '
+            'WHERE t.branch_id IN (' + ','.join('?' for _ in path) + ') ORDER BY t.rowid', tuple(path))]
+    return {'enabled': True, 'status': cursor['status'], 'active_version_ids': versions,
+            'completion_target': settings.get('completion_target'), 'authorization_scope': settings.get('authorization_scope'),
+            'active_branch_id': cursor.get('active_branch_id'), 'active_path_revision': cursor['revision'],
+            'final_version_id': cursor.get('final_version_id'), 'detail_url': prefix(conn) + '/research-tree'}
+
+
+def _plan(conn, observation):
+    artifacts = observation.get('research', {}).get('artifacts', [])
+    plans = [v for v in artifacts if v.get('kind') == 'experiment_plan']
+    mandate = observation.get('mandate') or {}
+    seed = mandate.get('preparation_plan_version_id')
+    if seed and conn is not None and has_table(conn, 'research_versions'):
+        original = row(conn, 'SELECT artifact_id FROM research_versions WHERE version_id=?', (seed,))
+        if original:
+            plans = [p for p in plans if p.get('artifact_id') == original['artifact_id']]
+    if not seed and mandate.get('target_stage') != 'experiment_plan':
+        return None
+    if len(plans) != 1:
+        return None
+    selected = deepcopy(plans[0])
+    tree = observation.get('research_tree') or {}
+    if (tree.get('enabled') and tree.get('authorization_scope') == mandate.get('authorization_scope')
+            and mandate.get('authorization_scope') in {'research_plan', 'research_preparation'}
+            and set(mandate.get('allowed_artifact_kinds', [])) & {'idea', 'method', 'proposal'}
+            and selected.get('eligibility', {}).get('qualification') == 'stale'):
+        return None
+    if conn is not None:
+        saved = ResearchService(conn).get_version(selected['version_id'])
+        if saved:
+            selected = {**saved, **selected, 'requirements': saved['requirements'], 'payload': saved['payload']}
+    return selected
+
+
+def _current_review_items(conn, plan):
+    qualification = plan.get('eligibility', {})
+    bundle_id = qualification.get('review_bundle_id')
+    if conn is None or not bundle_id or not qualification.get('review_completed'):
+        return {}
+    from ..research.reviews import evaluate_bundle, get_bundle
+    bundle = get_bundle(conn, bundle_id)
+    if not bundle or bundle['binding']['version_id'] != plan['version_id']:
+        return {}
+    return evaluate_bundle(conn, bundle_id).get('items', {})
+
+
+def _requirement_states(plan, review_items=None):
+    from ..research.models import TRANSITIONS
+    from ..research.obligations import plan_requirements
+    projected = plan_requirements(plan)
+    qualification = plan.get('eligibility', {})
+    review_items = review_items or {}
+    judgments = {x['criterion'].removeprefix('requirement:'): x.get('status')
+                 for x in qualification.get('requirement_applicability', []) if x.get('criterion', '').startswith('requirement:')}
+    result = {}
+    parts = [*projected['design_requirements'], *projected['readiness_requirements']]
+    order = list(TRANSITIONS.values())
+    deadline = order.index('plan_to_execution')
+    blocking = qualification.get('blocking_reasons', [])
+    for original in plan.get('requirements', []):
+        identity = original['requirement_id']
+        children = [p for p in parts if p.get('original_requirement_id', p['requirement_id']) == identity]
+        design = [p for p in children if p.get('verification_stage') not in {'preparation', 'execution'}]
+        statuses = [judgments.get(p['requirement_id']) for p in design]
+        state = ('not_applicable' if not design else 'satisfied' if statuses and all(s == 'satisfied' for s in statuses)
+                 else 'open' if any(s == 'open' for s in statuses) else
+                 'awaiting_review' if not qualification.get('review_completed') else 'not_in_current_review')
+        future = order.index(original['required_by']) > deadline
+        if future:
+            state = 'not_due'
+        result[identity] = {
+            'original_requirement_id': identity, 'source_ref': original.get('source_ref'),
+            'text': original['text'], 'required_by': original['required_by'], 'design_status': state,
+            'design_parts': [{
+                'requirement_id': p['requirement_id'],
+                'status': judgments.get(p['requirement_id'], 'not_in_current_review'),
+                'source_version': plan['version_id'],
+                'source_review': qualification.get('review_bundle_id'),
+                'criterion': 'requirement:' + p['requirement_id'],
+                'blocking_current': 'requirement:' + p['requirement_id'] in blocking,
+                'votes': deepcopy([vote for vote in review_items.get('requirement:' + p['requirement_id'], {}).get('votes', [])
+                                   if vote.get('verdict') != 'pass']),
+            } for p in design],
+            'preparation_status': 'pending' if any(p.get('verification_stage') == 'preparation' for p in children) else 'not_applicable',
+            'execution_status': 'pending_authorization' if any(p.get('verification_stage') == 'execution' for p in children) else 'not_applicable',
+            'unclassified': any(p.get('verification_stage') is None for p in children),
+            'review_bundle_id': qualification.get('review_bundle_id'),
+            'target_version': plan['version_id'],
+        }
+        result[identity]['blocking_current'] = not future and any('requirement:' + p['requirement_id'] in blocking for p in design)
+    for requirement in qualification.get('carried_limits', []):
+        identity = requirement['requirement_id']
+        if identity in result:
+            continue
+        result[identity] = {
+            'original_requirement_id': identity, 'source_ref': requirement.get('source_ref'),
+            'text': requirement['text'], 'required_by': requirement['required_by'], 'design_status': 'not_due',
+            'design_parts': [], 'blocking_current': False,
+            'preparation_status': 'pending' if requirement.get('verification_stage') == 'preparation' else 'not_applicable',
+            'execution_status': 'pending_authorization' if requirement.get('verification_stage') == 'execution' else 'not_applicable',
+            'unclassified': requirement.get('verification_stage') is None,
+            'review_bundle_id': qualification.get('review_bundle_id'),
+            'target_version': plan['version_id'],
+        }
+    return result
+
+
+def _project_requirement(problem, requirements, plan_id):
+    value = deepcopy(problem)
+    criterion = value.get('criterion', '')
+    identity = criterion.removeprefix('requirement:') if criterion.startswith('requirement:') else None
+    state = requirements.get(identity)
+    selected = None
+    if state is None and identity:
+        for candidate in requirements.values():
+            selected = [part for part in candidate['design_parts'] if part['requirement_id'] == identity]
+            if selected:
+                state = candidate
+                break
+    if state is None:
+        return value
+    parts = state['design_parts'] if selected is None else selected
+    status = state['design_status'] if selected is None else parts[0]['status']
+    blocking = state['blocking_current'] if selected is None else parts[0]['blocking_current']
+    value['requirement_state'] = deepcopy(state)
+    value['feedback'] = [{
+        'source_version': plan_id, 'target_version': plan_id,
+        'source_review': part['source_review'], 'criterion': part['criterion'],
+        'original_requirement_id': state['original_requirement_id'],
+        'passed': part['status'] == 'satisfied', 'blocking_current': part['blocking_current'],
+        'votes': deepcopy(part['votes']),
+    } for part in parts]
+    value['blocking_current'] = blocking
+    value['applicability'] = ('current_blocker' if blocking else 'advisory' if status == 'open'
+                              else 'design_resolved' if status in {'satisfied', 'not_applicable'} else status)
+    value['status'] = 'resolved' if value['applicability'] == 'design_resolved' else status
+    if not blocking:
+        value['required_action'] = None
+    return value
+
+
+def _scoped_pending(observation, *, target_version, dependencies, related_jobs, execution_id=None):
+    scope = {target_version, *dependencies}
+    result = {'output_pending': [], 'technical_pending': []}
+    for name in ('output_pending', 'technical_pending'):
+        for item in observation.get(name, []):
+            decision = item.get('decision') or {}
+            target = item.get('version_id') or item.get('plan_version_id') or decision.get('target_version')
+            owner = item.get('execution_id') or item.get('origin_execution_id')
+            unrelated = bool(target and target not in scope)
+            if not target and owner and execution_id and owner != execution_id:
+                unrelated = True
+            if related_jobs & {item.get('job_id'), item.get('action_job_id'), item.get('origin_job_id')}:
+                unrelated = False
+            if not unrelated:
+                result[name].append(deepcopy(item))
+    return result
+
+
+def _enrich_current(conn, observation, *, execution_id=None):
+    result = deepcopy(observation)
+    plan = _plan(conn, result)
+    if plan is None:
+        return result
+    if execution_id is None:
+        from ..execution.context import current_context
+        context = current_context(conn) if conn is not None else None
+        execution_id = (context or {}).get('execution_id')
+    if execution_id is None:
+        active = [e['execution_id'] for e in result.get('runtime', {}).get('executions', [])
+                  if e.get('status') in {'queued', 'running', 'waiting', 'paused', 'draining'}]
+        if len(active) == 1:
+            execution_id = active[0]
+    dependencies = set()
+    queue = [d['version_id'] for d in plan.get('dependencies', [])]
+    versions = {v['version_id']: v for v in result.get('research', {}).get('artifacts', [])}
+    while queue:
+        identity = queue.pop()
+        if identity in dependencies:
+            continue
+        dependencies.add(identity)
+        value = versions.get(identity)
+        if conn is not None and (value is None or not value.get('job_id')):
+            value = ResearchService(conn).get_version(identity)
+        if value is not None:
+            versions[identity] = value
+        queue.extend(d['version_id'] for d in (value or {}).get('dependencies', []))
+    requirements = _requirement_states(plan, _current_review_items(conn, plan))
+    related_jobs = set()
+    origins = [plan.get('job_id'), *(versions.get(identity, {}).get('job_id') for identity in dependencies)]
+    has_jobs = conn is not None and has_table(conn, 'jobs')
+    for origin in origins:
+        while origin and origin not in related_jobs:
+            related_jobs.add(origin)
+            job = row(conn, 'SELECT parent_job_id FROM jobs WHERE job_id=?', (origin,)) if has_jobs else None
+            origin = job.get('parent_job_id') if job else None
+    pending = _scoped_pending(
+        result,
+        target_version=plan['version_id'],
+        dependencies=dependencies,
+        related_jobs=related_jobs,
+        execution_id=execution_id,
+    )
+    req_list = list(requirements.values())
+    req_by_id = {r['original_requirement_id']: r for r in req_list}
+    plan_id = plan['version_id']
+    scope = {plan_id, *dependencies}
+    goals = deepcopy(result.get('research_goals', []))
+    problems = []
+    for original in result.get('problems', []):
+        problem = deepcopy(original)
+        if problem.get('family_id') == 'topic' and problem.get('criterion', '').startswith('rq:'):
+            topic = (result.get('research') or {}).get('topic_contract') or {}
+            questions = {q['rq_id']: q for q in (topic.get('payload') or {}).get('questions', [])}
+            rq = problem.get('rq_id') or problem['criterion'].split(':', 1)[1]
+            if questions and rq not in questions:
+                continue
+            goal = {k: problem[k] for k in ('problem_id', 'rq_id', 'question', 'source_contract_version') if k in problem}
+            if rq in questions:
+                goal.update(question=questions[rq]['question'], source_contract_version=topic.get('version_id'))
+            goals.append(goal | {'kind': 'research_goal', 'design_defect': False})
+            continue
+        problem = _project_requirement(problem, req_by_id, plan_id)
+        linked = {f.get('target_version') for f in problem.get('feedback', [])}
+        background = (problem.get('family_id') == 'topic' or bool(linked and not linked & scope)
+                      or problem.get('stage') not in {None, 'experiment_plan'})
+        if not (background or problem.get('applicability') in {'resolved', 'historical', 'design_resolved'} or problem.get('status') == 'resolved'):
+            problems.append(problem)
+    goals = list({g['problem_id']: g for g in goals}.values())
+    focus = result.get('focus') or {}
+    result['focus'] = {'version_id': plan_id, 'revision': focus.get('revision'), 'meaning': 'current_work_object'}
+    result['research_goals'] = goals
+    result['problems'] = problems
+    result['current_task'] = {
+        'projection': 'current-task/v1',
+        'execution_id': execution_id,
+        'plan_version_id': plan_id,
+        'artifact_id': plan['artifact_id'],
+        'dependency_version_ids': sorted(dependencies),
+        'qualification': deepcopy(plan.get('eligibility', {})),
+        'related_job_ids': sorted(related_jobs),
+        'requirements': req_list,
+        'output_pending': deepcopy(pending['output_pending']),
+        'technical_pending': deepcopy(pending['technical_pending']),
+        'current_findings': deepcopy(problems),
+        'research_goals': deepcopy(goals),
+        'preparation_tasks': [deepcopy(t) for t in result.get('preparation_tasks', [])
+                              if t.get('plan_version_id') == plan_id and t.get('effective_state') != 'superseded'
+                              and (not execution_id or t.get('execution_id') == execution_id)],
+    }
+    return result
 
 
 def _execution_failure(conn, execution):
@@ -179,7 +495,7 @@ def _execution_failure(conn, execution):
             response = row(conn, "SELECT json_extract(raw_json,'$.status_code') AS http_status FROM execution_raw_responses "
                 "WHERE operation_id=? AND attempt_number=?", (operation['operation_id'],operation['number']))
             operation.update(response or {})
-        from ..execution.model_recovery import state,transport_view
+        from ..providers.resilience import state, transport_view
         operation['transport_recovery'] = state(conn,transport_view(conn,operation['operation_id']))
         operation['detail_url'] = prefix(conn)+'/operations/'+operation['operation_id']
         value['latest_operation'] = operation
@@ -198,7 +514,6 @@ def _runtime(conn, research, science):
     if research_rounds.active_id(conn) is not None or research_rounds.scope_id(conn) is not None:
         roots = [value for value in roots if value['round_id'] == research_rounds.scope_id(conn)]
     unfinished = [v for v in roots if v['status'] in {'running','queued','draining','paused','waiting'}]
-    from ..policy.current_state import _plan
     plan = _plan(conn, {'research':research,'mandate':science.get('mandate')})
     proven = set()
     if plan:
@@ -312,7 +627,6 @@ def round_metadata(conn):
 @scoped_read
 def snapshot(conn, *, review_configured=False):
     from ..policy.science import PolicyScienceService
-    from ..policy.current_state import enrich
     from ..execution.output import pending_outputs
     from .workbench_api import _action
     research_service = ResearchService(conn)
@@ -322,7 +636,7 @@ def snapshot(conn, *, review_configured=False):
     execution_id = execution['execution_id'] if execution else None
     seed = {'research':research, **science,'runtime':runtime,'output_pending':pending_outputs(conn),
             'technical_pending':_technical(conn,research), 'budget':runtime['budget']}
-    current = enrich(conn, seed, execution_id=execution_id, include_reopen_candidates=False)
+    current = _enrich_current(conn, seed, execution_id=execution_id)
     contract = research['topic_contract']
     actions = [_action('edit_topic_contract',True,{'expected_version':(contract or {}).get('version_id')})]
     rollback = {'target_version_id':None,'expected_selection_revision':research['selection_revision'],
@@ -355,24 +669,35 @@ def snapshot(conn, *, review_configured=False):
                   or (pending_authors[-1].get('version_id') if pending_authors else None)
                   or (current.get('focus') or {}).get('version_id')
                   or (research.get('current_selection') or {}).get('version_id'))
-    from ..policy.search_obligations import projection
-    obligations = projection(conn, version_id=version_id)
-    obligations = {**_search_summary(obligations), 'version_id':version_id, 'detail_url':prefix(conn)+'/atom-evidence'}
-    from ..policy import topic_core
+    version_match = next((v for v in research['artifacts'] if v['version_id'] == version_id), None) if version_id else None
+    raw_obligations = (version_match or {}).get('eligibility', {}).get('search_obligations')
+    if isinstance(raw_obligations, dict):
+        obligations = {**_search_summary(raw_obligations), 'version_id': version_id, 'detail_url': prefix(conn) + '/atom-evidence'}
+    else:
+        search_count = conn.execute('SELECT COUNT(*) FROM scout_queries').fetchone()[0] if has_table(conn, 'scout_queries') else 0
+        evidence_ok = bool(has_table(conn, 'evidence') and row(conn, "SELECT 1 FROM evidence WHERE status='admitted' LIMIT 1"))
+        obligations = {
+            'protocol': 'unified-evidence/v1',
+            'status': 'ready' if evidence_ok else 'not_started',
+            'topic_search': {
+                'completed': search_count > 0,
+                'count': search_count,
+                'status': 'searched_with_results' if search_count > 0 else 'not_started',
+            },
+            'atoms': {'required': 0, 'completed': 0, 'pending': 0},
+            'version_id': version_id,
+            'detail_url': prefix(conn) + '/atom-evidence',
+        }
     metadata = round_metadata(conn)
-    projected_core = topic_core.projection(conn, round_id=metadata['round_id'])
-    # Keep full members, packets, assessments and source bodies behind the detail route.
-    core = {key:projected_core[key] for key in ('protocol','round_id','core_set_id','status','stage',
-        'counts','paper_counts','paper_selection_id','blocking_reasons','usable_for_idea','note') if key in projected_core}
-    if projected_core.get('source_selection') is not None:
-        sources = projected_core['source_selection']
-        core['source_selection'] = {key:sources[key] for key in ('policy','status','limit',
-            'candidate_count','relevant_count','selected_count','auxiliary_count','reserve_count','unselected_count','noncore_count',
-            'draft_id','review_id','review_status','counts','processing') if key in sources}
     selector = metadata['round_id'] or 'legacy'
-    if projected_core.get('source_recovery'):
-        core['source_recovery'] = projected_core['source_recovery']
-    core = {**core, 'detail_url':prefix(conn)+'/topic-core?round_id='+quote(selector, safe='')}
+    core = {
+        'protocol': 'idea-first-evidence/v3',
+        'round_id': metadata['round_id'],
+        'core_set_id': None,
+        'status': 'retired',
+        'usable_for_idea': False,
+        'detail_url': prefix(conn) + '/topic-core?round_id=' + quote(selector, safe=''),
+    }
     if metadata['historical']:
         actions = []
         runtime = {**runtime, 'executions':[{**item, 'available_actions':[], 'runtime_available_actions':[]} for item in runtime['executions']]}

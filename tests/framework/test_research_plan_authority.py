@@ -200,16 +200,29 @@ def test_runtime_does_not_construct_implementation_clients_for_plan_metadata(mon
     monkeypatch.setattr(runtime, 'TopicPlanner', lambda *args, **kwargs: None)
     monkeypatch.setattr(runtime, 'CoverageJudge', lambda *args, **kwargs: None)
     monkeypatch.setattr(runtime, '_p2_clients', lambda *args: {})
-    monkeypatch.setattr(runtime, '_search', lambda *args: None)
-    value = config(mode='live', policy_model_config=profile, experiment_plan_model_config=profile,
-                   implementation_model_config=profile, reference_analyst_model_config=profile,
-                   implementation_verifier_model_config=profile)
+    monkeypatch.setattr(runtime, '_search', lambda *args, **kwargs: None)
+    value = {
+        'mode': 'live',
+        'authorization_scope': 'research_plan',
+        'engine': 'tree',
+        'research_tree': {'protocol': 'tree-pipeline/v2', 'completion_target': 'plan_reviewed'},
+        'experiment_plan_model_config': profile,
+        'implementation_model_config': profile,
+        'reference_analyst_model_config': profile,
+        'implementation_verifier_model_config': profile,
+    }
     result = runtime.build(tmp_path, value)
     try:
         assert set(result.dispatcher.experiment_clients) == {'experiment_plan'}
         assert made.count('experiment') == 1
     finally:
         result.memory.close()
+    engine = runtime.build_tree_engine(tmp_path, value)
+    try:
+        assert made.count('experiment') == 1
+    finally:
+        if engine._owns_db:
+            engine.db.close()
 
 
 @pytest.mark.parametrize('key', ['preparation', 'experiment', 'experiment_config', 'resource_grants',

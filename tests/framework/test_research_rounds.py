@@ -2,6 +2,7 @@
 from copy import deepcopy
 import json
 import sqlite3
+import uuid
 
 import pytest
 
@@ -13,9 +14,94 @@ from edara.framework.policy import research_rounds as rounds, research_tree
 from edara.framework.policy.science import PolicyScienceService
 from edara.framework.research.models import ExecutionContext
 from tests.framework.test_research_versions import idea_request, approve, promotion
-from tests.framework.test_retained_liabilities import captured_rejection, authorized_config, liability_rows, pending_zero_cost_operation
 
 CAP = 1_000_000
+
+
+def liability_rows(conn, operation_id):
+    tables = {
+        'operation': ('execution_operations', 'operation_id'),
+        'attempts': ('execution_attempts', 'operation_id'),
+        'raw': ('execution_raw_responses', 'operation_id'),
+        'settlements': ('execution_settlements', 'operation_id'),
+        'processing': ('execution_processing', 'operation_id'),
+        'call': ('calls', 'call_id'),
+    }
+    return {
+        name: [dict(r) for r in conn.execute('SELECT * FROM ' + table + ' WHERE ' + key + '=? ORDER BY rowid', (operation_id,))]
+        for name, (table, key) in tables.items()
+    }
+
+
+def captured_rejection(db, *, budget=CAP):
+    import base64
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from edara.framework.domain.live import RawModelResponse
+    from edara.framework.execution.operations import OperationService
+    from edara.framework.policy.entrypoints import start_job
+    from edara.framework.providers.live import prepare_call
+    from edara.framework.research.service import ResearchService
+    from edara.framework.storage.legacy_ro_adapter import describe
+    from tests.framework.test_p1a_live_ledger import _profile
+    profile = _profile()
+    plan_cfg = {'mode': 'fake', 'authorization_scope': 'research_plan',
+                'research_tree': {'protocol': 'priority-dfs/v1', 'completion_target': 'plan_reviewed'}}
+    configuration = {**plan_cfg, 'profile': profile.model_dump(mode='json')}
+    operation_id = 'retained-test-' + uuid.uuid4().hex
+    runtime = RuntimeService(db.conn)
+    with execution_scope(db, kind='policy', source='cli', actor='fixture-user', config=configuration, budget_microusd=budget) as execution:
+        science = PolicyScienceService(db.conn); science.initialize()
+        science.ensure_mandate(ResearchService(db.conn).current_contract()['version_id'])
+        science.configure_research_tree(configuration, execution['execution_id'])
+        job = start_job(db, kind='policy', phase='policy', payload={'fixture': 'original rejected request'})
+        prepared = prepare_call(profile, [SystemMessage(content='A fixed rejected policy request'), HumanMessage(content='Original oversized fixture input')], [], output_limit=4096)
+        request = {'system': 'A fixed rejected policy request', 'user': 'Original oversized fixture input', 'prepared': prepared.model_dump(mode='json')}
+        operations = OperationService(db.conn); operations.initialize()
+        operations.prepare(operation_id, job_id=job, kind='policy_selection', profile=profile, prepared=prepared, request=request)
+        operations.claim(operation_id)
+        error = {'error': {'type': 'invalid_request_error', 'code': 'invalid_request_error',
+            'message': "This model's maximum context length is 100 tokens. However, you requested 200 tokens. Please reduce the length of the messages or completion."}}
+        raw = RawModelResponse(status_code=400, headers={}, request_fingerprint=prepared.request_fingerprint,
+            body_base64=base64.b64encode(json.dumps(error).encode()).decode())
+        operations.capture_raw(operation_id, 1, raw)
+        with pytest.raises(FrameworkError):
+            operations.process_saved(operation_id)
+        db.execute("UPDATE jobs SET status='failed' WHERE job_id=?", (job,)); db.conn.commit()
+        runtime.finish(execution['execution_id'], 'failed', error='Captured context rejection; billing remains unconfirmed')
+    value = describe(db.conn, operation_id)
+    assert OperationService(db.conn).get(operation_id)['processing']['error_code'] == 'model_context_exceeded'
+    return {'execution_id': execution['execution_id'], 'operation_id': operation_id, 'held_microusd': value['held_microusd'],
+            'descriptor': value, 'rows': liability_rows(db.conn, operation_id)}
+
+
+def authorized_config(db, predecessor, operation_id, cap=CAP, **extra):
+    from edara.framework.storage.legacy_ro_adapter import describe
+    plan_cfg = {'mode': 'fake', 'authorization_scope': 'research_plan',
+                'research_tree': {'protocol': 'priority-dfs/v1', 'completion_target': 'plan_reviewed'}}
+    return {**plan_cfg, 'engineering_predecessor_execution_id': predecessor,
+            'retained_billing_liabilities': {'protocol': 'retained-rejected-billing/v1',
+                'authorization_id': 'explicit-fixture-user-authorization', 'authorization_sha256': 'a' * 64,
+                'topic_budget_limit_microusd': cap, 'operations': [describe(db.conn, operation_id)]}, **extra}
+
+
+def pending_zero_cost_operation(db, *, kind, round_id=None):
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from edara.framework.execution.operations import OperationService
+    from edara.framework.policy.entrypoints import start_job
+    from edara.framework.providers.live import prepare_call
+    from tests.framework.test_p1a_live_ledger import _profile
+    profile = _profile().model_copy(update={'pricing': _profile().pricing.model_copy(update={
+        'input_microusd_per_million': 0, 'output_microusd_per_million': 0, 'cached_input_microusd_per_million': 0})})
+    identity = 'future-' + uuid.uuid4().hex
+    with execution_scope(db, kind='pending-fixture', config={'mode': 'fake', 'profile': profile.model_dump(mode='json'),
+            **({'round_id': round_id} if round_id else {})}, budget_microusd=CAP) as execution:
+        job = start_job(db, kind='model', phase='fixture', payload={'identity': identity})
+        prepared = prepare_call(profile, [SystemMessage(content='Future independent request'), HumanMessage(content=identity)], [], output_limit=100)
+        request = {'system': 'Future independent request', 'user': identity, 'prepared': prepared.model_dump(mode='json')}
+        ops = OperationService(db.conn); ops.prepare(identity, job_id=job, kind='fixture', profile=profile, prepared=prepared, request=request); ops.claim(identity)
+        ops.record_failure(identity, 1, FrameworkError('response_lost', 'Unknown delivery'))
+        RuntimeService(db.conn).finish(execution['execution_id'], 'failed', error='Retained future uncertainty fixture')
+    return identity
 
 
 @pytest.fixture
@@ -275,32 +361,30 @@ def test_carried_document_bytes_are_rechecked_before_round_adoption(research):
 
 
 def test_round_projection_and_pagination_exclude_old_science_but_keep_explicit_sources(research):
-    from edara.framework.policy.research_observation import snapshot, material_page
-    from tests.framework.test_policy_research_loop import ObservingPolicy, decision_for, run_policy
-    db, service, contract=research
-    initialize(db,service,contract)
-    marker='OLD_SCIENTIFIC_DRAFT_MUST_NOT_ENTER_NEW_ROUND'
-    request=idea_request(contract)
-    service.create_version(request.model_copy(update={'payload':{**request.payload,'prediction':marker}}))
-    def choose(view):
-        return decision_for(view,'request_user_input',parameters={'question':marker,'status':'needs_user_decision'})
-    result,_=run_policy(db,ObservingPolicy(choose),steps=1)
-    predecessor=db.fetchone('SELECT execution_id FROM policy_runs ORDER BY rowid DESC LIMIT 1')['execution_id']
-    proposed=rounds.preview(db.conn,make_round_request(db,service,contract,predecessor=predecessor))
-    assert proposed['applicable'],proposed
-    receipt=start_round(db,proposed)
-    view=snapshot(db.conn)
-    assert view['round_id'] == receipt['round_id']
-    assert view['research']['artifacts'] == [] and view['recent_steps'] == []
-    assert view['conclusions'] == [] and view['requests'] == []
+    from edara.framework.policy.delivery import snapshot as delivery_snapshot
+    db, service, contract = research
+    _, science = initialize(db, service, contract)
+    marker = 'OLD_SCIENTIFIC_DRAFT_MUST_NOT_ENTER_NEW_ROUND'
+    request = idea_request(contract)
+    service.create_version(request.model_copy(update={'payload': {**request.payload, 'prediction': marker}}))
+    with execution_scope(db, kind='policy', source='cli', actor='fixture-user', config={'mode': 'fake'}, budget_microusd=CAP) as predecessor:
+        science.request_user_input({'status': 'needs_user_decision', 'question': marker,
+            'reason': 'Old round user prompt.', 'expected_mandate_version': science.mandate()['mandate_version'],
+            'idempotency_key': 'old-round-question'})
+        RuntimeService(db.conn).finish(predecessor['execution_id'], 'waiting', result={'status': 'needs_user_decision'})
+    proposed = rounds.preview(db.conn, make_round_request(db, service, contract, predecessor=predecessor['execution_id']))
+    assert proposed['applicable'], proposed
+    receipt = start_round(db, proposed)
+    view = service.snapshot()
+    assert receipt['round_id'] == rounds.active_id(db.conn)
+    assert view['artifacts'] == []
     assert marker not in json.dumps(view)
-    assert {e['evidence_id'] for e in view['evidence']} == {'e1','e2'}
-    for name in ['policy_steps','outcomes','executions']:
-        page=material_page(db.conn,name,limit=20)
-        assert page['items'] == []
-    with rounds.historical_scope(db.conn,None):
-        assert material_page(db.conn,'policy_steps',limit=20)['items']
-        assert marker in json.dumps(snapshot(db.conn))
+    assert rounds.allows_paper(db.conn, 'p') and rounds.allows_evidence(db.conn, 'e1') and rounds.allows_evidence(db.conn, 'e2')
+    assert rounds.filter_collection(db.conn, 'executions', RuntimeService(db.conn).executions()) == []
+    assert delivery_snapshot(db.conn)['policy_run'] is None
+    with rounds.historical_scope(db.conn, None):
+        assert rounds.filter_collection(db.conn, 'executions', RuntimeService(db.conn).executions())
+        assert marker in json.dumps(service.snapshot())
 
 
 def test_policy_and_human_commands_cannot_steal_a_round_binding(research):
@@ -403,22 +487,20 @@ def test_carried_evidence_cannot_import_old_scientific_gap(research):
 def test_round_freezes_review_policy_without_changing_old_meta_or_qualification(research):
     from edara.framework.research.policy import active_policy, PLAN_POLICY
     from edara.framework.research import rubrics
-    from edara.framework.policy.author_review import active as routing_active
-    db,service,contract=research
-    initialize(db,service,contract)
-    old_policy=active_policy(db.conn);old_routing=routing_active(db.conn)
-    old_rubric=rubrics.active(db.conn)
-    old_meta=[tuple(r) for r in db.conn.execute('SELECT * FROM meta ORDER BY key')]
-    receipt=start_round(db,rounds.preview(db.conn,make_round_request(db,service,contract)))
-    assert receipt['review_policy_version']==active_policy(db.conn)==PLAN_POLICY
+    db, service, contract = research
+    initialize(db, service, contract)
+    old_policy = active_policy(db.conn)
+    old_rubric = rubrics.active(db.conn)
+    old_meta = [tuple(r) for r in db.conn.execute('SELECT * FROM meta ORDER BY key')]
+    receipt = start_round(db, rounds.preview(db.conn, make_round_request(db, service, contract)))
+    assert receipt['review_policy_version'] == active_policy(db.conn) == PLAN_POLICY
     assert receipt['rubric_policy'] == rubrics.descriptor()
     assert rubrics.active(db.conn)['adoption_id'] == receipt['idempotency_key']
     assert rubrics.author_packet(db.conn, 'method')['criterion_ids'] == list(rubrics.QUESTIONS['method'])
-    assert routing_active(db.conn)
-    with rounds.historical_scope(db.conn,None):
-        assert active_policy(db.conn)==old_policy and routing_active(db.conn)==old_routing
+    with rounds.historical_scope(db.conn, None):
+        assert active_policy(db.conn) == old_policy
         assert rubrics.active(db.conn) == old_rubric
-    assert [tuple(r) for r in db.conn.execute('SELECT * FROM meta ORDER BY key')]==old_meta
+    assert [tuple(r) for r in db.conn.execute('SELECT * FROM meta ORDER BY key')] == old_meta
 
 
 def test_cli_rubric_migration_retains_explicit_round_binding(research, monkeypatch, tmp_path):

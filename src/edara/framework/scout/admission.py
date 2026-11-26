@@ -339,7 +339,7 @@ def project_source_evidence(db, source, *, evidence_target):
     """Pure current source-fidelity projection; original extraction stays intact."""
     from ..execution.store import digest
     from ..p1a.agents import RuleReviewer, _target_hash
-    from ..policy.atom_evidence import validate_target
+    from .query import validate_target
     from ..policy.research_rounds import paper_processing_scope
 
     def invalid(message):
@@ -414,9 +414,6 @@ def preflight_admission(conn, *, mode, model_config=None, parser_config=None, bu
             raise FrameworkError("outcome_unknown", "Recover the original source operation; another action cannot repurchase it")
     if type(budget_microusd) is not int or budget_microusd < 0 or mode == "live" and budget_microusd == 0:
         raise FrameworkError("budget_required", "Live evidence extraction requires an explicit positive action allowance")
-    if source_ref and document is None and not source_state(conn,source_ref=source_ref,mode=mode)['processed']:
-        from ..policy.source_reading import require_source_access
-        require_source_access(conn,source_ref)
     state = source_state(conn, paper_id=paper_id, mode=mode) if paper_id else None
     if paper_id and not state["paper_id"]:
         raise FrameworkError("source_missing", "The exact registered source is unavailable in this mode")
@@ -539,8 +536,8 @@ def source_pending(conn):
 
 
 def _unresolved_model_calls(conn, calls):
-    from ..execution.retained_liabilities import unresolved
-    pending = {item['operation_id'] for item in unresolved(conn, include_not_sent=True,
+    from ..execution.operations import OperationService
+    pending = {item['operation_id'] for item in OperationService.unresolved_operations(conn, include_not_sent=True,
         job_ids={item['job_id'] for item in calls})}
     return [item for item in calls if item['call_id'] in pending]
 
@@ -561,11 +558,10 @@ def _require_settled_source_calls(conn, job_id):
 def _guard_sibling_source_call(conn, pending, context, evidence_target):
     """Different target requests are independent; an unsent call is not unknown."""
     from ..execution.operations import OperationService
-    from ..execution.retained_liabilities import unresolved
     same_execution = pending['execution_id'] == context['execution_id']
     if same_execution and pending['parent_job_id'] == context.get('parent_job_id'):
         return  # Existing job/operation identity owns its normal recovery.
-    liabilities = unresolved(conn, job_ids=[pending['job_id']], include_not_sent=True)
+    liabilities = OperationService.unresolved_operations(conn, job_ids=[pending['job_id']], include_not_sent=True)
     if not liabilities:
         return
     identities = sorted({item['operation_id'] for item in liabilities})
@@ -586,6 +582,40 @@ def _guard_sibling_source_call(conn, pending, context, evidence_target):
     raise error
 
 
+def _scientific_binding(view):
+    """The shared recovery CAS projection excludes an action's own source bookkeeping."""
+    mandate = view.get("mandate")
+    if isinstance(mandate, dict):
+        mandate = {key: value for key, value in mandate.items() if key != "execution_window_steps"}
+    return {
+        "research": view.get("research", {}).get("snapshot_token"),
+        "mandate": mandate,
+        "focus": view.get("binding_focus", view.get("focus")),
+        "evidence_bindings": view.get("evidence_bindings", {}),
+        "uploads": [
+            {key: value for key, value in item.items() if key in {"source", "document_sha256", "title", "exists"}}
+            for item in view.get("staged_documents", [])
+        ],
+        "active_candidate_artifact_ids": sorted(view.get("active_candidate_artifact_ids", [])),
+        "assessments": view.get("evidence_assessments", []),
+        **(
+            {
+                "atom_evidence_needs": [
+                    {k: n[k] for k in ("need_id", "target", "rounds", "queries", "reads", "stop_reason", "pending_job_id")}
+                    for n in view["atom_evidence_needs"]
+                ]
+            }
+            if "atom_evidence_needs" in view
+            else {}
+        ),
+        **({"active_path_revision": view["research_tree"]["active_path_revision"]} if view.get("research_tree") else {}),
+        **({"topic_core_material_signature": view["topic_core_material_signature"]} if "topic_core_material_signature" in view else {}),
+        **({"search_recovery_protocol": view["search_recovery_protocol"]} if "search_recovery_protocol" in view else {}),
+        **({"qualified_reopen_protocol": view["qualified_reopen_protocol"]} if "qualified_reopen_protocol" in view else {}),
+        "experimental_inputs": view.get("experiments", {}).get("scientific_snapshot", {}),
+    }
+
+
 def source_continuation(conn, job_id, decision, original_view, current_view):
     """Only this action's new source evidence may change its recovery snapshot."""
     job, children = _source_jobs(conn, job_id, decision)
@@ -599,8 +629,7 @@ def source_continuation(conn, job_id, decision, original_view, current_view):
                       if item["job_id"] in owned} if _has(conn, "evidence") else set()
     if not added <= owned_evidence or any(current.get(key) != fingerprint for key, fingerprint in original.items()):
         return False
-    from ..policy.research_observation import scientific_binding
-    before, after = scientific_binding(original_view), scientific_binding(current_view)
+    before, after = _scientific_binding(original_view), _scientific_binding(current_view)
     after["evidence_bindings"] = dict(original)
     return before == after
 
@@ -670,14 +699,16 @@ class AdmissionRunner:
         return row
 
     def _metadata_read_authorization(self, hit_id: str, step_id: str) -> dict:
-        """A metadata miss may be read only by its exact, independently audited action."""
+        """A metadata miss may be read only by its exact, independently approved action."""
         from ..execution.context import current_context, require_job
         from ..execution.store import digest, has_table, row
-        from ..policy.models import AuditDecision
+        from ..research.policy import active_policy, is_light
 
         def refused(reason="binding_invalid"):
-            raise FrameworkError("metadata_read_not_authorized",
-                "Reading an unscreened reference requires the current exact approved Policy action: " + reason)
+            raise FrameworkError(
+                "metadata_read_not_authorized",
+                "Reading an unscreened reference requires the current exact approved Policy action: " + reason,
+            )
 
         conn = self.db.conn
         context = current_context(conn)
@@ -687,121 +718,136 @@ class AdmissionRunner:
         step = row(conn, "SELECT * FROM policy_steps WHERE step_id=?", (step_id,))
         if not step or step["action"] not in {"admit_evidence", "organize_evidence"} or not step.get("action_job_id"):
             refused("step_unbound")
-        from ..research.policy import active_policy, is_light
-        decision = json.loads(step["decision_json"] or "{}")
-        core_source = (step["action"] == "organize_evidence"
-            and (decision.get("parameters") or {}).get("core_operation") == "process_core_sources")
+        try:
+            decision = json.loads(step["decision_json"] or "{}")
+        except (ValueError, TypeError):
+            refused("decision_unreadable")
+        params = decision.get("parameters") or {}
+        core_source = step["action"] == "organize_evidence" and params.get("core_operation") == "process_core_sources"
         if step["action"] == "organize_evidence" and not core_source:
             refused("core_operation_invalid")
-        from ..policy.topic_core import approved_sources
-        from ..policy.topic_core_materials import core_source_batch
-        accepted = approved_sources(conn, round_id=(decision.get("parameters") or {}).get("round_id")) if core_source else None
-        source_hits = ({task["hit_id"] for task in core_source_batch(
-            conn, decision["parameters"]["round_id"], accepted)} if core_source and accepted else set())
-        if core_source and hit_id not in source_hits:
-            refused("hit_not_in_core_batch")
+        run = row(conn, "SELECT * FROM policy_runs WHERE policy_run_id=?", (step["policy_run_id"],))
+        action_job = row(conn, "SELECT * FROM jobs WHERE job_id=?", (step["action_job_id"],))
+        if (
+            not run
+            or run.get("execution_id") != context["execution_id"]
+            or run["status"] != "running"
+            or not action_job
+            or action_job.get("execution_id") != context["execution_id"]
+            or action_job["phase"] != "policy_dispatch"
+            or action_job["kind"] != ("policy_organize_evidence" if core_source else "policy_admit_evidence")
+            or action_job.get("status") not in {"running", "blocked"}
+        ):
+            refused("run_or_action_inactive")
+
+        ancestor, seen = context["parent_job_id"], set()
+        while ancestor and ancestor not in seen and ancestor != action_job["job_id"]:
+            seen.add(ancestor)
+            parent = row(conn, "SELECT parent_job_id,execution_id FROM jobs WHERE job_id=?", (ancestor,))
+            if not parent or parent["execution_id"] != context["execution_id"]:
+                refused("action_ancestry_invalid")
+            ancestor = parent["parent_job_id"]
+        if ancestor != action_job["job_id"]:
+            refused("action_ancestry_missing")
+
+        try:
+            action_input = json.loads(action_job["payload"] or "{}")
+        except (ValueError, TypeError):
+            refused("action_payload_unreadable")
+        if decision.get("action") != step["action"] or action_input.get("decision") != decision:
+            refused("decision_binding_changed")
+
+        if core_source:
+            explicit_hits = {
+                x for x in (decision.get("target"), params.get("hit_id"), *(params.get("hit_ids") or ()))
+                if isinstance(x, str) and x
+            }
+            if explicit_hits and hit_id not in explicit_hits:
+                refused("hit_not_in_core_batch")
+        else:
+            targets = {x for x in (decision.get("target"), params.get("hit_id")) if x is not None}
+            if targets != {hit_id}:
+                refused("decision_binding_changed")
+
         if is_light(decision.get("review_policy_version")):
             if decision["review_policy_version"] != active_policy(conn):
                 refused("review_policy_changed")
-            from ..policy.run_requirements import _decision, _all
-            from ..policy.science import PolicyScienceService
-            from ..research.service import ResearchService
-            jobs = {j["job_id"]: j for j in _all(conn, "jobs")}
-            runs = {r["policy_run_id"]: r for r in _all(conn, "policy_runs")}
-            run = runs.get(step["policy_run_id"])
-            action_job = jobs.get(step["action_job_id"])
-            if (not run or run.get("execution_id") != context["execution_id"] or run["status"] != "running"
-                    or not action_job or action_job.get("status") not in {"running", "blocked"}):
-                refused("run_or_action_inactive")
-            mandate = PolicyScienceService(conn).mandate() or {}
-            contract = ResearchService(conn).current_contract() or {}
-            verified = _decision(conn, step, jobs, runs, contract.get("version_id"), mandate.get("version_id"), run["mode"])
-            targets = source_hits if core_source else {
-                x for x in (decision.get("target"), decision.get("parameters", {}).get("hit_id")) if x}
-            if verified != decision or (not core_source and targets != {hit_id}):
+            decision_job = row(conn, "SELECT * FROM jobs WHERE job_id=?", (step.get("decision_job_id"),)) if step.get("decision_job_id") else None
+            if not decision_job or decision_job.get("execution_id") != context["execution_id"] or decision_job.get("status") != "done":
+                refused("decision_job_inactive")
+            try:
+                decision_result = json.loads(decision_job.get("result") or "null")
+                decision_payload = json.loads(decision_job.get("payload") or "{}")
+            except (ValueError, TypeError):
+                refused("decision_job_unreadable")
+            if (
+                decision_result != decision
+                or decision_payload.get("step_id") != step_id
+                or decision_payload.get("policy_run_id") != run["policy_run_id"]
+            ):
                 refused("decision_binding_changed")
-            ancestor, seen = context["parent_job_id"], set()
-            while ancestor and ancestor not in seen and ancestor != action_job["job_id"]:
-                seen.add(ancestor)
-                parent = jobs.get(ancestor)
-                if not parent or parent.get("execution_id") != context["execution_id"]:
-                    refused("action_ancestry_invalid")
-                ancestor = parent.get("parent_job_id")
-            if ancestor != action_job["job_id"]:
-                refused("action_ancestry_missing")
-            return {"metadata_step_id": step_id, "policy_run_id": run["policy_run_id"],
-                    "execution_id": context["execution_id"], "action_job_id": action_job["job_id"],
-                    "decision_sha256": digest(decision),
-                    "authorization": ("policy_program_verified_core_source_read" if core_source
-                                      else "policy_program_verified_source_read"),
-                    "audit_performed": False, "scientific_acceptance": False}
+            return {
+                "metadata_step_id": step_id,
+                "policy_run_id": run["policy_run_id"],
+                "execution_id": context["execution_id"],
+                "action_job_id": action_job["job_id"],
+                "decision_sha256": digest(decision),
+                "authorization": ("policy_program_verified_core_source_read" if core_source else "policy_program_verified_source_read"),
+                "audit_performed": False,
+                "scientific_acceptance": False,
+            }
+
         if not step.get("audit_job_id"):
             refused("audit_missing")
-        run = row(conn, "SELECT * FROM policy_runs WHERE policy_run_id=?", (step["policy_run_id"],))
         audit_job = row(conn, "SELECT * FROM jobs WHERE job_id=?", (step["audit_job_id"],))
-        action_job = row(conn, "SELECT * FROM jobs WHERE job_id=?", (step["action_job_id"],))
-        if (not run or run.get("execution_id") != context["execution_id"] or run["status"] != "running"
-                or not action_job or action_job.get("execution_id") != context["execution_id"]
-                or action_job["phase"] != "policy_dispatch"
-                or action_job["kind"] != ("policy_organize_evidence" if core_source else "policy_admit_evidence")
-                or action_job["status"] not in {"running", "blocked"}
-                or not audit_job or audit_job.get("execution_id") != context["execution_id"]
-                or audit_job["phase"] != "policy_audit" or audit_job["kind"] != "policy_audit" or audit_job["status"] != "done"):
+        if (
+            not audit_job
+            or audit_job.get("execution_id") != context["execution_id"]
+            or audit_job["phase"] != "policy_audit"
+            or audit_job["kind"] != "policy_audit"
+            or audit_job["status"] != "done"
+        ):
             refused("history_action_or_audit_inactive")
-        ancestor, seen = context["parent_job_id"], set()
-        while ancestor and ancestor not in seen:
-            seen.add(ancestor)
-            if ancestor == action_job["job_id"]:
-                break
-            parent = row(conn, "SELECT parent_job_id,execution_id FROM jobs WHERE job_id=?", (ancestor,))
-            if not parent or parent["execution_id"] != context["execution_id"]:
-                refused("history_action_ancestry_invalid")
-            ancestor = parent["parent_job_id"]
-        if ancestor != action_job["job_id"]:
-            refused("history_action_ancestry_missing")
         try:
-            decision = json.loads(step["decision_json"])
-            targets = source_hits if core_source else {
-                value for value in (decision.get("target"), (decision.get("parameters") or {}).get("hit_id"))
-                if value is not None}
-            audit = AuditDecision.model_validate(json.loads(audit_job["result"])).model_dump(mode="json")
-            frozen = AuditDecision.model_validate(json.loads(step["audit_json"])).model_dump(mode="json")
-            audit_input = json.loads(audit_job["payload"])
-            action_input = json.loads(action_job["payload"])
+            audit = json.loads(audit_job["result"] or "{}")
+            frozen = json.loads(step["audit_json"] or "{}")
+            audit_input = json.loads(audit_job["payload"] or "{}")
         except (ValueError, TypeError):
             refused("history_audit_unreadable")
-        if (decision.get("action") != step["action"]
-                or (not core_source and targets != {hit_id})
-                or audit["verdict"] != "approve"
-                or audit != frozen or audit_input.get("decision") != decision
-                or audit_input.get("step_id") != step_id or audit_input.get("policy_run_id") != run["policy_run_id"]
-                or action_input.get("step_id") != step_id or action_input.get("decision") != decision):
+        if (
+            not isinstance(audit, dict)
+            or audit.get("verdict") != "approve"
+            or audit != frozen
+            or audit_input.get("decision") != decision
+            or audit_input.get("step_id") != step_id
+            or audit_input.get("policy_run_id") != run["policy_run_id"]
+            or action_input.get("step_id") != step_id
+        ):
             refused("history_decision_or_audit_changed")
-        if run["mode"] == "live" and not core_source:
-            from ..policy.requirements import verified_source
-            try:
-                _, verified, _, _ = verified_source(conn, job_id=context["parent_job_id"], step_id=step_id)
-            except FrameworkError:
-                refused("history_source_receipt_missing")
-            if verified != audit:
-                refused("history_source_audit_changed")
-        return {"metadata_step_id": step_id, "policy_run_id": run["policy_run_id"],
-                "execution_id": context["execution_id"], "action_job_id": action_job["job_id"],
-                "audit_job_id": audit_job["job_id"], "audit_sha256": digest(audit),
-                "decision_sha256": digest(decision), "authorization": "read_unscreened_metadata_source",
-                "scientific_acceptance": False}
+        return {
+            "metadata_step_id": step_id,
+            "policy_run_id": run["policy_run_id"],
+            "execution_id": context["execution_id"],
+            "action_job_id": action_job["job_id"],
+            "audit_job_id": audit_job["job_id"],
+            "audit_sha256": digest(audit),
+            "decision_sha256": digest(decision),
+            "authorization": "read_unscreened_metadata_source",
+            "scientific_acceptance": False,
+        }
 
     def run(self, hit_id: str, *, document: str | Path | None = None, mode: str = "fake",
             model_config: str | Path | None = None, parser_config: dict | None = None,
             parser_workspace: str | Path | None = None, budget_microusd: int = 400_000,
             max_sections: int = 3, metadata_step_id: str | None = None, section_ids: list[str] | None = None,
-            evidence_target: dict | None = None) -> dict:
+            evidence_target: dict | None = None, triage_query: str | None = None) -> dict:
         from ..policy.runtime import freeze_runtime_config
         arguments = {"hit_id": hit_id, "document": document, "mode": mode, "model_config": model_config,
                      "parser_config": parser_config, "parser_workspace": parser_workspace,
                      "budget_microusd": budget_microusd, "max_sections": max_sections,
                      "metadata_step_id": metadata_step_id, "section_ids": section_ids,
-                     **({"evidence_target": evidence_target} if evidence_target is not None else {})}
+                     **({"evidence_target": evidence_target} if evidence_target is not None else {}),
+                     **({"triage_query": triage_query} if triage_query is not None else {})}
         frozen = freeze_runtime_config(arguments)
         origin = getattr(self.db, "research_execution_context", {})
         return execute_stage(self.db, kind="admission", budget_microusd=budget_microusd,
@@ -814,9 +860,9 @@ class AdmissionRunner:
             model_config: str | Path | None = None, parser_config: dict | None = None,
             parser_workspace: str | Path | None = None, budget_microusd: int = 400_000,
             max_sections: int = 3, metadata_step_id: str | None = None, section_ids: list[str] | None = None,
-            evidence_target: dict | None = None) -> dict:
+            evidence_target: dict | None = None, triage_query: str | None = None) -> dict:
         if evidence_target is not None:
-            from ..policy.atom_evidence import validate_target
+            from .query import validate_target
             evidence_target = validate_target(self.db.conn, evidence_target)
         scope = processing_scope(self.db.conn, writing=True)
         hit = self._hit(hit_id)
@@ -907,8 +953,10 @@ class AdmissionRunner:
                     raise FrameworkError("model_config_required", "live admission requires --model-config")
                 client = LiveModelClient(runner.db, _profile(model_config if isinstance(model_config, dict) else Path(model_config)),
                                          budget_microusd=runner.budget_microusd)
+            from ..p1a.ingest import triage_query_scope
             runner.client = client
-            result = runner.run()
+            with triage_query_scope(triage_query):
+                result = runner.run()
         finally:
             runner.close()
 
@@ -1011,7 +1059,7 @@ class AdmissionRunner:
         client = client or (FakeModelClient(self.db, atomizer=heuristic_fake_atomizer, linker=heuristic_fake_linker) if mode == "fake" else
                            LiveModelClient(self.db, _profile(model_config), budget_microusd=budget_microusd, phase="p1a"))
         if evidence_target is not None:
-            from ..policy.atom_evidence import validate_target
+            from .query import validate_target
             evidence_target = validate_target(self.db.conn, evidence_target)
             context = current_context(self.db.conn)
             for pending in self.db.fetchall("SELECT j.* FROM jobs j JOIN calls c ON c.job_id=j.job_id "
@@ -1083,6 +1131,18 @@ class AdmissionRunner:
                       {**result, "job_id": current_context(self.db.conn)["parent_job_id"]})
         return result
 
+    def triage_sections(self, paper_id: str, query: str, *, max_sections: int = 3, embed_fn=None) -> list[dict]:
+        """Dynamically rank stored sections of a paper via RCS hybrid_rerank."""
+        from ..p1a.ingest import triage_sections as _triage_sections
+        sections = [dict(row) for row in self.db.fetchall(
+            "SELECT section_id,ordinal,title,text,text_sha256 FROM sections WHERE paper_id=? ORDER BY ordinal",
+            (paper_id,),
+        )]
+        for section in sections:
+            if hashlib.sha256(section["text"].encode("utf-8")).hexdigest() != section["text_sha256"]:
+                raise FrameworkError("section_hash_mismatch", "The registered source section changed")
+        return _triage_sections(sections, query, max_sections=max_sections, embed_fn=embed_fn)
+
     def _select_target_sections(self, paper_id, evidence_target, client):
         """Freeze the whole source selection input; relevance is not acceptance."""
         from ..p1a.agents import TargetSectionSelection
@@ -1114,10 +1174,14 @@ class AdmissionRunner:
             return json.loads(saved["result"])["section_ids"]
         with job_scope(self.db, job):
             if isinstance(client, FakeModelClient):
-                from .runner import relevance
-                target_text = " ".join(str(evidence_target[key]) for key in ("proposition", "mechanism", "conditions", "measurement"))
-                ranked = sorted(sections, key=lambda item: (-relevance(target_text, item["title"], item["text"]), item["section_id"]))
-                raw = {"section_ids": [item["section_id"] for item in ranked[:limit]], "reason": "Deterministic offline source-selection fixture"}
+                from .rerank import hybrid_rerank
+                target_text = " ".join(
+                    str(evidence_target[key])
+                    for key in ("proposition", "mechanism", "conditions", "measurement")
+                    if evidence_target.get(key)
+                )
+                ranked = hybrid_rerank(target_text, sections)
+                raw = {"section_ids": [item["section_id"] for item in ranked[:limit]], "reason": "Deterministic offline RCS section triage fixture"}
                 output = TargetSectionSelection.model_validate(raw)
             else:
                 contract = contract_for_call("atom_evidence_sections", prompt)

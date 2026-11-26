@@ -1,4 +1,9 @@
 """Native design oversight; facts and scientific judgments retain their owners."""
+from __future__ import annotations
+
+import json
+from typing import Literal
+
 from .store import has_table
 from ..domain.contracts import FrameworkError
 
@@ -10,6 +15,8 @@ PROTOCOLS = (PROTOCOL, EXPLORATORY, CONDITIONAL, GROUNDED)
 EXPLORATORY_PROTOCOLS = (EXPLORATORY, CONDITIONAL, GROUNDED)
 CONDITIONAL_PROTOCOLS = (CONDITIONAL, GROUNDED)
 NOVELTY_CRITERION = "contribution_novelty"
+
+NoveltyGroundingState = Literal["VERIFIED_NOVEL", "UNVERIFIED_EXHAUSTION", "DUPLICATE_FOUND"]
 
 
 def is_oversight(value):
@@ -91,7 +98,7 @@ def novelty_search_count(conn, lineage_id, exclude_job=None):
         return 0
     # Slots belong to Policy action jobs. Dispatchers introduce child jobs;
     # exclude their owning action too, without allocating a new retry slot.
-    excluded = {exclude_job}
+    excluded = {exclude_job} if exclude_job else set()
     current = exclude_job
     while current and has_table(conn, 'jobs'):
         parent = conn.execute('SELECT parent_job_id FROM jobs WHERE job_id=?', (current,)).fetchone()
@@ -163,27 +170,141 @@ def supplementary_admitted_paper_ids(conn) -> set[str]:
     return found
 
 
-def novelty_grounding_status(conn, version: dict, *, min_supplementary_papers: int = 2) -> dict:
-    """Read-only status of bounded counterexample novelty search and nearest-PDF admission."""
-    from ..scout.admission import is_open_pdf_candidate
+def _version_duplicate_found(conn, version_id: str) -> bool:
+    """Check comparison receipts and completed review bundles for an explicit duplicate judgment."""
+    if has_table(conn, "research_candidate_comparisons"):
+        for row in conn.execute(
+            "SELECT packet_json, result_json, receipt_json FROM research_candidate_comparisons ORDER BY rowid DESC"
+        ):
+            try:
+                receipt = json.loads(row[2] or "{}")
+                if version_id not in (receipt.get("candidate_version_ids") or ()):
+                    continue
+                packet = json.loads(row[0] or "{}")
+                result = json.loads(row[1] or "{}")
+            except (TypeError, ValueError):
+                continue
+            mapping = packet.get("candidate_mapping") or {}
+            alias = next((k for k, v in mapping.items() if v == version_id), None)
+            if alias and any(
+                item.get("candidate_ref") == alias and item.get("novelty_status") == "duplicate"
+                for item in (result.get("priority") or ())
+            ):
+                return True
+            break
+    if has_table(conn, "research_review_bundles") and has_table(conn, "research_review_attempts"):
+        for row in conn.execute(
+            "SELECT bundle_id FROM research_review_bundles "
+            "WHERE json_extract(binding_json, '$.version_id')=? ORDER BY rowid DESC",
+            (version_id,),
+        ):
+            for attempt in conn.execute(
+                "SELECT result_json FROM research_review_attempts "
+                "WHERE bundle_id=? AND role='reviewer' AND status='complete'",
+                (row[0],),
+            ):
+                try:
+                    res = json.loads(attempt[0] or "{}")
+                except (TypeError, ValueError):
+                    continue
+                finding = (res.get("items") or {}).get(NOVELTY_CRITERION) or {}
+                if finding.get("verdict") == "misaligned":
+                    return True
+            break
+    return False
+
+
+def _blocking_public_source_waits(conn) -> tuple[set[str], set[str]]:
+    """Return (blocked_hit_ids, blocked_urls) from recorded public_source_http_receipt events."""
+    if not has_table(conn, "events") or not has_table(conn, "jobs"):
+        return set(), set()
+    import time
+    from ..scout.admission import _pdf_url
     from ..policy import research_rounds
-    from ..policy.source_reading import public_source_waits, source_wait_for
-    from ..policy.search_obligations import research_mode
+
+    scope = research_rounds.scope_id(conn)
+    jobs = {
+        r[0]: {"job_id": r[0], "execution_id": r[1]}
+        for r in conn.execute("SELECT job_id,execution_id FROM jobs WHERE kind='admission_download'")
+    }
+    latest: dict[str, dict] = {}
+    attempts: dict[str, set[str]] = {}
+    for ref, raw_payload in conn.execute(
+        "SELECT reference,payload FROM events WHERE kind='public_source_http_receipt' ORDER BY rowid"
+    ):
+        try:
+            value = json.loads(raw_payload or "{}")
+        except (TypeError, ValueError):
+            continue
+        job = jobs.get(ref)
+        hit_id = value.get("hit_id")
+        if (
+            not job
+            or not hit_id
+            or value.get("protocol") != "public-source-http/v1"
+            or value.get("job_id") != job["job_id"]
+            or value.get("execution_id") != job["execution_id"]
+            or research_rounds.execution_round(conn, job["execution_id"]) != scope
+        ):
+            continue
+        url = _pdf_url(value.get("requested_url") or "") if value.get("requested_url") else ""
+        if url:
+            attempts.setdefault(url, set()).add(job["job_id"])
+        latest[hit_id] = value
+    blocked_hits, blocked_urls = set(), set()
+    now_ts = time.time()
+    for hit_id, receipt in latest.items():
+        if receipt.get("classification") == "downloaded":
+            continue
+        req_url = _pdf_url(receipt.get("requested_url") or "") if receipt.get("requested_url") else ""
+        fin_url = _pdf_url(receipt.get("final_url") or "") if receipt.get("final_url") else ""
+        retry_at = receipt.get("retry_at")
+        retry_eligible = bool(receipt.get("retry_eligible") and not receipt.get("challenge") and type(retry_at) in {int, float})
+        used = len(attempts.get(req_url, ()))
+        ready = retry_eligible and now_ts >= retry_at and used < 3
+        if not ready:
+            blocked_hits.add(hit_id)
+            if req_url:
+                blocked_urls.add(req_url)
+            if fin_url:
+                blocked_urls.add(fin_url)
+    return blocked_hits, blocked_urls
+
+
+def novelty_grounding_status(
+    conn,
+    version: dict,
+    *,
+    min_supplementary_papers: int = 1,
+    duplicate_found: bool | None = None,
+) -> dict:
+    """Read-only tri-state status of bounded counterexample novelty search and nearest-PDF admission."""
+    from ..scout.admission import _pdf_url, is_open_pdf_candidate
+    from ..policy import research_rounds
+
+    mode_row = conn.execute("SELECT value FROM meta WHERE key='research_mode'").fetchone() if has_table(conn, "meta") else None
+    mode = mode_row[0] if mode_row and mode_row[0] else "live"
 
     lineage_id = version["lineage_id"]
     searches = novelty_search_count(conn, lineage_id)
-    supp_ids = supplementary_admitted_paper_ids(conn)
+    seed_paper_ids = {
+        e.get("paper_id")
+        for e in (version.get("evidence") or ())
+        if isinstance(e, dict) and e.get("paper_id")
+    }
+    supp_ids = supplementary_admitted_paper_ids(conn) - seed_paper_ids
     untried_open_pdf = 0
     if has_table(conn, "scout_hits"):
         raw_hits = [dict(r) for r in conn.execute("SELECT hit_id,url,source,status,admission_status,admitted_paper_id FROM scout_hits")]
         scoped_hits = research_rounds.filter_collection(conn, "literature_hits", raw_hits)
-        waits = public_source_waits(conn)
+        blocked_hits, blocked_urls = _blocking_public_source_waits(conn)
         for hit in scoped_hits:
             if hit.get("status") == "rejected" or hit.get("admission_status") or hit.get("admitted_paper_id"):
                 continue
             if not is_open_pdf_candidate(hit.get("url", ""), hit.get("source", "")):
                 continue
-            if source_wait_for(waits, hit["hit_id"], url=hit.get("url")):
+            hit_url = _pdf_url(hit["url"]) if hit.get("url") else ""
+            if hit["hit_id"] in blocked_hits or (hit_url and hit_url in blocked_urls):
                 continue
             untried_open_pdf += 1
 
@@ -216,17 +337,31 @@ def novelty_grounding_status(conn, version: dict, *, min_supplementary_papers: i
         except Exception:
             pass
 
-    mode = research_mode(conn)
+    if duplicate_found is None:
+        duplicate_found = _version_duplicate_found(conn, version["version_id"])
+    else:
+        duplicate_found = bool(duplicate_found)
+
     exhausted = bool(searches >= 2 or search_blocked or (mode == "fake" and searches >= 1))
-    satisfied = bool(
-        exhausted
-        or (searches >= 1 and (len(supp_ids) >= min_supplementary_papers or untried_open_pdf == 0))
-    )
-    degraded = bool(satisfied and exhausted and (searches == 0 or len(supp_ids) < min_supplementary_papers) and mode == "live")
+    if duplicate_found:
+        status: NoveltyGroundingState = "DUPLICATE_FOUND"
+        satisfied = False
+        novelty_verified = False
+    elif searches >= 1 and len(supp_ids) >= min_supplementary_papers:
+        status = "VERIFIED_NOVEL"
+        satisfied = True
+        novelty_verified = True
+    else:
+        status = "UNVERIFIED_EXHAUSTION"
+        satisfied = False
+        novelty_verified = False
+
     return {
         "protocol": GROUNDED,
+        "status": status,
+        "novelty_verified": novelty_verified,
         "satisfied": satisfied,
-        "degraded_after_exhaustion": degraded,
+        "duplicate_found": duplicate_found,
         "novelty_searches": searches,
         "supplementary_papers": len(supp_ids),
         "supplementary_paper_ids": sorted(supp_ids),

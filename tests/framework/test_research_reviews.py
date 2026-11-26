@@ -263,6 +263,7 @@ def test_bundles_and_settled_reviews_are_immutable(db):
 def test_fake_client_cannot_qualify_a_live_bundle(db):
     reviewers, packet, binding, policy = _inputs(db)
     policy["mode"] = "live"
+    policy["author_model_family"] = "author-fixture"
     bundle = create_bundle(db.conn, binding=binding, packet=packet, stage="idea", policy=policy)
     result = run_bundle(db, bundle, reviewers)
     assert result["status"] == "unavailable"

@@ -32,7 +32,7 @@ def _dedupe_key(source: str, external_id: str, title: str) -> str:
 
 def source_identity(work) -> str:
     """Conservative publication identity; versions are not independent sources."""
-    from ..policy.atom_evidence import source_keys
+    from .query import source_keys
     return source_keys(work.model_dump(mode="json"))[0]
 
 
@@ -143,7 +143,7 @@ class ScoutRunner:
         Failed/unknown queries remain subject to their normal recovery protocol.
         """
         from ..execution.context import current_context, require_job
-        from ..policy.run_requirements import _query
+        from .query import verify_query_receipt
         from ..domain.contracts import FrameworkError
         context = current_context(self.db.conn)
         if not context:
@@ -170,7 +170,7 @@ class ScoutRunner:
                 cursor = dict(found)
                 jobs[original] = cursor
             try:
-                _query(saved, jobs, self.mode)
+                verify_query_receipt(saved, jobs, self.mode)
             except (ValueError, TypeError, KeyError, FrameworkError) as error:
                 raise FrameworkError('search_receipt_unverified', 'The original query response cannot be verified') from error
             require_job(self.db.conn, saved['job_id'])
@@ -196,7 +196,7 @@ class ScoutRunner:
         from .boundary import for_workspace, filter_sources, filter_source_results
         boundary = for_workspace(self.workspace, self.db.conn)
         if evidence_target is not None:
-            from ..policy.atom_evidence import validate_target
+            from .query import validate_target
             evidence_target = validate_target(self.db.conn, evidence_target)
             if not queries:
                 from ..domain.contracts import FrameworkError

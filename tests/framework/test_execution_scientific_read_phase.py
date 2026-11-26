@@ -13,11 +13,41 @@ from edara.framework.experiments.effects import EffectService
 from edara.framework.policy.entrypoints import start_job
 from edara.framework.policy import research_tree
 from edara.framework.policy.research_rounds import read_scope_key
+from edara.framework.research.models import VersionRequest
 from edara.framework.research.service import ResearchService
-from tests.framework.test_dfs_qualification import _chain, TREE_CONFIG
-from tests.framework.test_research_versions import research, idea_request
+from tests.framework.test_research_versions import research, idea_request, approve
 from tests.framework.test_execution_operations import db, _prepare
 from tests.framework.test_experiment_effects import job
+
+
+TREE_CONFIG = {"mode": "fake", "authorization_scope": "research_preparation",
+    "research_tree": {"protocol": "priority-dfs/v1", "completion_target": "preparation_ready"}}
+
+
+def _chain(research, label):
+    db, svc, contract = research
+    first = idea_request(contract, artifact="idea-" + label, key="idea-" + label)
+    idea = svc.create_version(first.model_copy(update={"payload": {
+        **first.payload, "prediction": "Observe the controlled outcome under route " + label}}))
+    assert approve(db, svc, idea)["qualification"] == "eligible"
+    method = svc.create_version(VersionRequest(artifact_id="method-" + label, kind="method", expected_head=None,
+        topic_contract_version=contract["version_id"], dependency_version_ids=(idea["version_id"],),
+        idempotency_key="method-" + label, reason="Design this exact qualified Idea",
+        execution_context={"source": "test", "actor": "designer"},
+        payload={"title": "Bounded method", "steps": ["Compare the conditions under route " + label],
+            "validation": ["Estimate the declared observable."], "required_evidence": ["e1"]}))
+    assert approve(db, svc, method)["qualification"] == "eligible"
+    proposal = svc.create_version(VersionRequest(artifact_id="proposal-" + label, kind="proposal", expected_head=None,
+        topic_contract_version=contract["version_id"], dependency_version_ids=(method["version_id"],),
+        idempotency_key="proposal-" + label, reason="Present this exact reviewed Method",
+        execution_context={"source": "test", "actor": "editor"},
+        payload={"title": "Bounded prospective comparison", "problem": "The contrast remains unresolved.",
+            "gap": "A controlled comparison is missing.", "idea": "Compare the declared conditions.",
+            "method": method["payload"]["steps"], "validation": method["payload"]["validation"],
+            "rq_coverage": {"rq-1": "direct"},
+            "claims": [{"section": "problem", "text": "The source observation motivates this comparison.", "evidence_ids": ["e1"]}]}))
+    assert approve(db, svc, proposal)["qualification"] == "eligible"
+    return idea, method, proposal
 
 
 def test_exact_parent_proofs_shared_only_within_binding_or_dependency_phase(research, monkeypatch):

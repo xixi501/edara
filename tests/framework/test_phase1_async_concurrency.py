@@ -79,7 +79,7 @@ def test_run_bundle_3_seat_wal_async_concurrency_wall_clock(tmp_path, monkeypatc
                 assert sub_db.fetchone("PRAGMA busy_timeout")["timeout"] == 30000
                 reviewers = _live_suite(sub_db)
                 _, packet, binding, policy = _inputs(sub_db, stage="proposal", reviewers=reviewers)
-                policy.update(mode="live", budget_microusd=200_000)
+                policy.update(mode="live", budget_microusd=200_000, author_model_family="author-fixture")
                 if policy_mode == "light":
                     policy["policy_version"] = LIGHT_POLICY
                     binding["policy_version"] = LIGHT_POLICY
@@ -369,7 +369,7 @@ def test_run_live_seats_3phase_completes_phase3_with_empty_deferred_recovery(tmp
     try:
         reviewers = _live_suite(db)
         _, packet, binding, policy = _inputs(db, stage="proposal", reviewers=reviewers)
-        policy.update(mode="live", budget_microusd=200_000, policy_version=LIGHT_POLICY)
+        policy.update(mode="live", budget_microusd=200_000, policy_version=LIGHT_POLICY, author_model_family="author-fixture")
         binding["policy_version"] = LIGHT_POLICY
         bundle_id = create_bundle(db.conn, binding=binding, packet=packet, stage="proposal", policy=policy)
 
@@ -404,7 +404,8 @@ def test_run_bundle_retry_fatal_error_halts_without_dispatching_seat0(tmp_path, 
     import sqlite3
 
     from edara.framework.domain.contracts import FrameworkError
-    from edara.framework.execution import context as exec_context, model_recovery, shared_capacity
+    from edara.framework.execution import context as exec_context, shared_capacity
+    from edara.framework.providers import resilience as model_recovery
     from edara.framework.execution.operations import OperationService
     from edara.framework.execution.service import RuntimeControlError, RuntimeService
     from edara.framework.research.reviews import recover_bundle
@@ -444,7 +445,7 @@ def test_run_bundle_retry_fatal_error_halts_without_dispatching_seat0(tmp_path, 
         monkeypatch.setattr(shared_capacity, "model_gate", lambda conn, job_id, profile: (queue, gate_binding, [gate_alias]))
 
         _, packet, binding, policy = _inputs(db, stage="proposal", reviewers=reviewers)
-        policy.update(mode="live", budget_microusd=200_000, policy_version=LIGHT_POLICY)
+        policy.update(mode="live", budget_microusd=200_000, policy_version=LIGHT_POLICY, author_model_family="author-fixture")
         binding["policy_version"] = LIGHT_POLICY
         bundle_id = create_bundle(db.conn, binding=binding, packet=packet, stage="proposal", policy=policy)
 
@@ -489,7 +490,7 @@ def test_run_bundle_retry_fatal_error_halts_without_dispatching_seat0(tmp_path, 
             "recovery_policy": {
                 "model_transport": {
                     **deepcopy(model_recovery.DEFAULT_MODEL),
-                    "backoff_seconds": [0, 0, 0],
+                    "backoff_seconds": [0, 0],
                     "jitter_fraction": 0,
                 }
             }
@@ -564,7 +565,8 @@ def test_run_bundle_phase1b_early_control_error_aborts_claimed_seat0_and_recover
     import sqlite3
 
     from edara.framework.domain.contracts import FrameworkError
-    from edara.framework.execution import model_recovery, shared_capacity
+    from edara.framework.execution import shared_capacity
+    from edara.framework.providers import resilience as model_recovery
     from edara.framework.execution.operations import OperationService
     from edara.framework.execution.service import RuntimeService
     from edara.framework.research.reviews import recover_bundle
@@ -600,7 +602,7 @@ def test_run_bundle_phase1b_early_control_error_aborts_claimed_seat0_and_recover
 
         _, packet, binding, policy = _inputs(db, stage="proposal", reviewers=reviewers)
         # Quote per seat is ~7,919 microUSD: 10,000 allows Seat 0 claim() and triggers real budget_exceeded on Seat 1 claim().
-        policy.update(mode="live", budget_microusd=10_000, policy_version=LIGHT_POLICY)
+        policy.update(mode="live", budget_microusd=10_000, policy_version=LIGHT_POLICY, author_model_family="author-fixture")
         binding["policy_version"] = LIGHT_POLICY
         bundle_id = create_bundle(db.conn, binding=binding, packet=packet, stage="proposal", policy=policy)
 
@@ -612,7 +614,7 @@ def test_run_bundle_phase1b_early_control_error_aborts_claimed_seat0_and_recover
             "recovery_policy": {
                 "model_transport": {
                     **deepcopy(model_recovery.DEFAULT_MODEL),
-                    "backoff_seconds": [0, 0, 0],
+                    "backoff_seconds": [0, 0],
                     "jitter_fraction": 0,
                 }
             }

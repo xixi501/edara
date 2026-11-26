@@ -107,9 +107,8 @@ def test_new_capacity_restart_reuses_raw_or_holds_unknown_without_repurchase(tmp
         if unknown:
             with pytest.raises(FrameworkError) as failure:
                 client.complete_json("system", "user", job_id="original-job", kind="fixture", output_contract=FIXTURE_OUTPUT)
-            # Pure-model recovery is now allowed, but the original unknown
-            # hold leaves insufficient budget for another attempt.
-            assert failure.value.code == "budget_exceeded"
+            # Zero-resend resilience fails closed with outcome_unknown on attempt 1.
+            assert failure.value.code == "outcome_unknown"
         else:
             assert client.complete_json("system", "user", job_id="original-job", kind="fixture", output_contract=FIXTURE_OUTPUT) == {"answer": "fixture"}
         identity = client.last_call_id
@@ -124,7 +123,7 @@ def test_new_capacity_restart_reuses_raw_or_holds_unknown_without_repurchase(tmp
             if unknown:
                 with pytest.raises(FrameworkError) as failure:
                     consumer.resume_operation(identity, job_id="consumer-job")
-                assert failure.value.code == "budget_exceeded"
+                assert failure.value.code == "outcome_unknown"
                 assert RuntimeService(db.conn).budget("topic")["outstanding_hold_microusd"] == original["prepared"]["quote"]["cost_bound_microusd"]
             else:
                 assert consumer.resume_operation(identity, job_id="consumer-job") == {"answer": "fixture"}
@@ -145,7 +144,7 @@ def test_last_budget_is_reserved_before_send_and_cannot_be_shared(tmp_path, monk
             _job(db, "first-job")
             with pytest.raises(FrameworkError) as first:
                 client.complete_json("system", "one", job_id="first-job", kind="fixture", output_contract=FIXTURE_OUTPUT)
-            assert first.value.code == "budget_exceeded"
+            assert first.value.code == "outcome_unknown"
             held = RuntimeService(db.conn).budget("topic")["outstanding_hold_microusd"]
             assert held == 116_384
             _job(db, "second-job")

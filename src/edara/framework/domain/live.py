@@ -47,6 +47,21 @@ class ModelProfile(Contract):
         description="Explicit endpoint-bound structured output capability: mode, endpoint, evidence and verified. Absent means only documented official endpoint defaults or prompt-only unknown capability.")
     text_response_model_aliases: tuple[str, ...] | None = Field(default=None, exclude_if=lambda value: value is None,
         description="Explicit returned-model aliases for plain text consumers only. JSON scientific review identities remain exact.")
+    supports_json_schema: bool = False
+    supports_thinking: bool = True
+
+    @model_validator(mode="after")
+    def _derive_capabilities(self):
+        if "supports_json_schema" not in self.model_fields_set:
+            so = self.structured_output
+            if isinstance(so, dict) and so.get("mode") == "json_schema" and so.get("verified") is True:
+                object.__setattr__(self, "supports_json_schema", True)
+        if "supports_thinking" not in self.model_fields_set:
+            params = self.parameters or {}
+            thinking_cfg = params.get("thinking")
+            if (isinstance(thinking_cfg, dict) and thinking_cfg.get("type") == "disabled") or params.get("reasoning_effort") == "none":
+                object.__setattr__(self, "supports_thinking", False)
+        return self
 
 
 class RetrievalPolicy(Contract):

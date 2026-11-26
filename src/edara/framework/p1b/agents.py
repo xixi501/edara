@@ -427,7 +427,7 @@ class Critic:
     def run_cross_edges(self, evidence_target: dict, edge_ids: list[str], job_id: str) -> dict:
         """Review only the system-built target/edge/source scope using the existing Critic."""
         from ..domain.review_packet import ReviewPacket, ReviewQuestion
-        from ..policy.atom_evidence import validate_target
+        from ..scout.query import validate_target
         from ..execution.context import require_job
         from ..policy.entrypoints import finish_job
         from .db import ensure_schema

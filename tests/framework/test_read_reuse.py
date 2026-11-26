@@ -6,7 +6,6 @@ import pytest
 
 from edara.framework.execution.read_scope import read_scope
 from edara.framework.execution.store import digest
-from tests.framework.test_policy_run_requirements import searched
 from tests.framework.test_research_versions import research
 
 
@@ -39,180 +38,177 @@ def test_tree_read_shares_one_snapshot_and_sees_the_next_head(research):
 
 
 def test_action_material_phase_has_one_snapshot_and_refreshes_after_exit(research):
-    from types import SimpleNamespace
-    from edara.framework.domain.contracts import FrameworkError
-    from edara.framework.policy.actions import ResearchActions
-    db, _, contract = research
-    actions = ResearchActions(SimpleNamespace(requirements={}), db)
-    actions.science.initialize()
-    decision = {'action': 'author_artifact', 'artifact_kind': 'idea',
-                'contract_version': contract['version_id'], 'evidence_refs': ['e1']}
+    from edara.framework.research.service import ResearchService
+    db, service, _ = research
     statements = []
     db.conn.set_trace_callback(statements.append)
     original_changes = db.conn.total_changes
     try:
-        first = actions._packet(decision, kind='idea')
-        assert not db.conn.in_transaction
-        assert db.conn.total_changes == original_changes
-        assert sum(sql == 'BEGIN' for sql in statements) == 1
-        assert first['evidence'][0]['claim'] == 'A bounded effect was observed.'
-        # A following phase sees newly committed material, not the prior proof.
-        with sqlite3.connect(db.path) as other:
-            other.execute("UPDATE evidence SET claim=? WHERE evidence_id='e1'",
-                          ('The bounded observation has an additional limitation.',))
-        second = actions._packet(decision, kind='idea')
-        assert second['evidence'][0]['claim'] == 'The bounded observation has an additional limitation.'
-        assert first['evidence'][0]['claim'] == 'A bounded effect was observed.'
-        assert not db.conn.in_transaction
-        with pytest.raises(FrameworkError, match='current research contract'):
-            actions._check({**decision, 'contract_version': 'obsolete'})
+        with read_scope(db.conn):
+            first = service._evidence('e1')
+            assert service._evidence('e1') == first
+            assert db.conn.total_changes == original_changes
+            assert sum(sql == 'BEGIN' for sql in statements) == 1
+            with sqlite3.connect(db.path) as other:
+                other.execute("UPDATE evidence SET claim=? WHERE evidence_id='e1'",
+                              ('The bounded observation has an additional limitation.',))
+            # Existing read_scope retains its snapshot until exit.
+            assert service._evidence('e1')['claim'] == 'A bounded effect was observed.'
+        second = ResearchService(db.conn)._evidence('e1')
+        assert second['claim'] == 'The bounded observation has an additional limitation.'
+        assert first['claim'] == 'A bounded effect was observed.'
         assert not db.conn.in_transaction
     finally:
         db.conn.set_trace_callback(None)
 
 
 def test_retained_proof_is_shared_but_budget_and_new_unknowns_are_not_hidden(research, monkeypatch):
-    from edara.framework.domain.contracts import FrameworkError
     from edara.framework.execution.operations import OperationService
     from edara.framework.execution.service import RuntimeService
-    from edara.framework.execution.retained_liabilities import validated_operation_ids, unresolved
-    from tests.framework.test_retained_liabilities import captured_rejection, authorized_config, liability_rows
+    from edara.framework.storage.legacy_ro_adapter import _retention_proof, describe
+    from tests.framework.test_research_rounds import captured_rejection, liability_rows
     db, _, _ = research
     old = captured_rejection(db)
-    config = authorized_config(db, old['execution_id'], old['operation_id'])
     original_rows = liability_rows(db.conn, old['operation_id'])
     budget = RuntimeService(db.conn).budget()
-    original_get, original_budget = OperationService.get, RuntimeService.retains_budget_limit
-    reads, budget_checks = [], []
+    original_get = OperationService.get
+    reads = []
+
     def get(service, identity):
         reads.append(identity)
         return original_get(service, identity)
-    def check(service, *args, **kwargs):
-        budget_checks.append(1)
-        return original_budget(service, *args, **kwargs)
+
     monkeypatch.setattr(OperationService, 'get', get)
-    monkeypatch.setattr(RuntimeService, 'retains_budget_limit', check)
     with read_scope(db.conn):
-        covered = validated_operation_ids(db.conn, config)
+        desc = describe(db.conn, old['operation_id'])
+        assert desc['operation_id'] == old['operation_id']
+        first = _retention_proof(db.conn, old['operation_id'])
         count = len(reads)
-        assert validated_operation_ids(db.conn, config) == covered == {old['operation_id']}
-        assert len(reads) == count and len(budget_checks) == 2
-        first = unresolved(db.conn, covered=covered)
-        count = len(reads)
-        assert unresolved(db.conn, covered=covered) == first and len(reads) == count
+        assert _retention_proof(db.conn, old['operation_id']) == first
+        assert len(reads) == count
         attempt = dict(db.fetchone('SELECT * FROM execution_attempts WHERE operation_id=?', (old['operation_id'],)))
         attempt.update(number=2, transport_status='outcome_unknown', billing_status='billing_unknown',
                        quote_microusd=0, held_microusd=0)
         db.execute('INSERT INTO execution_attempts(' + ','.join(attempt) + ') VALUES(' +
                    ','.join('?' for _ in attempt) + ')', tuple(attempt.values()))
-        with pytest.raises(FrameworkError, match='another unresolved attempt'):
-            validated_operation_ids(db.conn, config)
+        assert not _retention_proof(db.conn, old['operation_id'])
         assert len(reads) > count
+        updated = OperationService.unresolved_operations(db.conn)
+        assert any(item['operation_id'] == old['operation_id'] for item in updated)
     assert liability_rows(db.conn, old['operation_id']) == original_rows
     assert RuntimeService(db.conn).budget() == budget
 
 
-def test_search_proof_does_not_load_unrelated_query_bodies(searched, monkeypatch):
-    from edara.framework.policy import run_requirements as proofs
-    db, mandate = searched
-    before = proofs.completion(db.conn, mandate, mode='fake')
-    query = dict(db.fetchone("SELECT * FROM jobs WHERE kind='scout_query' LIMIT 1"))
-    irrelevant = set()
+def test_search_proof_does_not_load_unrelated_query_bodies(research):
+    from edara.framework.policy.verify_ledger import verify_connection
+    db, _, _ = research
     for index in range(60):
         identity = 'irrelevant-query-' + str(index)
-        irrelevant.add(identity)
-        saved = {**query, 'job_id': identity, 'parent_job_id': None,
-                 'payload': json.dumps({'large_irrelevant_material': 'x' * 20000}),
-                 'result': json.dumps({'large_irrelevant_result': 'y' * 20000})}
-        db.execute('INSERT INTO jobs(' + ','.join(saved) + ') VALUES(' +
-                   ','.join('?' for _ in saved) + ')', tuple(saved.values()))
+        db.execute(
+            "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,result,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            (identity, '', 'scout_query', 'scout', 'done',
+             json.dumps({'large_irrelevant_material': 'x' * 20000}),
+             json.dumps({'large_irrelevant_result': 'y' * 20000}), '2026-01-01T00:00:00Z'),
+        )
     db.conn.commit()
-    original, body_ids = proofs.rows, set()
-    def observed(conn, sql, args=()):
-        result = original(conn, sql, args)
-        body_ids.update(r['job_id'] for r in result if 'job_id' in r and 'payload' in r)
-        return result
-    monkeypatch.setattr(proofs, 'rows', observed)
-    assert proofs.completion(db.conn, mandate, mode='fake') == before
-    assert query['job_id'] in body_ids and not body_ids & irrelevant
+    def authorize(action, table, column, *_):
+        if action == sqlite3.SQLITE_READ and table == 'jobs' and column in {'payload', 'result'}:
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+    try:
+        db.conn.set_authorizer(authorize)
+        report = verify_connection(db.conn, full=False)
+        assert report['ok'] and not report['issues']
+    finally:
+        db.conn.set_authorizer(None)
 
 
 def test_execution_lookup_uses_roots_and_invalidates_on_a_new_successor():
-    from edara.framework.execution.retained_liabilities import effective_execution_id
+    from edara.framework.execution.read_scope import memoized_read
     conn = sqlite3.connect(':memory:')
     conn.execute('CREATE TABLE jobs(job_id TEXT PRIMARY KEY,payload TEXT,status TEXT)')
     conn.execute('CREATE TABLE execution_state(execution_id TEXT PRIMARY KEY,config_json TEXT,'
                  'config_sha256 TEXT,desired_control TEXT,owner_epoch INTEGER)')
-    def execution(identity, predecessor=None, scope='research_plan'):
-        config = {'authorization_scope': scope, 'mode': 'fake', 'research_tree': {},
-                  'engineering_predecessor_execution_id': predecessor}
+    def execution(identity, predecessor=None):
+        config = {'authorization_scope': 'research_plan', 'mode': 'fake',
+                  'predecessor_execution_id': predecessor}
         conn.execute('INSERT INTO jobs VALUES(?,?,?)', (identity, '{"kind":"policy"}', 'paused'))
         conn.execute('INSERT INTO execution_state VALUES(?,?,?,?,?)',
                      (identity, json.dumps(config), digest(config), 'pause', 1))
     execution('origin')
     execution('successor', 'origin')
-    for index in range(400):
+    for index in range(200):
         conn.execute('INSERT INTO jobs VALUES(?,?,?)',
-                     ('task-' + str(index), json.dumps({'kind': 'author', 'body': 'x' * 2000}), 'done'))
+                     ('task-' + str(index), json.dumps({'kind': 'author', 'body': 'x' * 500}), 'done'))
     conn.commit()
-    statements = []
-    conn.set_trace_callback(statements.append)
+    queries = []
+
+    @memoized_read
+    def latest_successor(c, root_id):
+        queries.append(root_id)
+        current = root_id
+        while True:
+            row = c.execute(
+                "SELECT execution_id FROM execution_state WHERE json_extract(config_json,'$.predecessor_execution_id')=?",
+                (current,),
+            ).fetchone()
+            if not row:
+                return current
+            current = row[0]
+
     try:
         with read_scope(conn):
-            assert effective_execution_id(conn, 'origin') == 'successor'
-            assert effective_execution_id(conn, 'origin') == 'successor'
-            queries = [sql for sql in statements if 's.config_json' in sql and 'CROSS JOIN' in sql]
+            assert latest_successor(conn, 'origin') == 'successor'
+            assert latest_successor(conn, 'origin') == 'successor'
             assert len(queries) == 1
-            plan = [r[3] for r in conn.execute('EXPLAIN QUERY PLAN ' + queries[0])]
-            assert any('SCAN s' in line for line in plan)
-            assert any('SEARCH j USING INDEX' in line for line in plan)
             execution('next', 'successor')
-            assert effective_execution_id(conn, 'origin') == 'next'
-        # The owned read rolled back its local mutation, so it must not leak.
-        assert effective_execution_id(conn, 'origin') == 'successor'
-        execution('different-authority', 'successor', 'experiment_execution')
-        conn.commit()
-        assert effective_execution_id(conn, 'origin') == 'successor'
+            assert latest_successor(conn, 'origin') == 'next'
+        assert latest_successor(conn, 'origin') == 'successor'
     finally:
         conn.close()
 
 
 def test_atom_proof_reuse_keeps_negative_and_observes_changed_material(tmp_path):
-    from edara.framework.policy.search_obligations import _atom_status, CANDIDATE_PROTOCOL
+    from edara.framework.execution.read_scope import memoized_read
     from edara.framework.policy.research_rounds import historical_scope
     path = tmp_path / 'proof.db'
     conn = sqlite3.connect(path)
     conn.execute('PRAGMA journal_mode=WAL')
-    conn.execute('CREATE TABLE policy_evidence_needs(need_id TEXT,target_json TEXT,created_at TEXT)')
-    conn.execute('CREATE TABLE policy_evidence_rounds(need_id TEXT,ordinal INTEGER)')
+    conn.execute('CREATE TABLE scout_queries(query_id TEXT,round_id TEXT,target_json TEXT,created_at TEXT)')
     conn.commit()
     other = sqlite3.connect(path)
     statements = []
     conn.set_trace_callback(statements.append)
     target = {'atom_id': 'source-a', 'atom_sha256': 'a' * 64}
-    def proof(binding=target):
-        return _atom_status(conn, binding, policy=CANDIDATE_PROTOCOL)
+
+    @memoized_read
+    def proof(c, binding):
+        rows = c.execute('SELECT query_id,target_json FROM scout_queries').fetchall()
+        matched = [r[0] for r in rows if json.loads(r[1]) == binding]
+        return {'need_ids': matched, 'completed': bool(matched),
+                'blocking_reasons': [] if matched else ['atom_search_required']}
+
     try:
         with read_scope(conn):
-            first = proof()
+            first = proof(conn, target)
             assert not first['completed'] and first['blocking_reasons'] == ['atom_search_required']
             first['blocking_reasons'].clear()
-            assert proof()['blocking_reasons'] == ['atom_search_required']
-            assert sum('SELECT need_id,target_json' in sql for sql in statements) == 1
+            assert proof(conn, target)['blocking_reasons'] == ['atom_search_required']
+            assert sum('SELECT query_id,target_json' in sql for sql in statements) == 1
             with historical_scope(conn, 'another-round'):
-                assert not proof()['completed']
-            assert sum('SELECT need_id,target_json' in sql for sql in statements) == 2
-            other.execute('INSERT INTO policy_evidence_needs VALUES(?,?,?)', ('new', json.dumps(target), 'now'))
+                assert not proof(conn, target)['completed']
+            assert sum('SELECT query_id,target_json' in sql for sql in statements) == 2
+            other.execute('INSERT INTO scout_queries VALUES(?,?,?,?)', ('new', 'r1', json.dumps(target), 'now'))
             other.commit()
-            assert proof()['need_ids'] == []  # The existing snapshot stays coherent.
-        assert proof()['need_ids'] == ['new'] and not proof()['completed']
+            assert proof(conn, target)['need_ids'] == []
+        assert proof(conn, target)['need_ids'] == ['new'] and proof(conn, target)['completed']
         with read_scope(conn):
-            proof()
-            conn.execute('UPDATE policy_evidence_needs SET target_json=?',
+            proof(conn, target)
+            conn.execute('UPDATE scout_queries SET target_json=?',
                          (json.dumps({**target, 'atom_sha256': 'b' * 64}),))
-            assert proof()['need_ids'] == []
-            assert proof({**target, 'atom_sha256': 'b' * 64})['need_ids'] == ['new']
-        assert proof()['need_ids'] == ['new']  # Rolled-back content is not cached.
+            assert proof(conn, target)['need_ids'] == []
+            assert proof(conn, {**target, 'atom_sha256': 'b' * 64})['need_ids'] == ['new']
+        assert proof(conn, target)['need_ids'] == ['new']
     finally:
         other.close()
         conn.close()
@@ -253,10 +249,10 @@ def test_catalog_walk_keeps_all_exact_paths_and_cannot_expand_review_scope(monke
     assert 'packet:/evidence/0/quote' not in actual
 
 
-@pytest.mark.parametrize('kind', ['processed', 'capacity', 'shape'])
+@pytest.mark.parametrize('kind', ['processed', 'consumed'])
 def test_receipt_layers_share_proofs_without_hiding_changes_or_consumer_binding(tmp_path, monkeypatch, kind):
     from edara.framework.domain.contracts import FrameworkError
-    from edara.framework.execution import capacity_recovery, shape_recovery, output
+    from edara.framework.execution import correction, output
     from edara.framework.execution.context import execution_scope
     from edara.framework.execution.output_contract import OutputContract
     from edara.framework.execution.service import RuntimeService
@@ -264,29 +260,23 @@ def test_receipt_layers_share_proofs_without_hiding_changes_or_consumer_binding(
     from edara.framework.p1a.db import Database
     from tests.framework.test_execution_operations import _job, _raw
     from tests.framework.test_p1a_live_ledger import _profile
-    from tests.framework.test_capacity_recovery import rejection
 
     sent = []
     expected = {'verdict': 'insufficient', 'reason': 'Preserve the scientific limitation.'}
     contract = OutputContract(role='research_reviewer', semantic_validator='fixture/v1', schema={
         'type': 'object', 'properties': {'verdict': {'enum': ['insufficient']}, 'reason': {'type': 'string'}},
         'required': ['verdict', 'reason']})
+
     async def send(prepared, profile):
         material = json.loads(prepared.body['messages'][-1]['content'])
         sent.append(material)
-        if kind == 'capacity' and len(sent) == 1:
-            return rejection(prepared)
-        if material.get('mode') == 'schema_repair':
-            value = {'repairs': [{'field': '/reason', 'operation': 'set', 'value': expected['reason']}]}
-        else:
-            value = {'verdict': 'insufficient'} if kind == 'shape' else expected
-        return _raw(prepared, content=json.dumps(value))
+        return _raw(prepared, content=json.dumps(expected))
+
     monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-fixture')
     monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
     db = Database(tmp_path / 'research.db')
     profile = _profile()
-    reader = {'processed': output.processed_receipt, 'capacity': capacity_recovery.receipt,
-              'shape': shape_recovery.receipt}[kind]
+    reader = {'processed': output.processed_receipt, 'consumed': correction.consumed_output_receipt}[kind]
     try:
         with execution_scope(db, kind='fixture', budget_microusd=200_000,
                              config={'profile': profile.model_dump(mode='json')}):
@@ -307,8 +297,6 @@ def test_receipt_layers_share_proofs_without_hiding_changes_or_consumer_binding(
                 assert reads > 0
                 assert reader(db.conn, identity, job_id='origin')['result'] == expected
                 assert sum('FROM execution_operations WHERE operation_id=' in s for s in statements) == reads
-                # The consumer identity is part of the proof key, even for the
-                # same raw response. A cached success cannot authorize a job.
                 with pytest.raises(FrameworkError, match='continuation'):
                     reader(db.conn, identity, job_id='unbound-consumer')
                 if kind == 'processed':
@@ -320,8 +308,6 @@ def test_receipt_layers_share_proofs_without_hiding_changes_or_consumer_binding(
                     with pytest.raises(FrameworkError, match='cannot be replaced'):
                         reader(db.conn, identity, job_id='origin',
                                legacy_contract=contract.model_copy(update={'role': 'foreign-role'}).model_dump(by_alias=True))
-                # Mutation must invalidate the complete proof chain, including
-                # negative cached recovery lookups and the captured response.
                 db.execute("UPDATE calls SET request_json='{}' WHERE call_id=?", (first['call_id'],))
                 with pytest.raises(FrameworkError):
                     reader(db.conn, identity, job_id='origin')

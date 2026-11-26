@@ -56,8 +56,15 @@ def test_idea_accepts_operator(operator):
     assert idea.operator == operator
 
 
-@pytest.mark.parametrize("operator", ["unknown", "", "TRANSFER", "merge", "ablate", "extend"])
-def test_idea_rejects_unknown_operator(operator):
+@pytest.mark.parametrize("operator", ["unknown", "TRANSFER", "merge", "ablate", "extend", "novel_mechanism"])
+def test_idea_accepts_unlocked_descriptive_operator(operator):
+    idea = P2IdeaDraft(title="Idea", gap_id="g", operator=operator, mechanism="A mechanism",
+                       prediction="A prediction", falsifier="A falsifier")
+    assert idea.operator == operator
+
+
+@pytest.mark.parametrize("operator", ["", "x", "a" * 65])
+def test_idea_rejects_invalid_operator_length(operator):
     with pytest.raises(ValidationError):
         P2IdeaDraft(title="Idea", gap_id="g", operator=operator, mechanism="A mechanism",
                     prediction="A prediction", falsifier="A falsifier")

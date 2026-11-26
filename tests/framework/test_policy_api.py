@@ -135,23 +135,21 @@ def test_policy_cli_has_no_step_window_option(tmp_path, option):
 def test_policy_cli_does_not_forward_step_controls_to_loop(tmp_path, monkeypatch, capsys):
     from edara.framework.policy import cli
     seen = {}
-    def runtime(workspace, config):
-        seen["config"] = dict(config)
-        return SimpleNamespace(policy=object(), dispatcher=object(), audit=object(), config=config,
-                               close=lambda: None)
-    class Loop:
-        def __init__(self, *args, **kwargs):
-            seen["loop"] = kwargs
+    class Engine:
+        def __init__(self, workspace, config, execution_id=None):
+            seen["config"] = dict(config)
+            seen["execution_id"] = execution_id
         def run(self):
             return {"status": "inconclusive"}
-    monkeypatch.setattr(cli, "build_runtime", runtime)
-    monkeypatch.setattr(cli, "PolicyLoop", Loop)
+        def close(self):
+            pass
+    monkeypatch.setattr(cli, "build_tree_engine", Engine)
     assert cli.main(["run", "--workspace", str(tmp_path), "--mode", "fake", "--execute",
                      "--budget-microusd", "1234"]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "inconclusive"
     assert not {"max_steps", "auto_continue"} & seen["config"].keys()
-    assert not {"max_steps", "auto_continue"} & seen["loop"].keys()
-    assert seen["loop"]["budget_microusd"] == 1234
+    assert seen["config"]["budget_microusd"] == 1234
+    assert seen["config"]["engine"] == "tree"
 
 
 def test_worker_preserves_historical_config_but_does_not_use_its_step_limit(tmp_path, monkeypatch):
@@ -166,21 +164,20 @@ def test_worker_preserves_historical_config_but_does_not_use_its_step_limit(tmp_
         config={"mode": "fake", "budget_microusd": 1000, "max_steps": 1, "auto_continue": False})
     original = execution["config"]
     seen = {}
-    def build(workspace, config):
-        seen["config"] = dict(config)
-        return SimpleNamespace(policy=object(), dispatcher=object(), audit=object(), close=lambda: None)
-    class Loop:
-        def __init__(self, *args, **kwargs):
-            seen["loop"] = kwargs
+    class Engine:
+        def __init__(self, workspace, config, execution_id=None):
+            seen["config"] = dict(config)
+            seen["execution_id"] = execution_id
         def run(self):
             return {"status": "done"}
-    monkeypatch.setattr(policy_worker, "build", build)
-    monkeypatch.setattr(policy_worker, "PolicyLoop", Loop)
+        def close(self):
+            pass
+    monkeypatch.setattr(policy_worker, "build_tree_engine", Engine)
     worker = policy_worker.PolicyWorkerManager()
     worker.resume_execution(workspace, execution)
     worker.jobs["policy-history"].join(timeout=10)
-    assert not worker.active("policy-history") and "loop" in seen
+    assert not worker.active("policy-history") and "config" in seen
     assert seen["config"] == original
-    assert not {"max_steps", "auto_continue"} & seen["loop"].keys()
+    assert seen["execution_id"] == execution["execution_id"]
     assert runtime.get_execution(execution["execution_id"])["config"] == original
     db.close()

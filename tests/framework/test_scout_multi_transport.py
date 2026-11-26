@@ -9,16 +9,11 @@ import urllib.error
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
-from edara.framework.p1a.client import LiveModelClient
-from edara.framework.policy.dispatch import Dispatcher
-from edara.framework.policy.model import PolicyModel
-from edara.framework.policy.run_requirements import completion
-from edara.framework.policy.science import PolicyScienceService
+from edara.framework.execution.context import execution_scope
+from edara.framework.p1a.db import Database
+from edara.framework.scout.runner import ScoutRunner
 from edara.framework.scout.sources import SemanticScholarClient, OpenAlexClient, CrossrefClient, MultiSearchClient, _normalize_work_url
-from tests.framework.policy_test_control import ControlledPolicyLoop as PolicyLoop
-from tests.framework.test_execution_operations import _raw
-from tests.framework.test_p1a_live_ledger import _profile
-from tests.framework.test_policy_offer_integration import prepare
+from tests.framework.test_research_versions import research
 
 
 class Response(io.BytesIO):
@@ -74,7 +69,7 @@ def test_json_sources_record_real_response_and_reset_receipts(client_type, paylo
 def test_metadata_url_normalization_canonicalizes_http_doi_arxiv_and_fragments():
     assert _normalize_work_url("http://dx.doi.org/10.1145/3651890.3672274#sec1") == "https://doi.org/10.1145/3651890.3672274"
     assert _normalize_work_url("http://doi.org/10.52202/079017-4443") == "https://doi.org/10.52202/079017-4443"
-    assert _normalize_work_url("http://arxiv.org/pdf/2410.15704#page=2") == "https://arxiv.org/pdf/2410.15704"
+    assert _normalize_work_url("http://arxiv.org/pdf/2410.15704#page=2") == "https://arxiv.org/abs/2410.15704"
     assert _normalize_work_url("https://proceedings.iclr.cc/paper.pdf#page=1") == "https://proceedings.iclr.cc/paper.pdf"
     assert _normalize_work_url("http://unverified.example.org/paper.pdf") == "http://unverified.example.org/paper.pdf"
 
@@ -111,49 +106,34 @@ def test_json_429_does_not_block_healthy_sources_and_next_query_skips_only_limit
 
 
 @pytest.mark.parametrize("healthy", [False, True])
-def test_actual_policy_partial_search_counts_only_verified_successful_sources(tmp_path, monkeypatch, healthy):
-    db, _, _ = prepare(tmp_path, with_source=False, require_supplementary_search=True)
-    profile = _profile()
-    monkeypatch.setenv(profile.credential_env, "offline-fixture")
-    failed, succeeded, selected = [], [], []
+def test_actual_policy_partial_search_counts_only_verified_successful_sources(research, healthy):
+    db, _, _ = research
+    failed, succeeded = [], []
     source = MultiSearchClient([
         SemanticScholarClient(opener=opener({}, failed, status=429, headers={"Retry-After": "120"})),
         CrossrefClient(opener=opener(VALID[2][1] if healthy else {}, succeeded)),
     ])
-    async def send(prepared, configured):
-        packet = json.loads(prepared.body["messages"][-1]["content"])
-        selected.append(packet)
-        offer = next(o for o in packet["offers"] if o["action"] == "seek_evidence" and o["enabled"])
-        problem = next(key for key, ref in packet["references"].items() if ref["kind"] == "problem")
-        response = {"offer_id": offer["offer_id"], "reason": "Find supplementary references for the observed question.",
-                    "research_task": {"problem_refs": [problem], "expected_information": "Identify available sources.",
-                        "approach": "Read bounded metadata from the configured sources.",
-                        "queries": ["resource allocation observations"], "max_results": 2}}
-        return _raw(prepared, content=json.dumps(response))
-    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
-    model = PolicyModel(LiveModelClient(db, profile, budget_microusd=100_000, phase="policy"))
+    scout = ScoutRunner(db.path.parent, source, mode="fake", max_queries=1)
     try:
-        result = PolicyLoop(db.path.parent, model, Dispatcher(db.path.parent, mode="live", scout_search=source),
-            mode="live", audit_model=model, max_steps=1, budget_microusd=100_000,
-            config={"policy_model_config": profile.model_dump(mode="json")}).run()
-        assert len(failed) == len(succeeded) == len(selected) == 1
-        proof = completion(db.conn, PolicyScienceService(db.conn).mandate(), mode="live")
-        assert proof["search_completed"] is healthy, (result, proof)
-        assert not proof["completed"]
+        with execution_scope(db, kind="scout", config={"mode": "fake"}, budget_microusd=100_000):
+            result = scout.run("resource allocation observations", queries=["resource allocation observations"])
+            if healthy:
+                assert result["hits"] == 1
+            else:
+                assert result["hits"] == 0
+        assert len(failed) == len(succeeded) == 1
         query = dict(db.fetchone("SELECT * FROM jobs WHERE kind='scout_query'"))
         if healthy:
             assert query["status"] == "partial"
-            assert proof["searches"][0]["partial"] and proof["searches"][0]["errors"]
-            assert len(proof["searches"][0]["works"]) == 1
-            response = json.loads(query["result"])
-            response["source_results"][1]["works"] = []
-            db.execute("UPDATE jobs SET result=? WHERE job_id=?", (json.dumps(response), query["job_id"]))
-            db.conn.commit()
-            assert not completion(db.conn, PolicyScienceService(db.conn).mandate(), mode="live")["search_completed"]
+            payload = json.loads(query["result"])
+            assert len(payload["source_results"]) == 2
+            assert payload["source_results"][0]["status"] == "failed"
+            assert payload["source_results"][1]["status"] == "done"
+            assert len(payload["source_results"][1]["works"]) == 1
         else:
             assert query["status"] == "failed"
     finally:
-        db.close()
+        scout.close()
 
 
 def test_multi_search_clone_isolates_state_and_runtime_default_preloads_cooldown(tmp_path):

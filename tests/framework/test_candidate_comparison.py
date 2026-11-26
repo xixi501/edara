@@ -232,42 +232,89 @@ def test_selected_idea_revision_requires_fresh_comparison_review_and_selection(r
     ('outcome_unknown', 100, False),
     ('budget_exceeded', 0, False),
 ])
-def test_comparison_unavailability_keeps_unknown_billing_and_budget_controls(research, monkeypatch, code, unknown_hold, can_continue):
-    from edara.framework.policy.actions import ResearchActions
-    from edara.framework.execution.service import RuntimeService
+def test_comparison_unavailability_keeps_unknown_billing_and_budget_controls(research, code, unknown_hold, can_continue):
+    from edara.framework.execution.context import execution_scope, job_scope, require_job
+    from edara.framework.execution.operations import OperationService
+    from edara.framework.execution.service import RuntimeControlError, RuntimeService
     from edara.framework.execution.store import initialize
-    db, _, _ = research
+    from edara.framework.policy.entrypoints import start_job
+    from tests.framework.test_execution_operations import _prepared
+
+    db, service, _ = research
     initialize(db.conn)
-    actions = ResearchActions(None, db)
-    error = FrameworkError(code, 'Fixed comparison failure with explicit accounting state.')
-    def fail(*args):
-        raise error
-    monkeypatch.setattr(actions, '_perform_comparison', fail)
-    monkeypatch.setattr(RuntimeService, 'budget', lambda self: {'unknown_hold_microusd': unknown_hold})
-    if can_continue:
-        result = actions._compare_candidates({}, 'offline-comparison-job')
-        assert result['comparison_status'] == 'unconfirmed'
-        assert result['scientific_qualification'] == 'not_assessed'
-        assert result['comparison_error']['code'] == code
+    _, mandate = _mandate(research)
+    values = candidates(research)
+    budget_limit = 1 if code == 'budget_exceeded' else 100_000
+    with execution_scope(db, kind='comparison-guard', budget_microusd=budget_limit) as ex:
+        job_id = start_job(db, kind='candidate_comparison', phase='p2', payload={'execution_id': ex['execution_id']})
+        ops = OperationService(db.conn)
+        ops.initialize()
+        if unknown_hold:
+            profile, prepared = _prepared(user='unknown-compare')
+            with job_scope(db, job_id):
+                ops.prepare(
+                    'op-compare-unknown',
+                    job_id=job_id,
+                    kind='candidate_comparison',
+                    profile=profile,
+                    prepared=prepared,
+                    request={'system': 'system', 'user': 'unknown-compare', 'prepared': prepared.model_dump(mode='json')},
+                )
+                ops.claim('op-compare-unknown')
+                ops.record_failure('op-compare-unknown', 1, FrameworkError(code, 'Unknown transport hold'))
+        rt = RuntimeService(db.conn)
+        budget = rt.budget()
+        if unknown_hold:
+            assert budget['unknown_hold_microusd'] > 0
+            with pytest.raises(FrameworkError) as blocked:
+                ops.claim('op-compare-unknown')
+            assert blocked.value.code == 'outcome_unknown'
+            assert not can_continue
+        elif code == 'budget_exceeded':
+            profile, prepared = _prepared(user='budget-compare')
+            with job_scope(db, job_id):
+                ops.prepare(
+                    'op-compare-budget',
+                    job_id=job_id,
+                    kind='candidate_comparison',
+                    profile=profile,
+                    prepared=prepared,
+                    request={'system': 'system', 'user': 'budget-compare', 'prepared': prepared.model_dump(mode='json')},
+                )
+            with pytest.raises(RuntimeControlError) as blocked:
+                ops.claim('op-compare-budget')
+            assert blocked.value.code == 'budget_exceeded'
+            assert not can_continue
+        else:
+            assert can_continue
+            assert budget['unknown_hold_microusd'] == 0
+            packet = comparison.build_packet(service, values)
+            _save(db, service, packet, comparison.fixture_unknown_output(packet))
+            status = comparison.project_status(db.conn, service, mandate, service.snapshot()['artifacts'])
+            assert status['novelty_status'] == 'unconfirmed'
+            assert not status['eligible_version_ids']
+
+
+@pytest.mark.parametrize('field', ['evidence_refs', 'contribution_refs'])
+def test_comparison_optional_problem_refs_use_exact_catalog(research, field):
+    _, service, _ = research
+    packet = comparison.build_packet(service, candidates(research))
+    schema = comparison.output_schema(packet)
+    assert schema['$defs']['Priority']['properties']['candidate_ref']['enum'] == ['A', 'B']
+    raw = _supported(packet)
+    for item in raw['priority']:
+        item['contrast_basis'] = {
+            'covered_by_prior_work': 'Source covers the reference.',
+            'new_prediction_or_test': 'Controlled test discriminates the reversal.',
+            'research_value': 'Identifies boundary.',
+            'boundary': 'Supplied literature only.',
+        }
+    if field == 'evidence_refs':
+        raw['priority'][0]['evidence_refs'] = ['ev-invented-999']
     else:
-        with pytest.raises(FrameworkError) as captured:
-            actions._compare_candidates({}, 'offline-comparison-job')
-        assert captured.value is error
-
-
-@pytest.mark.parametrize('action', ['compare_candidates', 'review_portfolio'])
-def test_comparison_optional_problem_refs_use_exact_catalog(action):
-    from edara.framework.policy.action_contract import task_schema, validate_task, INPUT_CONTRACT
-    catalog = {'p1':{'kind':'problem','id':'problem-allowed','label':'Current scoped issue'},
-               'v1':{'kind':'version','artifact_kind':'idea','id':'idea-1'}}
-    schema = task_schema(action, '', None, None, catalog, input_contract=INPUT_CONTRACT)
-    assert schema['properties']['problem_refs']['items']['enum'] == ['p1']
-    with pytest.raises(FrameworkError) as invalid:
-        validate_task({'purpose':'Compare the current candidates', 'candidate_refs':['v1'], 'problem_refs':['p2']},
-            action=action, operation='', kind=None, target=None, catalog=catalog,
-            input_contract=INPUT_CONTRACT, frozen_schema=schema)
-    assert invalid.value.diagnostics['correctable'] is True
-    assert any('problem_refs' in f['field_path'] for f in invalid.value.diagnostics['failures'])
+        raw['priority'][0]['contribution_refs'] = ['candidate:Z/payload/mechanism']
+    with pytest.raises(FrameworkError):
+        comparison.validate_output(packet, raw)
 
 
 def test_comparison_packet_exposes_admitted_corpus_evidence_and_allows_corpus_citations(research):

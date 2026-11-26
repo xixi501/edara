@@ -43,11 +43,20 @@ def test_stage_adapters_use_the_same_review_counts_as_r1(research, light, expect
 
 def test_light_stage_live_client_uses_one_slot_without_arbiter(research, monkeypatch):
     from edara.framework.execution.context import execution_scope
+    from edara.framework.research.service import ResearchService
     from tests.framework.test_research_recovery import _live_suite, _mock_review_transport
     db, service, contract = research
     enable(service)
     idea = service.create_version(idea_request(contract))
     sent = _mock_review_transport(monkeypatch, db)
+    orig_review_policy = ResearchService.review_policy
+    monkeypatch.setattr(
+        ResearchService,
+        "review_policy",
+        lambda self, version_id, **kwargs: orig_review_policy(
+            self, version_id, **{**kwargs, "author_model_family": kwargs.get("author_model_family") or "author-fixture"}
+        ),
+    )
     with execution_scope(db, kind="research_review", budget_microusd=100_000):
         result = review_stage(db, idea, reviewers=_live_suite(db), arbiter=None, mode="live")
     assert result["completed_reviewers"] == 1

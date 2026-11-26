@@ -1,83 +1,88 @@
 from __future__ import annotations
 
-from edara.framework.p1a.db import Database
-from edara.framework.policy.budget import effective, grant
-from tests.framework.legacy_policy_fixture import PolicyLoop
-from edara.framework.policy.models import AuditDecision, PolicyDecision
-from edara.framework.policy.entrypoints import start_job
-from edara.framework.execution.operations import OperationService
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.execution.context import execution_scope
 from edara.framework.execution.service import RuntimeService
-from tests.framework.test_execution_operations import _prepared
+from edara.framework.p1a.client import LiveModelClient
+from edara.framework.p1a.db import Database, now
+from edara.framework.policy.budget import effective, grant
+from edara.framework.policy.db import ensure_schema as ensure_policy_schema
+from edara.framework.policy.entrypoints import start_job
+from tests.framework.test_execution_operations import _prepared, FIXTURE_OUTPUT
 from tests.framework.test_p1a_live_ledger import _profile
 from tests.framework.test_ui_server import _workspace
 
 
-class Script:
-    def __init__(self, decisions):
-        self.decisions = list(decisions)
-
-    def decide(self, observation, **kwargs):
-        return self.decisions.pop(0)
-
-    def audit(self, decision, observation, **kwargs):
-        return AuditDecision(verdict="approve", risk="low", reason="fixture")
-
-
-class QuoteDispatcher:
-    def __init__(self, workspace):
-        self.workspace = workspace
-        self.granted = False
-
-    def dispatch(self, decision):
-        db = Database(self.workspace / "research.db")
-        try:
-            job = start_job(db, kind="fixture_cost", phase="p4b", payload={})
-            profile, prepared = _prepared()
-            ops = OperationService(db.conn)
-            ops.initialize()
-            ops.prepare("fixture-" + job, job_id=job, kind="fixture_cost", profile=profile, prepared=prepared,
-                        request={"system": "system", "user": "user", "prepared": prepared.model_dump(mode="json")})
-            ops.claim("fixture-" + job)
-            self.granted = True
-            return {"status": "done"}
-        finally:
-            db.close()
-
-
-def test_zero_budget_pauses_without_dispatch(tmp_path):
+def test_zero_budget_pauses_without_dispatch(tmp_path, monkeypatch):
     workspace = _workspace(tmp_path)
-    dispatcher = QuoteDispatcher(workspace)
-    result = PolicyLoop(workspace, Script([]), dispatcher, mode="fake", budget_microusd=0).run()
-    assert result["status"] == "paused_budget"
-    assert not dispatcher.granted
+    sent = []
+
+    async def send(prepared, profile):
+        sent.append(prepared)
+        raise AssertionError("Zero budget must not dispatch")
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline")
+    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
+    db = Database(workspace / "research.db")
+    try:
+        with execution_scope(db, kind="policy", budget_microusd=0, config={"mode": "live"}):
+            job = start_job(db, kind="fixture_cost", phase="p4b", payload={})
+            client = LiveModelClient(db, _profile(), budget_microusd=0)
+            with pytest.raises(FrameworkError) as err:
+                client.complete_json("system", "user", job_id=job, kind="fixture_cost", output_contract=FIXTURE_OUTPUT)
+            assert err.value.code == "budget_exceeded"
+            assert not sent
+    finally:
+        db.close()
 
 
-def test_action_cap_blocks_quote_before_any_dispatch(tmp_path):
+def test_action_cap_blocks_quote_before_any_dispatch(tmp_path, monkeypatch):
     workspace = _workspace(tmp_path)
     _, prepared = _prepared()
     quote = prepared.quote.cost_bound_microusd
-    dispatcher = QuoteDispatcher(workspace)
-    policy = Script([PolicyDecision(action="dispatch", role="p4b", budget_microusd=quote - 1, reason="fixture")])
-    result = PolicyLoop(workspace, policy, dispatcher, mode="fake", budget_microusd=quote * 2,
-                        config={"fixture_model_config": _profile().model_dump(mode="json")}).run()
-    assert result["status"] == "paused_budget"
-    assert not dispatcher.granted
+    sent = []
+
+    async def send(prepared, profile):
+        sent.append(prepared)
+        raise AssertionError("Action cap must block before dispatch")
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline")
+    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
     db = Database(workspace / "research.db")
     try:
-        assert RuntimeService(db.conn).budget("run:" + result["execution_id"])["outstanding_hold_microusd"] == 0
+        with execution_scope(db, kind="policy", budget_microusd=quote - 1, config={"mode": "live"}) as execution:
+            job = start_job(db, kind="fixture_cost", phase="p4b", payload={})
+            client = LiveModelClient(db, _profile(), budget_microusd=quote * 2)
+            with pytest.raises(FrameworkError) as err:
+                client.complete_json("system", "user", job_id=job, kind="fixture_cost", output_contract=FIXTURE_OUTPUT)
+            assert err.value.code == "budget_exceeded"
+            assert not sent
+            assert RuntimeService(db.conn).budget("run:" + execution["execution_id"])["outstanding_hold_microusd"] == 0
     finally:
         db.close()
 
 
 def test_explicit_run_grant_does_not_reset_topic_authorization(tmp_path):
     workspace = _workspace(tmp_path)
-    result = PolicyLoop(workspace, Script([]), QuoteDispatcher(workspace), mode="fake", budget_microusd=0).run()
     db = Database(workspace / "research.db")
     try:
-        before = RuntimeService(db.conn).budget()["limit_microusd"]
-        grant(workspace, result["run_id"], 1000, actor="test", reason="extend child cap", idempotency_key="grant-once")
-        grant(workspace, result["run_id"], 1000, actor="test", reason="extend child cap", idempotency_key="grant-once")
-        assert effective(db, result["run_id"]) == 1000
-        assert RuntimeService(db.conn).budget()["limit_microusd"] == before
+        ensure_policy_schema(db)
+        runtime = RuntimeService(db.conn)
+        runtime.initialize()
+        execution = runtime.submit({"kind": "policy"}, idempotency_key="budget-run", budget_microusd=0, config={"mode": "fake"})
+        run_id = "policy-run-budget"
+        db.execute(
+            "INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,budget_microusd,config_sha256,status,started_at,execution_id) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (run_id, str(workspace), "fake", "fixture", "fixture", 1, 0, "sha", "paused", now(), execution["execution_id"]),
+        )
+        db.conn.commit()
+        before = runtime.budget()["limit_microusd"]
+        grant(workspace, run_id, 1000, actor="test", reason="extend child cap", idempotency_key="grant-once")
+        grant(workspace, run_id, 1000, actor="test", reason="extend child cap", idempotency_key="grant-once")
+        assert effective(db, run_id) == 1000
+        assert runtime.budget()["limit_microusd"] == before
     finally:
         db.close()

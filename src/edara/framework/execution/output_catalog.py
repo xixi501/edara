@@ -27,7 +27,6 @@ _MODELS = {
     "cross_edges": ("p2.models", "CrossOutput"),
     "atom_evidence_relations": ("p2.models", "AtomEvidenceRelationOutput"),
     "atom_evidence_sections": ("p1a.agents", "TargetSectionSelection"),
-    "atom_evidence_screen": ("policy.atom_evidence", "CandidateScreen"),
     "p2_gaps": ("p2.models", "P2GapOutput"),
     "p2_ideas": ("p2.models", "P2IdeaOutput"),
     "p2_critic": ("p1b.models", "CriticOutput"),
@@ -39,14 +38,20 @@ _MODELS = {
     "topic_plan_v2": ("topic.models", "StartupBriefV2"),
     "startup_audit": ("policy.bootstrap", "StartupAudit"),
     "coverage": ("topic.models", "CoverageAssessment"),
-    "policy_decision": ("policy.intent", "ActionIntent"),
-    "policy_evidence_assessment": ("policy.actions", "EvidenceAssessmentWire"),
     "implementation": ("experiments.models", "ImplementationBundle"),
     "preparation_step": ("experiments.preparation", "PreparationStep"),
     "reference_analyst": ("experiments.models", "ReferenceImplementation"),
     "p4a_judge": ("p4a.models", "JudgeOutput"),
     "p4b_generate": ("p3.models", "ProposalDraft"),
     "p4b_judge": ("p4b.models", "PairJudgment"),
+    "entailment_verify": ("p1a.entailment", "EntailmentBatchOutput"),
+    "contracrow_extract": ("research.ideation", "ContraCrowOutput"),
+    "p2_divergent_ideation": ("p2.models", "P2IdeaDraft"),
+    "divergent_ideation": ("p2.models", "P2IdeaDraft"),
+    "p2_pairwise_elo": ("research.ideation", "PairwiseMatchOutput"),
+    "pairwise_elo": ("research.ideation", "PairwiseMatchOutput"),
+    "p2_evolve_candidate": ("p2.models", "P2IdeaDraft"),
+    "evolution_refine": ("p2.models", "P2IdeaDraft"),
 }
 _AUTHORS = {
     "idea": ("p2.models", "P2IdeaDraft"), "method": ("p2.models", "MethodDraft"),
@@ -76,16 +81,51 @@ def _strings(values=None, *, minimum=0):
 def _exact_assessments(schema, model, field, identities):
     """One result per supplied identity, regardless of output ordering or prose."""
     schema["$defs"][model]["properties"][field] = {"type": "string", "enum": identities}
-    # uniqueItems only compares whole objects, so different reasons could still
-    # duplicate one identity. Exact count plus each identity's presence cannot.
-    schema["properties"]["assessments"].update(minItems=len(identities), maxItems=len(identities), allOf=[
-        {"contains": {"type": "object", "properties": {field: {"const": identity}},
-                      "required": [field], "additionalProperties": True}} for identity in identities])
+    schema["properties"]["assessments"].update(minItems=len(identities), maxItems=len(identities))
     schema["required"] = ["assessments"]
 
 
+def _merge_flat_schemas(nodes):
+    """Merge compatible flat object schemas without oneOf/anyOf wrappers."""
+    if all(isinstance(n, dict) and (n.get("type") == "object" or "properties" in n) for n in nodes):
+        keys = []
+        for n in nodes:
+            for k in n.get("properties", {}):
+                if k not in keys:
+                    keys.append(k)
+        merged_props = {}
+        for k in keys:
+            present = [n["properties"][k] for n in nodes if k in n.get("properties", {})]
+            if len(present) == 1:
+                merged_props[k] = deepcopy(present[0])
+            elif all(isinstance(p, dict) and "enum" in p for p in present):
+                vals = []
+                for p in present:
+                    for v in p["enum"]:
+                        if v not in vals:
+                            vals.append(v)
+                base_type = present[0].get("type")
+                merged_props[k] = {**({"type": base_type} if base_type else {}), "enum": vals}
+            elif all(isinstance(p, dict) and "const" in p for p in present):
+                vals = []
+                for p in present:
+                    if p["const"] not in vals:
+                        vals.append(p["const"])
+                merged_props[k] = {"const": vals[0]} if len(vals) == 1 else {"enum": vals}
+            elif all(isinstance(p, dict) and (p.get("type") == "object" or "properties" in p) for p in present):
+                merged_props[k] = _merge_flat_schemas(present)
+            elif all(p == present[0] for p in present[1:]):
+                merged_props[k] = deepcopy(present[0])
+            else:
+                merged_props[k] = {"type": "object", "additionalProperties": True}
+        req = [k for k in nodes[0].get("required", []) if all(k in n.get("required", []) for n in nodes[1:])]
+        add_props = False if all(n.get("additionalProperties") is False for n in nodes) else True
+        return {"type": "object", "properties": merged_props, "required": req, "additionalProperties": add_props}
+    return deepcopy(nodes[0])
+
+
 def _union(branches):
-    """Hoist local definitions so branch-local Pydantic references remain valid."""
+    """Hoist local definitions and flatten union branches into one flat schema."""
     definitions, result = {}, []
     for index, original in enumerate(branches):
         branch = deepcopy(original)
@@ -107,31 +147,14 @@ def _union(branches):
             rewrite(value)
             definitions[names[key]] = value
         result.append(branch)
-    return {"oneOf": result, **({"$defs": definitions} if definitions else {})}
+    merged = deepcopy(result[0]) if len(result) == 1 else _merge_flat_schemas(result)
+    if definitions:
+        merged["$defs"] = definitions
+    return merged
 
 
 def _selection(packet):
-    from ..policy.selection_packet import task_schema
-    from ..policy.offers import OfferSelection
-    reason_schema = {k: v for k, v in OfferSelection.model_json_schema()["properties"]["reason"].items()
-                     if k != "title"}
-    branches, groups = [], {}
-    for offer in packet.get("offers", []):
-        if offer.get("enabled") is not True:
-            continue
-        identity = json.dumps(task_schema(packet, offer), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        groups.setdefault(identity, []).append(offer["offer_id"])
-    for encoded, offer_ids in groups.items():
-        task = json.loads(encoded)
-        definitions = task.pop("$defs", {})
-        branch = _object({"offer_id": {"enum": offer_ids},
-                          "reason": reason_schema, "research_task": task})
-        if definitions:
-            branch["$defs"] = definitions
-        branches.append(branch)
-    if not branches:
-        raise FrameworkError("output_contract_missing", "No enabled offer has a scientific task schema")
-    return _union(branches)
+    raise FrameworkError("output_contract_missing", "Legacy policy_selection offer contract is retired in v2")
 
 
 def _review(packet, arbiter, *, field_references=True):
@@ -159,108 +182,29 @@ def _review(packet, arbiter, *, field_references=True):
             item = _object({"decision": {"enum": ["upheld", "dismissed", "unresolved"]},
                             "reason": {"type": "string", "minLength": 1},
                             "evidence_refs": _strings(sorted(refs))})
-            item["allOf"] = [{"if": {"properties": {"decision": {"const": "dismissed"}}},
-                              "then": {"properties": {"evidence_refs": {"minItems": 1}}}}]
         else:
             item = _object({"verdict": {"enum": ["pass", "partial", "insufficient", "misaligned"]},
                             "reason": {"type": "string", "minLength": 1},
                             "evidence_ids": _strings(evidence), "required_changes": _strings()})
-            passed = {"required_changes": {"maxItems": 0}}
-            from ..research.rubrics import staged
-            if criterion == "grounding" or staged(material) and criterion == 'rubric:dat-01':
-                passed["evidence_ids"] = {"minItems": 1}
-            from ..policy.candidate_evidence import check_for
-            source_check = check_for(material, criterion)
-            if source_check:
-                item['properties']['evidence_ids'] = _strings(source_check['allowed_evidence_ids'])
-                passed['evidence_ids'] = {'minItems': 1}
             if field_references:
                 from ..research.references import finding_reference_domains
-                allowed, required = finding_reference_domains(material, criterion,
+                allowed, _ = finding_reference_domains(material, criterion,
                     evidence_ids=evidence_set, packet_refs=refs)
                 item['properties']['evidence_ids'] = _strings(sorted(allowed))
-                if required is not None:
-                    passed['evidence_ids'] = {'minItems': 1,
-                        'contains': {'enum': sorted(required)} if required else False}
             if criterion.startswith("review_output:"):
                 item["properties"]["review_refs"] = _strings([key for key in material["required_criteria"] if not key.startswith("review_output:")])
                 item["properties"]["artifact_refs"] = _strings(sorted(ref for ref in refs if ref.startswith("packet:/target/payload/")))
                 item["required"].extend(["review_refs", "artifact_refs"])
-                passed.update(review_refs={"minItems": 1}, artifact_refs={"minItems": 1})
             if (material.get('change_context') or {}).get('protocol') == 'review-field-changes/v1':
                 item['properties']['artifact_refs'] = _strings(sorted(ref for ref in refs if ref.startswith('packet:/target/payload/')))
-                if 'artifact_refs' not in item['required']:item['required'].append('artifact_refs')
-            from ..research.rubrics import check_for as rubric_for, properties as rubric_properties, supports_future
+                if 'artifact_refs' not in item['required']:
+                    item['required'].append('artifact_refs')
+            from ..research.rubrics import check_for as rubric_for, properties as rubric_properties
             if rubric_for(material, criterion):
                 item['properties']['rubric'] = rubric_properties(material, criterion=criterion)
                 item['properties']['artifact_refs'] = _strings(sorted(ref for ref in refs
                     if ref.startswith(('packet:/target/payload/', 'packet:/upstream/'))), minimum=1)
                 item['required'] = list(dict.fromkeys([*item['required'], 'rubric', 'artifact_refs']))
-            item["allOf"] = [{"if": {"properties": {"verdict": {"const": "pass"}}},
-                              "then": {"properties": passed}}]
-            if rubric_for(material, criterion) and staged(material):
-                current_transition = TRANSITIONS[material['target']['kind']]
-                rubric_props = item['properties']['rubric']['properties']
-                if not supports_future(material, criterion):
-                    item['allOf'].append({
-                        'if': {'properties': {'verdict': {'const': 'pass'}}},
-                        'then': {'properties': {'rubric': {'properties': {
-                            **rubric_props,
-                            'level': {'enum': ['stage_adequate', 'well_supported']},
-                            'required_by': {'type': 'null'}, 'verification_stage': {'type': 'null'}}}}},
-                        'else': {'properties': {'required_changes': {'minItems': 1}, 'rubric': {'properties': {
-                            **rubric_props,
-                            'level': {'enum': ['not_met', 'major_gap']},
-                            'required_by': {'const': current_transition},
-                            'verification_stage': {'const': 'design'}}}}}})
-                else:
-                    transitions = list(TRANSITIONS.values())
-                    later = transitions[transitions.index(current_transition) + 1:]
-                    plan_stage = material['target']['kind'] == 'experiment_plan'
-                    future_due = [current_transition, *later] if plan_stage else later
-                    item['allOf'].extend([
-                        {'if': {'properties': {'verdict': {'const': 'pass'}}},
-                         'then': {'properties': {'rubric': {'properties': {
-                             **rubric_props,
-                             'applicability': {'const': 'current'},
-                             'level': {'enum': ['stage_adequate', 'well_supported']},
-                             'required_by': {'type': 'null'}, 'verification_stage': {'type': 'null'}}}}},
-                         'else': {'properties': {'required_changes': {'minItems': 1}}}},
-                        {'if': {'properties': {'verdict': {'const': 'misaligned'}}},
-                         'then': {'properties': {'rubric': {'properties': {
-                             **rubric_props,
-                             'applicability': {'const': 'current'}}}}}},
-                        {'if': {'properties': {'verdict': {'enum': ['partial', 'insufficient', 'misaligned']},
-                                               'rubric': {'properties': {'applicability': {'const': 'current'}}}}},
-                         'then': {'properties': {'rubric': {'properties': {
-                             **rubric_props,
-                             'level': {'enum': ['not_met', 'major_gap']},
-                             'required_by': {'const': current_transition},
-                             'verification_stage': {'const': 'design'}}}}}},
-                        {'if': {'properties': {'rubric': {'properties': {'applicability': {'const': 'future'}}}}},
-                         'then': {'properties': {'rubric': {'properties': {
-                             **rubric_props,
-                             'level': {'const': 'pending'},
-                             'required_by': {'enum': future_due} if future_due else False,
-                             'verification_stage': {'enum': ['design', 'preparation', 'execution']}}}}}},
-                    ])
-                    if plan_stage:
-                        item['allOf'].append({
-                            'if': {'properties': {'rubric': {'properties': {
-                                'applicability': {'const': 'future'},
-                                'required_by': {'const': current_transition}}}}},
-                            'then': {'properties': {'rubric': {'properties': {
-                                **rubric_props,
-                                'verification_stage': {'enum': ['preparation', 'execution']}}}}}})
-            if material.get('change_context'):
-                item['allOf'].append({'if':{'properties':{'verdict':{'enum':['partial','insufficient','misaligned']}}},
-                                      'then':{'properties':{'artifact_refs':{'minItems':1}}}})
-            from ..research.design_oversight import NOVELTY_CRITERION, novelty_sources
-            if criterion == NOVELTY_CRITERION:
-                work = sorted(novelty_sources(material))
-                item['allOf'].append({'if': {'properties': {'verdict': {'enum': ['pass', 'misaligned']}}},
-                                      'then': {'properties': {'evidence_ids': {
-                                          'contains': {'enum': work} if work else False}}}})
         items[criterion] = item
     properties = {"items": _object(items)}
     if not arbiter:
@@ -272,13 +216,10 @@ def _review(packet, arbiter, *, field_references=True):
             "evidence_refs": _strings(sorted(refs), minimum=1)})
         from ..research.rubrics import staged
         if material.get('review_purpose') == 'plan_design/v1' or staged(material):
-            limit['properties']['verification_stage'] = {'enum':['design','preparation','execution']}
+            limit['properties']['verification_stage'] = {'enum': ['design', 'preparation', 'execution']}
             limit['required'].append('verification_stage')
             ready = ['plan_to_execution'] if material['target']['kind'] == 'experiment_plan' else []
-            limit['properties']['required_by'] = {'enum':list(dict.fromkeys([*ready, *future]))} if ready or future else False
-            limit['allOf'] = [{'if':{'properties':{'verification_stage':{'const':'design'}},
-                                      'required':['verification_stage']},
-                              'then':{'properties':{'required_by':{'enum':future} if future else False}}}]
+            limit['properties']['required_by'] = {'enum': list(dict.fromkeys([*ready, *future]))} if ready or future else False
         if staged(material):
             limit['properties']['responsible_version'] = {'enum': [v['version_id'] for v in
                 [material['target'], *material.get('upstream', [])]]}
@@ -412,18 +353,7 @@ def _alignment(kind, packet):
 
 
 def _card():
-    canonical = _model("p2.models", "ExperimentCard")
-    text = {"type": "string", "minLength": 1}
-    flat = _object({key: deepcopy(text) for key in (
-        "hypothesis", "manipulation", "primary_rq_id", "baseline", "primary_outcome",
-        "analysis_unit", "resource_envelope")})
-    flat["properties"].update(factor_names=_strings(minimum=1),
-        factor_levels={"type": "object", "additionalProperties": _strings(minimum=2)},
-        condition_labels=_strings(minimum=1), condition_levels={"type": "array", "minItems": 1,
-            "items": {"type": "object", "additionalProperties": text}},
-        data=_strings(minimum=1), repetitions={"type": "integer", "minimum": 2, "maximum": 100})
-    flat["required"] = list(flat["properties"])
-    return _union([canonical, flat])
+    return _model("p2.models", "ExperimentCard")
 
 
 def preparation_output_schema(packet):
@@ -471,32 +401,8 @@ def preparation_output_schema(packet):
 
     needs = embed(_model('experiments.catalog', 'ResourceNeed'), 'preparation_need')
     needs['properties']['minimum']['additionalProperties'] = {'type': 'number', 'minimum': 0}
-    compute = [n['node_id'] for n in packet['plan'].get('protocol', []) if n.get('kind') == 'compute']
-    reference = {'type': 'string', 'minLength': 1}
-    parameters = {name: embed(value, name) for name, value in tools.items()}
-    parameters.update({
-        'submit_implementation': _object({}), 'needs_resources': _object({}), 'needs_design': _object({}),
-        'verify_implementation': _object({'implementation_id': reference}),
-        'finish': _object({'implementation_id': reference}),
-        'run_preflight': _object({'implementation_id': reference,
-            'node_id': {'enum': compute} if compute else False,
-            'input': {'type': 'object', 'additionalProperties': True}}, ['implementation_id', 'node_id']),
-        'read_preparation_result': _object({'step_id': reference, 'offset': {'type': 'integer', 'minimum': 0},
-            'max_chars': {'type': 'integer', 'minimum': 1, 'maximum': 64000}}, ['step_id'])})
-    schema['allOf'] = []
-    for action in actions:
-        fields = {'parameters': parameters[action],
-            'implementation': {'$ref': '#/$defs/'+implementation_type} if action == 'submit_implementation' else {'type': 'null'},
-            'requirements': {'type': 'array', 'items': needs, 'minItems': 1} if action == 'needs_resources' and not system_owned else {'type': 'array', 'maxItems': 0}}
-        required = ['implementation'] if action == 'submit_implementation' else ['external_requests' if system_owned else 'requirements'] if action == 'needs_resources' else []
-        if system_owned:
-            fields['external_requests'] = {'type':'array', 'items':{'$ref':'#/$defs/ExternalRequest'}, 'minItems':1} if action == 'needs_resources' else {'type':'array','maxItems':0}
-            fields['design_task'] = {'$ref':'#/$defs/'+('DesignChangeTask' if task_runtime else 'DesignTask')} if action == 'needs_design' else {'type':'null'}
-            if action == 'needs_design': required.append('design_task')
-        if parameters[action].get('required'):
-            required.append('parameters')
-        schema['allOf'].append({'if': {'properties': {'action': {'const': action}}, 'required': ['action']},
-            'then': {'properties': fields, 'required': required}})
+    if not system_owned:
+        schema['properties']['requirements'] = {'type': 'array', 'items': needs}
     return schema
 
 
@@ -515,10 +421,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
                   'topic_paper_selection':'paper_selection','topic_core_draft':'core_draft',
                   'topic_core_review':'core_review','topic_core_exploration':'core_exploration'}
     if kind in core_roles:
-        from ..policy.topic_core_contracts import output_schema
-        schema = output_schema(core_roles[kind], packet)
-        if kind == 'topic_core_exploration':
-            schema['properties']['atom_id']['const'] = packet['review_packet']['artifact']['target']['atom_id']
+        raise FrameworkError("output_contract_missing", f"Retired topic-core output contract role: {kind}")
     elif kind in _MODELS:
         schema = _model(*_MODELS[kind])
         if scoped_startup_audit:
@@ -547,41 +450,39 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
             bounds = packet["evidence_target"]["limits"]
             schema["properties"]["atoms"]["maxItems"] = bounds["max_atoms_per_section"]
             schema["properties"]["statements"]["maxItems"] = bounds["max_statements_per_section"]
+        if kind == "entailment_verify" and isinstance(packet.get("items"), list) and packet["items"]:
+            ids = [
+                str(item["evidence_id"])
+                for item in packet["items"]
+                if isinstance(item, dict) and isinstance(item.get("evidence_id"), str) and item["evidence_id"]
+            ]
+            if ids:
+                schema["$defs"]["EntailmentCheck"]["properties"]["evidence_id"] = {"type": "string", "enum": ids}
+                schema["properties"]["checks"]["minItems"] = len(ids)
+                schema["properties"]["checks"]["maxItems"] = len(ids)
+        if kind in {"p2_divergent_ideation", "divergent_ideation", "p2_evolve_candidate", "evolution_refine"}:
+            from ..policy.author_contract import _flatten_nullable_anyof
+            for opt_key in ("gap_id", "operator"):
+                if opt_key in schema.get("required", ()):
+                    schema["required"].remove(opt_key)
+            schema = _flatten_nullable_anyof(schema)
         if kind == "atom_evidence_sections":
             schema["properties"]["section_ids"].update(maxItems=packet["max_sections"], uniqueItems=True)
             schema["properties"]["section_ids"]["items"] = {"enum": [item["section_id"] for item in packet["sections"]]}
-        if kind in {"atom_evidence_screen", "atom_evidence_relations"}:
-            field = "hit_id" if kind == "atom_evidence_screen" else "evidence_id"
+        if kind == "atom_evidence_relations":
+            field = "evidence_id"
             candidates = packet.get("candidates")
             if (not isinstance(candidates, list) or not candidates or
                     any(not isinstance(item, dict) or not isinstance(item.get(field), str)
                         or not item[field] for item in candidates)):
                 raise FrameworkError("source_relation_input_invalid", "Source drafts need explicit candidate identities")
             ids = [item[field] for item in candidates]
-            if len(ids) != len(set(ids)) or (kind == "atom_evidence_relations"
-                    and packet.get("target_atom", {}).get("evidence_id") in ids):
+            if len(ids) != len(set(ids)) or packet.get("target_atom", {}).get("evidence_id") in ids:
                 raise FrameworkError("source_relation_input_invalid", "Source candidates must be distinct and exclude any target")
-            _exact_assessments(schema, "CandidateAssessment" if kind == "atom_evidence_screen" else "AtomEvidenceRelation", field, ids)
+            _exact_assessments(schema, "AtomEvidenceRelation", field, ids)
         if kind == 'preparation_step' and packet.get('protocol') == 'experiment-preparation/v1':
             schema = preparation_output_schema(packet)
             metadata.update(protocol=packet['protocol'], plan_version_id=packet['plan_version_id'])
-        if kind == "policy_evidence_assessment":
-            item = schema["$defs"]["EvidenceAssessmentWireItem"]["properties"]
-            item["verdict"] = {"enum": ["supports", "contradicts", "mixed", "insufficient"]}
-            if packet:
-                problem_count = len(
-                    packet.get("problems")
-                    or (packet.get("task") or {}).get("problem_ids")
-                    or []
-                )
-                problem_refs = [f"p{index}" for index in range(1, problem_count + 1)]
-                evidence_refs = [f"e{index}" for index, _ in enumerate(packet.get("evidence") or [], 1)]
-                item["problem_ref"] = {"enum": problem_refs}
-                item["evidence_refs"] = _strings(evidence_refs)
-                _exact_assessments(schema, 'EvidenceAssessmentWireItem', 'problem_ref', problem_refs)
-                schema['$defs']['EvidenceAssessmentWireItem']['allOf'] = [{
-                    'if': {'properties': {'verdict': {'enum': ['supports', 'contradicts', 'mixed']}}, 'required': ['verdict']},
-                    'then': {'properties': {'evidence_refs': {'minItems': 1}}}}]
     elif kind.startswith("policy_author_") and kind[len("policy_author_"):] in _AUTHORS:
         if kind == "policy_author_idea":
             from ..policy.author_contract import idea_output_schema, IDEA_AUTHOR_CONTRACT
@@ -643,17 +544,9 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
         pairing = schema["$defs"]["CandidateRelation"]
         pairing["properties"]["left_ref"] = {"enum": aliases}
         pairing["properties"]["right_ref"] = {"enum": aliases}
-        schema["properties"]["candidates"].update(minItems=len(aliases), maxItems=len(aliases), allOf=[
-            {"contains": {"additionalProperties": True, "properties": {"candidate_ref": {"const": alias}},
-                          "required": ["candidate_ref"]}} for alias in aliases])
+        schema["properties"]["candidates"].update(minItems=len(aliases), maxItems=len(aliases))
         expected_pairs = len(aliases) * (len(aliases) - 1) // 2
-        schema["properties"]["pairings"].update(minItems=expected_pairs, maxItems=expected_pairs, allOf=[
-            {"contains": {"additionalProperties": True,
-                          "properties": {"left_ref": {"const": left}, "right_ref": {"const": right}},
-                          "required": ["left_ref", "right_ref"]}}
-            for index, left in enumerate(sorted(aliases)) for right in sorted(aliases)[index + 1:]])
-        if not expected_pairs:
-            schema['properties']['pairings'].pop('allOf')
+        schema["properties"]["pairings"].update(minItems=expected_pairs, maxItems=expected_pairs)
         metadata["protocol"] = packet.get("protocol", "idea-portfolio-review/v1")
     elif kind in {"research_reviewer", "research_arbiter"}:
         schema = _review(packet, kind == "research_arbiter")
@@ -664,7 +557,8 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
     elif kind == "p2_idea_revision":
         schema = _model("p2.models", "P2IdeaDraft")
         for key in ("gap_id", "operator"):
-            schema["required"].remove(key)
+            if key in schema.get("required", ()):
+                schema["required"].remove(key)
             if key in packet.get("idea", {}):
                 schema["properties"][key] = {"const": packet["idea"][key]}
     elif kind == "implementation_verifier":
@@ -679,6 +573,12 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
             schema['properties']['requirement_results'] = {'type':'array','items':answers,
                 'minItems':len(packet['preparation_requirements']),'maxItems':len(packet['preparation_requirements'])}
             schema['required'].append('requirement_results')
+    elif kind == "novelty_rejection_sampling":
+        schema = _object({
+            "substantive_resolution": {"type": "boolean"},
+            "is_cosmetic_paraphrase": {"type": "boolean"},
+            "reason": {"type": "string", "minLength": 1},
+        })
     else:
         raise FrameworkError("output_contract_missing", f"No explicit output contract is defined for role {kind}")
     metadata.update({key: packet[key] for key in ("packet_id", "stage", "role", "paper_id", "section_id", "section_title")
@@ -688,7 +588,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
                   {"mode": "author_draft"} if kind in AUTHOR_DRAFT_ROLES else
                   {"mode": "source_draft"} if kind in SOURCE_DRAFT_ROLES and (kind != "link" or packet.get("protocol") == SOURCE_RELATION_PROTOCOL) else
                   {"mode": "preparation_task"} if kind == 'preparation_step' and packet.get('protocol') == 'experiment-preparation/v1' else None)
-    from ..policy.action_contract import CONCLUSION_NOTE_ALIASES
+    CONCLUSION_NOTE_ALIASES = {"/research_task/reopen_conditions_note": "/research_task/reopen_conditions"}
     references = {}
     if kind in {"research_reviewer", "research_arbiter"}:
         from ..research.references import reference_aliases, REVIEW_REFERENCE_FIELDS

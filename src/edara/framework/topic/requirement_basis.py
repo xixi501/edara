@@ -1,6 +1,6 @@
 """Provenance for proposed research duties; semantic necessity remains reviewed."""
 from typing import Literal
-from pydantic import ConfigDict, Field
+from pydantic import Field
 from ..domain.contracts import Contract, FrameworkError
 
 PROTOCOL = 'requirement-basis/v1'
@@ -35,15 +35,6 @@ Only scope, scope:LABEL, rq:ID, and validation:ID keys exist in requirement_basi
 
 
 class Basis(Contract):
-    model_config = ConfigDict(json_schema_extra={
-        'allOf': [{
-            'if': {'properties': {'origin': {'const': 'user_requirement'}}, 'required': ['origin']},
-            'then': {'properties': {
-                'source_ref': {'pattern': _USER_INPUT_REF_PATTERN},
-                'quote': {'minLength': 1},
-            }},
-        }],
-    })
     origin: Literal['user_requirement', 'research_focus', 'scientific_necessity', 'optional_extension']
     source_ref: str = Field(min_length=1)
     quote: str = ''

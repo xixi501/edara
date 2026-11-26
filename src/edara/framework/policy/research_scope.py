@@ -9,12 +9,30 @@ from ..execution.store import has_table, row, rows
 
 PROTOCOL = "edara.research-scope/focused-v1"
 CANDIDATE_SCOPE = "edara.research-scope/candidate-v1"
+CANDIDATE_PROTOCOL = "idea-first-evidence/v3"
 PORTFOLIO_INITIAL_QUERIES = 18
+DEFAULT_LIMITS = {
+    "max_rounds": 3,
+    "max_no_progress_rounds": 2,
+    "max_queries": 24,
+    "max_reads": 12,
+    "max_candidates": 4,
+    "max_results_per_query": 20,
+    "max_sections": 4,
+    "max_atoms_per_section": 4,
+    "max_statements_per_section": 4,
+}
+
+
+def _limits(config=None):
+    value = {**DEFAULT_LIMITS, **(config or {})}
+    if set(value) - set(DEFAULT_LIMITS) or any(type(v) is not int or v < 1 for v in value.values()):
+        raise FrameworkError("atom_evidence_bounds_invalid", "Evidence limits must be named positive integers")
+    return value
 
 
 def for_policy(value, policy):
     """Effective policy projection; the original frozen scope stays unchanged."""
-    from .search_obligations import CANDIDATE_PROTOCOL
     if value is None and policy != CANDIDATE_PROTOCOL:
         return None
     result = focused(value)
@@ -68,16 +86,15 @@ def parallel_workers(config, *, requested=6):
 
 
 def atom_limits(scope, value=None):
-    from .atom_evidence import limits
     scope = focused(scope)
     core = scope["per_core"]
-    return limits({
+    return _limits({
         "max_rounds": core["max_rounds"],
         "max_queries": core["max_queries"],
         "max_reads": core["max_reads"],
         "max_candidates": 3,
         "max_results_per_query": min(10, scope["max_results_per_query"]),
-        "max_sections": 2,
+        "max_sections": 3,
         "max_atoms_per_section": 4,
         "max_statements_per_section": 4,
         "max_no_progress_rounds": 2,

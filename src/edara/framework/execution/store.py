@@ -64,7 +64,18 @@ CREATE TABLE IF NOT EXISTS execution_state (
  execution_id TEXT PRIMARY KEY REFERENCES jobs(job_id), source TEXT NOT NULL, actor TEXT NOT NULL,
  config_json TEXT NOT NULL, config_sha256 TEXT NOT NULL, desired_control TEXT NOT NULL DEFAULT 'run',
  control_revision INTEGER NOT NULL DEFAULT 0, acknowledged_revision INTEGER NOT NULL DEFAULT 0,
- owner_epoch INTEGER, error TEXT, created_at TEXT NOT NULL
+ owner_epoch INTEGER, error TEXT,
+ execution_profile TEXT NOT NULL DEFAULT 'linear_fast',
+ authorization_scope TEXT NOT NULL DEFAULT 'full_research',
+ active_branch_id TEXT,
+ active_checkpoint_id TEXT,
+ tree_status TEXT NOT NULL DEFAULT 'active',
+ branch_count INTEGER NOT NULL DEFAULT 0,
+ backtrack_depth INTEGER NOT NULL DEFAULT 0,
+ state_seq INTEGER NOT NULL DEFAULT 0,
+ priority_json TEXT NOT NULL DEFAULT '{}',
+ branch_states_json TEXT NOT NULL DEFAULT '{}',
+ created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS execution_commands (
  idempotency_key TEXT PRIMARY KEY, request_hash TEXT NOT NULL, kind TEXT NOT NULL,
@@ -89,12 +100,29 @@ CREATE TABLE IF NOT EXISTS execution_control_events (
 );
 """
 
+EXECUTION_STATE_MIGRATIONS = (
+    ("execution_profile", "TEXT NOT NULL DEFAULT 'linear_fast'"),
+    ("authorization_scope", "TEXT NOT NULL DEFAULT 'full_research'"),
+    ("active_branch_id", "TEXT"),
+    ("active_checkpoint_id", "TEXT"),
+    ("tree_status", "TEXT NOT NULL DEFAULT 'active'"),
+    ("branch_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("backtrack_depth", "INTEGER NOT NULL DEFAULT 0"),
+    ("state_seq", "INTEGER NOT NULL DEFAULT 0"),
+    ("priority_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("branch_states_json", "TEXT NOT NULL DEFAULT '{}'"),
+)
+
 
 def initialize(conn):
     with transaction(conn):
         for statement in SCHEMA.split(";"):
             if statement.strip():
                 conn.execute(statement)
+        exec_cols = {item[1] for item in conn.execute("PRAGMA table_info(execution_state)")}
+        for name, column_def in EXECUTION_STATE_MIGRATIONS:
+            if name not in exec_cols:
+                conn.execute(f"ALTER TABLE execution_state ADD COLUMN {name} {column_def}")
         columns = {item[1] for item in conn.execute("PRAGMA table_info(jobs)")}
         for name in ("execution_id", "parent_job_id", "command_id", "action_scope_id", "origin", "input_bindings_json"):
             if name not in columns:
@@ -111,3 +139,6 @@ def initialize(conn):
             for action in ("UPDATE", "DELETE"):
                 conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_{table}_{action.lower()} "
                              f"BEFORE {action} ON {table} BEGIN SELECT RAISE(ABORT,'immutable execution fact'); END")
+        if has_table(conn, "research_versions"):
+            from ..policy.tree_store import ensure_tree_schema
+            ensure_tree_schema(conn)

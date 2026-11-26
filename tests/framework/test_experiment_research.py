@@ -30,12 +30,14 @@ def test_frozen_plan_to_independently_audited_writing_handoff(research):
     claim = {"claim_id": "observed-mean", "rq_ids": ["rq-1"], "text": "The recorded measurements have mean two within these cases.",
              "relation": "bounds", "result_ids": [result["id"]]}
     assessment = make_version(svc, contract, "result_assessment", {"plan_version_id": plan["version_id"], "rq_ids": ["rq-1"],
-        "result_ids": [result["id"]], "analysis_ids": [analysis["id"]], "claims": [claim], "recommended_action": "synthesize_study"}, [plan["version_id"]])
+        "result_ids": [result["id"]], "analysis_ids": [analysis["id"]], "claims": [claim],
+        "outcome_disposition": "inconclusive_underpowered", "recommended_action": "synthesize_study"}, [plan["version_id"]])
     approve(db, svc, assessment)
     synthesis = make_version(svc, contract, "study_synthesis", {"proposal_version_id": proposal["version_id"], "rq_ids": ["rq-1"],
         "assessment_version_ids": [assessment["version_id"]], "experiment_ids": [result["experiment_id"]], "claims": [claim],
         "disclosures": [{"experiment_id": result["experiment_id"], "status": "descriptive_only", "result_ids": [result["id"]],
-                          "execution_statuses": ["succeeded"]}], "reproducibility": "Frozen fixture code and data; no general population inference"},
+                          "execution_statuses": ["succeeded"]}], "outcome_disposition": "inconclusive_underpowered",
+        "reproducibility": "Frozen fixture code and data; no general population inference"},
         [proposal["version_id"], assessment["version_id"]])
     assert svc.eligibility(synthesis["version_id"])["qualification"] == "undetermined"
     approve(db, svc, synthesis)

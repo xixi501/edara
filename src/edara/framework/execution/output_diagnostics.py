@@ -5,9 +5,49 @@ from copy import deepcopy
 from jsonschema import Draft202012Validator
 
 
+EXPLANATORY_SELECTION_FIELDS = frozenset({
+    "uncertainty", "uncertainties", "limitations", "notes", "comments", "rationale", "explanation", "caveats",
+    "strengths", "weaknesses", "risks", "assumptions",
+})
+_NON_EXPLANATORY_NAMES = frozenset({
+    "target", "target_ref", "target_version", "expected_head", "parent_versions", "parent_refs",
+    "budget_microusd", "family_id", "contract_version", "mandate_version", "observation_id",
+    "execution_id", "job_id", "parameters", "action_contract_version", "input_contract_version",
+    "review_policy_version", "section_refs", "page",
+    "verdict", "decision", "status", "qualification", "eligible", "evidence_refs", "source_refs",
+    "candidate_ref", "comparison_refs", "requirements", "required_changes", "prerequisites",
+    "output_requirements", "carried_limits", "permission", "permissions", "grant", "grants", "budget",
+})
+_NON_EXPLANATORY_TOKENS = frozenset({
+    "budget", "grant", "grants", "permission", "permissions", "authorization", "verdict",
+    "requirement", "requirements", "prerequisite", "prerequisites", "id", "ids", "ref", "refs",
+})
+
+
+def is_explanatory_selection_path(path):
+    parts = tuple(path) if isinstance(path, (tuple, list)) else tuple(
+        path.strip("/").split("/") if "/" in path else path.split("."))
+    if not parts:
+        return False
+    name = str(parts[-1])
+    base = name.removesuffix("_notes").removesuffix("_note")
+    named_note = (base != name and base and base not in _NON_EXPLANATORY_NAMES
+                  and not set(base.split("_")) & _NON_EXPLANATORY_TOKENS)
+    if name not in EXPLANATORY_SELECTION_FIELDS and not named_note:
+        return False
+    parent = tuple(str(part) for part in parts[:-1])
+    return (parent == ("research_task",) or
+            len(parent) == 3 and parent[:2] == ("research_task", "comparison") and parent[2].isdigit() or
+            len(parent) == 5 and parent[:2] == ("research_task", "comparison") and parent[2].isdigit()
+            and parent[3] == "criteria" and parent[4].isdigit())
+
+
+def is_explanatory_selection_value(value):
+    return isinstance(value, str) or isinstance(value, (list, tuple)) and all(isinstance(item, str) for item in value)
+
+
 def task_failure_diagnostics(error, task, *, action):
     """Typed consumers and output recovery agree about extra-field handling."""
-    from ..policy.action_contract import is_explanatory_selection_path, is_explanatory_selection_value
     failures = []
     for item in error.errors(include_input=False, include_url=False, include_context=False):
         path = ["research_task", *item["loc"]]
@@ -96,7 +136,6 @@ def unknown_fields(value, schema):
 
 def project_explanations(value, contract):
     """Keep scoped text as explicit metadata; it cannot change execution."""
-    from ..policy.action_contract import is_explanatory_selection_path, is_explanatory_selection_value
     payload, annotations, changes = deepcopy(value), [], []
     if not isinstance(value, dict):
         return payload, annotations, changes

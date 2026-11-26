@@ -140,7 +140,7 @@ def test_v4_move_only_response_uses_program_references_and_original_schema_types
     assert resolve_plan_definitions(result)['decision_rules']==original['decision_rules']
     assert p['target']==original
     invalid=edit()
-    assert list(Draft202012Validator(plan_output_schema(p)).iter_errors(invalid))
+    assert list(Draft202012Validator(plan_output_schema(p)).iter_errors({**invalid,'definition_moves':[]}))
     with pytest.raises(FrameworkError):assemble_plan(invalid,p)
 
 

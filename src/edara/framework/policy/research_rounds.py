@@ -17,7 +17,27 @@ from ..execution.read_scope import memoized_read
 
 PROTOCOL = 'research-round/v1'
 POLICY = 'topic-core-first-atom/v2'
+CANDIDATE_PROTOCOL = 'idea-first-evidence/v3'
+AUTHOR_REVIEW_ROUTING = 'author-review/v1'
+DEFAULT_LIMITS = {
+    'max_rounds': 3,
+    'max_no_progress_rounds': 2,
+    'max_queries': 24,
+    'max_reads': 12,
+    'max_candidates': 4,
+    'max_results_per_query': 20,
+    'max_sections': 4,
+    'max_atoms_per_section': 4,
+    'max_statements_per_section': 4,
+}
 FIELD = 'round_id'
+
+
+def _atom_limits(config=None):
+    value = {**DEFAULT_LIMITS, **(config or {})}
+    if set(value) - set(DEFAULT_LIMITS) or any(type(v) is not int or v < 1 for v in value.values()):
+        raise FrameworkError('atom_evidence_bounds_invalid', 'Evidence limits must be named positive integers')
+    return value
 _ACTIVE_SCOPE = object()
 REQUEST_FIELDS = {'expected_round_id', 'expected_topic_contract_version', 'expected_mandate_version',
     'predecessor_execution_id', 'expected_control_revision', 'evidence_search_policy',
@@ -110,9 +130,7 @@ def get(conn, round_id):
 def effective_policy(conn, round_id=None):
     """An explicit policy receipt changes future work, never the round's history."""
     identity = round_id or scope_id(conn)
-    from .mainline_transition import latest
-    adopted = latest(conn, identity)
-    return adopted['policy'] if adopted else (get(conn, identity) or {}).get('evidence_search_policy')
+    return (get(conn, identity) or {}).get('evidence_search_policy')
 
 
 def active(conn):
@@ -306,14 +324,9 @@ def require_active_execution(conn, execution):
     current = active_id(conn)
     if current is not None and execution.get('config', {}).get(FIELD) != current:
         raise FrameworkError('research_round_inactive', 'Historical executions cannot dispatch or publish into the active research round')
-    from .mainline_transition import latest
-    adopted = latest(conn, current)
-    if (adopted and execution.get('command', {}).get('kind') == 'policy'
-            and execution.get('config', {}).get('evidence_search_policy') != adopted['policy']):
-        raise FrameworkError('research_policy_superseded', 'This execution predates the explicit mainline policy transition')
-    policy=_latest_source_policy(conn,current)
-    if policy and execution.get("command",{}).get("kind")=="policy" and execution.get("config",{}).get("source_selection_policy")!=policy:
-        raise FrameworkError("source_selection_policy_superseded","This execution predates the round's explicitly frozen source policy")
+    policy = _latest_source_policy(conn, current)
+    if policy and execution.get("command", {}).get("kind") == "policy" and execution.get("config", {}).get("source_selection_policy") != policy:
+        raise FrameworkError("source_selection_policy_superseded", "This execution predates the round's explicitly frozen source policy")
     return current
 
 
@@ -377,8 +390,8 @@ def validate_source_selection_transition(conn, command, config, *, source=None, 
         _source_transition_fail("The authorized policy transition needs its recorded reason")
     if type(marker["expected_control_revision"]) is not int or marker["expected_control_revision"]<0:
         _source_transition_fail("Bind the exact paused control revision")
+    from ..execution.operations import OperationService
     from ..execution.service import RuntimeService
-    from ..execution.retained_liabilities import validated_operation_ids, unresolved
     runtime=RuntimeService(conn)
     parent=runtime.get_execution(marker["predecessor_execution_id"])
     if (not parent or parent["command"].get("kind")!="policy"
@@ -419,8 +432,13 @@ def validate_source_selection_transition(conn, command, config, *, source=None, 
             or budget["budget_revision"]!=marker["topic_budget_revision"] or budget["blocked"]
             or budget["available_microusd"] is None or budget["available_microusd"]<0):
         _source_transition_fail("The transition cannot change run or Topic budget authority or liabilities")
-    covered=validated_operation_ids(conn,config)
-    pending=unresolved(conn,covered=covered,include_not_sent=True)
+    liability = config.get('retained_billing_liabilities')
+    covered = {
+        op.get('operation_id')
+        for op in (liability.get('operations') or () if isinstance(liability, dict) else ())
+        if isinstance(op, dict) and op.get('operation_id')
+    }
+    pending = OperationService.unresolved_operations(conn, covered=covered, include_not_sent=True)
     if pending:
         _source_transition_fail("Resolve unrelated uncertain operations before transition: "+canonical(pending))
     others=rows(conn,"SELECT s.execution_id,j.status,s.desired_control FROM execution_state s JOIN jobs j "
@@ -517,7 +535,6 @@ def validate_config(config, *, require_round=False):
     scope = research_scope.validate(config.get("research_scope"))
     source_policy = validate_source_selection_policy(config.get("source_selection_policy"))
     if scope is not None:
-        from .search_obligations import CANDIDATE_PROTOCOL
         if config.get('evidence_search_policy') != CANDIDATE_PROTOCOL and (source_policy is None or source_policy["max_sources"] != scope["max_core_sources"]):
             raise FrameworkError('research_round_scope_conflict',
                 'Focused research scope must match the frozen core source limit')
@@ -527,7 +544,6 @@ def validate_config(config, *, require_round=False):
     identity = config.get(FIELD)
     if identity is not None and (not isinstance(identity, str) or not identity.startswith('round-')):
         raise FrameworkError('research_round_invalid', 'A round identity must name its exact stored start receipt')
-    from .search_obligations import CANDIDATE_PROTOCOL
     if require_round and config.get('evidence_search_policy') in {POLICY, CANDIDATE_PROTOCOL} and not identity:
         raise FrameworkError('research_round_required', 'Start a research round before submitting the new Topic-core Policy')
     return identity
@@ -538,8 +554,7 @@ def validate_submission(conn, command, config):
     current = active(conn)
     transitioning = bool(config.get('mainline_transition'))
     if transitioning:
-        from .mainline_transition import validate_submission as validate_transition
-        validate_transition(conn, command, config)
+        raise FrameworkError('legacy_continuation_retired', 'Legacy mainline_transition is retired in v2')
     if command.get('kind') != 'policy':
         if command.get('kind')=='topic_bootstrap' and identity:
             if (not current or identity!=current[FIELD] or processing_scope(conn)!=identity
@@ -606,7 +621,6 @@ def _request(value):
     value.setdefault('expected_round_id', None)
     value.setdefault('predecessor_execution_id', None)
     value.setdefault('expected_control_revision', None)
-    from .search_obligations import CANDIDATE_PROTOCOL
     value.setdefault('evidence_search_policy', CANDIDATE_PROTOCOL)
     value.setdefault('research_scope', None)
     value.setdefault('retained_billing_liabilities', None)
@@ -631,19 +645,18 @@ def _request(value):
                 any(not isinstance(x,str) or len(x)!=64 or any(c not in '0123456789abcdef' for c in x) for x in inputs)):
             raise FrameworkError('research_round_input_invalid','Freeze distinct raw input SHA256 identities')
         value['input_document_sha256s']=sorted(inputs)
-        from .atom_evidence import limits
         from . import research_scope
         scope = research_scope.validate(value.get('research_scope'))
         if scope:
             scope = research_scope.for_policy(scope, value['evidence_search_policy'])
             value['research_scope'] = scope
             expected = research_scope.atom_limits(scope)
-            if value.get('fresh_search_allowance') is not None and limits(value['fresh_search_allowance']) != expected:
+            if value.get('fresh_search_allowance') is not None and _atom_limits(value['fresh_search_allowance']) != expected:
                 raise FrameworkError('research_round_scope_conflict',
                     'Focused research scope owns the atom evidence allowance')
             value['fresh_search_allowance'] = expected
         else:
-            value['fresh_search_allowance']=limits(value.get('fresh_search_allowance'))
+            value['fresh_search_allowance']=_atom_limits(value.get('fresh_search_allowance'))
     elif 'input_document_sha256s' in value or 'fresh_search_allowance' in value:
         raise FrameworkError('research_round_processing_invalid','Fresh input/allowance fields require explicit full recomputation')
     if value.get('research_scope') is not None and policy != FRESH_PROCESSING:
@@ -692,7 +705,7 @@ def preview(conn, request):
     from ..execution.service import RuntimeService
     from ..research.service import ResearchService
     from .science import PolicyScienceService
-    from ..execution.retained_liabilities import carryover_preview
+    from ..storage.legacy_ro_adapter import carryover_preview
     request = _request(request)
     service, science, runtime = ResearchService(conn), PolicyScienceService(conn), RuntimeService(conn)
     current, contract, mandate = active(conn), service.current_contract(), science.mandate()
@@ -748,12 +761,14 @@ def preview(conn, request):
     heads = rows(conn, 'SELECT artifact_id,version_id FROM research_heads ORDER BY artifact_id')
     from ..research.policy import PLAN_POLICY, active_policy
     from ..research.rubrics import descriptor as rubric_descriptor
-    from .author_review import ROUTING, active as author_review_active
+    ROUTING = AUTHOR_REVIEW_ROUTING
+    routing_row = row(conn, "SELECT value FROM meta WHERE key='author_review_routing'") if has_table(conn, 'meta') else None
+    routing_active = bool(routing_row and routing_row['value'] == ROUTING)
     body = {'protocol': PROTOCOL, 'request': request, 'previous_round_id': (current or {}).get(FIELD),
         'review_policy_version':PLAN_POLICY, 'author_review_routing':ROUTING,
         'rubric_policy':rubric_descriptor(),
         'previous_review_policy_version':active_policy(conn),
-        'previous_author_review_routing':ROUTING if author_review_active(conn) else None,
+        'previous_author_review_routing':ROUTING if routing_active else None,
         'topic_contract_version': (contract or {}).get('version_id'), 'mandate_version': (mandate or {}).get('mandate_version'),
         'predecessor': {key: predecessor[key] for key in ('execution_id', 'status', 'desired_control', 'control_revision', 'config_sha256')} if predecessor else None,
         'materials': materials, 'material_manifest_sha256': digest(materials), 'head_bindings_sha256': digest(heads),
@@ -775,7 +790,6 @@ def preview(conn, request):
 
 def _initialize(conn):
     conn.execute('CREATE TABLE IF NOT EXISTS policy_research_rounds (round_id TEXT PRIMARY KEY,idempotency_key TEXT NOT NULL UNIQUE,request_sha256 TEXT NOT NULL,data_json TEXT NOT NULL,created_at TEXT NOT NULL)')
-    conn.execute('CREATE TABLE IF NOT EXISTS policy_research_round_tree (round_id TEXT PRIMARY KEY,config_json TEXT NOT NULL,cursor_json TEXT NOT NULL)')
     for op in ('UPDATE', 'DELETE'):
         conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_policy_research_rounds_{op.lower()} BEFORE {op} ON policy_research_rounds BEGIN SELECT RAISE(ABORT,'immutable research round'); END")
 
@@ -832,9 +846,6 @@ def start(conn, proposed, *, idempotency_key, execution_context):
             'evidence_search_policy': actual['request']['evidence_search_policy'], 'retained_billing_liabilities': actual['request']['retained_billing_liabilities'],
             'idempotency_key':idempotency_key}
         conn.execute('INSERT INTO policy_research_rounds VALUES(?,?,?,?,?)', (result[FIELD],idempotency_key,command_hash,canonical(result),stamp_time))
-        config = {**policy['research_tree'], 'authorization_scope':'research_plan','execution_id':None,'round_id':result[FIELD]}
-        cursor = {'revision':0,'active_branch_id':None,'status':'selecting','states':{},'priority':{},'final_version_id':None}
-        conn.execute('INSERT INTO policy_research_round_tree VALUES(?,?,?)',(result[FIELD],canonical(config),canonical(cursor)))
         science._receipt('research-round:'+idempotency_key, {'preview_id':actual['preview_id'],'round_id':result[FIELD]}, result)
         return result
 

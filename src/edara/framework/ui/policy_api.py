@@ -36,16 +36,117 @@ def _read(workspace):
         conn.close()
 
 
+def _v2_tree_read_view(conn):
+    from ..execution.store import row, rows
+    from ..policy import research_rounds, tree_store
+    exec_row = None
+    round_id = research_rounds.scope_id(conn) if research_rounds.active_id(conn) is not None else None
+    if has_table(conn, "execution_state"):
+        cols = {item[1] for item in conn.execute("PRAGMA table_info(execution_state)")}
+        if "active_branch_id" in cols:
+            if round_id is not None:
+                exec_row = row(
+                    conn,
+                    "SELECT execution_id, active_branch_id, config_json FROM execution_state "
+                    "WHERE active_branch_id IS NOT NULL AND json_extract(config_json,'$.round_id') IS ? "
+                    "ORDER BY rowid DESC LIMIT 1",
+                    (round_id,),
+                )
+            if exec_row is None:
+                exec_row = row(
+                    conn,
+                    "SELECT execution_id, active_branch_id, config_json FROM execution_state "
+                    "WHERE active_branch_id IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+                )
+    if exec_row is None:
+        latest_branch = row(conn, "SELECT execution_id, round_id FROM research_tree_branches ORDER BY rowid DESC LIMIT 1")
+        if latest_branch is None:
+            return None
+        execution_id = latest_branch["execution_id"]
+        branch_round = latest_branch.get("round_id")
+        branches = tree_store.list_branches(conn, execution_id, round_id=branch_round)
+        active_branch_id = branches[-1]["branch_id"] if branches else None
+        config_dict = {}
+    else:
+        execution_id = exec_row["execution_id"]
+        config_dict = json.loads(exec_row.get("config_json") or "{}")
+        branch_round = config_dict.get("round_id") or None
+        branches = tree_store.list_branches(conn, execution_id, round_id=branch_round)
+        if not branches:
+            branches = tree_store.list_branches(conn, execution_id)
+        active_branch_id = exec_row.get("active_branch_id")
+    if not branches:
+        return None
+    checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id, round_id=branch_round if branch_round is not None else None)
+    if not checkpoints:
+        checkpoints = tree_store.list_checkpoints(conn, execution_id=execution_id)
+    triggers = tree_store.list_reopen_triggers(conn, execution_id, round_id=branch_round if branch_round is not None else None)
+    path_branches = tree_store.active_path(conn, execution_id, active_branch_id, round_id=branch_round) if active_branch_id else []
+    active_path = [b["branch_id"] for b in path_branches]
+    ckpts_by_branch = {}
+    for ckpt in checkpoints:
+        ckpts_by_branch.setdefault(ckpt["branch_id"], []).append(ckpt)
+    enriched_branches = []
+    for index, branch in enumerate(branches, start=1):
+        b_ckpts = ckpts_by_branch.get(branch["branch_id"], [])
+        latest_ckpt = b_ckpts[-1] if b_ckpts else None
+        version_ids = [c["version_id"] for c in b_ckpts if c.get("version_id")]
+        enriched_branches.append({
+            **branch,
+            "parent_id": branch.get("parent_branch_id"),
+            "status": (latest_ckpt or {}).get("stage_status") or "active",
+            "version_id": version_ids[-1] if version_ids else branch.get("origin_version_id"),
+            "version_ids": version_ids,
+            "priority": index,
+            "reason": branch.get("fork_reason") or "",
+        })
+    latest_active = ckpts_by_branch.get(active_branch_id, [])[-1] if active_branch_id and ckpts_by_branch.get(active_branch_id) else None
+    active_version_ids = []
+    seen_versions = set()
+    for bid in active_path:
+        for ckpt in ckpts_by_branch.get(bid, []):
+            vid = ckpt.get("version_id")
+            if vid and vid not in seen_versions:
+                seen_versions.add(vid)
+                active_version_ids.append(vid)
+    tree_cfg = config_dict.get("research_tree") if isinstance(config_dict.get("research_tree"), dict) else {}
+    return {
+        "enabled": True,
+        "protocol": "tree-pipeline/v2",
+        "execution_id": execution_id,
+        "round_id": branch_round,
+        "status": (latest_active or {}).get("stage_status") or ("active" if active_branch_id else "selecting"),
+        "completion_target": tree_cfg.get("completion_target") or config_dict.get("completion_target"),
+        "authorization_scope": config_dict.get("authorization_scope"),
+        "active_branch_id": active_branch_id,
+        "active_path": active_path,
+        "active_path_revision": len(checkpoints),
+        "active_version_ids": active_version_ids,
+        "final_version_id": (latest_active or {}).get("version_id") if (latest_active or {}).get("stage_status") == "completed" else None,
+        "branches": enriched_branches,
+        "checkpoints": checkpoints,
+        "reopen_triggers": triggers,
+        "total_branches": len(enriched_branches),
+    }
+
+
 def register_policy_routes(app, get_workspace):
     @app.get('/api/runs/{run_id}/research-tree')
     def research_tree(run_id: str):
-        from ..policy.research_observation import tree_projection
         with _read(get_workspace(run_id)) as conn:
-            return tree_projection(conn)
+            if has_table(conn, "research_tree_branches") and conn.execute("SELECT 1 FROM research_tree_branches LIMIT 1").fetchone():
+                projected = _v2_tree_read_view(conn)
+                if projected is not None:
+                    return projected
+            from ..policy import research_tree as legacy_tree
+            tree = legacy_tree.view(conn)
+            if not tree:
+                return {}
+            return {**tree, "enabled": True}
 
     @app.get("/api/runs/{run_id}/policy/observation")
     def observation(run_id: str):
-        from ..policy.research_observation import snapshot
+        from .current import snapshot
         with _read(get_workspace(run_id)) as conn:
             return snapshot(conn)
 

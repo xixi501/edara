@@ -107,8 +107,8 @@ def test_saved_drafts_recover_separately_without_model_repurchase(research, monk
     from edara.framework.experiments.tasks import candidate_outputs, recover_candidates
     from edara.framework.p1a.client import LiveModelClient
     from edara.framework.experiments import store as exp_store
-    from edara.framework.policy.science import PolicyScienceService
-    from edara.framework.policy.science_models import MandatePolicy
+    from edara.framework.experiments.responsibility import MandatePolicy, save_mandate
+    from edara.framework.policy.bootstrap import _ensure_mandate
     from edara.framework.research.fake import FakeStageClient
     from edara.framework.research.models import ExecutionContext, ReviewRequest
     from edara.framework.research.reviews import Reviewer, run_bundle, _profile_identity
@@ -175,9 +175,7 @@ def test_saved_drafts_recover_separately_without_model_repurchase(research, monk
         'rq_coverage': {'rq-1': 'direct'},
     }, [method['version_id']])
     _live_approve(proposal, 'proposal')
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    original = science.ensure_mandate(contract['version_id'])
+    original = _ensure_mandate(db.conn, contract['version_id'])
     service = ExperimentService(db.conn)
     service.initialize()
     with execution_scope(db, kind='experiment_authorize', source='human', config={'mode': 'local'}) as local:
@@ -208,7 +206,7 @@ def test_saved_drafts_recover_separately_without_model_repurchase(research, monk
     ).model_dump(mode='json')
     narrow['allowed_actions'] = ['inspect', 'author_artifact', 'review_version', 'conclude', 'request_user_input']
     with exp_store.transaction(db.conn):
-        prep_seed = science._save_mandate({**narrow, 'topic_contract_version': contract['version_id']}, exec_mandate['mandate_version'])
+        prep_seed = save_mandate(db.conn, {**narrow, 'topic_contract_version': contract['version_id']}, exec_mandate['mandate_version'])
     with execution_scope(db, kind='experiment_authorize', source='human', config={'mode': 'local'}) as local:
         mandate = service.authorize({
             'job_id': local['execution_id'],

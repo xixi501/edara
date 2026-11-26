@@ -16,7 +16,7 @@ from ..policy.entrypoints import execute_stage, start_job, finish_job, raise_if_
 from ..domain.contracts import FrameworkError
 from .agents import Atomizer, Linker, RuleReviewer, write_evidence_map
 from .client import BudgetExceeded
-from .db import Database, now
+from .db import Database, has_table, now
 from .ingest import ingest_paper, processing_scope, processing_workspace
 from .policy import RulePolicy, load_state
 
@@ -58,13 +58,15 @@ class SliceRunner:
 
     def _record_decision(self, state, decision):
         decision_id = "dec-" + uuid.uuid4().hex[:16]
-        self.db.execute("INSERT INTO decisions(decision_id,paper_id,state_sha256,action,target,reason,created_at) "
-                        "VALUES(?,?,?,?,?,?,?)",
-                        (decision_id, state.paper_id, state.digest(), decision.action, decision.target,
-                         decision.reason, now()))
-        self.db.conn.commit()
+        if has_table(self.db.conn, "decisions"):
+            self.db.execute("INSERT INTO decisions(decision_id,paper_id,state_sha256,action,target,reason,created_at) "
+                            "VALUES(?,?,?,?,?,?,?)",
+                            (decision_id, state.paper_id, state.digest(), decision.action, decision.target,
+                             decision.reason, now()))
+            self.db.conn.commit()
         self.db.event(state.paper_id, "policy_decision", decision_id,
-                      {"action": decision.action, "target": decision.target})
+                      {"decision_id": decision_id, "state_sha256": state.digest(),
+                       "action": decision.action, "target": decision.target, "reason": decision.reason})
 
     def _start_job(self, paper_id: str, kind: str, payload: dict) -> str:
         return start_job(self.db, kind=kind, phase="p1a", payload=payload, paper_id=paper_id)
@@ -198,7 +200,9 @@ class SliceRunner:
                 "rejected": self.db.fetchone("SELECT COUNT(*) n FROM evidence WHERE paper_id=? AND status='rejected'",
                                              (self.paper_id,))["n"],
                 "relations": self.db.fetchone("SELECT COUNT(*) n FROM relations WHERE paper_id=?", (self.paper_id,))["n"],
-                "reviews": self.db.fetchone("SELECT COUNT(*) n FROM reviews WHERE paper_id=?", (self.paper_id,))["n"],
+                "reviews": (self.db.fetchone("SELECT COUNT(*) n FROM reviews WHERE paper_id=?", (self.paper_id,))["n"]
+                            if has_table(self.db.conn, "reviews") else
+                            self.db.fetchone("SELECT COUNT(*) n FROM events WHERE paper_id=? AND kind='review_recorded'", (self.paper_id,))["n"]),
             }
             result["cost_microusd"] = self.cost()
             result["map"] = str(getattr(self,"output_workspace",self.workspace) / "evidence_map.md") if (getattr(self,"output_workspace",self.workspace) / "evidence_map.md").exists() else None
@@ -209,11 +213,20 @@ class SliceRunner:
     def cost(self) -> int:
         if self.paper_id is None:
             return 0
-        row = self.db.fetchone(
-            "SELECT COALESCE(SUM(CASE WHEN c.phase IN ('prepared','dispatching','received','received_raw','unknown') "
-            "THEN COALESCE(c.cost_microusd,0)+COALESCE(c.held_microusd,0) ELSE 0 END),0) AS total "
-            "FROM calls c JOIN jobs j ON j.job_id=c.job_id WHERE j.paper_id=? AND j.phase='p1a'", (self.paper_id,))
-        return int(row["total"] or 0) if row else 0
+        if has_table(self.db.conn, "calls"):
+            row = self.db.fetchone(
+                "SELECT COALESCE(SUM(CASE WHEN c.phase IN ('prepared','dispatching','received','received_raw','unknown') "
+                "THEN COALESCE(c.cost_microusd,0)+COALESCE(c.held_microusd,0) ELSE 0 END),0) AS total "
+                "FROM calls c JOIN jobs j ON j.job_id=c.job_id WHERE j.paper_id=? AND j.phase='p1a'", (self.paper_id,))
+            return int(row["total"] or 0) if row else 0
+        if has_table(self.db.conn, "execution_attempts"):
+            row = self.db.fetchone(
+                "SELECT COALESCE(SUM(CASE WHEN a.billing_status='settled' THEN COALESCE(a.cost_microusd,0) "
+                "ELSE COALESCE(a.held_microusd,0) END),0) AS total "
+                "FROM execution_attempts a JOIN jobs j ON j.job_id=a.job_id WHERE j.paper_id=? AND j.phase='p1a'",
+                (self.paper_id,))
+            return int(row["total"] or 0) if row else 0
+        return 0
 
     def status(self) -> dict:
         return self._summary("status")

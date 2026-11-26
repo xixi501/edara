@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..domain.contracts import FrameworkError
-from .science_models import EXPERIMENT_KINDS
+from ..experiments.responsibility import EXPERIMENT_KINDS
 
 
 def service(actions):

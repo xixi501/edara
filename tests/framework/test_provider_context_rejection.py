@@ -113,8 +113,8 @@ def test_context_rejection_raw_fees_and_same_operation_replay_are_immutable(db, 
         assert operation["processing"]["error_code"] == "model_context_exceeded"
         assert len(operation["attempts"]) == 1 and len(sent) == expected_calls
         original_raw = dict(db.fetchone("SELECT * FROM execution_raw_responses WHERE operation_id=?", (identity,)))
-        original_processing = dict(db.fetchone("SELECT * FROM execution_processing WHERE operation_id=?", (identity,)))
-        original_fees = [dict(item) for item in db.fetchall("SELECT * FROM execution_settlements")]
+        original_processing = [dict(item) for item in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_processing' AND json_extract(result_json,'$.operation_id')=?", (identity,))]
+        original_fees = [dict(item) for item in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_settlement'")]
         if metered:
             assert operation["billing_status"] == "settled" and operation["attempts"][0]["held_microusd"] == 0
             raw = RawModelResponse.model_validate_json(original_raw["raw_json"])
@@ -129,8 +129,8 @@ def test_context_rejection_raw_fees_and_same_operation_replay_are_immutable(db, 
         assert failure.value.code == expected_error
     assert len(sent) == expected_calls and db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == expected_calls
     assert dict(db.fetchone("SELECT * FROM execution_raw_responses WHERE operation_id=?", (identity,))) == original_raw
-    assert dict(db.fetchone("SELECT * FROM execution_processing WHERE operation_id=?", (identity,))) == original_processing
-    assert [dict(item) for item in db.fetchall("SELECT * FROM execution_settlements")] == original_fees
+    assert [dict(item) for item in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_processing' AND json_extract(result_json,'$.operation_id')=?", (identity,))] == original_processing
+    assert [dict(item) for item in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_settlement'")] == original_fees
 
 
 def test_transport_uncertainty_is_not_reclassified_or_retried_from_its_error_text(db, monkeypatch):
@@ -162,16 +162,16 @@ def test_new_context_classifier_does_not_rewrite_an_old_http_failure_receipt(db,
             with pytest.raises(FrameworkError) as original:
                 service.process_saved("op-1")
             assert original.value.code == "provider_http_error"
-        recorded = [dict(item) for item in db.fetchall("SELECT * FROM execution_processing")]
-        fees = [dict(item) for item in db.fetchall("SELECT * FROM execution_settlements")]
+        recorded = [dict(item) for item in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_processing'")]
+        fees = [dict(item) for item in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_settlement'")]
         with pytest.raises(FrameworkError) as fresh_parser:
             parse_response(raw, prepared=prepared)
         assert fresh_parser.value.code == "model_context_exceeded"
         with pytest.raises(FrameworkError) as replay:
             service.process_saved("op-1")
         assert replay.value.code == "provider_http_error"
-        assert [dict(item) for item in db.fetchall("SELECT * FROM execution_processing")] == recorded
-        assert [dict(item) for item in db.fetchall("SELECT * FROM execution_settlements")] == fees
+        assert [dict(item) for item in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_processing'")] == recorded
+        assert [dict(item) for item in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_settlement'")] == fees
         assert len(service.get("op-1")["attempts"]) == 1
 
 

@@ -345,7 +345,7 @@ def test_admission_job_keeps_challenge_receipt_without_parser_or_model(research,
     runner.db.conn.commit()
     _,requests,_=fixed_http(monkeypatch,lambda request:httpx.Response(202,headers={'x-amzn-waf-action':'challenge','content-type':'text/html'}))
     monkeypatch.setattr('edara.framework.scout.admission.SliceRunner',lambda *args,**kwargs:pytest.fail('Challenge response must never reach parsing'))
-    before=db.fetchone('SELECT COUNT(*) n FROM calls')['n']
+    before=db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")['n']
     try:
         with execution_scope(db,kind='fixture',config={'mode':'fake'},budget_microusd=100000) as execution:
             parent=start_job(db,kind='policy_admit_evidence',phase='policy_actions',payload={'purpose':'Verify a source response'})
@@ -360,6 +360,6 @@ def test_admission_job_keeps_challenge_receipt_without_parser_or_model(research,
         assert event==saved==error.value.public_source_receipt
         assert event['hit_id']=='protected-source' and event['execution_id']==execution['execution_id']
         assert event['challenge'] and not event['retry_eligible']
-        assert len(requests)==1 and db.fetchone('SELECT COUNT(*) n FROM calls')['n']==before
+        assert len(requests)==1 and db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")['n']==before
         assert not (tmp_path/'scout_pdfs'/'protected-source.pdf').exists()
     finally:runner.close()

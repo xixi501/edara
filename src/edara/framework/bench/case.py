@@ -7,10 +7,17 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
-from ..p2.runner import PaperSpec
+
+
+@dataclass(frozen=True)
+class PaperSpec:
+    reference_id: str
+    title: str
+    path: Path
 
 PUBLIC_FIELDS = frozenset({"schema_version", "case_id", "split", "setting", "topic", "references", "source_boundary"})
 REFERENCE_FIELDS = frozenset({"reference_id", "title", "authors", "doi", "arxiv_id", "version", "pdf_url"})

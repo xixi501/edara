@@ -40,7 +40,12 @@ def effective_config(conn, *, job_id=None, execution_id=None):
     config["resource_execution_id"] = execution_id
     service = ResourceBindingService(conn)
     selected = None
-    if job_id and has_table(conn, "execution_job_resource_bindings"):
+    if job_id and has_table(conn, "execution_commands"):
+        cmd = row(conn, "SELECT result_json FROM execution_commands WHERE idempotency_key=? AND kind='job_resource_binding'",
+                  (f"job-resource-binding:{job_id}",))
+        if cmd:
+            selected = json.loads(cmd["result_json"])
+    if selected is None and job_id and has_table(conn, "execution_job_resource_bindings"):
         selected = row(conn, "SELECT revision FROM execution_job_resource_bindings WHERE job_id=?", (job_id,))
     binding = service.get(execution_id, selected["revision"]) if selected else (None if job_id else service.current(execution_id))
     if binding:
@@ -56,20 +61,29 @@ class ResourceBindingService:
 
     def initialize(self):
         self.runtime.initialize()
-        with transaction(self.conn):
-            self.conn.execute("CREATE TABLE IF NOT EXISTS execution_resource_bindings (execution_id TEXT NOT NULL, revision INTEGER NOT NULL, binding_id TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(execution_id,revision))")
-            self.conn.execute("CREATE TABLE IF NOT EXISTS execution_job_resource_bindings (job_id TEXT PRIMARY KEY REFERENCES jobs(job_id), execution_id TEXT NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL)")
-            for table in ("execution_resource_bindings", "execution_job_resource_bindings"):
-                for action in ("UPDATE", "DELETE"):
-                    self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_{table}_{action.lower()} BEFORE {action} ON {table} BEGIN SELECT RAISE(ABORT,'immutable resource binding'); END")
 
     def get(self, execution_id, revision):
+        if has_table(self.conn, "execution_commands"):
+            cmd = row(self.conn, "SELECT result_json FROM execution_commands WHERE idempotency_key=? AND kind='resource_binding'",
+                      (f"resource-binding:{execution_id}:{revision}",))
+            if cmd:
+                return json.loads(cmd["result_json"])
         if not has_table(self.conn, "execution_resource_bindings"):
             return None
         value = row(self.conn, "SELECT payload_json FROM execution_resource_bindings WHERE execution_id=? AND revision=?", (execution_id, revision))
         return json.loads(value["payload_json"]) if value else None
 
     def current(self, execution_id):
+        if has_table(self.conn, "execution_commands"):
+            cmd = row(
+                self.conn,
+                "SELECT result_json FROM execution_commands "
+                "WHERE kind='resource_binding' AND execution_id=? AND idempotency_key LIKE 'resource-binding:%' "
+                "ORDER BY CAST(json_extract(result_json,'$.revision') AS INTEGER) DESC, rowid DESC LIMIT 1",
+                (execution_id,),
+            )
+            if cmd:
+                return json.loads(cmd["result_json"])
         if not has_table(self.conn, "execution_resource_bindings"):
             return None
         value = row(self.conn, "SELECT payload_json FROM execution_resource_bindings WHERE execution_id=? ORDER BY revision DESC LIMIT 1", (execution_id,))
@@ -83,15 +97,29 @@ class ResourceBindingService:
         self.initialize()
         with transaction(self.conn):
             require_job(self.conn, job_id, publish=True)
-            existing = row(self.conn, "SELECT revision FROM execution_job_resource_bindings WHERE job_id=?", (job_id,))
+            existing = None
+            if has_table(self.conn, "execution_commands"):
+                cmd = row(self.conn, "SELECT result_json FROM execution_commands WHERE idempotency_key=? AND kind='job_resource_binding'",
+                          (f"job-resource-binding:{job_id}",))
+                if cmd:
+                    existing = json.loads(cmd["result_json"])
+            if existing is None and has_table(self.conn, "execution_job_resource_bindings"):
+                existing = row(self.conn, "SELECT revision FROM execution_job_resource_bindings WHERE job_id=?", (job_id,))
             if existing:
                 return self.get(context["execution_id"], existing["revision"])
             latest = self.current(context["execution_id"])
             # A pre-existing request cannot be retroactively rebound, even if it
             # predates this protocol's pin hook.
-            prior_call = row(self.conn, "SELECT 1 FROM calls WHERE job_id=? LIMIT 1", (job_id,))
+            prior_call = (
+                (has_table(self.conn, "execution_operations") and row(self.conn, "SELECT 1 FROM execution_operations WHERE job_id=? LIMIT 1", (job_id,)))
+                or (has_table(self.conn, "calls") and row(self.conn, "SELECT 1 FROM calls WHERE job_id=? LIMIT 1", (job_id,)))
+            )
             revision = latest["revision"] if latest and not prior_call else 0
-            self.conn.execute("INSERT INTO execution_job_resource_bindings VALUES(?,?,?,?)", (job_id, context["execution_id"], revision, now()))
+            pin_payload = {"job_id": job_id, "execution_id": context["execution_id"], "revision": revision}
+            self.conn.execute(
+                "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"job-resource-binding:{job_id}", digest(pin_payload), "job_resource_binding", context["execution_id"], canonical(pin_payload), now()),
+            )
             return self.get(context["execution_id"], revision)
 
     @staticmethod
@@ -155,14 +183,13 @@ class ResourceBindingService:
                 raise FrameworkError("outcome_unknown", "Resource additions cannot bypass in-flight or unknown work")
             if (target["config"].get("preparation") or {}).get("schema_version") != "experiment-preparation/v1":
                 raise FrameworkError("resource_binding_protocol", "Historical frozen executions do not opt into resource additions")
-            pending = row(self.conn, "SELECT data_json FROM policy_science_requests WHERE request_id=?", (request_id,)) if has_table(self.conn, "policy_science_requests") else None
-            if not pending:
+            from .responsibility import read_mandate, read_research_request, read_research_response
+            need = read_research_request(self.conn, request_id)
+            if not need:
                 raise FrameworkError("request_not_pending", request_id)
-            need = json.loads(pending["data_json"])
-            if need.get("status") != "needs_resources" or row(self.conn, "SELECT 1 FROM policy_science_responses WHERE request_id=?", (request_id,)):
+            if need.get("status") != "needs_resources" or read_research_response(self.conn, request_id):
                 raise FrameworkError("request_not_pending", request_id)
-            from ..policy.science import PolicyScienceService
-            mandate = PolicyScienceService(self.conn).mandate()
+            mandate = read_mandate(self.conn)
             if need.get("expected_mandate_version") != (mandate or {}).get("mandate_version"):
                 raise FrameworkError("stale_snapshot", "The resource request mandate changed")
             task = need.get("task_id") or need.get("job_id")
@@ -220,7 +247,10 @@ class ResourceBindingService:
                        "job_id": job_id, "execution_profile_version": execution_profile_version,
                        "requirements_sha256": digest(values), "match": match}
             binding["binding_id"] = "binding-" + digest(binding)
-            self.conn.execute("INSERT INTO execution_resource_bindings VALUES(?,?,?,?,?)", (execution_id, binding["revision"], binding["binding_id"], canonical(binding), now()))
+            self.conn.execute(
+                "INSERT INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"resource-binding:{execution_id}:{binding['revision']}", digest(binding), "resource_binding", execution_id, canonical(binding), now()),
+            )
             result = {"status": "resources_satisfied" if match["satisfied"] else "needs_validation" if validation else "needs_resources",
                       "execution_id": execution_id, "request_id": request_id, "binding": binding,
                       "can_continue": match["satisfied"], "remaining": match["remaining"], "validation_required": validation,

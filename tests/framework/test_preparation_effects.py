@@ -17,13 +17,13 @@ def test_confirmed_public_read_failure_can_retry_without_rewriting_attempt(db):
                         retry_policy={'schema_version': 'preparation-read-retry/v1', 'max_attempts': 2})
         assert effects.claim('read')['attempt_number'] == 1
         effects.confirmed_failure('read', {'status': 503, 'body': 'original'}, retryable=True)
-        original = dict(db.fetchone("SELECT * FROM execution_transport_receipts WHERE operation_id='read'"))
+        original = dict(db.fetchone("SELECT * FROM execution_commands WHERE kind='operation_transport_receipt' AND json_extract(result_json,'$.operation_id')='read'"))
         assert effects.claim('read')['attempt_number'] == 2
         effects.capture('read', {'status': 'succeeded', 'value': 7})
         saved = effects.receipt('read')['result']
         assert saved['value'] == 7
         assert effects.get('read')['raw']['attempt_number'] == 2
-        assert dict(db.fetchone("SELECT * FROM execution_transport_receipts WHERE operation_id='read'")) == original
+        assert dict(db.fetchone("SELECT * FROM execution_commands WHERE kind='operation_transport_receipt' AND json_extract(result_json,'$.operation_id')='read'")) == original
         assert len(effects.get('read')['attempts']) == 2
         assert RuntimeService(db.conn).budget()['outstanding_hold_microusd'] == 0
 
@@ -38,7 +38,7 @@ def test_confirmed_read_exhaustion_can_publish_terminal_failure(db):
             effects.claim('read')
         effects.capture('read', {'status': 'failed', 'reason': 'unavailable'})
         assert effects.receipt('read')['result']['status'] == 'failed'
-        assert db.fetchone("SELECT COUNT(*) n FROM execution_settlements WHERE operation_id='read'")['n'] == 1
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='operation_settlement' AND json_extract(result_json,'$.operation_id')='read'")['n'] == 1
 
 
 def test_old_effects_and_unknown_reads_never_gain_retry_permission(db):

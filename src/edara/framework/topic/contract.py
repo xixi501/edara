@@ -112,12 +112,19 @@ def ensure_from_brief(db: Database) -> TopicContract | None:
     existing = active(db)
     if existing is not None:
         return existing
-    if db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='topic_briefs'") is None:
+    raw = None
+    if db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_commands'") is not None:
+        cmd = db.fetchone("SELECT result_json FROM research_commands WHERE kind='topic_brief' ORDER BY rowid DESC LIMIT 1")
+        if cmd is not None:
+            parsed = json.loads(cmd["result_json"])
+            raw = parsed.get("content", parsed)
+    if raw is None and db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='topic_briefs'") is not None:
+        row = db.fetchone("SELECT content_json FROM topic_briefs ORDER BY rowid DESC LIMIT 1")
+        if row is not None:
+            raw = json.loads(row["content_json"])
+    if raw is None:
         return None
-    row = db.fetchone("SELECT content_json FROM topic_briefs ORDER BY rowid DESC LIMIT 1")
-    if row is None:
-        return None
-    brief = TopicBrief.model_validate(json.loads(row["content_json"]))
+    brief = TopicBrief.model_validate(raw)
     return freeze(db, brief, user_topic=brief.topic)
 
 

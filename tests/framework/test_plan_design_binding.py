@@ -207,14 +207,14 @@ def test_execution_never_starts_backend_or_creates_commitment_without_binding_an
     with execution_scope(db, kind="experiment", config=cfg, budget_microusd=0 if case == "zero_budget" else 100000) as execution:
         request = {"job_id": execution["execution_id"], "plan_version_id": plan["version_id"],
             "implementation_id": bundle["id"], "idempotency_key": "blocked-" + case}
-        before = db.fetchone("SELECT COUNT(*) n FROM calls")["n"]
+        before = db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"]
         ready = experiments.preview(request)
         assert not ready["can_execute"] and code in ready["blocking_reasons"]
         with pytest.raises(FrameworkError) as error:
             experiments.execute(request, ForbiddenBackend())
         assert error.value.code == "experiment_not_ready"
         assert not store.values(db.conn, "commitments")
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == before
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == before
 
 
 def test_direct_execution_guard_precedes_environment_and_backend_work(research):

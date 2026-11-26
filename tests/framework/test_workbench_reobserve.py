@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.service import RuntimeControlError, RuntimeService
 from edara.framework.p1a.client import LiveModelClient
-from edara.framework.policy.science import PolicyScienceService
+from edara.framework.experiments.responsibility import read_mandate
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.policy.tree_engine import TreePipelineEngine
 from edara.framework.research.models import VersionRequest
 from edara.framework.ui.server import create_app
@@ -19,17 +20,7 @@ from tests.framework.test_research_versions import research, idea_request, appro
 
 
 def _seed_design(db, scientific, contract, version):
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    science.ensure_mandate(contract["version_id"])
-    science.sync_families()
-    family = science.family_for(version["version_id"])
-    for stage in ("method", "proposal"):
-        science.register_problem(
-            family,
-            {"criterion": "research_design", "stage": stage, "rq_id": "rq-1", "required_action": "author_artifact"},
-        )
-    return science
+    return _ensure_mandate(db.conn, contract["version_id"])
 
 
 def _method_payload():
@@ -149,7 +140,7 @@ def test_human_edit_reobserves_only_at_an_authorized_safe_boundary(research, mon
                         execution_context=ctx["execution_context"],
                         payload={
                             "proposal_version_id": ctx["proposal"]["version_id"],
-                            "mandate_version": PolicyScienceService(db.conn).mandate()["mandate_version"],
+                            "mandate_version": read_mandate(db.conn)["mandate_version"],
                             "rq_ids": ["rq-1"],
                             "purpose": "exploratory",
                             "objective": "Measure contrast",
@@ -224,8 +215,7 @@ def test_contract_http_edit_atomically_updates_mandate_and_prevents_old_dispatch
     first = scientific.create_version(idea_request(contract))
     approve(db, scientific, first)
     scientific.promote(promotion(scientific, first))
-    science = _seed_design(db, scientific, contract, first)
-    original_mandate = science.mandate()
+    original_mandate = _seed_design(db, scientific, contract, first)
 
     client = TestClient(create_app([db.path.parent]))
     run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
@@ -253,8 +243,8 @@ def test_contract_http_edit_atomically_updates_mandate_and_prevents_old_dispatch
         edits.append(saved.json())
         current = edits[0]["version"]["version_id"]
         assert scientific.current_contract()["version_id"] == current
-        assert science.mandate()["topic_contract_version"] == current
-        assert science.mandate()["version_id"] != original_mandate["version_id"]
+        assert read_mandate(db.conn)["topic_contract_version"] == current
+        assert read_mandate(db.conn)["version_id"] != original_mandate["version_id"]
         event = json.loads(
             db.fetchone("SELECT payload FROM events WHERE kind='workbench_contract_saved' AND reference=?", (current,))[
                 "payload"
@@ -283,12 +273,12 @@ def test_contract_http_edit_atomically_updates_mandate_and_prevents_old_dispatch
         stage4_dispatched.append(
             {
                 "live_contract": scientific.current_contract()["version_id"],
-                "live_mandate": science.mandate()["version_id"],
+                "live_mandate": read_mandate(db.conn)["version_id"],
             }
         )
         raise FrameworkError("contract_edit_reobserve", "Stop before authoring method on stale contract snapshot")
 
-    calls_before = db.fetchone("SELECT COUNT(*) n FROM calls")["n"]
+    calls_before = db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"]
     engine = TreePipelineEngine(
         db.path.parent,
         db=db,
@@ -316,7 +306,7 @@ def test_contract_http_edit_atomically_updates_mandate_and_prevents_old_dispatch
         result = engine.run()
 
     assert len(edits) == 1
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == calls_before
+    assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == calls_before
     assert not any(item["kind"] == "method" for item in scientific.snapshot()["artifacts"])
     if boundary == "edit":
         assert len(stage4_dispatched) == 1

@@ -2,8 +2,8 @@
 
 The schema is intentionally small and independent of the legacy 60-table
 application database. It records source sections, evidence, relations,
-reviews, jobs, calls, decisions and events; no LangGraph checkpoint or
-derived memory store is used.
+jobs and immutable events; no LangGraph checkpoint or derived memory store
+is used.
 """
 from __future__ import annotations
 
@@ -79,18 +79,6 @@ CREATE TABLE IF NOT EXISTS relations (
     call_id TEXT,
     created_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS reviews (
-    review_id TEXT PRIMARY KEY,
-    paper_id TEXT NOT NULL,
-    target_kind TEXT NOT NULL,
-    target_id TEXT NOT NULL,
-    target_sha256 TEXT,
-    verdict TEXT NOT NULL,
-    findings TEXT NOT NULL,
-    reviewer TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS reviews_target ON reviews(target_kind, target_id);
 CREATE TABLE IF NOT EXISTS jobs (
     job_id TEXT PRIMARY KEY,
     paper_id TEXT NOT NULL,
@@ -106,33 +94,6 @@ CREATE TABLE IF NOT EXISTS jobs (
     started_at TEXT,
     finished_at TEXT
 );
-CREATE TABLE IF NOT EXISTS calls (
-    call_id TEXT PRIMARY KEY,
-    job_id TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    provider TEXT NOT NULL,
-    model TEXT NOT NULL,
-    request_sha256 TEXT,
-    response_sha256 TEXT,
-    phase TEXT NOT NULL,
-    attempt INTEGER NOT NULL DEFAULT 0,
-    cost_microusd INTEGER NOT NULL DEFAULT 0,
-    held_microusd INTEGER NOT NULL DEFAULT 0,
-    request_json TEXT,
-    response_json TEXT,
-    error TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS decisions (
-    decision_id TEXT PRIMARY KEY,
-    paper_id TEXT NOT NULL,
-    state_sha256 TEXT NOT NULL,
-    action TEXT NOT NULL,
-    target TEXT,
-    reason TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS events (
     event_id INTEGER PRIMARY KEY AUTOINCREMENT,
     paper_id TEXT NOT NULL,
@@ -141,6 +102,14 @@ CREATE TABLE IF NOT EXISTS events (
     payload TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TRIGGER IF NOT EXISTS immutable_events_update
+BEFORE UPDATE ON events BEGIN
+    SELECT RAISE(ABORT, 'immutable event record');
+END;
+CREATE TRIGGER IF NOT EXISTS immutable_events_delete
+BEFORE DELETE ON events BEGIN
+    SELECT RAISE(ABORT, 'immutable event record');
+END;
 """
 
 MIGRATIONS = {
@@ -151,6 +120,13 @@ MIGRATIONS = {
     "jobs": {"phase": "TEXT NOT NULL DEFAULT 'p1a'", "input_sha256": "TEXT", "attempt": "INTEGER NOT NULL DEFAULT 0"},
     "calls": {"attempt": "INTEGER NOT NULL DEFAULT 0"},
 }
+
+
+def has_table(conn: sqlite3.Connection, table: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (table,),
+    ).fetchone() is not None
 
 
 def now() -> str:
@@ -202,6 +178,8 @@ class Database:
     def _migrate(self):
         self._require_writable("migrate schema")
         for table, columns in MIGRATIONS.items():
+            if not has_table(self.conn, table):
+                continue
             existing = {row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")}
             for name, definition in columns.items():
                 if name not in existing:

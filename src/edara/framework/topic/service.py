@@ -8,9 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
-from ..p1a.db import Database, now
+from ..p1a.db import Database, has_table, now
 from ..p1a.ingest import ingest_paper
-from ..p2.db import ensure_schema as ensure_p2
 
 
 def _sha(path: Path) -> str:
@@ -62,10 +61,7 @@ def create(root: str | Path, topic: str, *, mode: str, files: list[Path] | None 
         "created_at": datetime.now(timezone.utc).isoformat(),
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     db = Database(workspace / "research.db")
-    try:
-        ensure_p2(db)
-    finally:
-        db.close()
+    db.close()
     return {"workspace": str(workspace), "topic": topic, "mode": mode, "documents": documents,
             **({"evidence_search_policy": evidence_search_policy} if evidence_search_policy else {})}
 
@@ -86,7 +82,6 @@ def ingest_uploads(workspace: str | Path, *, parser_config: dict | None = None,
     if not documents:
         return {"status": "no_uploads", "added": 0, "papers": 0}
     db = Database(workspace / "research.db")
-    ensure_p2(db)
     added = 0
     try:
         for item in documents:
@@ -96,13 +91,34 @@ def ingest_uploads(workspace: str | Path, *, parser_config: dict | None = None,
             paper = ingest_paper(db, workspace, path, title=item.get("title") or path.stem,
                                  parser_config=parser_config, parser_workspace=parser_workspace,
                                  max_sections=max_sections, mode=mode)
-            with db.transaction() as conn:
-                conn.execute("INSERT OR REPLACE INTO p2_corpus(reference_id,paper_id,title,raw_sha256,source_path,"
-                             "status,created_at) VALUES(?,?,?,?,?,?,?)",
-                             ("upload-" + item["sha256"][:16], paper.info.paper_id, item.get("title") or path.stem,
-                              paper.info.raw_sha256, str(path), "ingested", now()))
+            ref_id = "upload-" + item["sha256"][:16]
+            title = item.get("title") or path.stem
+            if has_table(db.conn, "p2_corpus"):
+                with db.transaction() as conn:
+                    conn.execute("INSERT OR REPLACE INTO p2_corpus(reference_id,paper_id,title,raw_sha256,source_path,"
+                                 "status,created_at) VALUES(?,?,?,?,?,?,?)",
+                                 (ref_id, paper.info.paper_id, title,
+                                  paper.info.raw_sha256, str(path), "ingested", now()))
+            else:
+                db.event(
+                    paper.info.paper_id,
+                    "upload_ingested",
+                    ref_id,
+                    {
+                        "reference_id": ref_id,
+                        "paper_id": paper.info.paper_id,
+                        "title": title,
+                        "raw_sha256": paper.info.raw_sha256,
+                        "source_path": str(path),
+                        "status": "ingested",
+                    },
+                )
             added += 1
-        return {"status": "ingested", "added": added,
-                "papers": int(db.fetchone("SELECT COUNT(*) n FROM p2_corpus")["n"])}
+        paper_count = (
+            int(db.fetchone("SELECT COUNT(*) n FROM p2_corpus")["n"])
+            if has_table(db.conn, "p2_corpus")
+            else int(db.fetchone("SELECT COUNT(*) n FROM papers")["n"])
+        )
+        return {"status": "ingested", "added": added, "papers": paper_count}
     finally:
         db.close()

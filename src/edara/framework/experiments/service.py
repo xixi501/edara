@@ -81,11 +81,11 @@ class ExperimentService:
 
     @scoped_read
     def snapshot(self):
-        from ..policy.science import PolicyScienceService
+        from .responsibility import read_mandate
         from .resources import ResourceService
         artifacts = self.research.snapshot()["artifacts"]
         plans = [a for a in artifacts if a["kind"] == "experiment_plan"]
-        value = {"plans": plans, "mandate": PolicyScienceService(self.conn).mandate(),
+        value = {"plans": plans, "mandate": read_mandate(self.conn),
                  "environments": [store.public(v) for v in store.values(self.conn, "environments")],
                  "implementations": [store.public(v) for v in store.values(self.conn, "implementations")],
                  "validations": [store.public(v) for v in store.values(self.conn, "validations")],
@@ -154,15 +154,14 @@ class ExperimentService:
 
     @scoped_read
     def _check_plan(self, identity, mandate_version=None, *, action="execute_experiment", readiness_replay=False):
-        from .responsibility import deny_plan_execution
+        from .responsibility import deny_plan_execution, require_mandate
         deny_plan_execution(self.conn)
-        from ..policy.science import PolicyScienceService
         plan = self.research.get_version(identity)
         if not plan or plan["kind"] != "experiment_plan":
             raise FrameworkError("experiment_plan_missing", str(identity))
         if self.research._version_issues(plan):
             raise FrameworkError("stale_snapshot", "The exact experimental design is no longer current")
-        mandate = PolicyScienceService(self.conn)._mandate(mandate_version or plan["payload"]["mandate_version"])
+        mandate = require_mandate(self.conn, mandate_version or plan["payload"]["mandate_version"], research=self.research)
         if action not in mandate["allowed_actions"]:
             raise FrameworkError("experiment_not_authorized", "Research authority does not include " + action)
         if mandate.get("preparation_plan_version_id") and action != "execute_experiment":
@@ -225,23 +224,118 @@ class ExperimentService:
         return result
 
     def authorize(self, request):
-        from .responsibility import deny_plan_execution
+        from .responsibility import (
+            EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, MandatePolicy,
+            deny_plan_execution, require_mandate, save_mandate,
+        )
         deny_plan_execution(self.conn, job_id=request.get('job_id'))
-        from ..policy.science import PolicyScienceService
-        return PolicyScienceService(self.conn).authorize_experiments(
-            expected_mandate_version=request["expected_mandate_version"],
-            idempotency_key=request["idempotency_key"], reason=request["reason"], job_id=request["job_id"],
-            scope=request.get("scope", "execution"), expected_proposal_version=request.get("expected_proposal_version"),
-            expected_plan_version=request.get("expected_plan_version"))
+        from ..research.policy import PLAN_POLICY
+        expected_mandate_version = request["expected_mandate_version"]
+        idempotency_key = request["idempotency_key"]
+        reason = request["reason"]
+        job_id = request["job_id"]
+        scope = request.get("scope", "execution")
+        expected_proposal_version = request.get("expected_proposal_version")
+        expected_plan_version = request.get("expected_plan_version")
+        cmd_req = {"expected_mandate_version": expected_mandate_version, "reason": reason, "job_id": job_id}
+        if scope == "plan":
+            cmd_req.update(scope=scope, expected_proposal_version=expected_proposal_version)
+        elif scope == "preparation":
+            cmd_req.update(scope=scope, expected_plan_version=expected_plan_version)
+        elif scope != "execution":
+            raise FrameworkError("authorization_scope_invalid", "Select plan or explicit experimental execution authority")
+        cmd_key = "experiment-auth:" + idempotency_key
+        with store.transaction(self.conn):
+            replay = self.research._replay(cmd_key, cmd_req)
+            if replay is not None:
+                return replay
+            context = current_context(self.conn)
+            execution = RuntimeService(self.conn).get_execution(context["execution_id"]) if context else None
+            if not context or not context.get("local") or not execution or execution["source"] != "human":
+                raise FrameworkError("human_authorization_required", "Only a current human local command can authorize R5")
+            require_job(self.conn, job_id, publish=True)
+            if not isinstance(reason, str) or len(reason.strip()) < 3:
+                raise FrameworkError("authorization_reason_required", "Record the reason for extending research to experiments")
+            current = require_mandate(self.conn, expected_mandate_version, research=self.research, require_active=False)
+            policy = MandatePolicy.model_validate({k: current[k] for k in MandatePolicy.model_fields if k in current}).model_dump(mode="json")
+            if scope == "preparation":
+                plan = self.research.get_version(expected_plan_version)
+                if (not plan or plan["kind"] != "experiment_plan" or self.research._version_issues(plan)
+                        or self.research.eligibility(expected_plan_version)["qualification"] != "eligible"):
+                    raise FrameworkError("plan_ineligible", "Preparation requires the exact current reviewed Plan")
+                if "execute_experiment" in current["allowed_actions"]:
+                    raise FrameworkError("preparation_scope_conflict", "Narrow existing execution authority explicitly")
+                RuntimeService(self.conn).assert_quiescent([expected_plan_version])
+                policy.update(active=True, target_stage="experiment_plan", preparation_plan_version_id=expected_plan_version,
+                    plan_proposal_version_id=plan["payload"]["proposal_version_id"],
+                    allowed_actions=["inspect", "author_artifact", "review_version", "prepare_resources", "implement_experiment",
+                                     "verify_implementation", "conclude", "request_user_input"],
+                    allowed_artifact_kinds=["experiment_plan"])
+                policy.pop("idea_portfolio", None)
+                mandate = save_mandate(self.conn, {**policy, "topic_contract_version": current["topic_contract_version"],
+                    "authorization": {"source": "human", "scope": scope, "actor": execution["actor"], "job_id": job_id,
+                        "execution_id": execution["execution_id"], "reason": reason,
+                        "command_idempotency_key": idempotency_key,
+                        "search_requirement_reuse": {"mandate_version": expected_mandate_version,
+                            "topic_contract_version": current["topic_contract_version"],
+                            "proposal_version_id": policy["plan_proposal_version_id"]}}}, expected_mandate_version, job_id=job_id)
+                res = {"status": "authorized", "scope": scope, "mandate": mandate, "mandate_version": mandate["mandate_version"],
+                       "job_id": job_id, "budget_granted": False, "execution_authorized": False}
+                self.research._receipt(cmd_key, cmd_req, "experiment_authorize", job_id, res)
+                return res
+            if scope == "plan":
+                proposal = self.research.get_version(expected_proposal_version)
+                if (not proposal or proposal["kind"] != "proposal" or self.research._version_issues(proposal)
+                        or self.research.eligibility(expected_proposal_version)["qualification"] != "eligible"):
+                    raise FrameworkError("proposal_not_ready", "Plan-only authorization requires the exact current eligible Proposal")
+                if "execute_experiment" in current["allowed_actions"]:
+                    raise FrameworkError("plan_scope_conflict", "Existing execution authority requires explicit scope revision, not implicit narrowing")
+                transition_preview = self.research.review_policy_preview(PLAN_POLICY, author_review_routing="author-review/v1")
+                if not transition_preview["applicable"]:
+                    raise FrameworkError("plan_authorization_blocked", store.canonical(transition_preview["blocking_reasons"]))
+                transition = self.research.apply_review_policy(transition_preview,
+                    idempotency_key=idempotency_key + ":review-policy",
+                    execution_context={"source": "human", "actor": execution["actor"]})
+                policy.update(target_stage="experiment_plan", active=True,
+                    allowed_actions=["inspect", "author_artifact", "review_version", "conclude", "request_user_input"],
+                    allowed_artifact_kinds=["experiment_plan"], plan_proposal_version_id=expected_proposal_version)
+                policy.pop("idea_portfolio", None)
+                mandate = save_mandate(self.conn, {**policy, "topic_contract_version": current["topic_contract_version"],
+                    "authorization": {"source": "human", "scope": "plan", "actor": execution["actor"],
+                        "job_id": job_id, "execution_id": execution["execution_id"], "reason": reason,
+                        "command_idempotency_key": idempotency_key,
+                        "search_requirement_reuse": {"mandate_version": expected_mandate_version,
+                            "topic_contract_version": current["topic_contract_version"],
+                            "proposal_version_id": expected_proposal_version}}}, expected_mandate_version, job_id=job_id)
+                res = {"status": "authorized", "scope": "plan", "mandate": mandate, "mandate_version": mandate["mandate_version"],
+                       "job_id": job_id, "review_transition": transition, "budget_granted": False, "execution_authorized": False}
+                self.research._receipt(cmd_key, cmd_req, "experiment_authorize", job_id, res)
+                return res
+            policy.update(target_stage="writing_ready",
+                allowed_actions=list(dict.fromkeys([*current["allowed_actions"], *EXPERIMENT_ACTIONS])),
+                allowed_artifact_kinds=list(dict.fromkeys([*current["allowed_artifact_kinds"], *EXPERIMENT_KINDS])))
+            policy.pop("preparation_plan_version_id", None)
+            policy.pop("plan_proposal_version_id", None)
+            authorized = MandatePolicy.model_validate(policy).model_dump(mode="json")
+            mandate = save_mandate(self.conn, {**authorized, "topic_contract_version": current["topic_contract_version"],
+                "authorization": {"source": "human", "scope": "execution", "actor": execution["actor"], "job_id": job_id,
+                    "execution_id": execution["execution_id"], "reason": reason,
+                    "command_idempotency_key": idempotency_key,
+                    "search_requirement_reuse": {"mandate_version": expected_mandate_version,
+                        "topic_contract_version": current["topic_contract_version"],
+                        "proposal_version_id": current.get("plan_proposal_version_id")}}}, expected_mandate_version, job_id=job_id)
+            res = {"status": "authorized", "scope": "execution", "mandate": mandate, "mandate_version": mandate["mandate_version"],
+                   "job_id": job_id, "budget_granted": False}
+            self.research._receipt(cmd_key, cmd_req, "experiment_authorize", job_id, res)
+            return res
 
     def prepare_resources(self, request, transport=None):
         from .resources import ResourceService
+        from .responsibility import read_mandate, require_mandate
         def prepare():
             self._authority(request["job_id"])
-            from ..policy.science import PolicyScienceService
-            science = PolicyScienceService(self.conn)
-            mandate = science.mandate() or {}
-            science._mandate(request.get("mandate_version") or mandate.get("mandate_version"))
+            mandate = read_mandate(self.conn) or {}
+            mandate = require_mandate(self.conn, request.get("mandate_version") or mandate.get("mandate_version"), research=self.research)
             if "prepare_resources" not in mandate.get("allowed_actions", []):
                 raise FrameworkError("experiment_not_authorized", "Resource preparation needs explicit experimental authority")
             service = ResourceService(self.conn, self.root, transport=transport)
@@ -324,18 +418,41 @@ class ExperimentService:
 
     def _model_proof(self, job_id, packet, role, profile, value):
         from ..execution.operations import OperationService
-        calls = store.rows(self.conn, "SELECT call_id FROM calls WHERE job_id=? AND kind=? AND provider='live'", (job_id, role))
+        op_ids = []
+        seen_ops = set()
+        if store.has_table(self.conn, "execution_operations"):
+            op_cols = {c[1] for c in self.conn.execute("PRAGMA table_info(execution_operations)")}
+            if {"kind", "provider"} <= op_cols:
+                op_rows = store.rows(
+                    self.conn,
+                    "SELECT operation_id FROM execution_operations WHERE job_id=? AND kind=? AND provider='live'",
+                    (job_id, role),
+                )
+            else:
+                op_rows = store.rows(
+                    self.conn,
+                    "SELECT operation_id FROM execution_operations WHERE job_id=?",
+                    (job_id,),
+                )
+            for item in op_rows:
+                seen_ops.add(item["operation_id"])
+                op_ids.append(item["operation_id"])
+        if store.has_table(self.conn, "calls"):
+            for item in store.rows(self.conn, "SELECT call_id FROM calls WHERE job_id=? AND kind=? AND provider='live'", (job_id, role)):
+                if item["call_id"] not in seen_ops:
+                    seen_ops.add(item["call_id"])
+                    op_ids.append(item["call_id"])
         operations = OperationService(self.conn)
-        for call in calls:
-            op = operations.get(call["call_id"])
+        for op_id in op_ids:
+            op = operations.get(op_id)
             if not op or store.digest(op["profile"]) != store.digest(profile) or op["request"].get("user") != store.canonical(packet):
                 continue
             from ..execution.output import processed_receipt
             if role == "preparation_step":
                 from ..execution.correction import consumed_output_receipt
-                receipt = consumed_output_receipt(self.conn, call["call_id"], job_id=job_id)
+                receipt = consumed_output_receipt(self.conn, op_id, job_id=job_id)
             else:
-                receipt = processed_receipt(self.conn, call["call_id"], request={"system": model_system(packet), "user": store.canonical(packet)})
+                receipt = processed_receipt(self.conn, op_id, request={"system": model_system(packet), "user": store.canonical(packet)})
             if receipt and receipt["result"] == value:
                 return receipt
         raise FrameworkError("experiment_live_receipt_required", "No verifiable R2 response supports this model result")
@@ -344,7 +461,12 @@ class ExperimentService:
         from ..execution.output_catalog import semantic_failure
         blocked = semantic_failure(self, client, error, role + "/v1")
         if blocked is not error:
-            call = store.row(self.conn, "SELECT job_id FROM calls WHERE call_id=?", (getattr(client, "last_call_id", None),))
+            last_id = getattr(client, "last_call_id", None)
+            call = None
+            if last_id and store.has_table(self.conn, "execution_operations"):
+                call = store.row(self.conn, "SELECT job_id FROM execution_operations WHERE operation_id=?", (last_id,))
+            if call is None and last_id and store.has_table(self.conn, "calls"):
+                call = store.row(self.conn, "SELECT job_id FROM calls WHERE call_id=?", (last_id,))
             if call:
                 with store.transaction(self.conn):
                     self.conn.execute("UPDATE jobs SET status='blocked',error=? WHERE job_id=?", (str(blocked), call["job_id"]))

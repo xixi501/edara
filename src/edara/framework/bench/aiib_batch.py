@@ -48,11 +48,41 @@ def replace_projection(path, value):
     os.replace(temp, path)
 
 
+def _pending_user_requests(conn):
+    requests_by_id = {}
+    answered = set()
+    if has_table(conn, 'research_commands'):
+        for row in conn.execute("SELECT kind, result_json, created_at FROM research_commands WHERE kind IN ('research_request','research_response') ORDER BY rowid"):
+            payload = json.loads(row['result_json'])
+            req_id = payload.get('request_id')
+            if not req_id:
+                continue
+            if row['kind'] == 'research_request':
+                requests_by_id[req_id] = {**payload, 'created_at': payload.get('created_at') or row['created_at'], 'answered': False}
+            else:
+                answered.add(req_id)
+    if has_table(conn, 'policy_science_requests'):
+        for row in conn.execute('SELECT request_id, round_id, step_id, kind, question_json, created_at FROM policy_science_requests ORDER BY rowid'):
+            requests_by_id.setdefault(row['request_id'], {
+                'request_id': row['request_id'],
+                'round_id': row['round_id'],
+                'step_id': row['step_id'],
+                'kind': row['kind'],
+                'question': json.loads(row['question_json']),
+                'created_at': row['created_at'],
+                'answered': False,
+            })
+    if has_table(conn, 'policy_science_responses'):
+        for row in conn.execute('SELECT request_id FROM policy_science_responses'):
+            answered.add(row['request_id'])
+    return [q for req_id, q in requests_by_id.items() if req_id not in answered]
+
+
 def observe(workspace):
     path = Path(workspace).resolve() / 'research.db'
     if not path.is_file():
         return {'workspace': str(workspace), 'database_exists': False}
-    with readonly_connection(path, timeout=10.0) as conn:
+    with readonly_connection(path, timeout=10.0, readonly_static=True) as conn:
         conn.execute('BEGIN')
         value = {'workspace':str(workspace), 'database_exists':True,
                  'budget':RuntimeService(conn).budget(), 'counts':{}, 'latest':{}}
@@ -81,19 +111,38 @@ def observe(workspace):
         if has_table(conn, 'research_versions'):
             value['stage_counts'] = dict(conn.execute('SELECT kind,COUNT(*) FROM research_versions GROUP BY kind'))
         if has_table(conn, 'execution_attempts') and has_table(conn, 'execution_raw_responses'):
-            timings = [dict(r) for r in conn.execute(
-                'SELECT a.operation_id,a.number,a.transport_status,a.created_at dispatch_at,r.created_at receipt_at,'
-                'o.kind FROM execution_attempts a JOIN calls o ON o.call_id=a.operation_id '
-                'LEFT JOIN execution_raw_responses r ON r.operation_id=a.operation_id AND r.attempt_number=a.number '
-                'ORDER BY a.rowid DESC LIMIT 20')]
+            op_cols = {r[1] for r in conn.execute('PRAGMA table_info(execution_operations)')} if has_table(conn, 'execution_operations') else set()
+            if 'kind' in op_cols:
+                timings = [dict(r) for r in conn.execute(
+                    'SELECT a.operation_id,a.number,a.transport_status,a.created_at dispatch_at,r.created_at receipt_at,'
+                    'o.kind FROM execution_attempts a JOIN execution_operations o ON o.operation_id=a.operation_id '
+                    'LEFT JOIN execution_raw_responses r ON r.operation_id=a.operation_id AND r.attempt_number=a.number '
+                    'ORDER BY a.rowid DESC LIMIT 20')]
+                critic_calls = dict(conn.execute("SELECT kind,COUNT(*) FROM execution_operations WHERE kind IN ('edge_critic','edge_critic_batch') GROUP BY kind"))
+                if has_table(conn, 'calls'):
+                    for k, cnt in conn.execute("SELECT kind,COUNT(*) FROM calls WHERE kind IN ('edge_critic','edge_critic_batch') AND call_id NOT IN (SELECT operation_id FROM execution_operations) GROUP BY kind"):
+                        critic_calls[k] = critic_calls.get(k, 0) + cnt
+            elif has_table(conn, 'calls'):
+                timings = [dict(r) for r in conn.execute(
+                    'SELECT a.operation_id,a.number,a.transport_status,a.created_at dispatch_at,r.created_at receipt_at,'
+                    'o.kind FROM execution_attempts a JOIN calls o ON o.call_id=a.operation_id '
+                    'LEFT JOIN execution_raw_responses r ON r.operation_id=a.operation_id AND r.attempt_number=a.number '
+                    'ORDER BY a.rowid DESC LIMIT 20')]
+                critic_calls = dict(conn.execute("SELECT kind,COUNT(*) FROM calls WHERE kind IN ('edge_critic','edge_critic_batch') GROUP BY kind"))
+            else:
+                timings = [dict(r) for r in conn.execute(
+                    'SELECT a.operation_id,a.number,a.transport_status,a.created_at dispatch_at,r.created_at receipt_at,'
+                    "'' AS kind FROM execution_attempts a "
+                    'LEFT JOIN execution_raw_responses r ON r.operation_id=a.operation_id AND r.attempt_number=a.number '
+                    'ORDER BY a.rowid DESC LIMIT 20')]
+                critic_calls = {}
             for item in timings:
                 item['dispatch_to_receipt_seconds'] = (max(0.0, (datetime.fromisoformat(item['receipt_at']) -
                     datetime.fromisoformat(item['dispatch_at'])).total_seconds()) if item['receipt_at'] else None)
             value['request_activity'] = {'recent_attempts':timings,
-                'critic_calls':dict(conn.execute("SELECT kind,COUNT(*) FROM calls WHERE kind IN ('edge_critic','edge_critic_batch') GROUP BY kind")),
+                'critic_calls':critic_calls,
                 'timing_basis':'R2 dispatch claim to raw capture; excludes shared queue, includes local transport overhead'}
-        from ..policy.user_wait import requests
-        value['pending_user_requests'] = [q for q in requests(conn) if not q['answered']]
+        value['pending_user_requests'] = _pending_user_requests(conn)
         from ..execution.shared_capacity import account_blocks
         value['account_blocks'] = account_blocks(conn)
         return value

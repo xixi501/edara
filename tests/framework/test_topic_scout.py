@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from edara.framework.execution.context import execution_scope
-from edara.framework.p1b.search import FakeSearchClient
+from edara.framework.scout.sources import FakeSearchClient
 from edara.framework.scout.fake import heuristic_search
 from edara.framework.scout.runner import ScoutRunner
 from edara.framework.topic.service import create

@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 from edara.framework.execution.read_scope import read_scope
 from edara.framework.execution.service import RuntimeService
 from edara.framework.p1a.db import Database
-from edara.framework.policy import research_tree
-from edara.framework.policy.science import PolicyScienceService
+from edara.framework.policy import tree_store
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.research import reviews
 from edara.framework.research.models import VersionRequest
 from edara.framework.research.service import ResearchService
@@ -53,10 +53,8 @@ def _history(research, *, chains='ABCDEF'):
     db, _, contract = research
     values = [_chain(research, label) for label in chains]
     runtime = RuntimeService(db.conn); runtime.initialize()
-    science = PolicyScienceService(db.conn); science.initialize()
-    science.ensure_mandate(contract['version_id']); science.sync_families()
-    research_tree.configure(db.conn, TREE_CONFIG); research_tree.sync(db.conn)
-    research_tree.activate(db.conn, values[0][0]['version_id'], reason='Choose the fixed priority route', idempotency_key='first')
+    _ensure_mandate(db.conn, contract['version_id'])
+    tree_store.ensure_tree_schema(db.conn)
     body = json.dumps({'historical_body': 'fixed historical body ' * 400})
     with db.transaction() as conn:
         for index in range(400):
@@ -135,26 +133,6 @@ def test_topic_picker_uses_one_read_snapshot_and_preserves_summary(research, mon
     assert list(db.conn.iterdump()) == before
 
 
-def test_family_accounting_reads_liabilities_without_loading_model_bodies(research):
-    db, _, _ = research
-    _history(research, chains='AB')
-    science = PolicyScienceService(db.conn)
-    with db.transaction() as conn:
-        conn.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES('ancestor','fixture','fixture','p2','done','{}','fixture')")
-        conn.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES('legacy-child','fixture','fixture','p2','done',?,'fixture')",
-                     (json.dumps({'parent_job_id':'ancestor','large_body':'x'*1000000}),))
-        conn.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,cost_microusd,held_microusd,request_json,response_json,created_at,updated_at) "
-            "VALUES('legacy-large','legacy-child','fixture','fake','fixture','unknown',17,23,?,?,'fixture','fixture')", ('x'*1000000,'y'*1000000))
-    before = list(db.conn.iterdump())
-    statements=[];db.conn.set_trace_callback(statements.append)
-    value = science._accounting([{'job_id':'ancestor'}])
-    db.conn.set_trace_callback(None)
-    assert value['settled_cost_microusd']==17 and value['unknown_hold_microusd']==23
-    assert value['legacy_call_count']==1 and value['outstanding_hold_microusd']==23
-    assert not any('SELECT * FROM jobs' in q or 'SELECT * FROM calls' in q for q in statements)
-    assert list(db.conn.iterdump()) == before
-
-
 def test_workbench_does_not_replay_full_ledger_verification_but_verify_ledger_does(research, monkeypatch):
     from edara.framework.policy import verify_ledger
     db, _, _ = research
@@ -205,11 +183,15 @@ def test_next_http_read_observes_other_connection_gate_control_and_budget_change
 
 
 def test_recent_steps_http_is_bounded_summary_with_original_details_available(research, monkeypatch):
-    from edara.framework.policy.db import ensure_schema
     db, _, _ = research
-    ensure_schema(db)
     body = json.dumps({'saved_input': 'fixed immutable observation ' * 5000})
     with db.transaction() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS policy_steps ("
+            "step_id TEXT PRIMARY KEY, policy_run_id TEXT, step INTEGER, idempotency_key TEXT, "
+            "observation_sha256 TEXT, action TEXT, role TEXT, decision_json TEXT, status TEXT, "
+            "error TEXT, result_json TEXT, observation_json TEXT, created_at TEXT)"
+        )
         for index in range(30):
             conn.execute('INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,observation_sha256,'
                 'action,decision_json,status,result_json,observation_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',

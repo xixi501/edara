@@ -100,10 +100,32 @@ def test_v2_two_revisions_stop_without_contract(tmp_path):
     assert len(planner.calls) == 2 and len(auditor.calls) == 2
 
 
+def _make_method(service, contract, idea, key, artifact=None):
+    from edara.framework.research.models import VersionRequest
+
+    return service.create_version(
+        VersionRequest(
+            artifact_id=artifact or f"method-{key}",
+            kind="method",
+            expected_head=None,
+            topic_contract_version=contract["version_id"],
+            dependency_version_ids=(idea["version_id"],),
+            idempotency_key=key,
+            reason="Design the selected qualified Idea",
+            execution_context={"source": "test", "actor": "designer"},
+            payload={
+                "title": f"Bounded Method {key}",
+                "steps": [f"Compare conditions under {key}"],
+                "validation": [f"Estimate observable under {key}"],
+                "required_evidence": ["e1"],
+            },
+        )
+    )
+
+
 def test_v2_review_packet_adds_validation_only_at_method_and_proposal(research):
     from edara.framework.policy.bootstrap import _brief_payload_v2
     from edara.framework.topic.models import StartupBriefV2
-    from tests.framework.test_research_dfs import method as make_method
     from tests.framework.test_research_versions import idea_request
 
     db, service, _ = research
@@ -112,7 +134,7 @@ def test_v2_review_packet_adds_validation_only_at_method_and_proposal(research):
     contract = service.register_contract(_brief_payload_v2(brief), expected_version=current["version_id"])
     idea = service.create_version(idea_request(contract, key="v2-contract-idea"))
     assert approve(db, service, idea, key="v2-idea")["qualification"] == "eligible"
-    method = make_method(service, contract, idea, "v2-method")
+    method = _make_method(service, contract, idea, "v2-method")
     idea_packet = service.review_packet(idea["version_id"])
     method_packet = service.review_packet(method["version_id"])
     assert "validation:val-1" not in idea_packet["required_criteria"]
@@ -165,12 +187,12 @@ def test_explicit_literature_only_method_boundary_survives_fixed_planner_and_aud
 
 def test_v2_comparison_is_explicitly_frozen_by_bootstrap_and_runtime(tmp_path):
     from edara.framework.policy.runtime import freeze_runtime_config
-    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.experiments.responsibility import read_mandate
     config = {'protocol': 'candidate-comparison/v2'}
     result, _, _ = _boot(tmp_path, plans=[PLAN], audits=[AUDIT], idea_portfolio=config)
     with sqlite3.connect(Path(result['workspace']) / 'research.db') as conn:
         conn.row_factory = sqlite3.Row
-        mandate = PolicyScienceService(conn).mandate()
+        mandate = read_mandate(conn)
         assert mandate['idea_portfolio']['protocol'] == config['protocol']
         assert mandate['candidate_target'] == 2 and mandate['candidate_max'] == 3
         assert 'compare_candidates' in mandate['allowed_actions']

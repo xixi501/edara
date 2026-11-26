@@ -10,8 +10,9 @@ from fastapi.testclient import TestClient
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.service import RuntimeService
+from edara.framework.experiments.responsibility import read_mandate
 from edara.framework.p1a.db import Database, now
-from edara.framework.policy.science import PolicyScienceService
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.research.service import ResearchService
 from edara.framework.ui.research_api import register_research_routes
 from edara.framework.ui.execution_api import register_execution_routes
@@ -91,7 +92,8 @@ def test_version_preview_is_read_only_and_save_uses_cas(research):
     conflict = client.post(prefix + "/artifacts/idea-a/versions", json={**request, "idempotency_key": "stale-edit"})
     assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "stale_snapshot"
     assert service.get_version(original["version_id"])["payload"] == original["payload"]
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+    from edara.framework.execution.store import has_table
+    assert (not has_table(db.conn, "execution_operations")) or db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
     old = client.get(prefix + "/versions/" + original["version_id"]).json()
     assert next(action for action in old["ui_actions"] if action["action"] == "edit")["enabled"] is False
     assert next(action for action in old["ui_actions"] if action["action"] == "restore")["enabled"] is True
@@ -122,7 +124,8 @@ def test_topic_contract_preview_bootstraps_without_ddl_and_save_is_idempotent(tm
                                               "previous_version": None, "version_id": receipt["version"]["version_id"]}
         assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='workbench_contract_saved'")["n"] == 1
         assert not RuntimeService(db.conn).budget()["initialized"]
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        from edara.framework.execution.store import has_table
+        assert (not has_table(db.conn, "execution_operations")) or db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
     finally:
         db.close()
     conflict = client.post(prefix + "/topic-contract/versions", json=contract_request(key="another-create"))
@@ -132,17 +135,16 @@ def test_topic_contract_preview_bootstraps_without_ddl_and_save_is_idempotent(tm
 @pytest.mark.parametrize("boundary", ["mandate", "receipt"])
 def test_contract_mandate_event_and_receipt_roll_back_together(research, monkeypatch, boundary):
     db, service, contract = research
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    old_mandate = science.ensure_mandate(contract["version_id"])
+    old_mandate = _ensure_mandate(db.conn, contract["version_id"])
     client, prefix = client_for(db.path.parent)
     command = contract_request(contract["version_id"], key="atomic-contract-edit")
     if boundary == "mandate":
-        original = PolicyScienceService.ensure_mandate
-        def fail_after_mandate(instance, version_id):
-            original(instance, version_id)
+        from edara.framework.ui import workbench_api
+        original = workbench_api.ensure_mandate_32t
+        def fail_after_mandate(*args, **kwargs):
+            original(*args, **kwargs)
             raise FrameworkError("fixture_atomic_failure", "Fail after the new mandate was inserted")
-        monkeypatch.setattr(PolicyScienceService, "ensure_mandate", fail_after_mandate)
+        monkeypatch.setattr(workbench_api, "ensure_mandate_32t", fail_after_mandate)
     else:
         original = ResearchService._receipt
         def fail_after_receipt(instance, key, request, kind, job, result):
@@ -153,9 +155,9 @@ def test_contract_mandate_event_and_receipt_roll_back_together(research, monkeyp
     failed = client.post(prefix + "/topic-contract/versions", json=command)
     assert failed.status_code == 422 and failed.json()["detail"]["code"] == "fixture_atomic_failure"
     assert service.current_contract()["version_id"] == contract["version_id"]
-    assert science.mandate()["version_id"] == old_mandate["version_id"]
+    assert read_mandate(db.conn)["version_id"] == old_mandate["version_id"]
     assert db.fetchone("SELECT COUNT(*) n FROM research_contracts")["n"] == 1
-    assert db.fetchone("SELECT COUNT(*) n FROM policy_science_mandates")["n"] == 1
+    assert db.fetchone("SELECT COUNT(*) n FROM research_commands WHERE kind='research_mandate'")["n"] == 1
     assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='workbench_contract_saved'")["n"] == 0
     assert not db.fetchone("SELECT 1 FROM research_commands WHERE idempotency_key='workbench-contract:atomic-contract-edit'")
 
@@ -224,7 +226,7 @@ def test_review_execution_profile_is_explicit_and_generic_submit_strips_selector
     for worker in pending:
         worker.join(timeout=5)
         assert not worker.is_alive()
-    assert not db.fetchone("SELECT 1 FROM calls WHERE provider='live'")
+    assert not db.fetchone("SELECT 1 FROM execution_operations WHERE provider='live'")
 
 
 def test_historical_reviews_use_exact_versions_without_granting_current_qualification(research):

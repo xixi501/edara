@@ -15,7 +15,7 @@ from .ideabench import load_case, publish
 from .ideabench_run import workspace_for
 from ..domain.contracts import FrameworkError
 from ..execution.store import digest, has_table
-from ..policy import research_tree
+from ..policy import tree_store
 from ..research.service import ResearchService
 from ..storage.readonly import open_readonly_sqlite
 from ..topic.service import slug
@@ -95,6 +95,40 @@ def _find_workspace(case, roots):
     return None
 
 
+def _active_tree_version_ids(conn) -> set[str]:
+    if (has_table(conn, 'execution_state')
+            and has_table(conn, 'research_tree_branches')
+            and has_table(conn, 'research_tree_checkpoints')):
+        row = conn.execute(
+            'SELECT execution_id, active_branch_id, config_json FROM execution_state '
+            'WHERE active_branch_id IS NOT NULL ORDER BY rowid DESC LIMIT 1'
+        ).fetchone()
+        if row:
+            round_id = None
+            try:
+                round_id = json.loads(row['config_json']).get('round_id')
+            except (TypeError, ValueError):
+                pass
+            path = tree_store.active_path(conn, row['execution_id'], row['active_branch_id'], round_id=round_id)
+            ids: set[str] = set()
+            for branch in path:
+                for ckpt in tree_store.list_checkpoints(
+                    conn, execution_id=row['execution_id'], branch_id=branch['branch_id'], round_id=round_id
+                ):
+                    if ckpt.get('version_id'):
+                        ids.add(ckpt['version_id'])
+            if ids:
+                return ids
+    if has_table(conn, 'policy_research_tree_states'):
+        row = conn.execute('SELECT state_json FROM policy_research_tree_states ORDER BY rowid DESC LIMIT 1').fetchone()
+        if row:
+            try:
+                return set((json.loads(row[0]) or {}).get('active_version_ids') or [])
+            except (TypeError, ValueError):
+                pass
+    return set()
+
+
 def select_terminal_idea(conn):
     """Select one head without score-based or best-of selection."""
     service = ResearchService(conn)
@@ -110,8 +144,7 @@ def select_terminal_idea(conn):
     if selected_id in by_id:
         return by_id[selected_id], 'selected', list(by_id)
 
-    state = research_tree.view(conn) if research_tree.enabled(conn) else {}
-    active = set(state.get('active_version_ids', []))
+    active = _active_tree_version_ids(conn)
     active_candidates = [item for item in candidates if item['version_id'] in active]
     if active_candidates:
         active_candidates.sort(key=lambda item: (

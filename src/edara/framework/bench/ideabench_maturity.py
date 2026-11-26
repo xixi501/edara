@@ -8,6 +8,7 @@ import sqlite3
 from .ideabench import load_case, publish
 from .ideabench_idea import (
     CANDIDATE_SCHEMA,
+    _active_tree_version_ids,
     _find_workspace,
     _missing,
     _profile,
@@ -16,7 +17,6 @@ from .ideabench_idea import (
 )
 from ..domain.contracts import FrameworkError
 from ..execution.store import digest
-from ..policy import research_tree
 from ..research.service import ResearchService
 from ..storage.readonly import open_readonly_sqlite
 
@@ -42,8 +42,7 @@ def _active_heads(conn, kind):
     rows = _stage_rows(conn, kind)
     if not rows:
         return []
-    state = research_tree.view(conn) if research_tree.enabled(conn) else {}
-    active = set(state.get('active_version_ids', []))
+    active = _active_tree_version_ids(conn)
     selected = [row for row in rows if row['version_id'] in active]
     return selected or rows
 

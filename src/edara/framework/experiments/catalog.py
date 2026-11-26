@@ -114,20 +114,38 @@ def inventory(conn, *, root=None, profile_store=None, config=None, execution_id=
             configured = bool(reference and os.getenv(reference))
             entry["credential"] = {"reference": reference, "configured": configured}
             entry["available"] = configured and backend.get("cost_per_hour_microusd") is not None
+        probe_candidates = []
+        seen_probe_ops = set()
+        if has_table(conn, "execution_operations"):
+            for found in rows(
+                conn,
+                "SELECT operation_id, prepared_json FROM execution_operations "
+                "WHERE json_extract(profile_json,'$.effect_type')='environment_probe' "
+                "AND json_extract(prepared_json,'$.definition.request.backend_config_sha256')=? ORDER BY rowid DESC",
+                (digest(backend),),
+            ):
+                definition = (json.loads(found["prepared_json"] or "{}")).get("definition") or {}
+                if definition:
+                    seen_probe_ops.add(found["operation_id"])
+                    probe_candidates.append((found["operation_id"], definition))
         if has_table(conn, "execution_effects"):
-            from .effects import EffectService
             for found in rows(conn, "SELECT operation_id,definition_json FROM execution_effects WHERE json_extract(definition_json,'$.kind')='environment_probe' AND json_extract(definition_json,'$.request.backend_config_sha256')=? ORDER BY rowid DESC", (digest(backend),)):
-                definition = json.loads(found["definition_json"])
+                if found["operation_id"] not in seen_probe_ops:
+                    seen_probe_ops.add(found["operation_id"])
+                    probe_candidates.append((found["operation_id"], json.loads(found["definition_json"])))
+        if probe_candidates:
+            from .effects import EffectService
+            for op_id, definition in probe_candidates:
                 request = definition.get("request", {})
                 if definition.get("kind") != "environment_probe" or request.get("backend_config_sha256") != digest(backend):
                     continue
                 try:
-                    proof = EffectService(conn).receipt(found["operation_id"], request=request)
+                    proof = EffectService(conn).receipt(op_id, request=request)
                 except FrameworkError:
                     continue
                 result = proof.get("result", {})
                 if result.get("status") == "succeeded":
-                    entry.update(verification="verified", probe_operation_id=found["operation_id"])
+                    entry.update(verification="verified", probe_operation_id=op_id)
                     entry["capabilities"].update(result.get("capabilities") or {})
                     break
         entries.append(entry)
@@ -135,17 +153,60 @@ def inventory(conn, *, root=None, profile_store=None, config=None, execution_id=
     resources = ResourceService(conn, root)
     # Material acquired under this preparation's existing authority needs no
     # second human grant per file. Other executions still require explicit reuse.
-    if execution_id and has_table(conn, "execution_effects"):
-        from .effects import EffectService
-        for found in rows(conn, "SELECT DISTINCT e.operation_id FROM execution_effects e JOIN execution_operations o ON o.operation_id=e.operation_id WHERE json_extract(e.definition_json,'$.kind') IN ('resource_download','resource_copy') AND (o.execution_id=? OR EXISTS(SELECT 1 FROM execution_continuations c WHERE c.operation_id=e.operation_id AND c.execution_id=?))", (execution_id, execution_id)):
-            try:
-                proof = EffectService(conn).receipt(found["operation_id"])
-            except FrameworkError:
-                continue
-            material = proof.get("result", {}).get("resource", {})
-            saved = resources.get(material.get("resource_id", ""))
-            if saved and saved.get("sha256") == material.get("sha256"):
-                material_ids.add(saved["resource_id"])
+    if execution_id:
+        op_ids = []
+        seen_mat_ops = set()
+        if has_table(conn, "execution_operations"):
+            clauses = ["o.execution_id=?"]
+            args = [execution_id]
+            if has_table(conn, "execution_commands"):
+                clauses.append(
+                    "EXISTS(SELECT 1 FROM execution_commands c WHERE c.kind='operation_continuation' "
+                    "AND json_extract(c.result_json,'$.operation_id')=o.operation_id "
+                    "AND json_extract(c.result_json,'$.execution_id')=?)"
+                )
+                args.append(execution_id)
+            if has_table(conn, "execution_continuations"):
+                clauses.append(
+                    "EXISTS(SELECT 1 FROM execution_continuations c WHERE c.operation_id=o.operation_id AND c.execution_id=?)"
+                )
+                args.append(execution_id)
+            for found in rows(
+                conn,
+                "SELECT DISTINCT o.operation_id FROM execution_operations o "
+                "WHERE json_extract(o.profile_json,'$.effect_type') IN ('resource_download','resource_copy') "
+                "AND (" + " OR ".join(clauses) + ")",
+                tuple(args),
+            ):
+                seen_mat_ops.add(found["operation_id"])
+                op_ids.append(found["operation_id"])
+        if has_table(conn, "execution_effects"):
+            clauses = ["o.execution_id=?"]
+            args = [execution_id]
+            if has_table(conn, "execution_continuations"):
+                clauses.append("EXISTS(SELECT 1 FROM execution_continuations c WHERE c.operation_id=e.operation_id AND c.execution_id=?)")
+                args.append(execution_id)
+            for found in rows(
+                conn,
+                "SELECT DISTINCT e.operation_id FROM execution_effects e JOIN execution_operations o ON o.operation_id=e.operation_id "
+                "WHERE json_extract(e.definition_json,'$.kind') IN ('resource_download','resource_copy') AND (" + " OR ".join(clauses) + ")",
+                tuple(args),
+            ):
+                if found["operation_id"] not in seen_mat_ops:
+                    seen_mat_ops.add(found["operation_id"])
+                    op_ids.append(found["operation_id"])
+        if op_ids:
+            from .effects import EffectService
+            effects_svc = EffectService(conn)
+            for op_id in op_ids:
+                try:
+                    proof = effects_svc.receipt(op_id)
+                except FrameworkError:
+                    continue
+                material = proof.get("result", {}).get("resource", {})
+                saved = resources.get(material.get("resource_id", ""))
+                if saved and saved.get("sha256") == material.get("sha256"):
+                    material_ids.add(saved["resource_id"])
     for item in resources.list():
         entries.append({"id": item["resource_id"], "kind": "material", "label": item.get("media_type"),
             "authorized": item["resource_id"] in material_ids, "available": item["status"] == "available",

@@ -118,7 +118,10 @@ def test_strict_channel_requires_exact_endpoint_evidence_before_sending(db, monk
         with pytest.raises(FrameworkError) as failure:
             _complete(client)
         assert failure.value.code == "output_capability_invalid"
-    assert not sent and db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+    assert not sent and (
+        not db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_operations'")
+        or db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
+    )
 
 
 def test_output_contract_preserves_maximum_capacity_and_thinking(db, monkeypatch):
@@ -167,7 +170,7 @@ def test_original_raw_processing_receipt_and_fees_survive_repeated_and_cross_run
         assert proof["raw_result"] == original and proof["metadata"] == {"protocol": "fixture/v1"}
         assert proof["processing_id"] != proof["json_processing_id"]
         raw = dict(db.fetchone("SELECT * FROM execution_raw_responses WHERE operation_id=?", (identity,)))
-        fees = [dict(item) for item in db.fetchall("SELECT * FROM execution_settlements")]
+        fees = [dict(item) for item in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_settlement'")]
         assert _complete(client) == SCIENTIFIC
         assert processed_receipt(db.conn, identity, job_id="origin")["processing_id"] == proof["processing_id"]
     with execution_scope(db, kind="continuation", budget_microusd=100_000):
@@ -177,7 +180,7 @@ def test_original_raw_processing_receipt_and_fees_survive_repeated_and_cross_run
         assert continued["continuation_id"] and continued["origin_job_id"] == "origin"
     assert len(sent) == 1 and db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 1
     assert dict(db.fetchone("SELECT * FROM execution_raw_responses WHERE operation_id=?", (identity,))) == raw
-    assert [dict(item) for item in db.fetchall("SELECT * FROM execution_settlements")] == fees
+    assert [dict(item) for item in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_settlement'")] == fees
 
 
 @pytest.mark.parametrize("extra", [{"protocol": "wrong"}, {"unknown": "substantive concern"}])
@@ -190,7 +193,13 @@ def test_blocked_original_cannot_be_repurchased_with_new_job_run_or_contract(db,
             with pytest.raises(OutputIssue):
                 _complete(client)
         identity = client.last_call_id
-        invalid = db.fetchone("SELECT * FROM execution_processing WHERE operation_id=? AND status='invalid'", (identity,))
+        invalid_row = db.fetchone(
+            "SELECT result_json FROM execution_commands WHERE kind='operation_processing' "
+            "AND json_extract(result_json,'$.operation_id')=? AND json_extract(result_json,'$.status')='invalid'",
+            (identity,),
+        )
+        assert invalid_row is not None
+        invalid = json.loads(invalid_row["result_json"])
         assert invalid["error_code"] == "output_contract_blocked"
     with execution_scope(db, kind="continuation", budget_microusd=100_000):
         _job(db, "consumer")
@@ -204,8 +213,8 @@ def test_blocked_original_cannot_be_repurchased_with_new_job_run_or_contract(db,
             client.complete_json("Frozen scientific instructions", "Frozen review packet", job_id="consumer",
                 kind="fixture_output", operation_id=identity, output_contract=_contract(max_format_repairs=0))
         assert conflict.value.code == "output_contract_conflict"
-    assert len(sent) == 1 and db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 1
-    assert db.fetchone("SELECT COUNT(*) n FROM execution_settlements")["n"] == 1
+    assert len(sent) == 1 and db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 1
+    assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='operation_settlement'")["n"] == 1
 
 
 def test_readonly_preview_does_not_write_and_apply_records_one_bound_recovery(db):
@@ -256,7 +265,7 @@ def test_explicit_formatter_uses_local_receipt_without_buying_an_unnecessary_mod
         assert continued["repair_operation_id"] is None and continued["processing_id"] == first["processing_id"]
     assert len(sent) == 1 and db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 1
     assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='output_format_repair'")["n"] == 0
-    assert db.fetchone("SELECT COUNT(*) n FROM execution_settlements")["n"] == 1
+    assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='operation_settlement'")["n"] == 1
 
 
 @pytest.mark.parametrize("control", ["pause", "stop"])

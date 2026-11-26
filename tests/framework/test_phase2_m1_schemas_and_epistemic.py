@@ -32,7 +32,7 @@ from edara.framework.experiments.models import (
     StudySynthesis,
 )
 from edara.framework.experiments.preparation_tools import tool_schemas
-from edara.framework.p2.models import OPERATORS, P2IdeaDraft
+from edara.framework.research.models import P2IdeaDraft
 from edara.framework.policy.author_contract import (
     IDEA_AUTHOR_CONTRACT,
     PLAN_AUTHOR_CONTRACT,
@@ -420,7 +420,15 @@ def test_experiment_plan_split_id_outcome_disposition_and_operator_unlock():
             recommended_action="conclude",
         )
 
-    assert "transfer" in OPERATORS
+    transfer = P2IdeaDraft(
+        title="Transfer operator idea",
+        gap_id="g1",
+        operator="transfer",
+        mechanism="Cross-domain transfer mechanism.",
+        prediction="Transfer prediction.",
+        falsifier="Transfer falsifier.",
+    )
+    assert transfer.operator == "transfer"
     custom = P2IdeaDraft(
         title="Custom operator idea",
         gap_id="g1",

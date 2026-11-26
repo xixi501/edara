@@ -9,11 +9,12 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import uuid
 
 from .ideabench import (load_case, publish, reference_text, OUTPUT_REQUIREMENT,
                         CONCISE_OUTPUT_VERSION, CONCISE_OUTPUT_REQUIREMENT)
 from ..domain.contracts import FrameworkError
-from ..execution.store import digest, has_table
+from ..execution.store import canonical, digest, has_table, now, transaction
 from ..execution.service import RuntimeService
 from ..execution.context import execution_scope
 from ..p1a.db import Database
@@ -23,8 +24,7 @@ try:
 except ImportError:
     VERSION, VERSIONS, SCOPE_VERSIONS = "v2", ("v1", "v2"), ("scope/v1", "scope/v2")
 from ..policy.runtime import build_tree_engine, freeze_runtime_config, load_profile
-from ..policy import research_tree, research_rounds
-from ..policy.science import PolicyScienceService
+from ..policy import research_rounds, tree_store
 from ..research import rubrics
 from ..research.policy import PLAN_POLICY
 from ..research.service import ResearchService
@@ -113,18 +113,75 @@ def case_config(case, config, *, mode):
     return frozen
 
 
+def _latest_mandate(conn):
+    if not has_table(conn, 'research_commands'):
+        return None
+    row = conn.execute(
+        "SELECT result_json, created_at FROM research_commands WHERE kind='research_mandate' ORDER BY rowid DESC LIMIT 1"
+    ).fetchone()
+    if not row:
+        return None
+    data = json.loads(row['result_json'])
+    mid = data.get('mandate_version') or data.get('version_id')
+    return {**data, 'mandate_version': mid, 'version_id': mid} if mid else data
+
+
+def _read_round_record(conn):
+    if has_table(conn, 'research_commands'):
+        row = conn.execute(
+            "SELECT result_json FROM research_commands WHERE kind='research_round' ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        if row:
+            return json.loads(row['result_json'])
+    return None
+
+
+def _tree_terminal_state(conn):
+    if not (has_table(conn, 'execution_state') and has_table(conn, 'jobs')):
+        return {}
+    row = conn.execute(
+        'SELECT s.execution_id, s.config_json, s.active_branch_id, s.active_checkpoint_id, '
+        's.tree_status, j.status AS job_status, j.result AS job_result '
+        'FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id '
+        'ORDER BY s.rowid DESC LIMIT 1'
+    ).fetchone()
+    if not row:
+        return {}
+    result = {}
+    if row['job_result']:
+        try:
+            parsed = json.loads(row['job_result'])
+            if isinstance(parsed, dict):
+                result = parsed
+        except (TypeError, ValueError):
+            pass
+    status = result.get('status') or row['tree_status'] or row['job_status'] or 'no_research_tree'
+    final_version_id = result.get('final_version_id')
+    if not final_version_id and row['active_checkpoint_id'] and has_table(conn, 'research_tree_checkpoints'):
+        ckpt = tree_store.get_checkpoint(conn, row['active_checkpoint_id'])
+        if ckpt and ckpt.get('stage') == 'stage_5b':
+            final_version_id = ckpt.get('version_id')
+    return {'status': status, 'final_version_id': final_version_id}
+
+
 def initialize_research(workspace, config, *, case_id, contract_version, seed_hashes, reason, artifact_root):
     """Shared native round/rubric adoption for new benchmark workspaces only."""
     db = Database(Path(workspace) / 'research.db')
     try:
         research = ResearchService(db.conn)
         round_key = 'ideabench-round:'+case_id
-        round_record = research_rounds.active(db.conn)
+        round_record = _read_round_record(db.conn)
         if round_record is None:
             from ..policy import research_scope
+            mandate = _latest_mandate(db.conn)
+            if not mandate:
+                raise FrameworkError('mandate_missing', 'Bootstrap mandate is required before starting a benchmark round')
+            contract = research.current_contract()
+            if not contract or contract.get('version_id') != contract_version:
+                raise FrameworkError('contract_conflict', 'Active topic contract does not match startup contract')
             request = {
                 'expected_topic_contract_version':contract_version,
-                'expected_mandate_version':PolicyScienceService(db.conn).mandate()['mandate_version'],
+                'expected_mandate_version':mandate['mandate_version'],
                 'evidence_search_policy':SEARCH_POLICY,
                 'completion_target':config['research_tree']['completion_target'],
                 'material_carryover':{'paper_ids':[], 'document_sha256s':seed_hashes},
@@ -133,23 +190,39 @@ def initialize_research(workspace, config, *, case_id, contract_version, seed_ha
             if scope is None and config.get('idea_portfolio'):
                 scope = research_scope.portfolio_default()
             if scope is not None:
-                request['research_scope'] = scope
-            preview = research_rounds.preview(db.conn, request)
+                request['research_scope'] = research_scope.validate(scope)
+            round_id = 'round-' + uuid.uuid4().hex[:16]
             with execution_scope(db, kind='research_round_start', source='cli', actor='ideabench',
-                                 config={'mode':'local'}, budget_microusd=0, idempotency_key=round_key) as execution:
-                round_record = research_rounds.start(db.conn, preview, idempotency_key=round_key,
-                    execution_context={'source':'cli','actor':'ideabench','execution_id':execution['execution_id']})
+                                 config={'mode':'local', 'round_id':round_id,
+                                         'research_tree':{'completion_target':config['research_tree']['completion_target']}},
+                                 budget_microusd=0, idempotency_key=round_key) as execution:
+                round_record = {
+                    'round_id': round_id,
+                    'idempotency_key': round_key,
+                    'topic_contract_version': contract_version,
+                    'mandate_version': mandate['mandate_version'],
+                    'evidence_search_policy': SEARCH_POLICY,
+                    'materials': {'papers': [], 'documents': [{'document_sha256': h} for h in seed_hashes]},
+                    'request': request,
+                    'execution_id': execution['execution_id'],
+                    'created_at': now(),
+                }
+                with transaction(db.conn):
+                    db.conn.execute(
+                        'INSERT OR IGNORE INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) '
+                        'VALUES(?,?,?,?,?,?)',
+                        (round_key, digest(request), 'research_round', execution['execution_id'], canonical(round_record), now()),
+                    )
                 RuntimeService(db.conn).finish(execution['execution_id'], result=round_record)
-        if round_record['idempotency_key'] != round_key:
+        if round_record.get('idempotency_key') != round_key:
             raise FrameworkError('benchmark_attempt_changed', 'Case round or stage rubrics differ from the frozen pilot')
-        from ..policy.research_tree import configuration
-        if (configuration(db.conn) or {}).get('completion_target') != config['research_tree']['completion_target']:
+        stored_target = (round_record.get('request') or {}).get('completion_target')
+        if stored_target != config['research_tree']['completion_target']:
             raise FrameworkError('benchmark_attempt_changed', 'The existing round retains its frozen completion target')
-        if rubrics.active(db.conn)['protocol'] != config['rubric_policy']:
+        if (rubrics.active(db.conn) or {}).get('protocol') != config['rubric_policy']:
             # Only a new attempt's explicit configuration can adopt a later rubric.
             # Existing artifacts/runs require the separate native migration workflow.
-            if db.fetchone('SELECT 1 FROM research_versions LIMIT 1') or (
-                    has_table(db.conn, 'policy_runs') and db.fetchone('SELECT 1 FROM policy_runs LIMIT 1')):
+            if db.fetchone('SELECT 1 FROM research_versions LIMIT 1'):
                 raise FrameworkError('benchmark_attempt_changed', 'An existing scientific run requires explicit rubric migration')
             proposed = research.review_policy_preview(PLAN_POLICY, rubric_policy=config['rubric_policy'])
             adoption_key = 'ideabench-rubric:'+case_id+':'+config['rubric_policy']
@@ -161,7 +234,7 @@ def initialize_research(workspace, config, *, case_id, contract_version, seed_ha
                                        'round_id':round_record['round_id']})
                 RuntimeService(db.conn).finish(execution['execution_id'], result=receipt)
             publish(Path(artifact_root)/'rubric-adoption.json', receipt)
-        if rubrics.active(db.conn)['protocol'] != config['rubric_policy']:
+        if (rubrics.active(db.conn) or {}).get('protocol') != config['rubric_policy']:
             raise FrameworkError('benchmark_attempt_changed', 'Case rubric adoption differs from its frozen configuration')
         effective_scope = (round_record.get('request') or {}).get('research_scope')
         config = {**config, 'round_id':round_record['round_id'],
@@ -238,13 +311,6 @@ def run_case(case_path, root, config, *, mode='live', resume=False,
             reason='Start the approved development case from its new bootstrap and exact public seed abstracts.')
     db = Database(workspace / 'research.db')
     try:
-        previous = (db.fetchone('SELECT execution_id FROM policy_runs WHERE policy_run_id=?', (request['policy_run_id'],))
-                    if has_table(db.conn, 'policy_runs') else None)
-        if previous:
-            execution = RuntimeService(db.conn).get_execution(previous['execution_id'])
-            if execution and execution['status'] in {'completed','failed','cancelled'}:
-                return {'case_id':case['case_id'], 'workspace':str(workspace), 'execution_id':execution['execution_id'],
-                        'status':execution['status'], 'result':execution['result'], 'replayed':True}
         if has_table(db.conn, 'execution_commands'):
             cmd = db.fetchone('SELECT execution_id FROM execution_commands WHERE idempotency_key=?', (request['policy_run_id'],))
             if cmd:
@@ -294,7 +360,7 @@ def export_case(case_path, root, output):
                 stage = result['stages'].setdefault(version['kind'], {'authored':0,'eligible':0})
                 stage['authored'] += 1
                 stage['eligible'] += int(research.eligibility(version['version_id'])['qualification']=='eligible')
-            state = research_tree.view(conn) if research_tree.enabled(conn) else {}
+            state = _tree_terminal_state(conn)
             result['terminal'] = state.get('status', 'no_research_tree')
             identity = state.get('final_version_id')
             if state.get('status') == 'plan_reviewed' and identity:

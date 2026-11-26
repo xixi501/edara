@@ -84,7 +84,19 @@ def test_local_edit_does_not_silently_open_a_zero_topic_authorization(database):
     assert service.budget()["available_microusd"] == 100
 
 
+def _ensure_legacy_calls_table(database):
+    database.execute(
+        "CREATE TABLE IF NOT EXISTS calls ("
+        "call_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, kind TEXT NOT NULL, provider TEXT NOT NULL, "
+        "model TEXT NOT NULL, phase TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, "
+        "request_sha256 TEXT, response_sha256 TEXT, cost_microusd INTEGER NOT NULL DEFAULT 0, "
+        "held_microusd INTEGER NOT NULL DEFAULT 0, request_json TEXT, response_json TEXT, error TEXT, "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    )
+
+
 def test_orphan_history_is_counted_without_fake_attribution(database):
+    _ensure_legacy_calls_table(database)
     database.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,cost_microusd,held_microusd,created_at,updated_at) "
                      "VALUES('orphan','missing','review','live','model','unknown',12,8,?,?)", (now(), now()))
     database.conn.commit()
@@ -98,6 +110,7 @@ def test_orphan_history_is_counted_without_fake_attribution(database):
 
 
 def test_unbounded_history_cannot_be_opened_as_zero(database):
+    _ensure_legacy_calls_table(database)
     database.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,created_at,updated_at) "
                      "VALUES('unknown','missing','review','live','model','unknown',?,?)", (now(), now()))
     database.conn.commit()
@@ -338,31 +351,45 @@ from tests.framework.test_research_versions import research
 
 
 def test_path_binding_and_guard_use_cursor_without_rebuilding_science(research, monkeypatch):
-    from tests.framework.test_research_dfs import setup, CONFIG
-    from edara.framework.policy import research_tree as tree
+    from edara.framework.policy import tree_store
     from edara.framework.policy.entrypoints import start_job
     from edara.framework.execution.store import transaction
-    db, _, _, _, first, _ = setup(research)
-    with execution_scope(db, kind='parallel-evidence', config=CONFIG, budget_microusd=100):
-        with monkeypatch.context() as guard:
-            guard.setattr(tree, 'view', lambda *a, **k: pytest.fail('A path guard must not rebuild scientific packets'))
-            parent = start_job(db, kind='parent', phase='fixture', payload={})
-            with job_scope(db, parent):
-                child = start_job(db, kind='child', phase='fixture', payload={})
-            with transaction(db.conn):
-                RuntimeService(db.conn).check_job_dependencies(child)
+    db, _, _ = research
+    rt = RuntimeService(db.conn)
+    rt.initialize()
+    tree_store.ensure_tree_schema(db.conn)
+    cfg = {
+        'mode': 'fake',
+        'authorization_scope': 'research_plan',
+        'research_tree': {'protocol': 'priority-dfs/v1', 'completion_target': 'plan_reviewed'},
+    }
+    with execution_scope(db, kind='policy', config=cfg, budget_microusd=100) as execution:
+        tree_store.insert_branch(
+            db.conn,
+            branch_id='br-init',
+            execution_id=execution['execution_id'],
+            artifact_id='art-init',
+            kind='idea',
+            fork_reason='initial',
+        )
+        parent = start_job(db, kind='parent', phase='fixture', payload={})
+        with job_scope(db, parent):
+            child = start_job(db, kind='child', phase='fixture', payload={})
+        with transaction(db.conn):
+            rt.check_job_dependencies(child)
         binding = json.loads(db.fetchone('SELECT input_bindings_json FROM jobs WHERE job_id=?', (child,))['input_bindings_json'])
-        assert binding['active_path_revision'] == tree.current_cursor(db.conn)['revision'] == 0
-        tree.activate(db.conn, first['version_id'], reason='Explicitly select a different active path', idempotency_key='path-change')
+        assert binding['active_path_revision'] == tree_store.current_cursor(db.conn)['revision'] == 0
+        rt.update_tree_cursor(execution['execution_id'], active_branch_id='br-new', tree_status='active')
+        assert tree_store.current_cursor(db.conn)['revision'] == 1
         with pytest.raises(RuntimeControlError) as caught:
-            RuntimeService(db.conn).check_job_dependencies(child)
+            rt.check_job_dependencies(child)
         assert caught.value.code == 'runtime_inputs_changed'
         # A child cannot silently refresh an inherited old revision.
         with job_scope(db, parent):
             late = start_job(db, kind='late-child', phase='fixture', payload={})
         assert json.loads(db.fetchone('SELECT input_bindings_json FROM jobs WHERE job_id=?', (late,))['input_bindings_json'])['active_path_revision'] == 0
         with pytest.raises(RuntimeControlError, match='active research path'):
-            RuntimeService(db.conn).check_job_dependencies(late)
+            rt.check_job_dependencies(late)
 
 
 @pytest.mark.parametrize('same_payload', [True, False])
@@ -398,3 +425,64 @@ def test_child_binding_failure_rolls_back_identity_and_scope(database, monkeypat
         with pytest.raises(RuntimeControlError, match='Frozen input changed'):
             start_job(database, kind='unbound', phase='fixture', payload={})
         assert {table:[tuple(r) for r in database.fetchall('SELECT * FROM ' + table)] for table in before} == before
+
+
+def test_zero_budget_pauses_without_dispatch(tmp_path, monkeypatch):
+    from edara.framework.p1a.client import LiveModelClient
+    from edara.framework.policy.entrypoints import start_job
+    from tests.framework.test_execution_operations import FIXTURE_OUTPUT
+    from tests.framework.test_p1a_live_ledger import _profile
+    from tests.framework.test_ui_server import _workspace
+    workspace = _workspace(tmp_path)
+    sent = []
+
+    async def send(prepared, profile):
+        sent.append(prepared)
+        raise AssertionError("Zero budget must not dispatch")
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline")
+    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
+    db = Database(workspace / "research.db")
+    try:
+        RuntimeService(db.conn).initialize()
+        RuntimeService(db.conn).open_budget(0, idempotency_key="open-zero")
+        with execution_scope(db, kind="policy", budget_microusd=0, config={"mode": "live"}):
+            job = start_job(db, kind="fixture_cost", phase="p4b", payload={})
+            client = LiveModelClient(db, _profile(), budget_microusd=0)
+            with pytest.raises(FrameworkError) as err:
+                client.complete_json("system", "user", job_id=job, kind="fixture_cost", output_contract=FIXTURE_OUTPUT)
+            assert err.value.code == "budget_exceeded"
+            assert not sent
+    finally:
+        db.close()
+
+
+def test_action_cap_blocks_quote_before_any_dispatch(tmp_path, monkeypatch):
+    from edara.framework.p1a.client import LiveModelClient
+    from edara.framework.policy.entrypoints import start_job
+    from tests.framework.test_execution_operations import _prepared, FIXTURE_OUTPUT
+    from tests.framework.test_p1a_live_ledger import _profile
+    from tests.framework.test_ui_server import _workspace
+    workspace = _workspace(tmp_path)
+    _, prepared = _prepared()
+    quote = prepared.quote.cost_bound_microusd
+    sent = []
+
+    async def send(prepared, profile):
+        sent.append(prepared)
+        raise AssertionError("Action cap must block before dispatch")
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline")
+    monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
+    db = Database(workspace / "research.db")
+    try:
+        with execution_scope(db, kind="policy", budget_microusd=quote - 1, config={"mode": "live"}) as execution:
+            job = start_job(db, kind="fixture_cost", phase="p4b", payload={})
+            client = LiveModelClient(db, _profile(), budget_microusd=quote * 2)
+            with pytest.raises(FrameworkError) as err:
+                client.complete_json("system", "user", job_id=job, kind="fixture_cost", output_contract=FIXTURE_OUTPUT)
+            assert err.value.code == "budget_exceeded"
+            assert not sent
+            assert RuntimeService(db.conn).budget("run:" + execution["execution_id"])["outstanding_hold_microusd"] == 0
+    finally:
+        db.close()

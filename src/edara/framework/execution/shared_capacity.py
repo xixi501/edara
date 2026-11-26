@@ -289,8 +289,13 @@ class SharedCapacity:
                                    (ticket['operation_id'], ticket['attempt_number'])).fetchone()
             raw = conn.execute('SELECT raw_id,raw_json,created_at FROM execution_raw_responses WHERE operation_id=? AND attempt_number=?',
                                (ticket['operation_id'], ticket['attempt_number'])).fetchone()
-            proof = conn.execute("SELECT evidence_json FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=? AND status='not_sent'",
-                                 (ticket['operation_id'], ticket['attempt_number'])).fetchone()
+            from .operations import get_transport_receipt
+            proof_row = get_transport_receipt(conn, ticket['operation_id'], ticket['attempt_number'], ('not_sent',))
+            proof_ev = (
+                proof_row.get('evidence') if isinstance(proof_row, dict) and 'evidence' in proof_row
+                else json.loads(proof_row['evidence_json']) if proof_row and proof_row.get('evidence_json')
+                else {}
+            )
             owner = conn.execute('SELECT * FROM execution_owner WHERE singleton=1').fetchone()
             execution = conn.execute('SELECT s.desired_control,j.status FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id WHERE s.execution_id=?', (ticket['execution_id'],)).fetchone()
             saved_owner = json.loads(ticket['owner_json'])
@@ -314,7 +319,7 @@ class SharedCapacity:
             retired = RuntimeService(conn).supersession(operation_job[0]) if operation_job else None
             return {'raw': raw['raw_id'] if raw else None, 'closed_model': closed_model, 'status_code': captured.get('status_code'),
                     'retry_after': headers.get('retry-after'), 'captured_at': raw['created_at'] if raw else None,
-                    'not_sent': bool(attempt and attempt['transport_status'] == 'not_sent' and proof and json.loads(proof[0]).get('proof')),
+                    'not_sent': bool(attempt and attempt['transport_status'] == 'not_sent' and proof_ev.get('proof')),
                     'attempt': bool(attempt), 'owned': owned, 'supersession': retired,
                     'cancelled': bool(execution and (execution['desired_control'] in {'pause', 'stop'} or execution['status'] in {'completed', 'stopped', 'failed'}))}
         except sqlite3.Error:

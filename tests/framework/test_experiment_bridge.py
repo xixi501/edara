@@ -26,7 +26,7 @@ def test_bridge_real_r2_calls_reuse_raw_and_project_only_same_slot_dependencies(
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fixture-no-network")
     sent = []
     async def send(prepared, profile):
-        identity = db.fetchone("SELECT call_id FROM calls WHERE request_sha256=?", (prepared.request_fingerprint,))["call_id"]
+        identity = db.fetchone("SELECT operation_id FROM execution_operations WHERE json_extract(prepared_json,'$.request_fingerprint')=?", (prepared.request_fingerprint,))["operation_id"]
         operation = OperationService(db.conn).get(identity)
         assert operation["request"]["output_contract"] == EXPERIMENT_SUBJECT_OUTPUT.model_dump(mode="json", by_alias=True)
         assert operation["prepared"] == prepared.model_dump(mode="json")
@@ -86,12 +86,12 @@ def test_cross_run_bridge_reuses_original_operation_and_adds_consumer_receipt(db
     monkeypatch.setattr("edara.framework.providers.live.send_raw", send)
     with execution_scope(db, kind="experiment", config={"mode": "live"}, budget_microusd=100000):
         original = APIBridge(db, protocol()).invoke("a", job_id=job(db, "first"), unit_id="u1", condition="c1")
-    original_job = db.fetchone("SELECT job_id FROM calls WHERE call_id=?", (original["operation_id"],))["job_id"]
+    original_job = db.fetchone("SELECT job_id FROM execution_operations WHERE operation_id=?", (original["operation_id"],))["job_id"]
     with execution_scope(db, kind="experiment", config={"mode": "live"}, budget_microusd=100000):
         result = APIBridge(db, protocol()).invoke("a", job_id=job(db, "second"), unit_id="u1", condition="c1")
         assert result == original and len(sent) == 1
-    assert db.fetchone("SELECT job_id FROM calls WHERE call_id=?", (original["operation_id"],))["job_id"] == original_job
-    assert db.fetchone("SELECT COUNT(*) n FROM execution_continuations")["n"] == 1
+    assert db.fetchone("SELECT job_id FROM execution_operations WHERE operation_id=?", (original["operation_id"],))["job_id"] == original_job
+    assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='operation_continuation'")["n"] == 1
     assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 1
 
 
@@ -128,7 +128,7 @@ def test_fake_bridge_needs_explicit_factory_and_rejects_live_client(db, monkeypa
         explicit_fixture = lambda *args: SimpleNamespace(complete_json=lambda *args, **kwargs: {"fixture": True})
         result = APIBridge(db, protocol(), client_factory=explicit_fixture).invoke("a", job_id=identity, unit_id="u1", condition="c1")
         assert result["result"] == {"fixture": True}
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
 
 
 @pytest.mark.parametrize("factory_kind", ["plain_json", "wrong_profile", "unrecorded_live_subclass"])
@@ -152,8 +152,10 @@ def test_live_bridge_factory_cannot_supply_unbound_results(db, monkeypatch, fact
         assert error.value.code in {"bridge_live_client_required", "operation_not_processed"}
         # An unrecorded subclass may return after preparation, but cannot pass
         # the saved-raw consumer boundary or create an attempt/charge.
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == (factory_kind == "unrecorded_live_subclass")
+        from edara.framework.execution.store import has_table
         if factory_kind == "unrecorded_live_subclass":
+            assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 1
             assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 0
         else:
-            assert db.fetchone("SELECT 1 FROM sqlite_master WHERE name='execution_attempts'") is None
+            assert (not has_table(db.conn, "execution_operations")) or db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
+            assert not has_table(db.conn, "execution_attempts")

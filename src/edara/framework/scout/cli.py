@@ -9,12 +9,12 @@ from pathlib import Path
 from ..domain.contracts import FrameworkError
 from ..policy.entrypoints import execution_cli, restore_cli, cli_origin
 from ..p1a.db import Database
-from ..p1b.search import ArxivSearchClient, FakeSearchClient
 from ..scout.admission import AdmissionRunner
 from ..scout.db import ensure_schema
 from ..scout.fake import heuristic_search
 from ..scout.query import plan_queries
 from ..scout.runner import ScoutRunner
+from ..scout.sources import ArxivSearchClient, FakeSearchClient
 
 
 def _parser():

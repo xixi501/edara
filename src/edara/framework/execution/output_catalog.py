@@ -18,22 +18,11 @@ SOURCE_RELATION_PROTOCOL = "source-relation-draft/v2"
 _MODELS = {
     "atomize": ("p1a.models", "AtomizerOutput"),
     "link": ("p1a.models", "LinkerOutput"),
-    "find_gaps": ("p1b.models", "GapOutput"),
-    "ideate": ("p1b.models", "IdeatorOutput"),
-    "critic": ("p1b.models", "CriticOutput"),
-    "edge_critic": ("p1b.models", "EdgeCriticOutput"),
-    "edge_critic_batch": ("p1b.models", "EdgeCriticOutput"),
-    "canonicalize": ("p2.models", "CanonicalOutput"),
-    "cross_edges": ("p2.models", "CrossOutput"),
-    "atom_evidence_relations": ("p2.models", "AtomEvidenceRelationOutput"),
+    "edge_critic": ("research.models", "EdgeCriticOutput"),
+    "edge_critic_batch": ("research.models", "EdgeCriticOutput"),
+    "atom_evidence_relations": ("research.models", "AtomEvidenceRelationOutput"),
     "atom_evidence_sections": ("p1a.agents", "TargetSectionSelection"),
-    "p2_gaps": ("p2.models", "P2GapOutput"),
-    "p2_ideas": ("p2.models", "P2IdeaOutput"),
-    "p2_critic": ("p1b.models", "CriticOutput"),
-    "p2_method": ("p2.models", "MethodOutput"),
-    "p2_method_critic": ("p2.models", "MethodCriticOutput"),
-    "p3_editor": ("p3.models", "ProposalDraft"),
-    "p3_final_review": ("p3.models", "FinalReview"),
+    "p3_editor": ("research.models", "ProposalDraft"),
     "topic_plan": ("topic.models", "TopicBrief"),
     "topic_plan_v2": ("topic.models", "StartupBriefV2"),
     "startup_audit": ("policy.bootstrap", "StartupAudit"),
@@ -41,21 +30,19 @@ _MODELS = {
     "implementation": ("experiments.models", "ImplementationBundle"),
     "preparation_step": ("experiments.preparation", "PreparationStep"),
     "reference_analyst": ("experiments.models", "ReferenceImplementation"),
-    "p4a_judge": ("p4a.models", "JudgeOutput"),
-    "p4b_generate": ("p3.models", "ProposalDraft"),
-    "p4b_judge": ("p4b.models", "PairJudgment"),
+    "p4b_generate": ("research.models", "ProposalDraft"),
     "entailment_verify": ("p1a.entailment", "EntailmentBatchOutput"),
     "contracrow_extract": ("research.ideation", "ContraCrowOutput"),
-    "p2_divergent_ideation": ("p2.models", "P2IdeaDraft"),
-    "divergent_ideation": ("p2.models", "P2IdeaDraft"),
+    "p2_divergent_ideation": ("research.models", "P2IdeaDraft"),
+    "divergent_ideation": ("research.models", "P2IdeaDraft"),
     "p2_pairwise_elo": ("research.ideation", "PairwiseMatchOutput"),
     "pairwise_elo": ("research.ideation", "PairwiseMatchOutput"),
-    "p2_evolve_candidate": ("p2.models", "P2IdeaDraft"),
-    "evolution_refine": ("p2.models", "P2IdeaDraft"),
+    "p2_evolve_candidate": ("research.models", "P2IdeaDraft"),
+    "evolution_refine": ("research.models", "P2IdeaDraft"),
 }
 _AUTHORS = {
-    "idea": ("p2.models", "P2IdeaDraft"), "method": ("p2.models", "MethodDraft"),
-    "proposal": ("p3.models", "ProposalDraft"),
+    "idea": ("research.models", "P2IdeaDraft"), "method": ("research.models", "MethodDraft"),
+    "proposal": ("research.models", "ProposalDraft"),
     "experiment_plan": ("experiments.models", "ExperimentPlan"),
     "result_assessment": ("experiments.models", "ResultAssessment"),
     "study_synthesis": ("experiments.models", "StudySynthesis"),
@@ -352,8 +339,52 @@ def _alignment(kind, packet):
     return schema
 
 
+CROSS_REVIEW_BATCH_PROTOCOL = "cross-relation-review-batch/v1"
+CROSS_REVIEW_MAX_ITEMS = 4
+
+
+def batch_schema(packet):
+    """Keyed judgments make missing-field recovery retain every completed item."""
+    from ..domain.review_packet import ReviewPacket
+    from ..research.models import EdgeCriticOutput
+    from .store import canonical
+
+    items = packet.get("items", {})
+    if (
+        packet.get("protocol") != CROSS_REVIEW_BATCH_PROTOCOL
+        or not isinstance(items, dict)
+        or not 1 <= len(items) <= CROSS_REVIEW_MAX_ITEMS
+    ):
+        raise FrameworkError("cross_review_input_invalid", "A review batch requires one to four bound packets")
+    targets = set()
+    for identity, value in items.items():
+        bound = ReviewPacket.model_validate(value)
+        artifact = bound.artifact
+        if bound.target_kind != "cross_relation" or artifact["relation"]["edge_id"] != identity:
+            raise FrameworkError("cross_review_input_invalid", "Each judgment must bind its original relation packet")
+        targets.add(canonical(artifact["evidence_target"]))
+    if len(targets) != 1:
+        raise FrameworkError("cross_review_input_invalid", "Relations cannot cross target scopes")
+    item = EdgeCriticOutput.model_json_schema()
+    definitions = item.pop("$defs", {})
+    return {
+        "type": "object",
+        "properties": {
+            "assessments": {
+                "type": "object",
+                "properties": {identity: item for identity in items},
+                "required": list(items),
+                "additionalProperties": False,
+            }
+        },
+        "required": ["assessments"],
+        "additionalProperties": False,
+        "$defs": definitions,
+    }
+
+
 def _card():
-    return _model("p2.models", "ExperimentCard")
+    return _model("research.models", "ExperimentCard")
 
 
 def preparation_output_schema(packet):
@@ -427,7 +458,6 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
         if scoped_startup_audit:
             schema = _model('policy.bootstrap', 'StartupScopeAudit')
         if kind == "edge_critic_batch":
-            from ..p1b.cross_review import batch_schema
             schema = batch_schema(packet)
             metadata["protocol"] = packet["protocol"]
         if kind == "link" and packet.get("protocol") == SOURCE_RELATION_PROTOCOL:
@@ -555,7 +585,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
     elif kind == "p2_experiment_card":
         schema = _card()
     elif kind == "p2_idea_revision":
-        schema = _model("p2.models", "P2IdeaDraft")
+        schema = _model("research.models", "P2IdeaDraft")
         for key in ("gap_id", "operator"):
             if key in schema.get("required", ()):
                 schema["required"].remove(key)

@@ -4,13 +4,13 @@ from __future__ import annotations
 from copy import deepcopy
 import json
 
-from ..design.rubrics_data import SPEC
 from ..design.rubrics import (
     CORE_CRITERIA_BY_STAGE,
     MERGED_CRITERIA,
     QUESTIONS,
     SPEC as STAGE_SPEC,
     SUBSTANTIVE_CRITERIA_BY_STAGE,
+    V1_SPEC as SPEC,
     projection,
     substantive_blocking_criteria,
 )
@@ -144,10 +144,38 @@ def _content(protocol: str, stage: str) -> dict | None:
     return {'spec': spec, 'criterion_ids': list(QUESTIONS[stage])}
 
 
-def active(conn):
+def _conn_is_query_only(conn) -> bool:
+    try:
+        row = conn.execute("PRAGMA query_only").fetchone()
+        return bool(row and row[0])
+    except Exception:
+        return False
+
+
+def _matches_current_descriptor(value: dict) -> bool:
+    protocol = value.get('protocol')
+    if protocol != LEGACY_PROTOCOL and protocol not in STAGED_PROTOCOLS:
+        return False
+    return value == descriptor(protocol)
+
+
+def active(conn, *, allow_historical_rubric_drift: bool | None = None):
     """Read an explicit adoption in this round; never mutate a frozen round/config."""
     from ..policy.research_rounds import scope_id, get
     scope = scope_id(conn)
+    current = get(conn, scope) if scope else None
+    if scope is None and has_table(conn, 'policy_research_rounds'):
+        from ..storage.legacy_ro_adapter import LegacyReadOnlyAdapter
+        adapter = LegacyReadOnlyAdapter(conn)
+        rounds_list = adapter.rounds_projection()
+        if rounds_list:
+            current = rounds_list[-1]
+            scope = current.get('round_id')
+    allow_drift = (
+        _conn_is_query_only(conn)
+        if allow_historical_rubric_drift is None
+        else bool(allow_historical_rubric_drift)
+    )
     commands = (
         conn.execute("SELECT idempotency_key,result_json FROM research_commands "
                      "WHERE kind='review_policy_change' ORDER BY rowid DESC")
@@ -156,15 +184,20 @@ def active(conn):
     for record in commands:
         value = json.loads(record[1])
         if value.get('rubric_policy') and value.get('rubric_round_id') == scope:
-            if value['rubric_policy'] != descriptor(value['rubric_policy'].get('protocol')):
-                raise FrameworkError('rubric_policy_changed', 'The adopted frozen rubric definition differs')
-            return {**value['rubric_policy'], 'adoption_id': record[0], 'round_id': scope}
-    current = get(conn, scope) or {}
+            policy_val = value['rubric_policy']
+            if not _matches_current_descriptor(policy_val):
+                if not allow_drift:
+                    raise FrameworkError('rubric_policy_changed', 'The adopted frozen rubric definition differs')
+                return {**policy_val, 'adoption_id': record[0], 'round_id': scope, 'historical_rubric_drift': True}
+            return {**policy_val, 'adoption_id': record[0], 'round_id': scope}
+    current = current or {}
     if current.get('rubric_policy'):
         value = current['rubric_policy']
-        if value != descriptor(value.get('protocol')):
-            raise FrameworkError('rubric_policy_changed', 'The round rubric definition differs')
-        return {**value, 'adoption_id': current['idempotency_key'], 'round_id': scope}
+        if not _matches_current_descriptor(value):
+            if not allow_drift:
+                raise FrameworkError('rubric_policy_changed', 'The round rubric definition differs')
+            return {**value, 'adoption_id': current.get('idempotency_key'), 'round_id': scope, 'historical_rubric_drift': True}
+        return {**value, 'adoption_id': current.get('idempotency_key'), 'round_id': scope}
     return None
 
 

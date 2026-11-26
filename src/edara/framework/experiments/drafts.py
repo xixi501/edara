@@ -41,8 +41,8 @@ class DraftService:
         task=store.row(self.conn,'SELECT execution_id FROM jobs WHERE job_id=?',(self.task_id,))
         if not task or task['execution_id']!=context['execution_id']:
             raise FrameworkError('draft_scope','Drafts belong to one preparation task and execution')
-        from ..policy.science import PolicyScienceService
-        self.service._check_plan(self.plan_id,mandate_version=(PolicyScienceService(self.conn).mandate() or {}).get('mandate_version'),action='implement_experiment')
+        from .responsibility import read_mandate
+        self.service._check_plan(self.plan_id,mandate_version=(read_mandate(self.conn) or {}).get('mandate_version'),action='implement_experiment')
         from .acquisition import preparation_policy
         policy,_=preparation_policy(self.conn,job_id)
         return context,policy

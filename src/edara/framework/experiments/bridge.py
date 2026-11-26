@@ -117,8 +117,8 @@ class APIBridge:
         execution = operations.runtime.get_execution(context["execution_id"])
         if execution["config"].get("authorization_scope") in {"preparation", "research_preparation"}:
             raise FrameworkError("experiment_not_authorized", "Preparation cannot invoke experimental subjects")
-        from ..policy.science import PolicyScienceService
-        mandate = PolicyScienceService(self.conn).mandate()
+        from .responsibility import read_mandate
+        mandate = read_mandate(self.conn)
         if mandate and "execute_experiment" not in mandate.get("allowed_actions", []):
             raise FrameworkError("experiment_not_authorized", "The current mandate does not permit subject calls")
         mode = execution["config"].get("mode", "fake")

@@ -20,8 +20,25 @@ from ..execution.read_scope import scoped_read
 from ..research.models import ExecutionContext, VersionRequest
 from ..research.service import ResearchService, contract_payload
 from ..topic.models import CONSTRAINT_POLICY, DESIGN_TARGETS, TopicConstraint
+from ..storage.legacy_ro_adapter import LegacyReadOnlyAdapter
 from .execution_api import http_execution_view
-from .research_api import _local_command, _read_service, _require_human_command, _write_service, historical_read
+from .research_api import (
+    _local_command,
+    _read_service,
+    _require_human_command,
+    _write_service,
+    active_round_id_32t,
+    ensure_mandate_32t,
+    get_round_32t,
+    historical_read,
+    historical_scope_32t,
+    list_rounds_32t,
+    read_mandate_32t,
+    round_allows_evidence_32t,
+    round_preview_32t,
+    round_start_32t,
+    scope_round_id_32t,
+)
 
 
 class ContractQuestion(Contract):
@@ -86,15 +103,13 @@ def _round_summary(record):
 
 
 def _round_inputs(conn):
-    from ..policy import research_rounds
-    from ..policy.science import PolicyScienceService
     research = ResearchService(conn)
-    contract, mandate = research.current_contract(), PolicyScienceService(conn).mandate()
+    contract, mandate = research.current_contract(), read_mandate_32t(conn)
     latest = row(conn, "SELECT s.execution_id,s.control_revision,j.status,"
         "json_extract(s.config_json,'$.retained_billing_liabilities') AS retention "
         "FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id "
         "WHERE json_extract(j.payload,'$.kind')='policy' ORDER BY j.rowid DESC LIMIT 1") if has_table(conn, 'execution_state') else None
-    return {'expected_round_id':research_rounds.active_id(conn),
+    return {'expected_round_id': active_round_id_32t(conn),
         'expected_topic_contract_version':(contract or {}).get('version_id'),
         'expected_mandate_version':(mandate or {}).get('mandate_version'),
         'predecessor_execution_id':(latest or {}).get('execution_id'),
@@ -109,9 +124,9 @@ def _action(name, enabled, refs, reason=None):
 
 
 def _version_actions(service, version, research, *, review_configured=False):
-    from ..policy import research_rounds
-    if historical_read(service.conn) or (research_rounds.active_id(service.conn) is not None
-            and research_rounds.version_round(version) != research_rounds.active_id(service.conn)):
+    active_rid = active_round_id_32t(service.conn)
+    version_rid = (version or {}).get("provenance", {}).get("round_id")
+    if historical_read(service.conn) or (active_rid is not None and version_rid != active_rid):
         return []
     contract = research["topic_contract"]
     current = service.head(version["artifact_id"])
@@ -167,8 +182,7 @@ def workbench_snapshot(conn, *, review_configured=False):
 def full_workbench_snapshot(conn, *, review_configured=False):
     """One read transaction; human commands are separate from Policy's action menu."""
     from ..execution.service import RuntimeService
-    from ..policy.science import PolicyScienceService
-    from .current import snapshot as current_snapshot
+    from .current import _science_observation, snapshot as current_snapshot
     owns = not conn.in_transaction
     if owns:
         conn.execute("BEGIN")
@@ -176,7 +190,7 @@ def full_workbench_snapshot(conn, *, review_configured=False):
         current = current_snapshot(conn, review_configured=review_configured)
         service = ResearchService(conn)
         research_full = service.snapshot()
-        science_full = PolicyScienceService(conn).observation(include_history=True)
+        science_full = _science_observation(conn, service, research_full, include_history=True)
         runtime_service = RuntimeService(conn)
         exec_list = (
             [http_execution_view(conn, item) for item in runtime_service.executions()]
@@ -518,67 +532,63 @@ def register_workbench_routes(app, get_workspace):
 
     @app.get(prefix + '/rounds')
     def round_index(run_id: str):
-        from ..policy import research_rounds
         with _read_service(get_workspace(run_id)) as service:
-            with research_rounds.historical_scope(service.conn, research_rounds.active_id(service.conn)):
+            active_id = active_round_id_32t(service.conn)
+            with historical_scope_32t(service.conn, active_id):
                 inputs = _round_inputs(service.conn)
-            return {'active_round_id':research_rounds.active_id(service.conn),
-                'rounds':[_round_summary(value) for value in research_rounds.list_rounds(service.conn)],
-                'legacy_available':has_table(service.conn, 'research_versions') and bool(row(service.conn,
+            return {'active_round_id': active_id,
+                'rounds': [_round_summary(value) for value in list_rounds_32t(service.conn)],
+                'legacy_available': has_table(service.conn, 'research_versions') and bool(row(service.conn,
                     "SELECT 1 FROM research_versions WHERE json_extract(provenance_json,'$.round_id') IS NULL LIMIT 1")),
-                'start_inputs':inputs, 'model_calls_required':0}
+                'start_inputs': inputs, 'model_calls_required': 0}
 
     @app.get(prefix + '/rounds/materials')
     def round_materials(run_id: str, cursor: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100)):
-        from ..policy.materials import staged_documents
         with _read_service(get_workspace(run_id)) as service:
             conn = service.conn
             total = conn.execute('SELECT COUNT(*) FROM papers').fetchone()[0] if has_table(conn, 'papers') else 0
-            papers = rows(conn, 'SELECT paper_id,title,raw_sha256 FROM papers ORDER BY rowid LIMIT ? OFFSET ?', (limit,cursor)) if total else []
-            documents = [{key:item[key] for key in ('document_sha256','title','exists') if key in item}
-                         for item in staged_documents(conn)]
-            return {'papers':papers,'documents':documents,'total':total,'cursor':cursor,
-                    'next_cursor':cursor+limit if cursor+limit<total else None}
+            papers = rows(conn, 'SELECT paper_id,title,raw_sha256 FROM papers ORDER BY rowid LIMIT ? OFFSET ?', (limit, cursor)) if total else []
+            cur_round = get_round_32t(conn, scope_round_id_32t(conn)) or {}
+            docs_raw = (cur_round.get('materials') or {}).get('documents') or cur_round.get('original_inputs') or []
+            documents = [{key: item[key] for key in ('document_sha256', 'title', 'exists') if key in item} for item in docs_raw]
+            return {'papers': papers, 'documents': documents, 'total': total, 'cursor': cursor,
+                    'next_cursor': cursor + limit if cursor + limit < total else None}
 
     @app.get(prefix + '/rounds/{round_id}')
     def round_record(run_id: str, round_id: str):
-        from ..policy import research_rounds
         with _read_service(get_workspace(run_id)) as service:
-            value = research_rounds.get(service.conn, round_id)
+            value = get_round_32t(service.conn, round_id)
             if value is None:
                 raise HTTPException(404, 'unknown research round')
             return value
 
     @app.post(prefix + '/rounds/preview')
     def round_preview(run_id: str, request: dict):
-        from ..policy import research_rounds
         with _read_service(get_workspace(run_id)) as service:
             inputs = _round_inputs(service.conn)
             if not inputs['expected_topic_contract_version'] or not inputs['expected_mandate_version']:
-                return {'applicable':False,'blocking_reasons':['bootstrap_required'],
-                        'model_calls_required':0,'budget_granted':False,'execution_authorized':False}
-            return research_rounds.preview(service.conn, request)
+                return {'applicable': False, 'blocking_reasons': ['bootstrap_required'],
+                        'model_calls_required': 0, 'budget_granted': False, 'execution_authorized': False}
+            return round_preview_32t(service.conn, request)
 
     @app.post(prefix + '/rounds/start')
     def round_start(run_id: str, request: RoundStartCommand):
-        from ..policy import research_rounds
         from ..execution.context import current_context
         _require_human_command(request)
         with _write_service(get_workspace(run_id)) as (service, db):
             def perform():
                 context = current_context(db.conn) or {}
-                return research_rounds.start(db.conn, request.preview, idempotency_key=request.idempotency_key,
+                return round_start_32t(db.conn, request.preview, idempotency_key=request.idempotency_key,
                     execution_context={**request.execution_context.model_dump(mode='json'),
-                                       'execution_id':context.get('execution_id')})
+                                       'execution_id': context.get('execution_id')})
             return _local_command(service, db, request, 'research_round_start', perform)
 
     @app.get(prefix + '/topic-core')
     def topic_core_detail(run_id: str):
-        from ..policy import research_rounds
         with _read_service(get_workspace(run_id)) as service:
             return {
                 'protocol': 'idea-first-evidence/v3',
-                'round_id': research_rounds.scope_id(service.conn),
+                'round_id': scope_round_id_32t(service.conn),
                 'core_set_id': None,
                 'status': 'retired',
                 'stage': 'retired',
@@ -603,33 +613,12 @@ def register_workbench_routes(app, get_workspace):
     @app.get(prefix + '/atom-evidence')
     def atom_evidence(run_id: str):
         with _read_service(get_workspace(run_id)) as service:
-            needs = []
-            if has_table(service.conn, 'policy_evidence_needs'):
-                from ..policy import research_rounds
-                scope = research_rounds.scope_id(service.conn)
-                for item in rows(service.conn, 'SELECT need_id, target_json, created_at FROM policy_evidence_needs ORDER BY created_at, need_id'):
-                    target = json.loads(item['target_json'])
-                    if scope is not None and not research_rounds.allows_evidence(service.conn, target['atom_id'], round_id=scope):
-                        continue
-                    rounds_rows = (
-                        rows(
-                            service.conn,
-                            'SELECT job_id, ordinal, status, result_json FROM policy_evidence_rounds WHERE need_id=? ORDER BY ordinal',
-                            (target['need_id'],),
-                        )
-                        if has_table(service.conn, 'policy_evidence_rounds')
-                        else []
-                    )
-                    needs.append({
-                        'need_id': target.get('need_id', item['need_id']),
-                        'target': target,
-                        'rounds': len(rounds_rows),
-                        'status': 'retired',
-                        'history': [
-                            {**{k: v for k, v in r.items() if k != 'result_json'}, 'result': json.loads(r['result_json'] or '{}')}
-                            for r in rounds_rows
-                        ],
-                    })
+            scope = scope_round_id_32t(service.conn)
+            raw_needs = LegacyReadOnlyAdapter(service.conn).atom_evidence_needs_projection()
+            needs = [
+                item for item in raw_needs
+                if scope is None or round_allows_evidence_32t(service.conn, (item.get('target') or {}).get('atom_id', ''), round_id=scope)
+            ]
             return {'needs': needs}
 
     @app.get(prefix + "/versions/{version_id}")
@@ -697,11 +686,8 @@ def register_workbench_routes(app, get_workspace):
     @app.post(prefix + "/topic-contract/versions")
     def save_contract(run_id: str, request: TopicContractCommand):
         from ..execution.context import current_context, require_job
-        from ..policy.science import PolicyScienceService
         _require_human_command(request)
         with _write_service(get_workspace(run_id)) as (service, db):
-            science = PolicyScienceService(db.conn)
-            science.initialize()
             command = request.model_dump(mode="json")
             key = "workbench-contract:" + request.idempotency_key
             def perform():
@@ -713,7 +699,7 @@ def register_workbench_routes(app, get_workspace):
                     identity = current_context(db.conn)["execution_id"]
                     require_job(db.conn, identity, publish=True)
                     contract = service.register_contract(_contract_input(service, request), expected_version=request.expected_version)
-                    mandate = science.ensure_mandate(contract["version_id"])
+                    mandate = ensure_mandate_32t(db.conn, contract["version_id"], job_id=identity)
                     result = {"version": contract, "mandate": mandate, "job_id": identity,
                               "unchanged": contract["version_id"] == request.expected_version}
                     db.conn.execute("INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",

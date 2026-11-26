@@ -214,7 +214,8 @@ def test_policy_designer_review_and_preparation_finish_without_user_authorship(r
              'reason':'Prepare the reviewed Plan' if keep_plan else 'Finish bounded preparation'},
             JSONClient(db,prepare),reference_client=ref_client,verifier=ver_client,backend=backend,transport=transport)
         assert second['status'] in {'ready','prepared','preparation_ready'}
-    assert len(gets)==1 and not db.fetchone('SELECT 1 FROM policy_science_requests')
+    from edara.framework.experiments.responsibility import requests as resp_requests
+    assert len(gets)==1 and not resp_requests(db.conn)
     assert svc.get_version(base['version_id'])==old
     assert not store.values(db.conn,'commitments')
     assert design_tasks(db.conn,base['version_id'])==[]

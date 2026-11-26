@@ -36,8 +36,10 @@ def selection(store, names, identity):
 
 
 def test_supply_api_partial_then_ready_and_plain_catalog_save_does_not_wake(db, tmp_path, monkeypatch):
+    from edara.framework.experiments.responsibility import read_research_response, requests as resp_requests
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fixture-value")
     execution, _ = waiting(db)
+    req_id = resp_requests(db.conn)[-1]["request_id"]
     store, wakes = ProfileStore(tmp_path), []
     one = selection(store, ["a"], "partial")
     client = app_client(db, store, wakes)
@@ -45,16 +47,16 @@ def test_supply_api_partial_then_ready_and_plain_catalog_save_does_not_wake(db, 
     before = RuntimeService(db.conn).budget("topic")
     request = {"execution_id": execution, "execution_profile_version": one, "expected_revision": 0,
         "expected_control_revision": 0, "expected_mandate_version": None, "idempotency_key": "supply-one", "reason": "Supply the missing resource"}
-    response = client.post("/api/runs/topic/research-requests/request/resources", json=request)
+    response = client.post(f"/api/runs/topic/research-requests/{req_id}/resources", json=request)
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "needs_resources" and not response.json()["resumed"]
-    assert not db.fetchone("SELECT 1 FROM policy_science_responses") and wakes == []
+    assert read_research_response(db.conn, req_id) is None and wakes == []
     two = selection(store, ["a", "b"], "complete")
     request.update(execution_profile_version=two, expected_revision=1, idempotency_key="supply-both")
-    response = client.post("/api/runs/topic/research-requests/request/resources", json=request)
+    response = client.post(f"/api/runs/topic/research-requests/{req_id}/resources", json=request)
     assert response.status_code == 200, response.text
     assert response.json()["resumed"] and wakes == [execution]
-    answer = json.loads(db.fetchone("SELECT data_json FROM policy_science_responses")["data_json"])
+    answer = read_research_response(db.conn, req_id)
     assert answer["answer"]["resolution"] == "resources_provided"
     assert answer["budget_granted"] is False
     assert RuntimeService(db.conn).budget("topic") == before
@@ -65,18 +67,20 @@ def test_supply_api_partial_then_ready_and_plain_catalog_save_does_not_wake(db, 
 
 
 def test_resource_apply_replay_does_not_resume_after_human_pause(db, tmp_path, monkeypatch):
+    from edara.framework.experiments.responsibility import requests as resp_requests
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fixture")
     execution, _ = waiting(db)
+    req_id = resp_requests(db.conn)[-1]["request_id"]
     store, wakes = ProfileStore(tmp_path), []
     selected = selection(store, ["a", "b"], "complete")
     client = app_client(db, store, wakes)
     request = {"execution_id": execution, "execution_profile_version": selected, "expected_revision": 0,
         "expected_control_revision": 0, "idempotency_key": "supply", "reason": "Supply requested models"}
-    first = client.post("/api/runs/topic/research-requests/request/resources", json=request)
+    first = client.post(f"/api/runs/topic/research-requests/{req_id}/resources", json=request)
     assert first.status_code == 200, first.text
     runtime = RuntimeService(db.conn)
     runtime.control(execution, "pause", expected_control_revision=1, idempotency_key="human-pause")
-    again = client.post("/api/runs/topic/research-requests/request/resources", json=request)
+    again = client.post(f"/api/runs/topic/research-requests/{req_id}/resources", json=request)
     assert again.status_code == 200, again.text
     assert not again.json()["resumed"] and wakes == [execution]
     assert runtime.get_execution(execution)["desired_control"] == "pause"
@@ -139,9 +143,11 @@ def test_gpu_supply_starts_validation_without_pretending_request_is_satisfied(db
     from edara.framework.experiments.bindings import effective_config
     from edara.framework.experiments.catalog import inventory, match_requirements
     from edara.framework.experiments.effects import EffectService
+    from edara.framework.experiments.responsibility import read_research_response, requests as resp_requests
     needs = [{"need_id": "gpu", "kind": "compute", "reason": "A measured GPU capability is needed",
               "minimum": {"gpu_count": 1}, "require_verified": True}]
     execution, _ = waiting(db, needs=needs)
+    req_id = resp_requests(db.conn)[-1]["request_id"]
     store, wakes = ProfileStore(tmp_path), []
     selected = store.save_execution("gpu", {"mode": "fake", "experiment": {
         "endpoint": "unix:///var/run/docker.sock", "environment_id": "unprepared", "gpu_devices": ["0"],
@@ -149,11 +155,11 @@ def test_gpu_supply_starts_validation_without_pretending_request_is_satisfied(db
     client = app_client(db, store, wakes)
     request = {"execution_id": execution, "execution_profile_version": selected, "expected_revision": 0,
         "expected_control_revision": 0, "idempotency_key": "gpu-supply", "reason": "Supply GPU for validation"}
-    answer = client.post("/api/runs/topic/research-requests/request/resources", json=request)
+    answer = client.post(f"/api/runs/topic/research-requests/{req_id}/resources", json=request)
     assert answer.status_code == 200, answer.text
     assert answer.json()["status"] == "needs_validation" and answer.json()["resumed"]
     assert answer.json()["can_continue"] is False and wakes == [execution]
-    assert not db.fetchone("SELECT 1 FROM policy_science_responses")
+    assert read_research_response(db.conn, req_id) is None
     with execution_scope(db, kind="policy", execution_id=execution):
         task = job(db, "probe-child")
         with job_scope(db, task):

@@ -68,7 +68,7 @@ def test_reviewed_projection_preserves_rejections_and_zero_endpoint_disposition(
     source = reviewed_source(db, quotes)
     original = deepcopy(source)
     history = {table: [dict(row) for row in db.fetchall("SELECT * FROM " + table)]
-               for table in ("evidence", "reviews", "calls", "jobs")}
+               for table in ("evidence", "events", "jobs")}
     changes = db.conn.total_changes
     projected = admission.project_source_evidence(db, source, evidence_target=source["evidence_target"])
     expected = ["source-0"] if PROSE in quotes else []
@@ -99,7 +99,8 @@ def test_projection_rejects_unbound_or_changed_evidence(research, monkeypatch, d
     elif defect == "unreviewed":
         db.execute("UPDATE evidence SET review_status='not_reviewed' WHERE evidence_id='source-0'")
     elif defect == "missing_review":
-        db.execute("DELETE FROM reviews WHERE target_id='source-1'")
+        db.execute("DROP TRIGGER IF EXISTS immutable_events_delete")
+        db.execute("DELETE FROM events WHERE kind='review_recorded' AND reference='source-1'")
     elif defect == "changed_claim":
         db.execute("UPDATE evidence SET claim='Changed scientific proposition' WHERE evidence_id='source-1'")
     elif defect == "changed_text":

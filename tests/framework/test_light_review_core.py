@@ -35,7 +35,7 @@ def test_light_stage_count_and_independent_calls(db, stage, count):
     assert result["status"] == "pass"
     assert result["required_reviewers"] == result["completed_reviewers"] == count
     assert result["review_completed"] is True
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == count
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == count
     assert run_bundle(db, bundle, reviewers) == result
 
 
@@ -63,7 +63,7 @@ def test_proposal_disagreement_completes_review_without_scientific_pass(db):
     result = run_bundle(db, bundle, reviewers)
     assert result["review_completed"] is True
     assert result["status"] == "needs_revision"
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 3
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 3
     assert get_bundle(db.conn, bundle)["status"] == "done"
 
 
@@ -75,9 +75,9 @@ def test_invalid_slot_does_not_prevent_other_independent_reviews_or_count_as_com
     assert result["status"] == "unavailable"
     assert result["completed_reviewers"] == 2
     assert result["review_completed"] is False
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 3
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 3
     run_bundle(db, bundle, reviewers)
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 3
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 3
 
 
 def test_empty_workspace_explicit_policy_switch_is_read_only_until_apply(research):
@@ -91,7 +91,7 @@ def test_empty_workspace_explicit_policy_switch_is_read_only_until_apply(researc
     assert result["status"] == "applied"
     assert active_policy(db.conn) == LIGHT_POLICY
     assert service.snapshot()["review_policy_version"] == LIGHT_POLICY
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 0
 
 
 def test_service_uses_one_configured_reviewer_and_preserves_advisory(research):
@@ -102,7 +102,7 @@ def test_service_uses_one_configured_reviewer_and_preserves_advisory(research):
     assert result["qualification"] == "eligible"
     assert result["required_reviewer_count"] == result["completed_reviewer_count"] == 1
     assert result["advisory_findings"][0]["criterion"] == "falsifiability"
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 1
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 1
 
 
 def test_old_bundle_reassessment_is_append_only_and_never_rebuys(research):
@@ -111,7 +111,7 @@ def test_old_bundle_reassessment_is_append_only_and_never_rebuys(research):
     old = approve(db, service, version, overrides={"falsifiability": "partial"})
     assert old["qualification"] == "ineligible"
     original = dict(db.fetchone("SELECT * FROM research_review_bundles WHERE bundle_id=?", (old["review_bundle_id"],)))
-    calls = [dict(row) for row in db.fetchall("SELECT * FROM calls ORDER BY call_id")]
+    calls = [dict(row) for row in db.fetchall("SELECT * FROM events WHERE kind='fake_call' ORDER BY event_id")]
     preview = service.review_policy_preview()
     assert len(preview["assessments"]) == 1
     result = service.apply_review_policy(preview, idempotency_key="adopt-existing-review",
@@ -122,7 +122,7 @@ def test_old_bundle_reassessment_is_append_only_and_never_rebuys(research):
     assert current["qualification"] == "eligible"
     assert current["policy_assessment_receipt"]
     assert dict(db.fetchone("SELECT * FROM research_review_bundles WHERE bundle_id=?", (old["review_bundle_id"],))) == original
-    assert [dict(row) for row in db.fetchall("SELECT * FROM calls ORDER BY call_id")] == calls
+    assert [dict(row) for row in db.fetchall("SELECT * FROM events WHERE kind='fake_call' ORDER BY event_id")] == calls
     assert current["advisory_findings"][0]["votes"][0]["verdict"] == "partial"
 
 
@@ -168,7 +168,7 @@ def test_policy_switch_cannot_replace_an_invalid_paid_first_slot(research):
     with pytest.raises(FrameworkError) as error:
         service.prepare_review(request.model_copy(update={"idempotency_key": "cannot-rebuy"}), new_policy)
     assert error.value.code == "review_recovery_required"
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 1
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 1
 
 
 def test_short_reference_preserves_raw_and_normalizes_consumer_payload(research):
@@ -209,7 +209,7 @@ def test_only_original_first_slot_can_qualify_new_policy_without_new_calls(resea
     result = service.eligibility(version["version_id"])
     assert result["qualification"] == "eligible"
     assert result["review_completed"] and result["completed_reviewers"] == 1
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 1
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 1
     assert get_bundle(db.conn, bundle["bundle_id"])["policy"]["policy_version"] == LEGACY_POLICY
     assert review_engine.evaluate_bundle(db.conn, bundle["bundle_id"])["review_completed"] is False
 
@@ -226,7 +226,7 @@ def test_formal_policy_command_is_zero_cost_and_ignores_its_own_local_execution(
         job = db.fetchone("SELECT * FROM jobs WHERE job_id=?", (receipt["job_id"],))
         assert job["execution_id"] == execution["execution_id"]
     assert RuntimeService(db.conn).get_execution(execution["execution_id"])["status"] == "completed"
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 0
 
 
 def test_policy_preview_on_query_only_connection_does_not_initialize_or_write(research):
@@ -301,7 +301,11 @@ def test_saved_paid_review_recovers_then_adopts_single_review_with_zero_addition
             assert run_bundle(db, bundle["bundle_id"], reviewers)["review_completed"] is False
     assert len(sent) == 1
     old_attempt = dict(db.fetchone("SELECT * FROM research_review_attempts"))
-    old_call = dict(db.fetchone("SELECT call_id,request_json,response_json,cost_microusd FROM calls"))
+    old_call = dict(db.fetchone(
+        "SELECT o.operation_id AS call_id, o.request_json, r.raw_json AS response_json, "
+        "COALESCE((SELECT SUM(a.cost_microusd) FROM execution_attempts a WHERE a.operation_id=o.operation_id), 0) AS cost_microusd "
+        "FROM execution_operations o LEFT JOIN execution_raw_responses r ON r.operation_id=o.operation_id"
+    ))
     spent = RuntimeService(db.conn).budget()["settled_cost_microusd"]
     recovered = preview_recovery(db.conn, old_call["call_id"])
     assert recovered["status"] == "ready"
@@ -320,4 +324,8 @@ def test_saved_paid_review_recovers_then_adopts_single_review_with_zero_addition
     assert len(sent) == 1
     assert RuntimeService(db.conn).budget()["settled_cost_microusd"] == spent
     assert dict(db.fetchone("SELECT * FROM research_review_attempts")) == old_attempt
-    assert dict(db.fetchone("SELECT call_id,request_json,response_json,cost_microusd FROM calls")) == old_call
+    assert dict(db.fetchone(
+        "SELECT o.operation_id AS call_id, o.request_json, r.raw_json AS response_json, "
+        "COALESCE((SELECT SUM(a.cost_microusd) FROM execution_attempts a WHERE a.operation_id=o.operation_id), 0) AS cost_microusd "
+        "FROM execution_operations o LEFT JOIN execution_raw_responses r ON r.operation_id=o.operation_id"
+    )) == old_call

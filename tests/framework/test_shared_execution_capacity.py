@@ -121,7 +121,7 @@ def test_alias_accounts_fifo_no_wait_hold_and_original_waiter_resumes_by_batch_t
             assert waiting.value.code == 'retry_waiting'
             dbpath = workers.entries[number]['workspace'] / 'research.db'
             assert sql(dbpath, 'SELECT * FROM execution_attempts') == []
-            assert sql(dbpath, 'SELECT held_microusd FROM calls')[0]['held_microusd'] == 0
+            assert len(sql(dbpath, 'SELECT operation_id FROM execution_operations')) == 1
         release.set(); first.result(timeout=10)
     assert len(sent) == 1
     service.tick('fixed-shared')

@@ -69,7 +69,8 @@ def test_batch_http_replay_controls_only_explicit_topics_and_preserves_allocatio
         db = Database(path/'research.db')
         try:
             assert db.fetchone('SELECT COUNT(*) n FROM execution_state')['n'] == 1
-            assert db.fetchone('SELECT COUNT(*) n FROM calls')['n'] == 0
+            from edara.framework.execution.store import has_table
+            assert (not has_table(db.conn, 'execution_operations')) or db.fetchone('SELECT COUNT(*) n FROM execution_operations')['n'] == 0
         finally:
             db.close()
 

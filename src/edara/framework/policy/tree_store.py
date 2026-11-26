@@ -788,3 +788,240 @@ def branch_for_version(conn, version_id: str, *, execution_id: str | None = None
             if rec:
                 return _decode_branch(rec)
     return None
+
+
+TERMINAL_TARGETS = frozenset({"preparation_ready", "plan_reviewed", "plan_delivered"})
+DELIVERY_KINDS = ("idea", "method", "proposal", "experiment_plan")
+
+
+def _tree_round_scope(conn) -> tuple[str | None, str | None]:
+    from . import research_rounds
+    active_round = research_rounds.active_id(conn)
+    round_id = research_rounds.scope_id(conn) if active_round is not None else None
+    return active_round, round_id
+
+
+def _tree_execution_context(conn) -> dict | None:
+    active_round, round_id = _tree_round_scope(conn)
+    exec_row = None
+    if has_table(conn, "execution_state"):
+        cols = _table_columns(conn, "execution_state")
+        if "active_branch_id" in cols:
+            if round_id is not None:
+                exec_row = row(
+                    conn,
+                    "SELECT * FROM execution_state WHERE active_branch_id IS NOT NULL "
+                    "AND json_extract(config_json,'$.round_id') IS ? ORDER BY rowid DESC LIMIT 1",
+                    (round_id,),
+                )
+            elif active_round is not None:
+                exec_row = row(
+                    conn,
+                    "SELECT * FROM execution_state WHERE active_branch_id IS NOT NULL "
+                    "AND json_extract(config_json,'$.round_id') IS NULL ORDER BY rowid DESC LIMIT 1",
+                )
+            else:
+                exec_row = row(
+                    conn,
+                    "SELECT * FROM execution_state WHERE active_branch_id IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+                )
+    has_branches = False
+    branch_cols = _table_columns(conn, "research_tree_branches")
+    if branch_cols:
+        if round_id is not None and "round_id" in branch_cols:
+            has_branches = bool(row(conn, "SELECT 1 FROM research_tree_branches WHERE round_id=? LIMIT 1", (round_id,)))
+        elif active_round is not None and "round_id" in branch_cols:
+            has_branches = bool(row(conn, "SELECT 1 FROM research_tree_branches WHERE round_id IN ('default', '') OR round_id IS NULL LIMIT 1"))
+        else:
+            has_branches = bool(row(conn, "SELECT 1 FROM research_tree_branches LIMIT 1"))
+    if exec_row is None and not has_branches:
+        return None
+    if exec_row is not None:
+        try:
+            cfg = json.loads(exec_row.get("config_json") or "{}")
+        except (TypeError, ValueError):
+            cfg = {}
+        return {
+            "execution_id": exec_row["execution_id"],
+            "round_id": cfg.get("round_id") or None,
+            "config": cfg,
+            "exec_row": exec_row,
+        }
+    if round_id is not None and "round_id" in branch_cols:
+        latest = row(conn, "SELECT execution_id, round_id FROM research_tree_branches WHERE round_id=? ORDER BY rowid DESC LIMIT 1", (round_id,))
+    elif active_round is not None and "round_id" in branch_cols:
+        latest = row(conn, "SELECT execution_id, round_id FROM research_tree_branches WHERE round_id IN ('default', '') OR round_id IS NULL ORDER BY rowid DESC LIMIT 1")
+    else:
+        latest = row(conn, "SELECT execution_id, round_id FROM research_tree_branches ORDER BY rowid DESC LIMIT 1")
+    if not latest:
+        return None
+    exec_fallback = row(conn, "SELECT * FROM execution_state WHERE execution_id=?", (latest["execution_id"],)) if has_table(conn, "execution_state") else None
+    try:
+        cfg = json.loads((exec_fallback or {}).get("config_json") or "{}")
+    except (TypeError, ValueError):
+        cfg = {}
+    return {
+        "execution_id": latest["execution_id"],
+        "round_id": latest.get("round_id") or cfg.get("round_id"),
+        "config": cfg,
+        "exec_row": exec_fallback,
+    }
+
+
+def tree_enabled(conn) -> bool:
+    if _tree_execution_context(conn) is not None:
+        return True
+    from . import research_rounds
+    identity = research_rounds.scope_id(conn)
+    if has_table(conn, "policy_research_round_tree") and identity:
+        if row(conn, "SELECT 1 FROM policy_research_round_tree WHERE round_id=?", (identity,)):
+            return True
+    if has_table(conn, "policy_research_tree_config"):
+        cfg_row = row(conn, "SELECT data_json FROM policy_research_tree_config WHERE singleton=1")
+        if cfg_row:
+            if identity is None:
+                return True
+            try:
+                cfg = json.loads(cfg_row["data_json"] or "{}")
+            except (TypeError, ValueError):
+                cfg = {}
+            if cfg.get("round_id") == identity or (cfg.get("execution_id") and research_rounds.execution_round(conn, cfg["execution_id"]) == identity):
+                return True
+    return False
+
+
+def current_cursor(conn) -> dict:
+    default = {"revision": 0, "active_branch_id": None, "status": "selecting", "states": {}, "priority": {}, "final_version_id": None}
+    from . import research_rounds
+    identity = research_rounds.scope_id(conn)
+    if has_table(conn, "policy_research_round_tree") and identity:
+        scoped = row(conn, "SELECT cursor_json FROM policy_research_round_tree WHERE round_id=?", (identity,))
+        if scoped:
+            return json.loads(scoped["cursor_json"])
+    ctx = _tree_execution_context(conn)
+    if ctx is not None:
+        exec_id = ctx["execution_id"]
+        round_id = ctx["round_id"]
+        exec_row = ctx["exec_row"] or {}
+        branches = list_branches(conn, exec_id, round_id=round_id) or list_branches(conn, exec_id)
+        checkpoints = list_checkpoints(conn, execution_id=exec_id, round_id=round_id) or list_checkpoints(conn, execution_id=exec_id)
+        active_branch_id = exec_row.get("active_branch_id") or (branches[-1]["branch_id"] if branches else None)
+        try:
+            states = json.loads(exec_row.get("branch_states_json") or "{}")
+        except (TypeError, ValueError):
+            states = {}
+        latest_by_branch = {ckpt["branch_id"]: ckpt for ckpt in checkpoints}
+        for b in branches:
+            bid = b["branch_id"]
+            if bid not in states:
+                ck = latest_by_branch.get(bid)
+                states[bid] = (ck or {}).get("stage_status") or ("active" if bid == active_branch_id else "unexplored")
+        try:
+            priority = json.loads(exec_row.get("priority_json") or "{}")
+        except (TypeError, ValueError):
+            priority = {}
+        final_version_id = None
+        status = exec_row.get("tree_status") or ("active" if active_branch_id else "selecting")
+        if has_table(conn, "jobs"):
+            job_row = row(conn, "SELECT result FROM jobs WHERE job_id=?", (exec_id,))
+            if job_row and job_row.get("result"):
+                try:
+                    res_obj = json.loads(job_row["result"])
+                except (TypeError, ValueError):
+                    res_obj = {}
+                if isinstance(res_obj, dict):
+                    if res_obj.get("final_version_id"):
+                        final_version_id = res_obj["final_version_id"]
+                    if res_obj.get("status") in TERMINAL_TARGETS | {"inconclusive"}:
+                        status = res_obj["status"]
+        if final_version_id is None and active_branch_id and active_branch_id in latest_by_branch:
+            ck = latest_by_branch[active_branch_id]
+            if ck.get("stage_status") == "completed":
+                final_version_id = ck.get("version_id")
+        revision = exec_row.get("state_seq")
+        if revision is None:
+            revision = len(checkpoints)
+        return {
+            "revision": int(revision),
+            "active_branch_id": active_branch_id,
+            "status": status,
+            "states": states,
+            "priority": priority,
+            "final_version_id": final_version_id,
+        }
+    if has_table(conn, "policy_research_tree_cursor"):
+        saved = row(conn, "SELECT data_json FROM policy_research_tree_cursor WHERE singleton=1")
+        if saved:
+            return json.loads(saved["data_json"])
+    return default
+
+
+def closing(conn, *, execution_id: str | None = None) -> dict | None:
+    if execution_id is None:
+        from ..execution.context import current_context
+        ctx = current_context(conn) or {}
+        execution_id = ctx.get("execution_id")
+    if execution_id and has_table(conn, "execution_commands"):
+        cmd = row(
+            conn,
+            "SELECT result_json FROM execution_commands WHERE kind='research_tree_closing' AND execution_id=? ORDER BY rowid DESC LIMIT 1",
+            (execution_id,),
+        )
+        if cmd and cmd.get("result_json"):
+            return json.loads(cmd["result_json"])
+    cur = current_cursor(conn)
+    if cur.get("delivery"):
+        return cur["delivery"]
+    if has_table(conn, "policy_research_tree_closing"):
+        legacy = row(conn, "SELECT data_json FROM policy_research_tree_closing ORDER BY rowid DESC LIMIT 1")
+        if legacy and legacy.get("data_json"):
+            return json.loads(legacy["data_json"])
+    return None
+
+
+def final_review_required(conn) -> bool:
+    ctx = _tree_execution_context(conn)
+    if ctx and isinstance(ctx.get("config"), dict) and "final_plan_review_required" in ctx["config"]:
+        return bool(ctx["config"]["final_plan_review_required"])
+    from . import research_rounds
+    scope = research_rounds.scope_id(conn)
+    if has_table(conn, "execution_state"):
+        clause = "WHERE json_extract(config_json,'$.round_id') IS ?" if scope is not None or research_rounds.active_id(conn) is not None else ""
+        args = (scope,) if clause else ()
+        for item in rows(conn, f"SELECT config_json FROM execution_state {clause} ORDER BY rowid DESC LIMIT 1", args):
+            try:
+                return bool(json.loads(item["config_json"]).get("final_plan_review_required"))
+            except (TypeError, ValueError):
+                pass
+    return False
+
+
+def draft_authority(conn, kind: str, parents, *, execution_id: str | None = None) -> dict | None:
+    from ..execution.context import current_context
+    context = current_context(conn)
+    exec_id = execution_id or (context or {}).get("execution_id")
+    receipt = closing(conn, execution_id=exec_id)
+    if not receipt or not context or context.get("execution_id") != receipt.get("execution_id"):
+        return None
+    if execution_id and execution_id != context.get("execution_id"):
+        return None
+    cur = current_cursor(conn)
+    if cur.get("status") in TERMINAL_TARGETS:
+        return None
+    if kind == "idea" or kind not in DELIVERY_KINDS:
+        return None
+    if has_table(conn, "execution_state"):
+        st = row(conn, "SELECT tree_status FROM execution_state WHERE execution_id=?", (exec_id,))
+        if st and st.get("tree_status") in {"completed", "abandoned", "exhausted", "inconclusive"}:
+            return None
+    expected_parent = DELIVERY_KINDS[DELIVERY_KINDS.index(kind) - 1]
+    from ..research.service import ResearchService
+    svc = ResearchService(conn)
+    parent_list = list(parents)
+    if len(parent_list) != 1:
+        return None
+    parent_ver = svc.get_version(parent_list[0])
+    if not parent_ver or parent_ver["kind"] != expected_parent or svc._version_issues(parent_ver):
+        return None
+    return receipt
+

@@ -373,9 +373,32 @@ def project_source_evidence(db, source, *, evidence_target):
         item = db.fetchone("SELECT * FROM evidence WHERE evidence_id=?", (identity,))
         if not item or item["paper_id"] != paper_id or item["section_id"] not in sections:
             invalid("An extraction endpoint is missing or outside its selected source")
-        review = db.fetchone("SELECT review_id,target_sha256,verdict,findings FROM reviews "
-            "WHERE target_kind='evidence' AND target_id=? AND paper_id=? AND reviewer=? ORDER BY rowid DESC LIMIT 1",
-            (identity, paper_id, RuleReviewer.reviewer))
+        review = None
+        if _has(db.conn, "reviews"):
+            row = db.fetchone("SELECT review_id,target_sha256,verdict,findings FROM reviews "
+                "WHERE target_kind='evidence' AND target_id=? AND paper_id=? AND reviewer=? ORDER BY rowid DESC LIMIT 1",
+                (identity, paper_id, RuleReviewer.reviewer))
+            if row:
+                review = dict(row)
+        elif _has(db.conn, "events"):
+            for ev in db.fetchall(
+                "SELECT reference,payload FROM events WHERE paper_id=? AND kind='review_recorded' AND reference=? ORDER BY rowid DESC",
+                (paper_id, identity),
+            ):
+                payload = json.loads(ev["payload"] or "{}")
+                if payload.get("target_kind") == "evidence" and payload.get("reviewer") == RuleReviewer.reviewer:
+                    raw_findings = payload.get("findings") or []
+                    norm_findings = [
+                        f if isinstance(f, dict) else {"code": str(f), "message": str(f)}
+                        for f in raw_findings
+                    ]
+                    review = {
+                        "review_id": payload.get("review_id") or ("rev-" + identity),
+                        "target_sha256": payload.get("target_sha256"),
+                        "verdict": payload.get("verdict"),
+                        "findings": json.dumps(norm_findings, ensure_ascii=False),
+                    }
+                    break
         if not review or review["target_sha256"] != _target_hash(db, "evidence", identity):
             invalid("An extraction endpoint has no current source-fidelity review")
         if item["status"] == "rejected" and item["review_status"] == review["verdict"] == "rejected":
@@ -500,23 +523,67 @@ def _source_jobs(conn, job_id, decision):
     return job, owned
 
 
+def _pending_job_operations(conn, job_ids=None):
+    """Find unresolved model operations (and legacy calls if present) without requiring calls."""
+    from ..execution.operations import OperationService
+    unresolved = OperationService.unresolved_operations(conn, include_not_sent=True, job_ids=job_ids)
+    results = []
+    seen = set()
+    op_jobs = {}
+    if _has(conn, "execution_operations") and unresolved:
+        op_ids = tuple(sorted({item["operation_id"] for item in unresolved}))
+        marks = ",".join("?" for _ in op_ids)
+        for row in _records(conn, f"SELECT operation_id,job_id FROM execution_operations WHERE operation_id IN ({marks})", op_ids):
+            op_jobs[row["operation_id"]] = row["job_id"]
+    for item in unresolved:
+        op_id = item["operation_id"]
+        job_id = item.get("job_id") or op_jobs.get(op_id)
+        if not job_id or op_id in seen:
+            continue
+        seen.add(op_id)
+        tstatus = item.get("transport_status")
+        phase = item.get("phase") or (
+            "unknown" if tstatus == "outcome_unknown" else
+            "dispatching" if tstatus == "dispatching" else
+            "not_sent" if tstatus == "not_sent" else
+            "prepared"
+        )
+        results.append({"call_id": op_id, "job_id": job_id, "phase": phase})
+    if _has(conn, "calls"):
+        if job_ids is None:
+            legacy = _records(conn, "SELECT call_id,job_id,phase FROM calls WHERE phase IN ('prepared','dispatching','unknown','received_raw')")
+        elif job_ids:
+            marks = ",".join("?" for _ in job_ids)
+            legacy = _records(conn, f"SELECT call_id,job_id,phase FROM calls WHERE job_id IN ({marks}) AND phase IN ('prepared','dispatching','unknown','received_raw')", tuple(job_ids))
+        else:
+            legacy = []
+        for item in _unresolved_model_calls(conn, legacy):
+            if item["call_id"] not in seen:
+                seen.add(item["call_id"])
+                results.append(item)
+    return results
+
+
 def source_pending(conn):
     """Expose unresolved source operations independently of research-version pending reviews."""
-    if not _has(conn, "jobs") or not _has(conn, "calls"):
+    if not _has(conn, "jobs"):
         return []
-    pending_calls = _records(conn, "SELECT call_id,job_id,phase FROM calls WHERE phase IN ('prepared','dispatching','unknown','received_raw')")
-    pending_calls = _unresolved_model_calls(conn, pending_calls)
+    pending_calls = _pending_job_operations(conn)
     if not pending_calls:
         return []
     results = []
     # Preselect possible owners; _source_jobs still checks the exact decision and
     # same-execution descendant boundary. Historical unrelated calls must not
     # require expanding every completed source tree on each observation.
+    seed_jobs = sorted({item["job_id"] for item in pending_calls if item.get("job_id")})
+    if not seed_jobs:
+        return []
+    marks = ",".join("?" for _ in seed_jobs)
     for action in _records(conn, "WITH RECURSIVE ancestors(job_id) AS ("
-            "SELECT job_id FROM calls WHERE phase IN ('prepared','dispatching','unknown','received_raw') UNION "
+            f"SELECT job_id FROM jobs WHERE job_id IN ({marks}) UNION "
             "SELECT j.parent_job_id FROM jobs j JOIN ancestors a ON a.job_id=j.job_id WHERE j.parent_job_id IS NOT NULL) "
             "SELECT j.* FROM jobs j JOIN ancestors a ON a.job_id=j.job_id "
-            "WHERE j.kind='policy_admit_evidence' AND j.phase='policy_actions' ORDER BY j.rowid"):
+            "WHERE j.kind='policy_admit_evidence' AND j.phase='policy_actions' ORDER BY j.rowid", tuple(seed_jobs)):
         decision = json.loads(action["payload"] or "{}").get("decision")
         if not decision:
             continue
@@ -544,12 +611,11 @@ def _unresolved_model_calls(conn, calls):
 
 def _require_settled_source_calls(conn, job_id):
     """A stage error summary cannot certify completion of an unresolved send."""
-    pending = _records(conn, "WITH RECURSIVE owned(job_id) AS (SELECT job_id FROM jobs WHERE job_id=? UNION "
+    owned = _records(conn, "WITH RECURSIVE owned(job_id) AS (SELECT job_id FROM jobs WHERE job_id=? UNION "
         "SELECT j.job_id FROM jobs j JOIN owned o ON j.parent_job_id=o.job_id "
         "WHERE j.execution_id=(SELECT execution_id FROM jobs WHERE job_id=?)) "
-        "SELECT c.call_id,c.job_id,c.phase FROM calls c JOIN owned o ON o.job_id=c.job_id "
-        "WHERE c.phase IN ('prepared','dispatching','unknown','received_raw')", (job_id, job_id))
-    pending = _unresolved_model_calls(conn, pending)
+        "SELECT job_id FROM owned", (job_id, job_id))
+    pending = _pending_job_operations(conn, job_ids=[item["job_id"] for item in owned])
     if pending:
         code = "outcome_unknown" if any(item["phase"] in {"unknown", "dispatching"} for item in pending) else "operation_work_pending"
         raise FrameworkError(code, "Recover the original source calls before completing admission: " + ", ".join(item["call_id"] for item in pending))
@@ -641,9 +707,7 @@ def source_receipt(conn, job_id, decision):
     if not job:
         return None
     owned = {item["job_id"] for item in jobs}
-    if _has(conn, "calls") and _unresolved_model_calls(conn, _records(conn,
-            "SELECT call_id,job_id,phase FROM calls WHERE job_id IN (" + ','.join('?' for _ in owned) +
-            ") AND phase IN ('prepared','dispatching','unknown','received_raw')", tuple(owned))):
+    if _pending_job_operations(conn, job_ids=owned):
         return None
     recorded = _records(conn, "SELECT payload FROM events WHERE kind='source_action_completed' AND reference=? ORDER BY rowid LIMIT 1",
                         (job_id,)) if _has(conn, "events") else []
@@ -1062,10 +1126,11 @@ class AdmissionRunner:
             from .query import validate_target
             evidence_target = validate_target(self.db.conn, evidence_target)
             context = current_context(self.db.conn)
-            for pending in self.db.fetchall("SELECT j.* FROM jobs j JOIN calls c ON c.job_id=j.job_id "
-                    "WHERE j.paper_id=? AND j.kind IN ('atomize','atom_evidence_sections') "
-                    "AND c.phase IN ('prepared','dispatching','unknown','received_raw')", (paper_id,)):
-                _guard_sibling_source_call(self.db.conn, pending, context, evidence_target)
+            for pending in self.db.fetchall(
+                    "SELECT j.* FROM jobs j WHERE j.paper_id=? AND j.kind IN ('atomize','atom_evidence_sections')",
+                    (paper_id,)):
+                if _pending_job_operations(self.db.conn, job_ids=[pending["job_id"]]):
+                    _guard_sibling_source_call(self.db.conn, pending, context, evidence_target)
         if section_ids is None:
             if evidence_target is None:
                 raise FrameworkError("section_selection_invalid", "Targetless extraction requires explicit sections")
@@ -1082,9 +1147,10 @@ class AdmissionRunner:
                 reused.append(identity)
                 continue
             context = current_context(self.db.conn)
-            for pending in self.db.fetchall("SELECT j.* FROM jobs j WHERE j.paper_id=? AND j.kind='atomize' "
-                    "AND EXISTS (SELECT 1 FROM calls c WHERE c.job_id=j.job_id AND c.phase IN ('prepared','dispatching','unknown','received_raw'))", (paper_id,)):
-                if json.loads(pending["payload"]).get("section_id") == identity:
+            for pending in self.db.fetchall(
+                    "SELECT j.* FROM jobs j WHERE j.paper_id=? AND j.kind='atomize'",
+                    (paper_id,)):
+                if json.loads(pending["payload"]).get("section_id") == identity and _pending_job_operations(self.db.conn, job_ids=[pending["job_id"]]):
                     _guard_sibling_source_call(self.db.conn, pending, context, evidence_target)
             job = start_job(self.db, kind="atomize", phase="p1a", paper_id=paper_id,
                             payload={"section_id": identity, "text_sha256": section["text_sha256"], "purpose": "explicit_section_read",
@@ -1156,10 +1222,11 @@ class AdmissionRunner:
             if hashlib.sha256(section["text"].encode()).hexdigest() != section["text_sha256"]:
                 raise FrameworkError("section_hash_mismatch", "The registered source section changed")
         context = current_context(self.db.conn)
-        for pending in self.db.fetchall("SELECT j.* FROM jobs j JOIN calls c ON c.job_id=j.job_id "
-                "WHERE j.paper_id=? AND j.kind IN ('atomize','atom_evidence_sections') "
-                "AND c.phase IN ('prepared','dispatching','unknown','received_raw')", (paper_id,)):
-            _guard_sibling_source_call(self.db.conn, pending, context, evidence_target)
+        for pending in self.db.fetchall(
+                "SELECT j.* FROM jobs j WHERE j.paper_id=? AND j.kind IN ('atomize','atom_evidence_sections')",
+                (paper_id,)):
+            if _pending_job_operations(self.db.conn, job_ids=[pending["job_id"]]):
+                _guard_sibling_source_call(self.db.conn, pending, context, evidence_target)
         limit = int(evidence_target["limits"].get("max_sections", 3))
         packet = {"evidence_target": evidence_target, "paper_id": paper_id, "sections": sections, "max_sections": limit}
         system = ("Select source sections relevant to evidence_target's proposition, mechanism, conditions and measurement. "

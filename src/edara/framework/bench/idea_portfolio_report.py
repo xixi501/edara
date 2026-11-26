@@ -5,6 +5,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from ..execution.store import has_table
 from ..research.idea_portfolio import (
     REPORT_PROTOCOL,
     analyze,
@@ -17,10 +18,20 @@ from ..storage.readonly import readonly_connection
 
 
 def latest_id(conn) -> str | None:
-    row = conn.execute(
-        "SELECT portfolio_id FROM research_idea_portfolios ORDER BY rowid DESC LIMIT 1"
-    ).fetchone()
-    return row[0] if row else None
+    if has_table(conn, "research_commands"):
+        row = conn.execute(
+            "SELECT result_json FROM research_commands WHERE kind='idea_portfolio' ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        if row:
+            data = json.loads(row[0])
+            if data.get("portfolio_id"):
+                return data["portfolio_id"]
+    if has_table(conn, "research_idea_portfolios"):
+        row = conn.execute(
+            "SELECT portfolio_id FROM research_idea_portfolios ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        return row[0] if row else None
+    return None
 
 
 def build_report(workspace: str | Path, portfolio_id: str | None = None) -> dict:

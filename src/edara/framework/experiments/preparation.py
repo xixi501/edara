@@ -169,9 +169,9 @@ def readiness(service, plan_id, implementation_id, *, job_id=None, config=None):
         context = current_context(service.conn)
         origin = store.row(service.conn, 'SELECT execution_id FROM jobs WHERE job_id=?', (job_id,)) if job_id else None
         config = effective_config(service.conn, execution_id=(context or origin or {}).get('execution_id'))
-    from ..policy.science import PolicyScienceService
+    from .responsibility import read_mandate
     plan = service._check_plan(plan_id, action='implement_experiment',
-        mandate_version=(PolicyScienceService(service.conn).mandate() or {}).get('mandate_version'),
+        mandate_version=(read_mandate(service.conn) or {}).get('mandate_version'),
         readiness_replay=True)
     bundle = service.get(implementation_id)
     if bundle['plan_version_id'] != plan_id:
@@ -239,7 +239,6 @@ class PreparationCoordinator:
         from .preparation_tools import PreparationTools, tool_schemas
         from .bindings import effective_config, ResourceBindingService
         from .catalog import inventory
-        from ..policy.science import PolicyScienceService
         context, execution = self.service._authority(request['job_id'])
         from .responsibility import enabled, adopted, preparation_authorized, POLICY, GUIDANCE
         system_owned = enabled(self.conn, context['execution_id'])
@@ -287,15 +286,15 @@ class PreparationCoordinator:
                 return result
             if history and history[-1]['outcome'].get('status') == 'needs_resources':
                 pending = history[-1]['outcome']
-                answered = store.row(self.conn, 'SELECT data_json FROM policy_science_responses WHERE request_id=?', (pending['request_id'],))
+                from .responsibility import read_research_response
+                answered = read_research_response(self.conn, pending['request_id'])
                 if not answered:
                     supplied = self._validate_supply(request, task_id, pending, backend)
                     if supplied:
                         continue
                     transition(self.conn,task_id,'waiting',reason='external_resources',outcome=pending)
                     return pending
-                import json
-                answer = json.loads(answered['data_json']).get('answer', {})
+                answer = answered.get('answer', {})
                 adoption = adopted(self.conn, context['execution_id']) if system_owned else None
                 reassess = (isinstance(answer, dict) and answer.get('resolution') == 'system_preparation'
                             and adoption and adoption.get('request_id') == pending['request_id'])
@@ -394,7 +393,7 @@ class PreparationCoordinator:
     def _validate_supply(self, request, task_id, pending, backend, *, record_answer=True):
         from .bindings import ResourceBindingService, effective_config
         from .catalog import ResourceNeed, inventory, match_requirements
-        from ..policy.science import PolicyScienceService
+        from .responsibility import write_research_response
         context = require_job(self.conn, request['job_id'])
         bindings = ResourceBindingService(self.conn)
         binding = bindings.current(context['execution_id'])
@@ -431,7 +430,7 @@ class PreparationCoordinator:
         if not matched['satisfied']:
             return False
         if record_answer:
-            PolicyScienceService(self.conn).respond(pending['request_id'], expected_mandate_version=request['mandate_version'],
+            write_research_response(self.conn, pending['request_id'], expected_mandate_version=request['mandate_version'],
                 idempotency_key='resource-verified:' + binding['binding_id'], actor='resource-validator',
                 answer={'resolution': 'resources_provided', 'resource_binding_id': binding['binding_id'],
                         'resource_binding_revision': binding['revision'], 'verified_match': matched})
@@ -464,7 +463,7 @@ class PreparationCoordinator:
             return {'step_id': value['id'], 'text': text[offset:offset+limit],
                     'next_offset': offset+limit if offset+limit < len(text) else None}
         if step.action == 'needs_resources':
-            from ..policy.science import PolicyScienceService
+            from .responsibility import write_research_request
             requirements = step.requirements
             if isinstance(step, PreparationStepV2):
                 from .responsibility import external_gaps
@@ -472,7 +471,7 @@ class PreparationCoordinator:
                 from .bindings import effective_config
                 requirements, _ = external_gaps(step.external_requests,
                     inventory(self.conn, root=self.service.root, config=effective_config(self.conn, job_id=request['job_id'])))
-            return PolicyScienceService(self.conn).request_user_input({'status': 'needs_resources',
+            return write_research_request(self.conn, {'status': 'needs_resources',
                 'question': step.reason, 'reason': step.reason, 'options': ['提供资源', '调整方案'],
                 'requirements': requirements, 'task_id': task_id, 'plan_version_id': plan['version_id'],
                 'expected_mandate_version': request['mandate_version'], 'idempotency_key': request['job_id'] + ':resources',

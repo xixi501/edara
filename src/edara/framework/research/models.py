@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..domain.contracts import Contract
 
@@ -126,3 +126,137 @@ class ReviewRecoveryRequest(Contract):
     expected_binding_fingerprint: str
     idempotency_key: str = Field(min_length=1, max_length=200)
     execution_context: ExecutionContext
+
+
+class _DraftContract(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+
+class CriticFinding(_DraftContract):
+    code: str = Field(min_length=1)
+    message: str = Field(min_length=1)
+
+
+class EdgeCriticOutput(_DraftContract):
+    verdict: Literal["accepted", "accepted_with_limits", "insufficient", "rejected"] = Field()
+    scores: dict[str, int] = Field(default_factory=dict)
+    findings: tuple[CriticFinding, ...] = ()
+    reason: str = Field(min_length=4)
+
+
+class AtomEvidenceRelation(Contract):
+    evidence_id: str = Field(min_length=1)
+    actual_relation: Literal["supports", "contradicts", "bounds", "extends", "insufficient"]
+    reason: str = Field(min_length=4)
+    conditions: tuple[str, ...] = ()
+    limitations: tuple[str, ...] = ()
+
+
+class AtomEvidenceRelationOutput(Contract):
+    assessments: tuple[AtomEvidenceRelation, ...] = ()
+
+
+class ExperimentFactor(_DraftContract):
+    name: str = Field(min_length=2)
+    levels: tuple[str, ...] = Field(min_length=2)
+
+
+class ExperimentCondition(_DraftContract):
+    label: str = Field(min_length=2)
+    factor_levels: dict[str, str] = Field(
+        default_factory=dict,
+        description="Keys reference factors[].name; each value must be one of that factor's declared levels.",
+    )
+
+
+class ExperimentCard(_DraftContract):
+    hypothesis: str = Field(min_length=8)
+    manipulation: str = Field(min_length=8)
+    primary_rq_id: str = ""
+    factors: tuple[ExperimentFactor, ...] = Field(min_length=1)
+    conditions: tuple[ExperimentCondition, ...] = Field(min_length=2)
+    baseline: tuple[str, ...] = Field(
+        min_length=1,
+        description="Exact labels from conditions[].label identifying baseline conditions; not free-text descriptions. Describe additional design constraints in the appropriate design fields.",
+    )
+    primary_outcome: str = Field(min_length=3)
+    data: tuple[str, ...] = Field(min_length=1)
+    repetitions: int = Field(ge=2, le=100)
+    analysis_unit: str = Field(min_length=2)
+    resource_envelope: str = Field(min_length=3)
+
+    @model_validator(mode="after")
+    def coherent_design(self):
+        allowed = {factor.name: set(factor.levels) for factor in self.factors}
+        if not any(len(levels) >= 2 for levels in allowed.values()):
+            raise ValueError("at least one factor needs two levels")
+        labels = {condition.label for condition in self.conditions}
+        from ..domain.validation import reference_error
+        for index, condition in enumerate(self.conditions):
+            for name, level in condition.factor_levels.items():
+                if name not in allowed:
+                    raise reference_error(
+                        "experiment.condition_factor/v1",
+                        ["conditions", index, "factor_levels"],
+                        {name: level},
+                        sorted(allowed),
+                        message="Condition factor keys must reference declared factor names",
+                    )
+                if level not in allowed[name]:
+                    raise reference_error(
+                        "experiment.condition_level/v1",
+                        ["conditions", index, "factor_levels", name],
+                        level,
+                        sorted(allowed[name]),
+                        message="Condition level must reference a declared level of its factor",
+                    )
+        for index, baseline in enumerate(self.baseline):
+            if baseline not in labels:
+                raise reference_error(
+                    "experiment.baseline_condition/v1",
+                    ["baseline", index],
+                    baseline,
+                    sorted(labels),
+                    message="baseline must be a declared condition label",
+                )
+        return self
+
+
+class P2IdeaDraft(_DraftContract):
+    title: str = Field(min_length=4)
+    gap_id: str = Field(min_length=1)
+    operator: str = Field(default="novel_mechanism", min_length=2, max_length=64)
+    mechanism: str = Field(min_length=8)
+    prediction: str = Field(min_length=8)
+    falsifier: str = Field(min_length=8)
+    evidence_ids: tuple[str, ...] = ()
+    mechanism_ids: tuple[str, ...] = ()
+    rq_ids: tuple[str, ...] = ()
+    experiment: ExperimentCard | None = None
+
+
+class MethodDraft(_DraftContract):
+    title: str = Field(min_length=4)
+    steps: tuple[str, ...] = Field(min_length=1)
+    validation: tuple[str, ...] = Field(min_length=1)
+    risks: tuple[str, ...] = ()
+    required_evidence: tuple[str, ...] = ()
+
+
+class ClaimDraft(_DraftContract):
+    section: str = Field(min_length=2)
+    text: str = Field(min_length=4)
+    evidence_ids: tuple[str, ...] = ()
+
+
+class ProposalDraft(_DraftContract):
+    title: str = Field(min_length=3)
+    problem: str = Field(min_length=8)
+    gap: str = Field(min_length=8)
+    idea: str = Field(min_length=8)
+    method: tuple[str, ...] = Field(min_length=1)
+    validation: tuple[str, ...] = Field(min_length=1)
+    risks: tuple[str, ...] = ()
+    unknowns: tuple[str, ...] = ()
+    rq_coverage: dict[str, str] = {}
+    claims: tuple[ClaimDraft, ...] = ()

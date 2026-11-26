@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -8,26 +9,151 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from edara.framework.p1b.fake import FixtureJsonClient
-from edara.framework.p4b.experiment import P4bExperiment
-from edara.framework.p4b.fake import heuristic_generate, heuristic_judge
+from edara.framework.execution.operations import OperationService
+from edara.framework.execution.service import RuntimeService
+from edara.framework.execution.store import canonical, digest
+from edara.framework.p1a.db import Database, now
+from edara.framework.policy.bootstrap import _ensure_mandate
+from edara.framework.research.fake import fake_reviewers
+from edara.framework.research.models import ExecutionContext, PromotionRequest, ReviewRequest, VersionRequest
+from edara.framework.research.reviews import run_bundle
+from edara.framework.research.service import ResearchService
+from edara.framework.scout.db import ensure_schema as ensure_scout
 from edara.framework.scout.fake import heuristic_search
-from edara.framework.p1b.search import FakeSearchClient
 from edara.framework.scout.runner import ScoutRunner
-from edara.framework.p1a.db import Database
-from edara.framework.p3.db import ensure_schema as ensure_p3
-from edara.framework.p3.rubrics import RubricRegistry
+from edara.framework.scout.sources import FakeSearchClient
 from edara.framework.ui.server import create_app
-from tests.framework.test_p3_slice import _p2_workspace, _p3_runner
 
 
 def _workspace(tmp_path: Path) -> Path:
-    workspace = _p2_workspace(tmp_path)
-    runner = _p3_runner(workspace)
+    workspace = tmp_path / "topic"
+    workspace.mkdir(parents=True, exist_ok=True)
+    (workspace / "topic.json").write_text(json.dumps({"topic": "Test topic", "mode": "scout", "documents": []}), encoding="utf-8")
+    db = Database(workspace / "research.db")
     try:
-        assert runner.run()["status"] == "done"
+        ensure_scout(db)
+        RuntimeService(db.conn).initialize()
+        OperationService(db.conn).initialize()
+        svc = ResearchService(db.conn)
+        svc.initialize()
+        contract = svc.register_contract({
+            "topic": "Test topic",
+            "rq_ids": ["rq-1"],
+            "research_questions": ["Does the bounded contrast change the outcome?"],
+            "scope_rq_ids": ["rq-1"],
+            "required_rq_ids_by_stage": {stage: ["rq-1"] for stage in ("idea", "method", "proposal")},
+        })
+        stamp = now()
+        with db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                ("p1", "Seed Paper", "fixture", "raw-hash-1", "fixture", "fake", "parsed", stamp),
+            )
+            conn.execute(
+                "INSERT INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+                ("s1", "p1", 1, "Results", "Observed a bounded effect.", "sec-hash-1", stamp),
+            )
+            conn.execute(
+                "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("e1", "p1", "s1", "atom", "A bounded effect was observed.", "{}", "Observed a bounded effect.", "admitted", "accepted_with_limits", stamp),
+            )
+            gap_data = {
+                "gap_id": "g1", "motif": "missing_bridge", "claim": "Gap claim.",
+                "evidence_ids": ["e1"], "mechanism_ids": [], "conditions": [],
+                "reason": "Missing comparison.", "rq_ids": ["rq-1"],
+            }
+            conn.execute(
+                "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                ("material:gap:g1", digest(gap_data), "research_material", "test", canonical({"material_kind": "gap", "material_id": "g1", "data": gap_data}), stamp),
+            )
+        idea = svc.create_version(VersionRequest(
+            artifact_id="idea-1", kind="idea", expected_head=None,
+            topic_contract_version=contract["version_id"], idempotency_key="idea-1",
+            reason="Initial idea", execution_context=ExecutionContext(source="test", actor="author"),
+            payload={
+                "title": "Bounded contrast", "gap_id": "g1", "operator": "measurement",
+                "mechanism": "Measure the contrast under bounded conditions.",
+                "prediction": "The contrast changes the outcome.",
+                "falsifier": "No change under the contrast.",
+                "evidence_ids": ["e1"], "mechanism_ids": [], "rq_ids": ["rq-1"],
+            },
+        ))
+        for ver in (idea,):
+            reviewers = fake_reviewers(db, overrides={"overall": "accepted_with_limits"})
+            policy = svc.review_policy(ver["version_id"], reviewers=[r.descriptor() for r in reviewers])
+            bundle = svc.prepare_review(ReviewRequest(
+                version_id=ver["version_id"], expected_head=ver["version_id"],
+                expected_topic_contract_version=contract["version_id"], idempotency_key="rev-" + ver["version_id"],
+                mode="fake", execution_context=ExecutionContext(source="test", actor="operator"),
+            ), policy)
+            run_bundle(db, bundle["bundle_id"], reviewers)
+        el_idea = svc.eligibility(idea["version_id"])
+        svc.promote(PromotionRequest(
+            candidate_version_id=idea["version_id"], expected_candidate_head=idea["version_id"],
+            expected_topic_contract_version=contract["version_id"],
+            expected_selection_revision=(svc.current_selection() or {}).get("selection_revision", 0),
+            review_bundle_id=el_idea["review_bundle_id"], binding_fingerprint=el_idea["binding_fingerprint"],
+            idempotency_key="prom-idea", reason="Promote idea", comparison_refs=(idea["version_id"],),
+            execution_context=ExecutionContext(source="test", actor="selector"),
+        ))
+        method = svc.create_version(VersionRequest(
+            artifact_id="method-1", kind="method", expected_head=None,
+            topic_contract_version=contract["version_id"], dependency_version_ids=(idea["version_id"],),
+            idempotency_key="method-1", reason="Initial method",
+            execution_context=ExecutionContext(source="test", actor="author"),
+            payload={"title": "Bounded method", "steps": ["Compare conditions."], "validation": ["Check contrast."], "required_evidence": ["e1"]},
+        ))
+        reviewers = fake_reviewers(db, overrides={"overall": "accepted_with_limits"})
+        policy = svc.review_policy(method["version_id"], reviewers=[r.descriptor() for r in reviewers])
+        bundle = svc.prepare_review(ReviewRequest(
+            version_id=method["version_id"], expected_head=method["version_id"],
+            expected_topic_contract_version=contract["version_id"], idempotency_key="rev-" + method["version_id"],
+            mode="fake", execution_context=ExecutionContext(source="test", actor="operator"),
+        ), policy)
+        run_bundle(db, bundle["bundle_id"], reviewers)
+        proposal = svc.create_version(VersionRequest(
+            artifact_id="proposal-1", kind="proposal", expected_head=None,
+            topic_contract_version=contract["version_id"], dependency_version_ids=(method["version_id"],),
+            idempotency_key="proposal-1", reason="Initial proposal",
+            execution_context=ExecutionContext(source="test", actor="author"),
+            payload={
+                "title": "Bounded proposal", "problem": "Contrast unmeasured.", "gap": "Missing contrast.",
+                "idea": "Measure contrast.", "method": ["Compare conditions."], "validation": ["Check contrast."],
+                "rq_coverage": {"rq-1": "direct"},
+                "claims": [{"section": "method", "text": "Bounded contrast claim.", "evidence_ids": ["e1"]}],
+            },
+        ))
+        reviewers = fake_reviewers(db, overrides={"overall": "accepted_with_limits"})
+        policy = svc.review_policy(proposal["version_id"], reviewers=[r.descriptor() for r in reviewers])
+        bundle = svc.prepare_review(ReviewRequest(
+            version_id=proposal["version_id"], expected_head=proposal["version_id"],
+            expected_topic_contract_version=contract["version_id"], idempotency_key="rev-" + proposal["version_id"],
+            mode="fake", execution_context=ExecutionContext(source="test", actor="operator"),
+        ), policy)
+        run_bundle(db, bundle["bundle_id"], reviewers)
+        _ensure_mandate(db.conn, contract["version_id"])
+        with db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES('op-job-1','fixture','fixture','p2','done','{}',?)",
+                (stamp,),
+            )
+            op_payload = {"operation_id": "op-1", "job_id": "op-job-1", "kind": "author", "provider": "fake", "model": "fixture"}
+            conn.execute(
+                "INSERT INTO execution_operations(operation_id,job_id,execution_id,action_scope_id,work_key,request_hash,"
+                "request_json,prepared_json,profile_json,recovery_policy_json,created_at,kind,provider,model) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("op-1", "op-job-1", "exec-fixture", "scope-1", "work-1", digest(op_payload),
+                 "{}", "{}", "{}", "{}", stamp, "author", "fake", "fixture"),
+            )
+            conn.execute(
+                "INSERT INTO execution_attempts(operation_id,number,execution_id,action_scope_id,job_id,owner_json,"
+                "quote_microusd,cost_microusd,held_microusd,transport_status,billing_status,retry_at,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("op-1", 1, "exec-fixture", "scope-1", "op-job-1", "{}", 10, 10, 0, "received_raw", "settled", None, stamp),
+            )
     finally:
-        runner.close()
+        db.close()
     return workspace
 
 
@@ -87,12 +213,12 @@ def test_ui_proposal_snapshot_uses_one_database_version(tmp_path):
     (workspace / "proposal.md").write_text("# Unrelated export", encoding="utf-8")
     (workspace / "proposal.json").write_text('{"title":"Unrelated export"}', encoding="utf-8")
     db = Database(workspace / "research.db")
-    db.execute("INSERT INTO reviews(review_id,paper_id,target_kind,target_id,target_sha256,"
-               "verdict,findings,reviewer,scores,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-               ("other-review", "p3", "p3_proposal", "other-proposal", "f" * 64,
-                "rejected", "[]", "other", "{}", "later"))
-    db.execute("INSERT INTO rubric_evaluations VALUES(?,?,?,?,?,?,?)",
-               ("other-evaluation", "other-proposal", "v1", "other", "rejected", "[]", "later"))
+    db.execute(
+        "INSERT INTO research_versions(version_id,artifact_id,kind,revision_number,parent_version_id,lineage_id,"
+        "content_hash,canonicalization_version,topic_contract_version,payload_json,dependencies_json,"
+        "evidence_json,materials_json,requirements_json,provenance_json,job_id,created_at) "
+        "VALUES('other-ver','other-art','proposal',1,NULL,'other-art','h','c','tc','{}','[]','[]','[]','[]','{}','j','later')"
+    )
     db.conn.commit()
     db.close()
     actual = client.get(path).json()
@@ -152,12 +278,14 @@ def test_ui_human_action_rejects_stale_hash(tmp_path):
 
 def test_ui_comparison_aggregates_runs(tmp_path):
     workspace = _workspace(tmp_path)
-    p4b = P4bExperiment(workspace, generator_client=FixtureJsonClient(p4b_generate=heuristic_generate),
-                        judge_client=FixtureJsonClient(p4b_judge=heuristic_judge), repeats=2)
-    try:
-        p4b.run()
-    finally:
-        p4b.close()
+    report = {
+        "schema_version": "p4b-baseline/v1",
+        "topic": "Test topic",
+        "claims": 2,
+        "verdict": "provisional_positive",
+        "summary": {"B1": {"n": 2, "wins": 1, "losses": 1}},
+    }
+    (workspace / "p4b_baseline_report.json").write_text(json.dumps(report), encoding="utf-8")
     client = TestClient(create_app([workspace]))
     data = client.get("/api/comparison").json()
     assert data["overall"]["topics"] == 1
@@ -169,11 +297,20 @@ def test_ui_comparison_aggregates_runs(tmp_path):
 def test_ui_rubric_candidate_and_reject(tmp_path):
     workspace = _workspace(tmp_path)
     db = Database(workspace / "research.db")
-    ensure_p3(db)
-    registry = RubricRegistry(db)
-    version = registry.create_candidate(
-        scope_key="sandbox", parent_version="v1", criteria=registry.criteria("v1"),
-        rationale="ui test candidate", supporting_runs=["ui-test"])
+    with db.transaction() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS rubric_versions ("
+            "version TEXT PRIMARY KEY, scope_key TEXT NOT NULL, parent_version TEXT, criteria_json TEXT NOT NULL, "
+            "rationale TEXT NOT NULL, supporting_runs_json TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS rubric_assignments (scope_key TEXT PRIMARY KEY, version TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        version = "v2-sandbox-candidate"
+        conn.execute(
+            "INSERT INTO rubric_versions VALUES(?,?,?,?,?,?,?,?)",
+            (version, "sandbox", "v1", "[]", "ui test candidate", '["ui-test"]', "draft", now()),
+        )
     db.close()
     client = TestClient(create_app([workspace]))
     run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
@@ -235,12 +372,19 @@ def test_ui_policy_runs_read_only(tmp_path):
     assert "runs" in data
 
 
+def _ensure_legacy_policy_runs(db):
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS policy_runs ("
+        "policy_run_id TEXT PRIMARY KEY, workspace TEXT NOT NULL, mode TEXT NOT NULL, policy_model TEXT NOT NULL, "
+        "audit_model TEXT, max_steps INTEGER NOT NULL, budget_microusd INTEGER NOT NULL, config_sha256 TEXT NOT NULL, "
+        "config_json TEXT, status TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, execution_id TEXT, error TEXT)"
+    )
+
+
 def test_ui_legacy_policy_controls_cannot_invent_execution_identity(tmp_path):
     workspace = _workspace(tmp_path)
-    from edara.framework.p1a.db import Database
-    from edara.framework.policy.db import ensure_schema
     db = Database(workspace / "research.db")
-    ensure_schema(db)
+    _ensure_legacy_policy_runs(db)
     db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,"
                "budget_microusd,config_sha256,status,started_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                ("policy-test", str(workspace), "fake", "fake", "fake", 2, 1000, "0" * 64, "running", "now"))
@@ -255,10 +399,8 @@ def test_ui_legacy_policy_controls_cannot_invent_execution_identity(tmp_path):
 
 def test_ui_legacy_policy_resume_does_not_rebind_stored_config(tmp_path, monkeypatch):
     workspace = _workspace(tmp_path)
-    from edara.framework.p1a.db import Database
-    from edara.framework.policy.db import ensure_schema
     db = Database(workspace / "research.db")
-    ensure_schema(db)
+    _ensure_legacy_policy_runs(db)
     db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,"
                "budget_microusd,config_sha256,config_json,status,started_at) "
                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -322,10 +464,8 @@ def test_ui_create_topic_with_pdf_upload(tmp_path):
 
 def test_ui_budget_and_skip_optional(tmp_path):
     workspace = _workspace(tmp_path)
-    from edara.framework.p1a.db import Database
-    from edara.framework.policy.db import ensure_schema
     db = Database(workspace / "research.db")
-    ensure_schema(db)
+    _ensure_legacy_policy_runs(db)
     db.execute("INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,"
                "budget_microusd,config_sha256,config_json,status,started_at) "
                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",

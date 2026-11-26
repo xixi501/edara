@@ -3,7 +3,8 @@ import copy
 import json
 import uuid
 from edara.framework.execution.context import execution_scope
-from edara.framework.policy.science import PolicyScienceService
+from edara.framework.execution.store import canonical, digest, has_table
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.research.models import VersionRequest, ExecutionContext
 from edara.framework.experiments.service import ExperimentService
 from edara.framework.p1a.db import now
@@ -29,9 +30,7 @@ def setup(research):
         "gap": "The empirical difference is unknown.", "idea": "Measure a bounded contrast prospectively.",
         "method": ["Measure independent units."], "validation": ["Report all declared observations."], "rq_coverage": {"rq-1": "direct"}}, [method["version_id"]])
     approve(db, svc, proposal)
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    original = science.ensure_mandate(contract["version_id"])
+    original = _ensure_mandate(db.conn, contract["version_id"])
     experiments = ExperimentService(db.conn)
     experiments.initialize()
     with execution_scope(db, kind="experiment_authorize", source="human", config={"mode": "local"}) as execution:
@@ -50,7 +49,6 @@ def setup(research):
         "decision_rules": ["Use the findings to decide whether a stronger design is needed"]}
     plan = make_version(svc, contract, "experiment_plan", payload, [proposal["version_id"]])
     approve(db, svc, plan)
-    science.sync_families()
     return experiments, plan, proposal, mandate
 
 
@@ -71,8 +69,33 @@ class JSONClient:
         packet = json.loads(user)
         self.requests.append(packet)
         result = self.value(packet) if callable(self.value) else copy.deepcopy(self.value)
-        self.db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,request_json,response_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-            ("call-" + uuid.uuid4().hex, job_id, kind, "fake", "r5-fixture", "fake", 1, json.dumps({"system": system, "user": user}), json.dumps(result), now(), now()))
+        call_id = "call-" + uuid.uuid4().hex
+        req_json = json.dumps({"system": system, "user": user})
+        resp_json = json.dumps(result)
+        stamp = now()
+        payload = {
+            "call_id": call_id, "job_id": job_id, "kind": kind, "provider": "fake",
+            "model": "r5-fixture", "phase": "fake", "attempt": 1,
+            "cost_microusd": 0, "held_microusd": 0,
+            "request_json": req_json, "response_json": resp_json,
+        }
+        if has_table(self.db.conn, "events"):
+            self.db.execute(
+                "INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",
+                ("experiment", "fake_call", call_id, canonical(payload), stamp),
+            )
+        if has_table(self.db.conn, "execution_state") and has_table(self.db.conn, "execution_commands"):
+            exec_row = self.db.fetchone("SELECT execution_id FROM jobs WHERE job_id=?", (job_id,)) if has_table(self.db.conn, "jobs") else None
+            exec_id = exec_row["execution_id"] if exec_row else None
+            self.db.execute(
+                "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"fake-call:{call_id}", digest(req_json), "fake_call", exec_id, canonical(payload), stamp),
+            )
+        if has_table(self.db.conn, "calls"):
+            self.db.execute(
+                "INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,request_json,response_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (call_id, job_id, kind, "fake", "r5-fixture", "fake", 1, req_json, resp_json, stamp, stamp),
+            )
         self.db.conn.commit()
         return result
 

@@ -53,9 +53,11 @@ def _installed_manifest():
 
 
 def _build_live_seek_db(tmp_path, monkeypatch):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    workspace = _workspace(tmp_path)
+    from edara.framework.execution.store import initialize as ensure_r2
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
     db = Database(workspace / "research.db")
+    ensure_r2(db.conn)
     ResearchService(db.conn).initialize()
     ensure_tree_schema(db.conn)
     profile = _profile()

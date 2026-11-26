@@ -10,10 +10,10 @@ from pathlib import Path
 
 from ..policy.entrypoints import execute_stage, start_job, finish_job, raise_if_control
 
-from ..p1a.db import Database, now
+from ..p1a.db import Database, has_table, now
 from ..p1a.ingest import processing_scope, scoped_source_key
-from ..p1b.models import WorkItem
 from .db import ensure_schema
+from .models import WorkItem
 from .query import plan_queries
 
 
@@ -206,9 +206,20 @@ class ScoutRunner:
         if len(planned) > self.max_queries or not all(isinstance(q, str) and q.strip() for q in planned):
             from ..domain.contracts import FrameworkError
             raise FrameworkError("search_bounds_invalid", "Queries must be nonempty and fit the frozen query bound")
-        if directions is None and self.db.fetchone("SELECT 1 FROM sqlite_master WHERE name='topic_briefs'"):
-            brief = self.db.fetchone("SELECT content_json FROM topic_briefs ORDER BY rowid DESC LIMIT 1")
-            directions = json.loads(brief["content_json"]).get("query_directions", []) if brief else []
+        if directions is None:
+            brief_data = None
+            if has_table(self.db.conn, "research_commands"):
+                cmd = self.db.fetchone(
+                    "SELECT result_json FROM research_commands WHERE kind='topic_brief' ORDER BY rowid DESC LIMIT 1"
+                )
+                if cmd:
+                    parsed = json.loads(cmd["result_json"])
+                    brief_data = parsed.get("content", parsed)
+            if brief_data is None and has_table(self.db.conn, "topic_briefs"):
+                brief = self.db.fetchone("SELECT content_json FROM topic_briefs ORDER BY rowid DESC LIMIT 1")
+                brief_data = json.loads(brief["content_json"]) if brief else None
+            if brief_data is not None:
+                directions = brief_data.get("query_directions", [])
         seen = {}
         errors = []
         reused = 0
@@ -324,10 +335,34 @@ class ScoutRunner:
                                 (hit_id, query_id, work.source, work.external_id, work.title, work.authors,
                                  work.year, work.url, work.abstract, status, score, stored_key, now()))
                 seen[key] = hit_id
-                self.db.execute("INSERT OR IGNORE INTO reference_uses(use_id,hit_id,target_kind,target_id,role,note,created_at) "
+                use_id = "refuse-" + _sha(hit_id + ":" + topic)[:20]
+                use_stamp = now()
+                use_payload = {
+                    "use_id": use_id,
+                    "hit_id": hit_id,
+                    "target_kind": "topic",
+                    "target_id": topic,
+                    "role": "reference",
+                    "note": "Scout discovery; not evidence",
+                    "created_at": use_stamp,
+                }
+                use_json = _canonical(use_payload)
+                if has_table(self.db.conn, "reference_uses"):
+                    self.db.execute("INSERT OR IGNORE INTO reference_uses(use_id,hit_id,target_kind,target_id,role,note,created_at) "
                                     "VALUES(?,?,?,?,?,?,?)",
-                                    ("refuse-" + _sha(hit_id + ":" + topic)[:20], hit_id, "topic", topic,
-                                     "reference", "Scout discovery; not evidence", now()))
+                                    (use_id, hit_id, "topic", topic, "reference", "Scout discovery; not evidence", use_stamp))
+                if has_table(self.db.conn, "research_commands"):
+                    self.db.execute(
+                        "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) "
+                        "VALUES(?,?,?,?,?,?)",
+                        (f"reference-use:{use_id}", _sha(use_json), "reference_use", hit_id, use_json, use_stamp),
+                    )
+                if has_table(self.db.conn, "events"):
+                    if not self.db.fetchone("SELECT 1 FROM events WHERE kind='reference_use' AND reference=?", (use_id,)):
+                        self.db.execute(
+                            "INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",
+                            ("scout", "reference_use", use_id, use_json, use_stamp),
+                        )
             result = {"works": [work.model_dump(mode="json") for work in works], "hit_ids": hit_ids,
                       "transport_receipts": transport_receipts, "source_results": source_results,
                       "directions": provenance, "reused_from": (prior["result"].get("reused_from") or prior["job_id"]) if prior else None,

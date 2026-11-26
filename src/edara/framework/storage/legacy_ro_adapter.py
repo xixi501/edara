@@ -39,6 +39,251 @@ from ..execution.store import canonical, digest, has_table, row, rows
 from ..research.references import project_references
 from .readonly import readonly_connection
 
+_LEGACY_V1_RUBRIC_DESCRIPTOR = {
+    "protocol": "stage-rubrics/v1",
+    "spec_version": "edara.proposal-rubrics/v1",
+    "spec_sha256": "5c8002413ef1ca5c93901e3fb24934d56a6c9e430fd2123258fbf3aa16d42bcd",
+    "criterion_ids": [
+        "prb-01", "prb-02", "bas-01", "bas-02", "att-01", "att-02", "dat-01",
+        "dat-02", "ana-01", "ana-02", "res-01", "res-02", "val-01", "val-02",
+    ],
+}
+
+_PREPARATION_HANDOFF_FIELD = "reviewed_preparation_handoff"
+_PREPARATION_HANDOFF_PROTOCOL = "reviewed-preparation-handoff/v1"
+_PREPARATION_HANDOFF_FIELDS = {
+    "protocol",
+    "predecessor_execution_id",
+    "predecessor_config_sha256",
+    "expected_control_revision",
+    "mandate_version",
+    "plan_version_id",
+}
+_FRESH_PROCESSING_POLICY = "fresh-derived/v1"
+
+
+def _ro_round_list(conn: sqlite3.Connection) -> list[dict]:
+    by_id: dict[str, dict] = {}
+    if has_table(conn, "policy_research_rounds"):
+        for item in rows(conn, "SELECT data_json FROM policy_research_rounds ORDER BY rowid"):
+            parsed = json.loads(item["data_json"])
+            if parsed.get("round_id"):
+                by_id[parsed["round_id"]] = parsed
+    if has_table(conn, "research_commands"):
+        for item in rows(conn, "SELECT result_json FROM research_commands WHERE kind='research_round' ORDER BY rowid"):
+            parsed = json.loads(item["result_json"])
+            if parsed.get("round_id"):
+                by_id[parsed["round_id"]] = parsed
+    return list(by_id.values())
+
+
+def _ro_round_get(conn: sqlite3.Connection, round_id: str | None) -> dict | None:
+    if not round_id:
+        return None
+    if has_table(conn, "research_commands"):
+        saved = row(
+            conn,
+            "SELECT result_json FROM research_commands WHERE idempotency_key=? AND kind='research_round'",
+            (f"round:{round_id}",),
+        )
+        if saved:
+            return json.loads(saved["result_json"])
+    if has_table(conn, "policy_research_rounds"):
+        saved = row(conn, "SELECT data_json FROM policy_research_rounds WHERE round_id=?", (round_id,))
+        if saved:
+            return json.loads(saved["data_json"])
+    return None
+
+
+def _ro_active_round_id(conn: sqlite3.Connection) -> str | None:
+    items = _ro_round_list(conn)
+    return items[-1].get("round_id") if items else None
+
+
+def _ro_execution_round(conn: sqlite3.Connection, execution_id: str | None) -> str | None:
+    if not execution_id or not has_table(conn, "execution_state"):
+        return None
+    rec = row(conn, "SELECT config_json FROM execution_state WHERE execution_id=?", (execution_id,))
+    return json.loads(rec["config_json"]).get("round_id") if rec else None
+
+
+def _ro_paper_processing_scope(conn: sqlite3.Connection, paper_id: str) -> str | None:
+    if not has_table(conn, "events") or not has_table(conn, "papers"):
+        return None
+    p = row(conn, "SELECT raw_sha256 FROM papers WHERE paper_id=?", (paper_id,))
+    if not p:
+        return None
+    for ev in rows(conn, "SELECT payload FROM events WHERE kind='paper_ingested' AND reference=? ORDER BY rowid", (paper_id,)):
+        v = json.loads(ev["payload"])
+        rid = v.get("processing_scope")
+        ex = v.get("execution_id")
+        j = row(conn, "SELECT execution_id FROM jobs WHERE job_id=?", (v.get("job_id"),)) if has_table(conn, "jobs") else None
+        cur = _ro_round_get(conn, rid)
+        if (
+            rid
+            and v.get("raw_sha256") == p["raw_sha256"]
+            and j
+            and j["execution_id"] == ex
+            and _ro_execution_round(conn, ex) == rid
+            and (cur or {}).get("processing_policy") == _FRESH_PROCESSING_POLICY
+        ):
+            return rid
+    return None
+
+
+def _ro_allows_paper(conn: sqlite3.Connection, paper_id: str, *, round_id: str | None) -> bool:
+    if round_id is None:
+        return True
+    cur = _ro_round_get(conn, round_id)
+    p = row(conn, "SELECT raw_sha256, mode FROM papers WHERE paper_id=?", (paper_id,)) if has_table(conn, "papers") else None
+    if not cur or not p:
+        return False
+    has_admission = False
+    if has_table(conn, "jobs") and has_table(conn, "execution_state"):
+        for j in rows(
+            conn,
+            "SELECT j.job_id,j.kind,j.parent_job_id,j.payload,e.config_json,"
+            "json_extract(j.result,'$.status') st,"
+            "json_extract(j.result,'$.source_state.paper_id') sp,"
+            "COALESCE(json_extract(j.result,'$.source_state.document_sha256'),"
+            "json_extract(j.result,'$.paper_sha256'),json_extract(j.result,'$.document_sha256')) sha "
+            "FROM jobs j JOIN execution_state e ON e.execution_id=j.execution_id "
+            "WHERE j.status='done' AND j.kind IN ('policy_admit_evidence','atom_evidence_source',"
+            "'core_source_batch_item','novelty_evidence_source') "
+            "AND json_extract(e.config_json,'$.round_id')=? AND json_extract(j.result,'$.paper_id')=?",
+            (round_id, paper_id),
+        ):
+            if j["st"] != "admitted" or j["sp"] not in (None, paper_id) or j["sha"] != p["raw_sha256"]:
+                continue
+            if json.loads(j["config_json"]).get("mode") != p["mode"]:
+                continue
+            if j["kind"] == "policy_admit_evidence":
+                if json.loads(j["payload"] or "{}").get("decision", {}).get("action") != "admit_evidence":
+                    continue
+                if not row(
+                    conn,
+                    "SELECT 1 FROM events WHERE kind='source_action_completed' AND reference=? "
+                    "AND json_extract(payload,'$.result.paper_id')=? LIMIT 1",
+                    (j["job_id"], paper_id),
+                ):
+                    continue
+            else:
+                if not row(
+                    conn,
+                    "WITH RECURSIVE a(job_id,parent_job_id,kind,execution_id) AS ("
+                    "SELECT job_id,parent_job_id,kind,execution_id FROM jobs WHERE job_id=? "
+                    "UNION SELECT j2.job_id,j2.parent_job_id,j2.kind,j2.execution_id FROM jobs j2 JOIN a ON j2.job_id=a.parent_job_id) "
+                    "SELECT 1 FROM a WHERE kind IN ('policy_seek_evidence','policy_organize_evidence') LIMIT 1",
+                    (j["parent_job_id"],),
+                ):
+                    continue
+            has_admission = True
+            break
+    if cur.get("processing_policy") == _FRESH_PROCESSING_POLICY:
+        return _ro_paper_processing_scope(conn, paper_id) == round_id and has_admission
+    mats = cur.get("materials") or {}
+    return (
+        any(x.get("paper_id") == paper_id and x.get("raw_sha256") == p["raw_sha256"] for x in mats.get("papers", []))
+        or p["raw_sha256"] in {d.get("document_sha256") for d in mats.get("documents", [])}
+        or has_admission
+    )
+
+
+def _ro_preparation_parent_binding(conn: sqlite3.Connection, config: dict) -> dict:
+    marker = config.get(_PREPARATION_HANDOFF_FIELD)
+    if (
+        not isinstance(marker, dict)
+        or set(marker) != _PREPARATION_HANDOFF_FIELDS
+        or marker.get("protocol") != _PREPARATION_HANDOFF_PROTOCOL
+    ):
+        raise FrameworkError("preparation_handoff_invalid", "An exact reviewed-Plan handoff binding is required")
+    if config.get("authorization_scope") not in {"preparation", "research_preparation"}:
+        raise FrameworkError("preparation_handoff_invalid", "This handoff authorizes preparation only")
+    if not has_table(conn, "execution_state") or not has_table(conn, "jobs"):
+        raise FrameworkError("preparation_handoff_invalid", "Retain the exact completed Plan execution and frozen configuration")
+    parent = row(
+        conn,
+        "SELECT s.execution_id,s.source,s.config_json,s.config_sha256,s.desired_control,s.owner_epoch,j.status,j.payload "
+        "FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id WHERE s.execution_id=?",
+        (marker["predecessor_execution_id"],),
+    )
+    if parent:
+        parent["config"] = json.loads(parent["config_json"])
+        parent["command"] = json.loads(parent["payload"])
+        if digest(parent["config"]) != parent["config_sha256"]:
+            raise FrameworkError("retained_billing_authorization_invalid", "The frozen execution configuration hash is invalid")
+    if (
+        not parent
+        or parent["command"].get("kind") != "policy"
+        or parent["status"] != "completed"
+        or parent["config_sha256"] != marker["predecessor_config_sha256"]
+        or parent["config"].get("authorization_scope") != "research_plan"
+        or parent["config"].get("research_tree", {}).get("completion_target") != "plan_reviewed"
+    ):
+        raise FrameworkError("preparation_handoff_invalid", "Retain the exact completed Plan execution and frozen configuration")
+    for key in (
+        FIELD,
+        "round_id",
+        "mode",
+        "evidence_search_policy",
+        "research_scope",
+        "processing_policy",
+        "source_selection_policy",
+    ):
+        if config.get(key) != parent["config"].get(key):
+            raise FrameworkError("preparation_handoff_invalid", "Preserve the predecessor binding: " + key)
+    return parent
+
+
+def _ro_validate_plan_author_payload(payload: dict, packet: dict) -> dict:
+    from ..research.preflight import validate_preflight_v2
+    from ..research.service import scientific_payload
+
+    checked = scientific_payload("experiment_plan", payload)
+    permitted = {item["evidence_id"] for item in packet.get("evidence", []) if isinstance(item, dict) and item.get("evidence_id")}
+    citations = [(key, checked.get(key, [])) for key in ("evidence_ids", "required_evidence")]
+    citations.extend(
+        (f"claims.{idx}.evidence_ids", claim.get("evidence_ids", []))
+        for idx, claim in enumerate(checked.get("claims", []))
+    )
+    for _, used in citations:
+        if not set(used) <= permitted:
+            raise _plan_invalid("The author cited evidence outside the delegated packet")
+    topic = packet.get("topic", {})
+    if "scope_rq_ids" in topic:
+        questions = [("rq_ids", checked.get("rq_ids", [])), ("rq_coverage", list(checked.get("rq_coverage", {})))]
+        primary = (checked.get("experiment") or {}).get("primary_rq_id")
+        if primary:
+            questions.append(("experiment.primary_rq_id", [primary]))
+        for _, used in questions:
+            if not set(used) <= set(topic["scope_rq_ids"]):
+                raise _plan_invalid("The author cited a research question outside the delegated scope")
+    parents = [item["version_id"] for item in packet.get("upstream", []) if item.get("kind") == "proposal"]
+    if not parents or checked.get("proposal_version_id") not in parents or checked.get("mandate_version") != packet.get("mandate_version"):
+        raise _plan_invalid("Plan must retain its original task binding")
+    selected = (packet.get("experimental_materials") or {}).get("target_rq_ids", [])
+    if set(checked.get("rq_ids", [])) != set(selected):
+        raise _plan_invalid("Plan must cover exactly its delegated question subset")
+    if not (packet.get("plan_completion") or packet.get("source_recovery") or packet.get("external_limit_confirmation")):
+        validate_preflight_v2(
+            "experiment_plan",
+            checked,
+            packet,
+            raise_on_block=True,
+            strict_legacy_feasibility=bool(
+                packet.get("design_oversight_protocol") == "research-design/v4"
+                or packet.get("preflight_protocol") == "preflight-audit/v2"
+                or (packet.get("authoring_rubrics") or {}).get("protocol") == "stage-rubrics/v10"
+                or checked.get("purpose") in {"exploratory", "confirmatory"}
+            ),
+            require_dataset_split_id=(
+                "dataset_split_id" in checked
+                or packet.get("preflight_protocol") == "preflight-audit/v2"
+                or (packet.get("authoring_rubrics") or {}).get("protocol") == "stage-rubrics/v10"
+            ),
+        )
+    return checked
+
 # ---------------------------------------------------------------------------
 # Constants (from retained_liabilities, plan_design_recovery, source_review)
 # ---------------------------------------------------------------------------
@@ -290,15 +535,8 @@ def _validate_named_records(
             or processing.get("result_json") is not None
         ):
             _fail("A scientific rejection or an uncertain delivery is not a captured context rejection")
-        settlement = (
-            row(
-                conn,
-                "SELECT raw_id FROM execution_settlements WHERE operation_id=? AND attempt_number=? AND status='billing_unknown'",
-                (item["operation_id"], item["attempt_number"]),
-            )
-            if has_table(conn, "execution_settlements")
-            else None
-        )
+        from ..execution.operations import get_settlement
+        settlement = get_settlement(conn, item["operation_id"], item["attempt_number"], "billing_unknown")
         if not settlement or settlement["raw_id"] != raw["raw_id"]:
             _fail("The original unconfirmed settlement must remain bound to this raw response")
         covered.add(item["operation_id"])
@@ -306,13 +544,11 @@ def _validate_named_records(
 
 
 def validated_operation_ids(conn: sqlite3.Connection, config: dict) -> set[str]:
-    from ..policy.preparation_handoff import FIELD as PREPARATION_HANDOFF, parent_binding
-
     authorization = validate_config(config)
     if authorization is None:
         return set()
-    if config.get(PREPARATION_HANDOFF) is not None:
-        predecessor = parent_binding(conn, config)
+    if config.get(_PREPARATION_HANDOFF_FIELD) is not None:
+        predecessor = _ro_preparation_parent_binding(conn, config)
         return validated_operation_ids(conn, predecessor["config"])
     if (
         config.get("authorization_scope") != "research_plan"
@@ -320,18 +556,40 @@ def validated_operation_ids(conn: sqlite3.Connection, config: dict) -> set[str]:
     ):
         _fail("Retained rejection authority is limited to research ending at plan_reviewed")
     if config.get("round_id"):
-        from ..policy import research_rounds
-
-        stored = research_rounds.get(conn, config["round_id"])
+        stored = _ro_round_get(conn, config["round_id"])
         if not stored or stored.get("retained_billing_liabilities") != authorization:
             _fail("The round must carry this exact original liability authorization")
-        ancestors = research_rounds.liability_origins(conn, config["round_id"])
+        ancestors = _ro_liability_origins(conn, config["round_id"])
     else:
         predecessor = config.get("engineering_predecessor_execution_id")
         if not isinstance(predecessor, str) or not predecessor:
             _fail("Retained billing requires an explicit engineering predecessor or round receipt")
         ancestors = set(ancestor_ids(conn, predecessor))
     return _validate_named(conn, authorization, ancestors)
+
+
+def _ro_liability_origins(conn: sqlite3.Connection, round_id: str) -> set[str]:
+    cur = _ro_round_get(conn, round_id)
+    if not cur:
+        return set()
+    origins: set[str] = set()
+    seen: set[str] = set()
+    stack = [cur]
+    while stack:
+        node = stack.pop()
+        rid = node.get("round_id")
+        if not rid or rid in seen:
+            continue
+        seen.add(rid)
+        if node.get("start_execution_id"):
+            origins.update(ancestor_ids(conn, node["start_execution_id"]))
+        for ex_id in node.get("execution_ids") or ():
+            origins.update(ancestor_ids(conn, ex_id))
+        if node.get("previous_round_id"):
+            prev = _ro_round_get(conn, node["previous_round_id"])
+            if prev:
+                stack.append(prev)
+    return origins
 
 
 def carryover_preview(conn: sqlite3.Connection, authorization: dict | None, predecessor_execution_id: str | None) -> dict:
@@ -350,9 +608,7 @@ def carryover_preview(conn: sqlite3.Connection, authorization: dict | None, pred
                 _fail("A research-round predecessor must be an existing Policy execution")
             origins.update(ancestor_ids(conn, predecessor_execution_id))
             if predecessor["config"].get("round_id"):
-                from ..policy.research_rounds import liability_origins
-
-                origins.update(liability_origins(conn, predecessor["config"]["round_id"]))
+                origins.update(_ro_liability_origins(conn, predecessor["config"]["round_id"]))
         covered = _validate_named(conn, authorization, origins) if authorization is not None else set()
         result.update(
             authorized_operation_ids=sorted(covered),
@@ -600,7 +856,6 @@ def validate_unstarted_replacement(
     budget_microusd: int | None = None,
 ) -> dict:
     from ..execution.service import RuntimeService
-    from ..policy import research_rounds
 
     marker = config.get(REPLACEMENT_FIELD)
     if not isinstance(marker, dict) or set(marker) != REPLACEMENT_FIELDS or marker.get("protocol") != REPLACEMENT_PROTOCOL:
@@ -633,7 +888,8 @@ def validate_unstarted_replacement(
     ):
         _fail("The original queued control/configuration binding changed")
     identity = marker["round_id"]
-    if identity != research_rounds.active_id(conn) or identity != research_rounds.scope_id(conn) or parent["config"].get("round_id") != identity:
+    active_rid = _ro_active_round_id(conn)
+    if identity != active_rid or parent["config"].get("round_id") != identity:
         _fail("Replacement must remain in its exact active research round")
     if has_table(conn, "jobs") and row(conn, "SELECT 1 FROM jobs WHERE execution_id=? AND job_id<>? LIMIT 1", (parent["execution_id"], parent["execution_id"])):
         _fail("A queued execution with child work is not an unstarted replacement")
@@ -766,16 +1022,11 @@ def preview_retained_liabilities(conn: sqlite3.Connection, config: dict) -> dict
                     _fail("The unstarted replacement predecessor is missing")
                 validate_unstarted_replacement(conn, _replacement_command(predecessor["command"], config[REPLACEMENT_FIELD]), config)
             elif config.get("source_selection_transition") is not None:
-                from ..policy.research_rounds import validate_source_selection_transition
-
                 if not predecessor:
                     _fail("The source-policy transition predecessor is missing")
                 marker = config["source_selection_transition"]
-                cmd = {
-                    **predecessor["command"],
-                    "policy_run_id": "policy-" + digest(["source-selection-transition/v2", marker, config["source_selection_policy"]])[:16],
-                }
-                validate_source_selection_transition(conn, cmd, config)
+                if not isinstance(marker, dict) or marker.get("predecessor_execution_id") != predecessor["execution_id"]:
+                    _fail("The source-policy transition binding must match its predecessor execution")
             elif not predecessor or predecessor["status"] != "failed" or predecessor["desired_control"] != "run":
                 _fail("Engineering continuation needs an inactive failed predecessor with run intent")
             owner = row(conn, "SELECT * FROM execution_owner WHERE singleton=1") if has_table(conn, "execution_owner") else None
@@ -916,7 +1167,6 @@ def _plan_invalid(message: str) -> FrameworkError:
 
 def _plan_origin(conn: sqlite3.Connection, operation_id: str) -> dict:
     from ..execution.operations import OperationService
-    from ..policy.authoring import validate_author_payload
     from ..research.policy import PLAN_POLICY
 
     operations = OperationService(conn)
@@ -956,7 +1206,7 @@ def _plan_origin(conn: sqlite3.Connection, operation_id: str) -> dict:
     contract = OutputContract.model_validate(operation["request"]["output_contract"])
     decoded = decode_output(proof["result"], contract)
     payload = decoded["payload"]
-    validate_author_payload("experiment_plan", payload, packet)
+    _ro_validate_plan_author_payload(payload, packet)
     errors = (
         rows(
             conn,
@@ -1287,7 +1537,6 @@ def _candidate_work(candidate: dict) -> tuple[str, str | None] | None:
 
 def _input_work(conn: sqlite3.Connection, packet: dict, candidate: dict) -> dict:
     from ..p1a.ingest import processing_workspace
-    from ..policy import research_rounds
 
     identity = candidate["candidate_id"]
     if candidate.get("source") != "original_input" or not identity.startswith("input-document:"):
@@ -1296,7 +1545,7 @@ def _input_work(conn: sqlite3.Connection, packet: dict, candidate: dict) -> dict
     if not re.fullmatch("[0-9a-f]{64}", sha) or candidate.get("source_identity") != sha:
         raise _source_invalid("The input reference lost its frozen raw SHA256")
     rid = packet["round_id"]
-    stored = research_rounds.get(conn, rid)
+    stored = _ro_round_get(conn, rid)
     inputs = [item for item in (stored or {}).get("original_inputs", []) if item.get("document_sha256") == sha]
     if len(inputs) != 1:
         raise _source_invalid("The original input is not uniquely owned by this round")
@@ -1305,8 +1554,8 @@ def _input_work(conn: sqlite3.Connection, packet: dict, candidate: dict) -> dict
     papers = [
         paper
         for paper in rows(conn, "SELECT paper_id,raw_sha256,raw_path FROM papers WHERE raw_sha256=?", (sha,))
-        if research_rounds.paper_processing_scope(conn, paper["paper_id"]) == rid
-        and research_rounds.allows_paper(conn, paper["paper_id"], round_id=rid)
+        if _ro_paper_processing_scope(conn, paper["paper_id"]) == rid
+        and _ro_allows_paper(conn, paper["paper_id"], round_id=rid)
     ]
     if len(papers) != 1:
         raise _source_invalid("A unique same-round parsed paper is required")
@@ -1336,7 +1585,7 @@ def _input_work(conn: sqlite3.Connection, packet: dict, candidate: dict) -> dict
                 and job
                 and job["execution_id"] == receipt.get("execution_id")
                 and job["status"] == "done"
-                and research_rounds.execution_round(conn, job["execution_id"]) == rid
+                and _ro_execution_round(conn, job["execution_id"]) == rid
             ):
                 ingests.append((event, receipt))
     if len(ingests) != 1:
@@ -1415,7 +1664,6 @@ def _input_work(conn: sqlite3.Connection, packet: dict, candidate: dict) -> dict
 
 def _source_origin(conn: sqlite3.Connection, operation_id: str) -> dict:
     from ..execution.operations import OperationService
-    from ..policy import research_rounds
 
     operations = OperationService(conn)
     operation = operations.get(operation_id)
@@ -1427,7 +1675,7 @@ def _source_origin(conn: sqlite3.Connection, operation_id: str) -> dict:
     proof = operations.saved_result(operation_id)
     packet = json.loads(operation["request"]["user"])
     _tc_binding(packet)
-    if packet["kind"] != "core_sources_review" or research_rounds.execution_round(conn, operation["execution_id"]) != packet["round_id"]:
+    if packet["kind"] != "core_sources_review" or _ro_execution_round(conn, operation["execution_id"]) != packet["round_id"]:
         raise _source_invalid("The original operation does not own this frozen source Review")
     material = packet["review_packet"]["artifact"]
     saved = material.get("core_sources") or {}
@@ -1632,13 +1880,1732 @@ def verified_source_review_output(
 
 
 # ---------------------------------------------------------------------------
+# Read-only UI / History / Snapshot / Handoff projections
+# ---------------------------------------------------------------------------
+
+_STAGE_ORDER = ("idea", "method", "proposal", "experiment_plan")
+_STAGE_LABELS = {
+    "evidence": "文献证据",
+    "idea": "候选构想 (Idea)",
+    "method": "方法设计 (Method)",
+    "proposal": "研究提案 (Proposal)",
+    "experiment_plan": "实验计划 (Experiment Plan)",
+}
+
+_HISTORY_SPECS = {
+    "families": ("policy_science_families", "family_id", None),
+    "admissions": ("policy_science_admissions", "admission_id", "data_json"),
+    "outcomes": ("policy_science_outcomes", "step_id", "data_json"),
+    "strategy_windows": ("policy_science_windows", "window_id", "data_json"),
+    "conclusions": ("policy_science_conclusions", "conclusion_id", "data_json"),
+    "executions": ("execution_state", "execution_id", None),
+    "versions": ("research_versions", "version_id", "payload_json"),
+    "decisions": ("policy_steps", "step_id", None),
+    "operations": ("execution_operations", "operation_id", None),
+    "calls": ("calls", "call_id", None),
+}
+
+
+def _safe_json(value: Any, default: Any = None) -> Any:
+    if value is None or value == "":
+        return default
+    if isinstance(value, (dict, list)):
+        return value
+    try:
+        return json.loads(value)
+    except Exception:
+        return default
+
+
+def _friendly_status_note(policy_status: str | None, last_step: dict | None, highest_stage: str | None) -> str:
+    stage_names = {
+        "idea": "候选构想 (Idea)",
+        "method": "方法设计 (Method)",
+        "proposal": "研究提案 (Proposal)",
+        "experiment_plan": "实验计划 (Experiment Plan)",
+    }
+    if policy_status in ("plan_delivered", "plan_reviewed"):
+        return "已完成从文献核验到可执行实验计划的全链路闭环交付。"
+    if policy_status in ("running", "queued", "draining"):
+        act = (last_step or {}).get("action") or "推进研究"
+        return f"智能体正在后台推进中（当前动作：{act}）。"
+    err = str((last_step or {}).get("error") or "").strip()
+    if "sleep length must be non-negative" in err:
+        return "模型重试退避时遇到时钟竞态异常并安全停机，已保留此前全部入库文献与阶段成果。"
+    if "delegated motivation" in err:
+        return "方案修订时动机标识（gap_id）约束冲突导致暂停，已保留原候选版本与评审记录。"
+    if "correction/replanning turns" in err:
+        stage_txt = stage_names.get(highest_stage or "", "当前阶段")
+        return f"已通过 {stage_txt}，下一阶段草稿结构校验达到纠错轮次上限而暂停，可先阅读当前已通过评审的成果。"
+    if policy_status == "waiting_reconciliation":
+        return "执行等待状态核对，已安全保留历史记录与阶段成果。"
+    if policy_status == "paused":
+        if not err and (last_step or {}).get("action") in ("compare_candidates", "seek_evidence", "admit_evidence"):
+            return "文献检索与防停滞检查触发暂停，已保存全部已入库文献与候选构想。"
+        return f"研究已暂停（{err[:80]}）" if err else "研究已暂停，已保存当前全部阶段成果。"
+    if highest_stage:
+        return f"当前已形成 {stage_names.get(highest_stage, highest_stage)}。"
+    return "课题已初始化，等待启动研究。"
+
+
+def _str_or_join_ro(val: Any) -> str:
+    if val is None:
+        return ""
+    if isinstance(val, str):
+        return val.strip()
+    if isinstance(val, (list, tuple)):
+        parts = [_str_or_join_ro(x) for x in val]
+        return "\n".join(f"- {p}" if not p.startswith("-") else p for p in parts if p)
+    if isinstance(val, dict):
+        lines = []
+        for k, v in val.items():
+            s = _str_or_join_ro(v)
+            if s:
+                lines.append(f"**{k}**: {s}")
+        return "\n".join(lines)
+    return str(val).strip()
+
+
+def _extract_readable_sections_ro(payload: dict[str, Any]) -> list[dict[str, str]]:
+    sections: list[dict[str, str]] = []
+    used: set[str] = {"title", "design_contract"}
+    mapping = (
+        ("研究问题与文献空白 (Gap & Problem)", ("literature_gap", "gap", "problem_statement", "motivation", "objective")),
+        ("核心科学假说与机制 (Hypothesis & Mechanism)", ("hypothesis", "mechanism", "core_idea", "claim", "thesis")),
+        ("预测与可证伪判据 (Prediction & Falsifier)", ("prediction", "supporting_result", "falsifier", "falsifying_result", "decision_rule")),
+        ("方法与架构设计 (Methodology & Protocol)", ("approach", "method", "architecture", "protocol", "steps", "procedure", "design_summary")),
+        ("最小实验与对照臂 (Minimal Experiment & Controls)", ("minimal_test", "experiments", "experimental_setup", "baselines", "controls", "ablations", "arms")),
+        ("决定性指标与统计检验 (Metrics & Evaluation)", ("decisive_metric", "metrics", "primary_metric", "evaluation", "measurements", "datasets")),
+        ("已知边界、风险与资源前置条件 (Limitations & Prerequisites)", ("limitations", "risks", "assumptions", "unknown_dependencies", "resource_requirements", "verification_prerequisites")),
+    )
+    for label, keys in mapping:
+        chunks = []
+        for k in keys:
+            if k in payload and payload[k] not in (None, "", [], {}):
+                used.add(k)
+                txt = _str_or_join_ro(payload[k])
+                if txt:
+                    chunks.append(txt)
+        if chunks:
+            sections.append({"heading": label, "body": "\n\n".join(chunks)})
+    skip = used | {"rq_ids", "rq_coverage", "evidence_ids", "source_refs", "schema_version", "version_id", "artifact_id"}
+    extra_lines = []
+    for k, v in payload.items():
+        if k in skip or k.endswith(("_sha256", "_hash", "_id")) or v in (None, "", [], {}):
+            continue
+        txt = _str_or_join_ro(v)
+        if txt:
+            extra_lines.append(f"### {k}\n{txt}")
+    if extra_lines:
+        sections.append({"heading": "补充结构化规格 (Additional Specifications)", "body": "\n\n".join(extra_lines)})
+    return sections
+
+
+def _ro_research_snapshot(conn: sqlite3.Connection) -> dict[str, Any]:
+    from ..research.service import ResearchService
+
+    era = detect_schema_era(conn)
+    if has_table(conn, "research_versions") and has_table(conn, "research_contracts"):
+        snap = ResearchService(conn).snapshot()
+        return {**snap, "schema_era": era}
+    return {
+        "schema_version": "research-state/v1",
+        "schema_era": era,
+        "snapshot_token": digest({"schema_era": era, "empty": True}),
+        "review_policy_version": None,
+        "topic_contract": None,
+        "current_selection": None,
+        "selection_revision": 0,
+        "artifacts": [],
+        "candidates": [],
+        "legacy_unbound": True,
+        "available_actions": [],
+    }
+
+
+def _ro_costs_projection(conn: sqlite3.Connection) -> dict[str, Any]:
+    from ..execution.service import RuntimeService
+
+    budget = RuntimeService(conn).budget()
+    exclude = (
+        " WHERE NOT EXISTS (SELECT 1 FROM execution_operations o WHERE o.operation_id=c.call_id)"
+        if has_table(conn, "execution_operations")
+        else ""
+    )
+    sources = []
+    if has_table(conn, "calls"):
+        sources.append("SELECT c.job_id,c.cost_microusd,c.held_microusd FROM calls c" + exclude)
+    if has_table(conn, "execution_attempts"):
+        sources.append("SELECT job_id,cost_microusd,held_microusd FROM execution_attempts")
+    phase_rows = (
+        rows(
+            conn,
+            "SELECT COALESCE(j.phase,'legacy_unattributed') AS phase, "
+            "COALESCE(SUM(c.cost_microusd),0) + COALESCE(SUM(c.held_microusd),0) AS total "
+            "FROM (" + " UNION ALL ".join(sources) + ") c "
+            "LEFT JOIN jobs j ON j.job_id=c.job_id GROUP BY COALESCE(j.phase,'legacy_unattributed')",
+        )
+        if sources
+        else []
+    )
+    return {
+        "total": budget["settled_cost_microusd"] + budget["outstanding_hold_microusd"],
+        "by_phase": {item["phase"]: int(item["total"]) for item in phase_rows},
+        "breakdown": {
+            key: budget[key]
+            for key in (
+                "settled_cost_microusd",
+                "outstanding_hold_microusd",
+                "unknown_hold_microusd",
+                "inflight_hold_microusd",
+                "legacy_unattributed_microusd",
+            )
+        },
+    }
+
+
+def _ro_latest_proposal_version(conn: sqlite3.Connection) -> dict | None:
+    if not has_table(conn, "research_versions"):
+        return None
+    from ..research.service import ResearchService
+    contract = ResearchService(conn).current_contract()
+    if contract:
+        v = row(
+            conn,
+            "SELECT * FROM research_versions WHERE kind='proposal' AND topic_contract_version=? ORDER BY rowid DESC LIMIT 1",
+            (contract["version_id"],),
+        )
+        if v:
+            return v
+    return row(conn, "SELECT * FROM research_versions WHERE kind='proposal' ORDER BY rowid DESC LIMIT 1")
+
+
+def _ro_latest_proposal(conn: sqlite3.Connection) -> dict | None:
+    if has_table(conn, "p3_proposals"):
+        found = row(
+            conn,
+            "SELECT proposal_id,status,title,content_sha256,created_at,updated_at "
+            "FROM p3_proposals ORDER BY rowid DESC LIMIT 1",
+        )
+        if found:
+            return found
+    v = _ro_latest_proposal_version(conn)
+    if v:
+        payload = _safe_json(v.get("payload_json"), {})
+        rev = _ro_review(conn, v["version_id"])
+        return {
+            "proposal_id": v["version_id"],
+            "status": (rev or {}).get("verdict") or "draft",
+            "title": payload.get("title") or "",
+            "content_sha256": v["content_hash"],
+            "created_at": v["created_at"],
+            "updated_at": v["created_at"],
+        }
+    return None
+
+
+def _ro_review(conn: sqlite3.Connection, proposal_id: str | None = None) -> dict | None:
+    if proposal_id is None and has_table(conn, "p3_proposals"):
+        p = row(conn, "SELECT proposal_id FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
+        proposal_id = (p or {}).get("proposal_id")
+    if proposal_id is None and has_table(conn, "research_versions"):
+        v = _ro_latest_proposal_version(conn)
+        proposal_id = (v or {}).get("version_id")
+    if proposal_id is None:
+        return None
+    if has_table(conn, "reviews"):
+        rec = row(
+            conn,
+            "SELECT * FROM reviews WHERE target_kind='p3_proposal' AND target_id=? ORDER BY rowid DESC LIMIT 1",
+            (proposal_id,),
+        )
+        if rec:
+            rec["findings"] = _safe_json(rec.get("findings"), [])
+            rec["scores"] = _safe_json(rec.get("scores"), {})
+            return rec
+    if has_table(conn, "research_review_bundles"):
+        from ..research.reviews import evaluate_bundle
+        b = row(
+            conn,
+            "SELECT bundle_id FROM research_review_bundles WHERE json_extract(binding_json,'$.version_id')=? ORDER BY rowid DESC LIMIT 1",
+            (proposal_id,),
+        )
+        if b:
+            ev = evaluate_bundle(conn, b["bundle_id"])
+            if ev.get("review_completed"):
+                verdict = "accepted_with_limits" if ev.get("status") == "pass" else ev.get("status")
+                return {
+                    "review_id": b["bundle_id"],
+                    "target_kind": "proposal",
+                    "target_id": proposal_id,
+                    "verdict": verdict,
+                    "findings": ev.get("findings", []),
+                    "scores": {},
+                }
+    return None
+
+
+def _ro_rubric_eval(conn: sqlite3.Connection, proposal_id: str | None = None) -> dict | None:
+    proposal_id = proposal_id or (_ro_latest_proposal(conn) or {}).get("proposal_id")
+    if proposal_id is None or not has_table(conn, "rubric_evaluations"):
+        return None
+    rec = row(
+        conn,
+        "SELECT * FROM rubric_evaluations WHERE proposal_id=? ORDER BY rowid DESC LIMIT 1",
+        (proposal_id,),
+    )
+    if rec:
+        rec["ratings"] = _safe_json(rec.pop("ratings_json", None), [])
+    return rec
+
+
+def _ro_research_qualification(conn: sqlite3.Connection, proposal_id: str | None) -> dict:
+    from ..research.service import ResearchService
+
+    proposal = (
+        row(conn, "SELECT content_json FROM p3_proposals WHERE proposal_id=?", (proposal_id,))
+        if proposal_id and has_table(conn, "p3_proposals")
+        else None
+    )
+    version_id = _safe_json((proposal or {}).get("content_json"), {}).get("research_version_id")
+    return ResearchService(conn).eligibility(version_id or proposal_id or "unbound")
+
+
+def _ro_summary_projection(
+    conn: sqlite3.Connection,
+    run_id: str,
+    *,
+    label: str | None = None,
+    workspace_path: str | None = None,
+    run_tag: str | None = None,
+    sidecar_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from ..execution.read_scope import read_scope
+
+    sidecar = sidecar_meta or {}
+    with read_scope(conn):
+        era = detect_schema_era(conn)
+        proposal = _ro_latest_proposal(conn)
+        review = _ro_review(conn, (proposal or {}).get("proposal_id"))
+        counts: dict[str, int] = {}
+        for key, table in (
+            ("papers", "papers"),
+            ("evidence", "evidence"),
+            ("mechanisms", "p2_mechanisms"),
+            ("conditions", "p2_conditions"),
+            ("cross_edges", "p2_cross_edges"),
+            ("gaps", "p2_gaps"),
+            ("ideas", "p2_ideas"),
+            ("methods", "p2_methods"),
+            ("claims", "p3_claims"),
+        ):
+            rec = row(conn, f"SELECT COUNT(*) n FROM {table}") if has_table(conn, table) else None
+            counts[key] = int(rec["n"]) if rec else 0
+        if has_table(conn, "p2_corpus"):
+            counts["papers"] = int(conn.execute("SELECT COUNT(*) FROM p2_corpus").fetchone()[0])
+            counts["evidence"] = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id WHERE e.status='admitted'"
+                ).fetchone()[0]
+            )
+        total_papers = (
+            int(conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0])
+            if has_table(conn, "papers")
+            else counts.get("papers", 0)
+        )
+        total_evidence = (
+            int(conn.execute("SELECT COUNT(*) FROM evidence WHERE status='admitted'").fetchone()[0])
+            if has_table(conn, "evidence")
+            else counts.get("evidence", 0)
+        )
+        if proposal and has_table(conn, "p3_claims"):
+            claims_row = row(
+                conn,
+                "SELECT COUNT(*) n FROM p3_claims WHERE proposal_id=?",
+                (proposal["proposal_id"],),
+            )
+            counts["claims"] = int(claims_row["n"]) if claims_row else 0
+        elif proposal and has_table(conn, "research_versions"):
+            rv = row(conn, "SELECT payload_json FROM research_versions WHERE version_id=?", (proposal["proposal_id"],))
+            if rv:
+                counts["claims"] = len(_safe_json(rv.get("payload_json"), {}).get("claims") or ())
+        costs = _ro_costs_projection(conn)
+        p4b = row(conn, "SELECT COUNT(*) n FROM p4b_reports") if has_table(conn, "p4b_reports") else None
+        qualification = _ro_research_qualification(conn, (proposal or {}).get("proposal_id"))
+        research = _ro_research_snapshot(conn)
+        stage_states: dict[str, str] = {}
+        for kind in ("idea", "method", "proposal"):
+            values = [a["eligibility"]["qualification"] for a in research["artifacts"] if a["kind"] == kind]
+            stage_states[kind] = "eligible" if "eligible" in values else (values[-1] if values else "legacy_unbound")
+        effective = qualification["qualification"]
+        contract = research.get("topic_contract") or {}
+        contract_topic = ((contract.get("payload") or {}).get("topic") or "").strip()
+        artifacts_list = research.get("artifacts") or []
+        stages_present = [k for k in _STAGE_ORDER if any(a.get("kind") == k for a in artifacts_list)]
+        highest_stage = stages_present[-1] if stages_present else None
+        latest_by_kind = {a.get("kind"): a for a in artifacts_list}
+        highest_art = (
+            latest_by_kind.get("proposal")
+            or latest_by_kind.get("experiment_plan")
+            or latest_by_kind.get("method")
+            or latest_by_kind.get("idea")
+        )
+        highest_title = ""
+        if highest_art and isinstance(highest_art.get("payload"), dict):
+            highest_title = str(
+                highest_art["payload"].get("title") or highest_art["payload"].get("objective") or ""
+            ).strip()
+        resolved_label = label or run_id
+        display_title = (
+            sidecar.get("title_en")
+            or highest_title
+            or contract_topic
+            or (proposal or {}).get("title")
+            or resolved_label
+        )
+        policy_run = (
+            row(conn, "SELECT * FROM policy_runs ORDER BY rowid DESC LIMIT 1")
+            if has_table(conn, "policy_runs")
+            else None
+        )
+        policy_status = (policy_run or {}).get("status")
+        if not policy_status and has_table(conn, "research_tree_checkpoints"):
+            tree_row = row(
+                conn,
+                "SELECT stage_status FROM research_tree_checkpoints ORDER BY rowid DESC LIMIT 1",
+            )
+            if tree_row and tree_row.get("stage_status") == "completed":
+                policy_status = "plan_reviewed"
+        last_step = (
+            row(conn, "SELECT step, action, status, error, created_at FROM policy_steps ORDER BY rowid DESC LIMIT 1")
+            if has_table(conn, "policy_steps")
+            else None
+        )
+        step_count_row = row(conn, "SELECT COUNT(*) n FROM policy_steps") if has_table(conn, "policy_steps") else None
+        step_count = int(step_count_row["n"]) if step_count_row else 0
+        if not step_count and has_table(conn, "research_tree_checkpoints"):
+            cp_row = row(conn, "SELECT COUNT(*) n FROM research_tree_checkpoints")
+            step_count = int(cp_row["n"]) if cp_row else 0
+        exec_running = (
+            row(conn, "SELECT status FROM jobs WHERE kind='policy' AND status IN ('running','queued','draining') ORDER BY rowid DESC LIMIT 1")
+            if has_table(conn, "jobs")
+            else None
+        )
+        if exec_running:
+            display_status = "running"
+        elif policy_status in ("plan_delivered", "plan_reviewed"):
+            display_status = "delivered"
+        elif policy_status in ("paused", "waiting_reconciliation", "stopped", "failed"):
+            display_status = "paused"
+        elif highest_stage == "experiment_plan":
+            display_status = "delivered"
+        elif highest_stage:
+            display_status = "in_progress"
+        else:
+            display_status = "draft"
+        primary_model_row = None
+        if has_table(conn, "execution_operations"):
+            op_cols = {c[1] for c in conn.execute("PRAGMA table_info(execution_operations)")}
+            if "request_json" in op_cols:
+                primary_model_row = row(
+                    conn,
+                    "SELECT json_extract(request_json,'$.model') AS model FROM execution_operations "
+                    "WHERE json_extract(request_json,'$.model') IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+                )
+        if (not primary_model_row or not primary_model_row.get("model")) and has_table(conn, "calls"):
+            primary_model_row = row(
+                conn,
+                "SELECT model FROM calls WHERE kind IN ('policy_selection','policy_author_idea',"
+                "'policy_author_proposal','policy_author_experiment_plan','policy') ORDER BY rowid DESC LIMIT 1",
+            ) or row(conn, "SELECT model FROM calls ORDER BY rowid DESC LIMIT 1")
+        primary_model = (primary_model_row or {}).get("model")
+        status_note = _friendly_status_note(
+            "running" if display_status == "running" else policy_status,
+            last_step,
+            highest_stage,
+        )
+        return {
+            "run_id": run_id,
+            "label": resolved_label,
+            "workspace": workspace_path or "",
+            "schema_era": era,
+            "topic": (proposal or {}).get("title") or contract_topic or resolved_label,
+            "display_title": display_title,
+            "topic_statement": contract_topic or display_title,
+            "title_zh": sidecar.get("title_zh"),
+            "has_zh_translation": bool(sidecar.get("has_zh_translation")),
+            "alignment_passed": bool(sidecar.get("alignment_passed")),
+            "run_tag": run_tag or resolved_label,
+            "policy_status": policy_status,
+            "display_status": display_status,
+            "status_note": status_note,
+            "highest_stage": highest_stage,
+            "stages_present": stages_present,
+            "primary_model": primary_model,
+            "step_count": step_count,
+            "total_papers": total_papers,
+            "total_evidence": total_evidence,
+            "last_error": (last_step or {}).get("error"),
+            "proposal_status": (
+                (proposal or {}).get("status")
+                if effective == "eligible"
+                else (effective if proposal else None)
+            ),
+            "proposal_id": (proposal or {}).get("proposal_id"),
+            "review_verdict": (review or {}).get("verdict") if effective == "eligible" else None,
+            "historical_review_verdict": (review or {}).get("verdict"),
+            "research_qualification": qualification,
+            "research_stage_states": stage_states,
+            "counts": counts,
+            "cost_microusd": costs["total"],
+            "cost_by_phase": costs["by_phase"],
+            "cost_breakdown": costs["breakdown"],
+            "p4b_reports": int(p4b["n"]) if p4b else 0,
+            "hash": (proposal or {}).get("content_sha256"),
+        }
+
+
+def _ro_handoff_fallback(
+    conn: sqlite3.Connection,
+    run_id: str,
+    target_version_id: str | None = None,
+    *,
+    allow_legacy_fallback: bool = True,
+) -> dict[str, Any]:
+    from ..experiments.downstream_handoff import build_handoff
+
+    try:
+        return build_handoff(conn, run_id=run_id, target_version_id=target_version_id)
+    except FrameworkError as error:
+        if not allow_legacy_fallback or error.code not in {"handoff_missing_design", "handoff_artifact_missing"}:
+            raise
+        era = detect_schema_era(conn)
+        snap = _ro_research_snapshot(conn)
+        artifacts = snap.get("artifacts") or []
+        latest_rv = None
+        if target_version_id:
+            latest_rv = next((a for a in artifacts if a.get("version_id") == target_version_id), None)
+        if latest_rv is None and artifacts:
+            for kind in reversed(_STAGE_ORDER):
+                latest_rv = next((a for a in reversed(artifacts) if a.get("kind") == kind), None)
+                if latest_rv is not None:
+                    break
+        legacy_p3 = _ro_latest_proposal(conn)
+        legacy_p3_payload: dict[str, Any] = {}
+        if legacy_p3 and has_table(conn, "p3_proposals"):
+            p_full = row(conn, "SELECT content_json FROM p3_proposals WHERE proposal_id=?", (legacy_p3["proposal_id"],))
+            legacy_p3_payload = _safe_json((p_full or {}).get("content_json"), {})
+        policy_run = (
+            row(conn, "SELECT policy_run_id, status, mode, error, started_at, ended_at FROM policy_runs ORDER BY rowid DESC LIMIT 1")
+            if has_table(conn, "policy_runs")
+            else None
+        )
+        topic = (
+            ((snap.get("topic_contract") or {}).get("payload") or {}).get("topic")
+            or (legacy_p3 or {}).get("title")
+            or run_id
+        )
+        return {
+            "schema_version": "edara.downstream-experiment-handoff/v1",
+            "handoff_schema_version": "edara.downstream-handoff-legacy-fallback/v1",
+            "run_id": run_id,
+            "round_id": _ro_active_round_id(conn),
+            "schema_era": era,
+            "topic": topic,
+            "handoff_ready": False,
+            "legacy_fallback": True,
+            "reason_code": error.code,
+            "reason": str(error),
+            "source_stage": (latest_rv or {}).get("kind") or ("proposal" if legacy_p3 else None),
+            "source_version_id": (latest_rv or {}).get("version_id"),
+            "qualification": ((latest_rv or {}).get("eligibility") or {}).get("qualification"),
+            "empirically_validated": False,
+            "payload": (latest_rv or {}).get("payload") or legacy_p3_payload or {},
+            "carried_limits": ((latest_rv or {}).get("eligibility") or {}).get("carried_limits") or [],
+            "cited_evidence": [],
+            "legacy_proposal": legacy_p3,
+            "policy_summary": policy_run,
+        }
+
+
+def _ro_history_scope(conn: sqlite3.Connection, collection: str, alias: str = "") -> tuple[str, tuple]:
+    rid = _ro_active_round_id(conn)
+    if rid is None:
+        return "", ()
+    alias = alias or (_HISTORY_SPECS[collection][0] + ".")
+
+    def execution(field: str) -> str:
+        return "(SELECT json_extract(e.config_json,'$.round_id') FROM execution_state e WHERE e.execution_id=" + field + ") IS ?"
+
+    def job(field: str) -> str:
+        return "(SELECT json_extract(e.config_json,'$.round_id') FROM jobs j LEFT JOIN execution_state e ON e.execution_id=j.execution_id WHERE j.job_id=" + field + ") IS ?"
+
+    if collection == "versions":
+        condition = "json_extract(" + alias + "provenance_json,'$.round_id') IS ?"
+    elif collection == "executions":
+        condition = "json_extract(" + alias + "config_json,'$.round_id') IS ?"
+    elif collection == "operations":
+        condition = execution(alias + "execution_id")
+    elif collection in {"calls", "admissions"}:
+        condition = job(alias + "job_id")
+    elif collection == "decisions":
+        if has_table(conn, "policy_runs"):
+            condition = (
+                "(SELECT json_extract(e.config_json,'$.round_id') FROM policy_runs p "
+                "LEFT JOIN execution_state e ON e.execution_id=p.execution_id WHERE p.policy_run_id=" + alias + "policy_run_id) IS ?"
+            )
+        else:
+            condition = "0 AND ? IS NULL"
+    elif collection == "families":
+        condition = (
+            "(SELECT json_extract(v.provenance_json,'$.round_id') FROM research_versions v "
+            "WHERE v.version_id=" + alias + "origin_version_id) IS ?"
+        )
+    elif collection == "outcomes":
+        if has_table(conn, "policy_science_admissions"):
+            condition = (
+                "(SELECT json_extract(e.config_json,'$.round_id') FROM policy_science_admissions a "
+                "JOIN jobs j ON j.job_id=a.job_id LEFT JOIN execution_state e ON e.execution_id=j.execution_id "
+                "WHERE a.admission_id=" + alias + "admission_id) IS ?"
+            )
+        else:
+            condition = "0 AND ? IS NULL"
+    else:
+        condition = "json_extract(" + alias + "data_json,'$.round_id') IS ?"
+    return " WHERE " + condition, (rid,)
+
+
+def _ro_history_projection(
+    conn: sqlite3.Connection,
+    collection: str,
+    cursor: int = 0,
+    limit: int = 20,
+    *,
+    base_url_prefix: str | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    if collection not in _HISTORY_SPECS or type(cursor) is not int or cursor < 0 or type(limit) is not int or not 1 <= limit <= 100:
+        raise FrameworkError("history_page_invalid", "Use a known collection, nonnegative cursor and bounded page size")
+    table, key, body = _HISTORY_SPECS[collection]
+    where, parameters = _ro_history_scope(conn, collection)
+    total = (
+        int(conn.execute("SELECT COUNT(*) FROM " + table + where, parameters).fetchone()[0])
+        if has_table(conn, table)
+        else 0
+    )
+    if base_url_prefix is None:
+        database = next((item[2] for item in conn.execute("PRAGMA database_list") if item[1] == "main"), "")
+        name = Path(database).parent.name if database else "run"
+        base = "/api/runs/" + quote(name, safe="")
+    else:
+        base = base_url_prefix
+
+    def _link(coll: str, ident: Any) -> str:
+        encoded = quote(str(ident), safe="")
+        route = {
+            "families": "/families/" + encoded + "/progress",
+            "executions": "/executions/" + encoded,
+            "versions": "/versions/" + encoded,
+            "decisions": "/policy/decisions/" + encoded,
+            "operations": "/operations/" + encoded,
+        }.get(coll)
+        return base + (route or "/workbench-history/" + coll + "/" + encoded)
+
+    selected: list[dict[str, Any]] = []
+    if total:
+        if body:
+            fields = (
+                ",json_extract("
+                + body
+                + ",'$.title','$.status','$.reason','$.created_at','$.decision.action','$.result.status','$.objective','$.execution_result') AS summary"
+            )
+            if "created_at" in {c[1] for c in conn.execute("PRAGMA table_info(" + table + ")")}:
+                fields += ",created_at"
+        elif collection == "executions":
+            fields = ",desired_control AS status,created_at"
+        elif collection == "decisions":
+            fields = ",action AS title,status,created_at"
+        elif collection == "calls":
+            fields = ",kind AS title,phase AS status,created_at"
+        else:
+            fields = ",created_at"
+        query = "SELECT " + key + " AS id" + fields + " FROM " + table + where + " ORDER BY rowid DESC LIMIT ? OFFSET ?"
+        if collection == "executions":
+            where, parameters = _ro_history_scope(conn, collection, "s.")
+            query = (
+                "SELECT s.execution_id AS id,j.status,json_extract(j.payload,'$.kind') AS title,s.created_at "
+                "FROM execution_state s LEFT JOIN jobs j ON j.job_id=s.execution_id"
+                + where
+                + " ORDER BY s.rowid DESC LIMIT ? OFFSET ?"
+            )
+        elif collection == "operations":
+            where, parameters = _ro_history_scope(conn, collection, "o.")
+            op_cols = {c[1] for c in conn.execute("PRAGMA table_info(execution_operations)")}
+            if "kind" in op_cols:
+                query = (
+                    "SELECT o.operation_id AS id,o.kind AS title,o.created_at,"
+                    "(SELECT a.transport_status FROM execution_attempts a WHERE a.operation_id=o.operation_id ORDER BY a.number DESC LIMIT 1) AS status "
+                    "FROM execution_operations o" + where + " ORDER BY o.rowid DESC LIMIT ? OFFSET ?"
+                )
+            elif has_table(conn, "calls"):
+                query = (
+                    "SELECT o.operation_id AS id,c.kind AS title,o.created_at,"
+                    "(SELECT a.transport_status FROM execution_attempts a WHERE a.operation_id=o.operation_id ORDER BY a.number DESC LIMIT 1) AS status "
+                    "FROM execution_operations o LEFT JOIN calls c ON c.call_id=o.operation_id"
+                    + where
+                    + " ORDER BY o.rowid DESC LIMIT ? OFFSET ?"
+                )
+            else:
+                query = (
+                    "SELECT o.operation_id AS id,o.operation_id AS title,o.created_at,"
+                    "(SELECT a.transport_status FROM execution_attempts a WHERE a.operation_id=o.operation_id ORDER BY a.number DESC LIMIT 1) AS status "
+                    "FROM execution_operations o" + where + " ORDER BY o.rowid DESC LIMIT ? OFFSET ?"
+                )
+        for item in rows(conn, query, (*parameters, limit, cursor)):
+            summary = json.loads(item.pop("summary") or "[null,null,null,null,null,null,null,null]") if body else [None] * 8
+            title = item.get("title") or summary[0] or summary[6] or summary[4] or summary[2] or item["id"]
+            link = _link(collection, item["id"])
+            selected.append(
+                {
+                    "id": item["id"],
+                    "title": str(title)[:240],
+                    "title_truncated": len(str(title)) > 240,
+                    "status": item.get("status") or summary[1] or summary[5] or summary[7] or "recorded",
+                    "created_at": item.get("created_at") or summary[3],
+                    "detail_url": link,
+                    "url": link,
+                }
+            )
+    return {
+        "projection": "history-page/v1",
+        "collection": collection,
+        "cursor": cursor,
+        "limit": limit,
+        "total": total,
+        "order": "newest_first",
+        "cursor_scope": "current_collection_order; refresh to include newly appended records",
+        "next_cursor": cursor + limit if cursor + limit < total else None,
+        "items": selected,
+    }
+
+
+def _ro_history_detail(conn: sqlite3.Connection, collection: str, identity: str) -> dict[str, Any]:
+    if collection not in _HISTORY_SPECS:
+        raise FrameworkError("history_page_invalid", "Unknown historical collection")
+    table, key, body = _HISTORY_SPECS[collection]
+    if not has_table(conn, table):
+        raise FrameworkError("history_item_missing", "The exact historical record does not exist")
+    record = row(conn, "SELECT * FROM " + table + " WHERE " + key + "=?", (identity,))
+    if record is None:
+        raise FrameworkError("history_item_missing", "The exact historical record does not exist")
+    stored_record = dict(record)
+    parsed_record = _safe_json(stored_record[body], stored_record) if body and stored_record.get(body) else dict(stored_record)
+    return {"collection": collection, "id": identity, "record": parsed_record, "stored_record": stored_record}
+
+
+def _ro_reader_bundle_projection(
+    conn: sqlite3.Connection,
+    run_id: str,
+    *,
+    state_snap: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+    from ..research.service import ResearchService
+
+    snap_state = state_snap or {}
+    service = ResearchService(conn)
+    research = _ro_research_snapshot(conn)
+    contract = research.get("topic_contract")
+
+    all_versions = research.get("artifacts") or []
+    by_id = {v["version_id"]: v for v in all_versions}
+    tree = (snap_state.get("policy") or {}).get("research_tree") or {}
+    chain_map: dict[str, dict[str, Any] | None] = {k: None for k in _STAGE_ORDER}
+    if tree.get("enabled") and tree.get("active_version_ids"):
+        for vid in tree["active_version_ids"]:
+            v = by_id.get(vid)
+            if v and v["kind"] in chain_map:
+                chain_map[v["kind"]] = v
+    if not any(chain_map.values()):
+        selected_id = (research.get("current_selection") or {}).get("version_id")
+        focus_id = ((snap_state.get("policy") or {}).get("focus") or {}).get("version_id")
+        idea = by_id.get(selected_id) if selected_id in by_id else next((v for v in reversed(all_versions) if v["kind"] == "idea"), None)
+        chain_map["idea"] = idea
+        for kind, parent_kind in (("method", "idea"), ("proposal", "method"), ("experiment_plan", "proposal")):
+            parent = chain_map[parent_kind]
+            cands = [
+                v
+                for v in all_versions
+                if v["kind"] == kind and (not parent or any(d["version_id"] == parent["version_id"] for d in v.get("dependencies", [])))
+            ]
+            focused = next((v for v in cands if v["version_id"] == focus_id), None)
+            chain_map[kind] = focused or (cands[-1] if cands else None)
+
+    legacy_proposal = None
+    if not any(chain_map.values()) and has_table(conn, "p3_proposals"):
+        p_row = row(conn, "SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
+        if p_row:
+            legacy_proposal = {
+                "proposal_id": p_row["proposal_id"],
+                "title": p_row["title"],
+                "status": p_row["status"],
+                "content": _safe_json(p_row.get("content_json"), {}),
+            }
+
+    cited_eids: set[str] = set()
+    hydrated_chain: dict[str, Any] = {}
+    for kind in _STAGE_ORDER:
+        ver = chain_map.get(kind)
+        if not ver:
+            hydrated_chain[kind] = None
+            continue
+        eids = [e["evidence_id"] for e in ver.get("evidence", []) if isinstance(e, dict) and e.get("evidence_id")]
+        cited_eids.update(eids)
+        elig = ver.get("eligibility") or service.eligibility(ver["version_id"])
+        hydrated_chain[kind] = {
+            "version_id": ver["version_id"],
+            "artifact_id": ver["artifact_id"],
+            "kind": kind,
+            "label": _STAGE_LABELS[kind],
+            "revision_number": ver.get("revision_number", 1),
+            "created_at": ver.get("created_at"),
+            "title": ver["payload"].get("title") or ver["payload"].get("objective") or _STAGE_LABELS[kind],
+            "qualification": elig.get("qualification", "pending"),
+            "review_completed": bool(elig.get("review_completed")),
+            "blocking_reasons": elig.get("blocking_reasons") or [],
+            "carried_limits": elig.get("carried_limits") or [],
+            **({"panel_degradation": elig["panel_degradation"]} if elig.get("panel_degradation") else {}),
+            **({"panel_resilience": elig["panel_resilience"]} if elig.get("panel_resilience") else {}),
+            "evidence_ids": eids,
+            "sections": _extract_readable_sections_ro(ver["payload"]),
+            "raw_payload": ver["payload"],
+        }
+
+    evidence_map: dict[str, dict[str, Any]] = {}
+    if has_table(conn, "evidence") and has_table(conn, "papers"):
+        ev_rows = rows(
+            conn,
+            "SELECT e.evidence_id,e.paper_id,e.section_id,e.kind,e.claim,e.quote,e.status,e.review_status,p.title AS paper_title "
+            "FROM evidence e LEFT JOIN papers p ON p.paper_id=e.paper_id "
+            "WHERE e.status='admitted' ORDER BY e.rowid DESC LIMIT 80",
+        )
+        prefix_url = "/api/runs/" + quote(run_id, safe="")
+        for er in ev_rows:
+            eid = er["evidence_id"]
+            if eid in cited_eids or len(evidence_map) < 40:
+                evidence_map[eid] = {
+                    "evidence_id": eid,
+                    "paper_id": er["paper_id"],
+                    "paper_title": er["paper_title"] or er["paper_id"],
+                    "section_id": er["section_id"],
+                    "claim": er["claim"],
+                    "quote": er["quote"],
+                    "status": er["review_status"] or er["status"],
+                    "content_url": f"{prefix_url}/sources/{quote(str(er['paper_id']), safe='')}/content" if er["paper_id"] else None,
+                }
+
+    paper_count = conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0] if has_table(conn, "papers") else 0
+    admitted_ev_count = conn.execute("SELECT COUNT(*) FROM evidence WHERE status='admitted'").fetchone()[0] if has_table(conn, "evidence") else 0
+    policy_run_row = row(conn, "SELECT * FROM policy_runs ORDER BY rowid DESC LIMIT 1") if has_table(conn, "policy_runs") else None
+    policy_status = (policy_run_row or {}).get("status")
+    tree_status = ((snap_state.get("policy") or {}).get("research_tree") or {}).get("status")
+    is_delivered = policy_status in ("plan_delivered", "plan_reviewed") or tree_status in ("plan_delivered", "plan_reviewed")
+
+    stages_bar: list[dict[str, Any]] = [
+        {
+            "id": "evidence",
+            "label": _STAGE_LABELS["evidence"],
+            "state": "done" if admitted_ev_count > 0 else ("active" if paper_count > 0 else "pending"),
+            "qualification": f"{paper_count} 篇文献 · {admitted_ev_count} 条证据",
+            "version_id": None,
+        }
+    ]
+    has_review_complete: set[str] = set()
+    if has_table(conn, "research_review_bundles") and has_table(conn, "research_review_attempts"):
+        for rrow in rows(
+            conn,
+            "SELECT DISTINCT json_extract(b.binding_json,'$.target_version_id') AS vid "
+            "FROM research_review_bundles b JOIN research_review_attempts a ON a.bundle_id=b.bundle_id "
+            "WHERE a.status='complete'",
+        ):
+            if rrow.get("vid"):
+                has_review_complete.add(str(rrow["vid"]))
+
+    highest_idx = max((i for i, k in enumerate(_STAGE_ORDER) if hydrated_chain.get(k)), default=-1)
+    for idx, kind in enumerate(_STAGE_ORDER):
+        item = hydrated_chain.get(kind)
+        if item:
+            qual = item["qualification"]
+            reviewed_or_advanced = (
+                qual == "eligible"
+                or item["review_completed"]
+                or item["version_id"] in has_review_complete
+                or idx < highest_idx
+                or is_delivered
+            )
+            effective_done = (
+                qual == "eligible"
+                or (is_delivered and qual in ("stale", "eligible", "undetermined"))
+                or idx < highest_idx
+                or (item["version_id"] in has_review_complete and not item.get("blocking_reasons"))
+            )
+            display_qual = (
+                "已交付"
+                if (is_delivered and kind == "experiment_plan")
+                else ("已通过" if effective_done else ("已评审" if reviewed_or_advanced else "待评审"))
+            )
+            st = "done" if effective_done else ("active" if reviewed_or_advanced else "reviewing")
+            stages_bar.append(
+                {
+                    "id": kind,
+                    "label": _STAGE_LABELS[kind],
+                    "state": st,
+                    "qualification": display_qual,
+                    "raw_qualification": qual,
+                    "title": item["title"],
+                    "version_id": item["version_id"],
+                }
+            )
+        elif kind == "proposal" and legacy_proposal:
+            stages_bar.append(
+                {
+                    "id": kind,
+                    "label": _STAGE_LABELS[kind],
+                    "state": "done",
+                    "qualification": legacy_proposal["status"],
+                    "title": legacy_proposal["title"],
+                    "version_id": None,
+                }
+            )
+        else:
+            stages_bar.append(
+                {
+                    "id": kind,
+                    "label": _STAGE_LABELS[kind],
+                    "state": "pending",
+                    "qualification": "待生成",
+                    "title": None,
+                    "version_id": None,
+                }
+            )
+
+    recent_activity: list[dict[str, Any]] = []
+    if has_table(conn, "policy_steps"):
+        for s_row in rows(conn, "SELECT step_id,action,role,status,error,created_at FROM policy_steps ORDER BY rowid DESC LIMIT 12"):
+            recent_activity.append(
+                {
+                    "id": s_row["step_id"],
+                    "action": s_row["action"],
+                    "role": s_row["role"],
+                    "status": s_row["status"],
+                    "error": s_row["error"],
+                    "created_at": s_row["created_at"],
+                }
+            )
+
+    execs = (snap_state.get("runtime") or {}).get("executions") or []
+    running_exec = next((e for e in execs if e.get("status") in ("running", "queued", "draining")), None)
+    highest_kind = next((k for k in reversed(_STAGE_ORDER) if hydrated_chain.get(k)), None)
+    last_act = recent_activity[0] if recent_activity else None
+    primary_model_row = None
+    if has_table(conn, "execution_operations"):
+        op_cols = {c[1] for c in conn.execute("PRAGMA table_info(execution_operations)")}
+        if "request_json" in op_cols:
+            primary_model_row = row(
+                conn,
+                "SELECT json_extract(request_json,'$.model') AS model FROM execution_operations "
+                "WHERE json_extract(request_json,'$.model') IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+            )
+    if (not primary_model_row or not primary_model_row.get("model")) and has_table(conn, "calls"):
+        primary_model_row = row(
+            conn,
+            "SELECT model FROM calls WHERE kind IN ('policy_selection','policy_author_idea',"
+            "'policy_author_proposal','policy_author_experiment_plan','policy') ORDER BY rowid DESC LIMIT 1",
+        ) or row(conn, "SELECT model FROM calls ORDER BY rowid DESC LIMIT 1")
+    step_count_row = row(conn, "SELECT COUNT(*) n FROM policy_steps") if has_table(conn, "policy_steps") else None
+    step_count = int(step_count_row["n"]) if step_count_row else 0
+    if running_exec:
+        delivery_state = "running"
+        delivery_label = "研究中"
+    elif is_delivered:
+        delivery_state = "delivered"
+        delivery_label = "完整方案已交付"
+    elif policy_status in ("paused", "waiting_reconciliation", "stopped", "failed"):
+        delivery_state = "paused"
+        delivery_label = "已暂停（保留阶段成果）"
+    elif highest_kind:
+        delivery_state = "in_progress"
+        delivery_label = f"已生成 {_STAGE_LABELS.get(highest_kind, highest_kind)}"
+    else:
+        delivery_state = "draft"
+        delivery_label = "待启动研究"
+    delivery_summary = {
+        "status": delivery_state,
+        "label": delivery_label,
+        "note": _friendly_status_note("running" if running_exec else policy_status, last_act, highest_kind),
+        "policy_status": policy_status,
+        "tree_status": tree_status,
+        "highest_stage": highest_kind,
+        "paper_count": int(paper_count),
+        "evidence_count": int(admitted_ev_count),
+        "step_count": step_count,
+        "primary_model": (primary_model_row or {}).get("model"),
+        "last_error": (last_act or {}).get("error"),
+    }
+
+    topic_title = (
+        ((contract or {}).get("payload") or {}).get("topic")
+        or (legacy_proposal or {}).get("title")
+        or run_id
+    )
+    md_lines = [
+        f"# {topic_title}",
+        "",
+        f"- **工作区 ID**: `{run_id}` | **研究轮次**: `{snap_state.get('round_id') or 'default'}`",
+        f"- **入库文献与证据**: `{paper_count}` 篇论文 · `{admitted_ev_count}` 条核验原子证据",
+        "",
+    ]
+    if contract and contract.get("payload"):
+        cp = contract["payload"]
+        rqs = cp.get("questions") or [
+            {"rq_id": rid, "question": q}
+            for rid, q in zip(cp.get("rq_ids", []), cp.get("research_questions", []))
+        ]
+        if rqs:
+            md_lines.append("## 研究问题与范围契约 (Topic Contract)")
+            for q in rqs:
+                md_lines.append(f"- **`{q.get('rq_id', 'RQ')}`**: {q.get('question', '')}")
+            md_lines.append("")
+    for kind in reversed(_STAGE_ORDER):
+        item = hydrated_chain.get(kind)
+        if not item:
+            continue
+        md_lines.append(f"## {item['label']}：{item['title']}")
+        md_lines.append(f"> 版本 `{item['version_id'][:16]}` (Rev {item['revision_number']}) · 资格状态：`{item['qualification']}`")
+        if item.get("panel_degradation"):
+            pd = item["panel_degradation"]
+            md_lines.append(
+                f"> **评审面板降级披露 (`{pd.get('protocol', 'panel-resilience/v1')}`)**: "
+                f"已完成 `{pd.get('completed_reviewers')}/{pd.get('required_reviewers')}` 席位，不可用席位已永久记录于 `carried_limits`。"
+            )
+        md_lines.append("")
+        for sec in item["sections"]:
+            md_lines.append(f"### {sec['heading']}")
+            md_lines.append(sec["body"])
+            md_lines.append("")
+        if item["evidence_ids"]:
+            md_lines.append("### 绑定溯源证据 (Provenance Citations)")
+            for eid in item["evidence_ids"]:
+                ev = evidence_map.get(eid)
+                if ev:
+                    md_lines.append(f"- **`[{eid[:12]}]`** *{ev['paper_title']}*: {ev['claim']}")
+                else:
+                    md_lines.append(f"- **`[{eid}]`**")
+            md_lines.append("")
+    if legacy_proposal and not any(hydrated_chain.values()):
+        md_lines.append(f"## 历史研究提案：{legacy_proposal['title']}")
+        md_lines.append(_str_or_join_ro(legacy_proposal["content"]))
+        md_lines.append("")
+
+    highest = (
+        hydrated_chain.get("experiment_plan")
+        or hydrated_chain.get("proposal")
+        or hydrated_chain.get("method")
+        or hydrated_chain.get("idea")
+    )
+    if highest:
+        downstream_contract = _ro_handoff_fallback(
+            conn,
+            run_id,
+            target_version_id=highest["version_id"],
+            allow_legacy_fallback=True,
+        )
+    else:
+        downstream_contract = {
+            "schema_version": "edara.downstream-experiment-handoff/v1",
+            "run_id": run_id,
+            "round_id": snap_state.get("round_id"),
+            "topic": topic_title,
+            "source_stage": None,
+            "source_version_id": None,
+            "qualification": None,
+            "empirically_validated": False,
+            "payload": legacy_proposal["content"] if legacy_proposal else {},
+            "carried_limits": [],
+            "cited_evidence": [],
+        }
+
+    return {
+        "schema_version": "edara.reader-bundle/v1",
+        "run_id": run_id,
+        "round_id": snap_state.get("round_id"),
+        "historical": bool(snap_state.get("historical")),
+        "topic_title": topic_title,
+        "topic_contract": contract,
+        "delivery_summary": delivery_summary,
+        "stages": stages_bar,
+        "chain": hydrated_chain,
+        "legacy_proposal": legacy_proposal,
+        "evidence_map": evidence_map,
+        "recent_activity": recent_activity,
+        "markdown_report": "\n".join(md_lines).strip() + "\n",
+        "downstream_contract": downstream_contract,
+    }
+
+
+def _ro_evidence_projection(conn: sqlite3.Connection) -> dict[str, Any]:
+    hidden = has_table(conn, "p2_excluded_papers")
+    papers = (
+        rows(
+            conn,
+            "SELECT paper_id,title,status FROM papers "
+            "WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x WHERE x.paper_id=papers.paper_id) ORDER BY rowid"
+            if hidden
+            else "SELECT paper_id,title,status FROM papers ORDER BY rowid",
+        )
+        if has_table(conn, "papers")
+        else []
+    )
+    corpus = has_table(conn, "p2_corpus")
+    if has_table(conn, "evidence"):
+        if corpus:
+            ev_list = rows(
+                conn,
+                "SELECT e.evidence_id,e.paper_id,e.kind,e.claim,e.payload,e.quote,e.status "
+                "FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id "
+                "WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x WHERE x.paper_id=e.paper_id) "
+                "ORDER BY e.rowid LIMIT 300"
+                if hidden
+                else "SELECT e.evidence_id,e.paper_id,e.kind,e.claim,e.payload,e.quote,e.status "
+                "FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id ORDER BY e.rowid LIMIT 300",
+            )
+        else:
+            ev_list = rows(
+                conn,
+                "SELECT evidence_id,paper_id,kind,claim,payload,quote,status FROM evidence "
+                "WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x WHERE x.paper_id=evidence.paper_id) "
+                "ORDER BY rowid LIMIT 300"
+                if hidden
+                else "SELECT evidence_id,paper_id,kind,claim,payload,quote,status FROM evidence ORDER BY rowid LIMIT 300",
+            )
+    else:
+        ev_list = []
+    current = _ro_latest_proposal(conn)
+    claims = (
+        rows(
+            conn,
+            "SELECT claim_id,proposal_id,section,text,evidence_ids FROM p3_claims WHERE proposal_id=? ORDER BY rowid LIMIT 300",
+            (current["proposal_id"],),
+        )
+        if current and has_table(conn, "p3_claims")
+        else []
+    )
+    if not claims and current and has_table(conn, "research_versions"):
+        rv = row(conn, "SELECT payload_json FROM research_versions WHERE version_id=?", (current["proposal_id"],))
+        for idx, c in enumerate(_safe_json((rv or {}).get("payload_json"), {}).get("claims") or (), 1):
+            if isinstance(c, dict):
+                claims.append({
+                    "claim_id": c.get("claim_id") or f"claim-{idx}",
+                    "proposal_id": current["proposal_id"],
+                    "section": c.get("section") or "",
+                    "text": c.get("text") or "",
+                    "evidence_ids": c.get("evidence_ids") or [],
+                })
+    for item in claims:
+        if isinstance(item.get("evidence_ids"), str):
+            item["evidence_ids"] = _safe_json(item["evidence_ids"], [])
+        elif not isinstance(item.get("evidence_ids"), list):
+            item["evidence_ids"] = []
+    return {"papers": papers, "evidence": ev_list, "claims": claims}
+
+
+def _ro_rubrics_projection(conn: sqlite3.Connection) -> dict[str, Any]:
+    if not has_table(conn, "rubric_versions"):
+        return {"active": {"default": None, "sandbox": None}, "versions": [], "proposals": []}
+    versions = rows(conn, "SELECT * FROM rubric_versions ORDER BY rowid DESC")
+    for item in versions:
+        item["criteria_count"] = len(_safe_json(item.pop("criteria_json", "[]"), []))
+        item["validation"] = _safe_json(item.get("validation"), None)
+        item["supporting_runs"] = _safe_json(item.get("supporting_runs"), [])
+    assignments = (
+        {r["scope_key"]: r["version"] for r in rows(conn, "SELECT scope_key,version FROM rubric_assignments")}
+        if has_table(conn, "rubric_assignments")
+        else {}
+    )
+    proposals = rows(conn, "SELECT * FROM rubric_proposals ORDER BY rowid DESC") if has_table(conn, "rubric_proposals") else []
+    return {"active": {"default": assignments.get("default"), "sandbox": assignments.get("sandbox")}, "versions": versions, "proposals": proposals}
+
+
+def _ro_proposal_detail_projection(conn: sqlite3.Connection, actions: list[dict]) -> dict[str, Any]:
+    proposal = (row(conn, "SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1") or {}) if has_table(conn, "p3_proposals") else {}
+    if not proposal:
+        v = _ro_latest_proposal_version(conn)
+        if v:
+            payload = _safe_json(v.get("payload_json"), {})
+            rev = _ro_review(conn, v["version_id"])
+            title = payload.get("title") or ""
+            md_parts = [f"# {title or 'Research Proposal'}"]
+            for sec in _extract_readable_sections_ro(payload):
+                md_parts.append(f"## {sec['heading']}\n\n{sec['body']}")
+            proposal = {
+                "proposal_id": v["version_id"],
+                "title": title,
+                "status": (rev or {}).get("verdict") or "draft",
+                "content_sha256": v["content_hash"],
+                "content_json": v["payload_json"],
+                "content_md": "\n\n".join(md_parts),
+            }
+    payload = _safe_json(proposal.get("content_json"), {})
+    proposal_id = proposal.get("proposal_id")
+    latest = next(
+        (
+            item
+            for item in actions
+            if item.get("target_kind") == "proposal"
+            and item.get("target_sha") == proposal.get("content_sha256")
+            and item.get("target_id") in {None, proposal_id}
+        ),
+        None,
+    )
+    qualification = _ro_research_qualification(conn, proposal_id)
+    return {
+        "proposal_id": proposal_id,
+        "markdown": proposal.get("content_md", ""),
+        "status": proposal.get("status") if qualification["qualification"] == "eligible" else qualification["qualification"],
+        "historical_status": proposal.get("status"),
+        "research_qualification": qualification,
+        "title": proposal.get("title"),
+        "claims": payload.get("claims", []),
+        "unknowns": payload.get("unknowns", []),
+        "review": _ro_review(conn, proposal_id),
+        "rubric": _ro_rubric_eval(conn, proposal_id),
+        "hash": proposal.get("content_sha256"),
+        "human_decision": latest,
+        "actions": actions,
+    }
+
+
+def _ro_ledger_projection(conn: sqlite3.Connection) -> dict[str, Any]:
+    calls: list[dict] = []
+    seen_ids: set[str] = set()
+    if has_table(conn, "execution_operations"):
+        op_cols = {c[1] for c in conn.execute("PRAGMA table_info(execution_operations)")}
+        kind_expr = "o.kind" if "kind" in op_cols else "''"
+        for item in rows(
+            conn,
+            f"SELECT o.operation_id AS call_id, {kind_expr} AS kind, COALESCE(j.phase,'') AS phase, "
+            "COALESCE(a.number,1) AS attempt, COALESCE(a.cost_microusd,0) AS cost_microusd, "
+            "COALESCE(a.held_microusd,0) AS held_microusd, NULL AS error, o.created_at "
+            "FROM execution_operations o "
+            "LEFT JOIN jobs j ON j.job_id=o.job_id "
+            "LEFT JOIN execution_attempts a ON a.operation_id=o.operation_id "
+            "AND a.rowid=(SELECT MAX(a2.rowid) FROM execution_attempts a2 WHERE a2.operation_id=o.operation_id) "
+            "ORDER BY o.rowid DESC LIMIT 300",
+        ):
+            seen_ids.add(item["call_id"])
+            calls.append(item)
+    if has_table(conn, "calls") and len(calls) < 300:
+        for item in rows(
+            conn,
+            "SELECT c.call_id,c.kind,c.phase,c.attempt,c.cost_microusd,c.held_microusd,c.error,c.created_at "
+            "FROM calls c ORDER BY c.rowid DESC LIMIT 300",
+        ):
+            if item["call_id"] not in seen_ids:
+                calls.append(item)
+                if len(calls) >= 300:
+                    break
+    jobs = (
+        rows(conn, "SELECT job_id,kind,phase,status,error,created_at,finished_at FROM jobs ORDER BY rowid DESC LIMIT 300")
+        if has_table(conn, "jobs")
+        else []
+    )
+    costs = _ro_costs_projection(conn)
+    return {"calls": calls, "jobs": jobs, "cost_microusd": costs["total"], "cost_breakdown": costs["breakdown"]}
+
+
+def _ro_versions_projection(conn: sqlite3.Connection) -> dict[str, Any]:
+    if has_table(conn, "p3_proposals"):
+        items = rows(conn, "SELECT proposal_id,status,title,content_sha256,created_at FROM p3_proposals ORDER BY rowid DESC")
+    elif has_table(conn, "research_versions"):
+        items = []
+        for v in rows(conn, "SELECT version_id,content_hash,payload_json,created_at FROM research_versions WHERE kind='proposal' ORDER BY rowid DESC"):
+            payload = _safe_json(v.get("payload_json"), {})
+            rev = _ro_review(conn, v["version_id"])
+            items.append({
+                "proposal_id": v["version_id"],
+                "status": (rev or {}).get("verdict") or "draft",
+                "title": payload.get("title") or "",
+                "content_sha256": v["content_hash"],
+                "created_at": v["created_at"],
+            })
+    else:
+        return {"current": None, "versions": []}
+    current = None
+    for item in items:
+        qualification = _ro_research_qualification(conn, item["proposal_id"])
+        item["qualification"] = qualification
+        item["current"] = current is None and qualification["qualification"] not in {"stale", "legacy_unbound"}
+        if item["current"]:
+            current = item["proposal_id"]
+        item["readable"] = bool(item["title"])
+    return {"current": current, "versions": items}
+
+
+def _ro_policy_runs_projection(conn: sqlite3.Connection, http_execution_view_fn: Any = None) -> dict[str, Any]:
+    from ..execution.service import RuntimeService
+
+    runs = (
+        rows(
+            conn,
+            "SELECT policy_run_id,status,mode,policy_model,audit_model,max_steps,budget_microusd,error,started_at,ended_at,"
+            "(config_json IS NOT NULL) AS resumable FROM policy_runs ORDER BY rowid DESC LIMIT 10",
+        )
+        if has_table(conn, "policy_runs")
+        else []
+    )
+    executions_map: dict[str, dict] = {}
+    if http_execution_view_fn is not None:
+        execution_views = [
+            http_execution_view_fn(conn, value)
+            for value in RuntimeService(conn).executions()
+            if value["command"].get("kind") == "policy"
+        ]
+        executions_map = {
+            (value.get("resume_target") or {}).get("policy_run_id"): value
+            for value in execution_views
+            if (value.get("resume_target") or {}).get("policy_run_id")
+        }
+    known = {r["policy_run_id"] for r in runs}
+    for policy_id, execution in executions_map.items():
+        if policy_id and policy_id not in known:
+            runs.insert(
+                0,
+                {
+                    "policy_run_id": policy_id,
+                    "status": execution["status"],
+                    "budget_microusd": execution["budget"]["limit_microusd"],
+                    "mode": execution["config"].get("mode"),
+                    "resumable": False,
+                },
+            )
+    for run in runs:
+        run["steps"] = (
+            rows(
+                conn,
+                "SELECT step,action,role,status,error,cost_microusd FROM policy_steps WHERE policy_run_id=? ORDER BY step",
+                (run["policy_run_id"],),
+            )
+            if has_table(conn, "policy_steps")
+            else []
+        )
+        execution = executions_map.get(run["policy_run_id"])
+        run.pop("resumable", None)
+        run["execution"] = execution
+        run["can_pause"] = bool(execution and "pause" in execution["available_actions"])
+        run["can_resume"] = bool(execution and "resume" in execution["available_actions"])
+        if execution:
+            run["historical_policy_status"] = run["status"]
+            run["status"] = execution["status"]
+    return {"runs": runs, "budget": RuntimeService(conn).budget()}
+
+
+def _ro_review_inbox_projection(conn: sqlite3.Connection) -> dict[str, Any]:
+    if not has_table(conn, "review_panels"):
+        return {"panels": []}
+    panel_rows = rows(
+        conn,
+        "SELECT panel_id,target_kind,target_id,aggregate_verdict,created_at FROM review_panels "
+        "WHERE aggregate_verdict!='aligned' "
+        "AND NOT EXISTS (SELECT 1 FROM review_arbitrations a WHERE a.panel_id=review_panels.panel_id) "
+        "ORDER BY rowid DESC LIMIT 30",
+    )
+    for item in panel_rows:
+        item["votes"] = (
+            rows(conn, "SELECT reviewer,model_family,verdict,confidence FROM review_votes WHERE panel_id=? ORDER BY rowid", (item["panel_id"],))
+            if has_table(conn, "review_votes")
+            else []
+        )
+    return {"panels": panel_rows}
+
+
+def _ro_policy_statepoints_projection(conn: sqlite3.Connection) -> dict[str, Any]:
+    if not has_table(conn, "p2_statepoints"):
+        return {"statepoints": []}
+    points = rows(conn, "SELECT statepoint_id,label,snapshot,created_at FROM p2_statepoints ORDER BY rowid DESC LIMIT 30")
+    for point in points:
+        snap = _safe_json(point.pop("snapshot", None), {})
+        bound = snap.get("schema_version") == "research-statepoint/v2"
+        point["historical_only"] = not bound
+        point["selection"] = (snap.get("research_state") or {}).get("current_selection") if bound else None
+    return {
+        "statepoints": points,
+        "usage": "Selection references require rollback preview/apply; status-only snapshots are historical",
+    }
+
+
+def _ro_policy_plan_projection(conn: sqlite3.Connection) -> dict[str, Any]:
+    snap = _ro_research_snapshot(conn)
+    artifacts = snap.get("artifacts") or []
+    papers = (
+        int(conn.execute("SELECT COUNT(*) FROM p2_corpus").fetchone()[0])
+        if has_table(conn, "p2_corpus")
+        else (int(conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0]) if has_table(conn, "papers") else 0)
+    )
+    evidence = (
+        int(conn.execute("SELECT COUNT(*) FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id WHERE e.status='admitted'").fetchone()[0])
+        if has_table(conn, "p2_corpus") and has_table(conn, "evidence")
+        else (int(conn.execute("SELECT COUNT(*) FROM evidence WHERE status='admitted'").fetchone()[0]) if has_table(conn, "evidence") else 0)
+    )
+    p2_brief = bool(has_table(conn, "p2_briefs") and conn.execute("SELECT COUNT(*) FROM p2_briefs").fetchone()[0] > 0)
+    p3_prop = _ro_latest_proposal(conn)
+    proposals = [a for a in artifacts if a.get("kind") == "proposal"]
+    eligible_prop = next((a for a in reversed(proposals) if (a.get("eligibility") or {}).get("qualification") == "eligible"), None)
+    research_protocol = has_table(conn, "research_versions") and has_table(conn, "research_contracts")
+    blockers: list[str] = []
+    if research_protocol:
+        if not snap.get("topic_contract"):
+            blockers.append("topic_contract_required")
+        if not eligible_prop:
+            blockers.append("proposal_design_or_review_required")
+        if not p2_brief and not artifacts:
+            blockers.append("current_decision_brief_required")
+    state_dict = {
+        "papers": papers,
+        "evidence": evidence,
+        "p2_brief": p2_brief,
+        "p2_promoted": None,
+        "p2_method": None,
+        "p3_proposal": (eligible_prop or {}).get("version_id") or (p3_prop or {}).get("proposal_id"),
+        "p3_promoted": None,
+        "p3_method": None,
+        "p3_review": "accepted_with_limits" if eligible_prop else None,
+        "p3_status": ((eligible_prop or {}).get("eligibility") or {}).get("qualification") if eligible_prop else None,
+        "p4b_reports": int(conn.execute("SELECT COUNT(*) FROM p4b_reports").fetchone()[0]) if has_table(conn, "p4b_reports") else 0,
+        "pending_supplements": 0,
+        "trigger": None,
+        "stale_p3": bool(proposals and not eligible_prop),
+        "research_protocol": research_protocol,
+        "research_blockers": blockers,
+    }
+    decision = (
+        {"action": "stop", "reason": "Research artifacts are present and consistent", "new_version": False}
+        if not blockers and (eligible_prop or state_dict["p3_proposal"])
+        else {"action": "inspect", "reason": ", ".join(blockers) or "Workspace inspected", "new_version": False}
+    )
+    state: dict[str, Any] = {
+        "schema_version": "policy-research/v2",
+        "state": state_dict,
+        "observation": state_dict,
+        "decision": decision,
+        "legal_actions": [],
+        "status": "inspected",
+        "policy_runs": [],
+        "steps": [],
+        "research_tree": _ro_research_tree_projection(conn),
+    }
+    if has_table(conn, "policy_runs"):
+        state["policy_runs"] = rows(
+            conn,
+            "SELECT policy_run_id,execution_id,status,mode,policy_model,audit_model,max_steps,budget_microusd,error,started_at,ended_at "
+            "FROM policy_runs ORDER BY rowid DESC LIMIT 20",
+        )
+    if has_table(conn, "policy_steps"):
+        state["steps"] = rows(
+            conn,
+            "SELECT step_id,policy_run_id,step,action,role,status,error,cost_microusd,created_at "
+            "FROM policy_steps ORDER BY rowid DESC LIMIT 50",
+        )
+    return state
+
+
+def _ro_research_tree_projection(conn: sqlite3.Connection) -> dict[str, Any]:
+    if has_table(conn, "research_tree_branches"):
+        branch_rows = rows(conn, "SELECT * FROM research_tree_branches ORDER BY rowid")
+        if branch_rows:
+            checkpoints = (
+                rows(conn, "SELECT * FROM research_tree_checkpoints ORDER BY rowid")
+                if has_table(conn, "research_tree_checkpoints")
+                else []
+            )
+            triggers = (
+                rows(conn, "SELECT * FROM reopen_triggers ORDER BY rowid")
+                if has_table(conn, "reopen_triggers")
+                else []
+            )
+            ckpt_by_branch: dict[str, list[dict]] = {}
+            for ckpt in checkpoints:
+                ckpt_by_branch.setdefault(ckpt["branch_id"], []).append(ckpt)
+            active = [b for b in branch_rows if b.get("status") == "active"] or [branch_rows[-1]]
+            active_branch_id = active[-1].get("branch_id")
+            active_ids: list[str] = []
+            seen_v: set[str] = set()
+            for ckpt in checkpoints:
+                vid = ckpt.get("version_id")
+                if vid and vid not in seen_v:
+                    seen_v.add(vid)
+                    active_ids.append(vid)
+            latest_active = (
+                ckpt_by_branch.get(active_branch_id, [])[-1]
+                if active_branch_id and ckpt_by_branch.get(active_branch_id)
+                else (checkpoints[-1] if checkpoints else None)
+            )
+            is_completed = (latest_active or {}).get("stage_status") == "completed"
+            return {
+                "enabled": True,
+                "protocol": "research-tree/v2",
+                "status": "plan_reviewed" if is_completed else "active",
+                "active_version_ids": active_ids,
+                "final_version_id": (latest_active or {}).get("version_id") if is_completed else None,
+                "branches": branch_rows,
+                "checkpoints": checkpoints,
+                "reopen_triggers": triggers,
+                "total_branches": len(branch_rows),
+            }
+    if has_table(conn, "policy_research_trees"):
+        t_row = row(conn, "SELECT * FROM policy_research_trees ORDER BY rowid DESC LIMIT 1")
+        if t_row:
+            data = _safe_json(t_row.get("data_json"), {})
+            return {**data, "enabled": True}
+    return {}
+
+
+def _ro_science_observation_projection(conn: sqlite3.Connection, *, include_history: bool = False) -> dict[str, Any]:
+    rid = _ro_active_round_id(conn)
+    mandate = None
+    if has_table(conn, "policy_science_mandates"):
+        m_rows = [_safe_json(r["data_json"], None) for r in rows(conn, "SELECT data_json FROM policy_science_mandates ORDER BY rowid")]
+        m_rows = [m for m in m_rows if isinstance(m, dict)]
+        if rid is not None:
+            scoped = [m for m in m_rows if m.get("round_id") == rid]
+            if scoped:
+                m_rows = scoped
+        mandate = m_rows[-1] if m_rows else None
+    if mandate is None and has_table(conn, "research_commands"):
+        m_rows = [_safe_json(r["result_json"], None) for r in rows(conn, "SELECT result_json FROM research_commands WHERE kind IN ('research_mandate','policy_mandate') ORDER BY rowid")]
+        m_rows = [m for m in m_rows if isinstance(m, dict)]
+        if rid is not None:
+            scoped = [m for m in m_rows if m.get("round_id") == rid]
+            if scoped:
+                m_rows = scoped
+        mandate = m_rows[-1] if m_rows else None
+    if isinstance(mandate, dict):
+        mandate = {k: v for k, v in mandate.items() if k != "execution_window_steps"}
+
+    families: list[dict] = []
+    if has_table(conn, "policy_science_families"):
+        fam_rows = rows(conn, "SELECT * FROM policy_science_families ORDER BY rowid")
+        bindings = rows(conn, "SELECT * FROM policy_science_family_bindings") if has_table(conn, "policy_science_family_bindings") else []
+        for f in fam_rows:
+            fid = f.get("family_id")
+            vids = [b["version_id"] for b in bindings if b.get("family_id") == fid]
+            families.append({**f, "version_ids": vids})
+
+    reqs: list[dict] = []
+    if has_table(conn, "policy_science_requests"):
+        for r in rows(conn, "SELECT request_id, data_json, created_at FROM policy_science_requests ORDER BY rowid"):
+            parsed = _safe_json(r["data_json"], {})
+            if isinstance(parsed, dict):
+                reqs.append({**parsed, "request_id": parsed.get("request_id") or r["request_id"], "created_at": parsed.get("created_at") or r["created_at"]})
+    if has_table(conn, "research_commands"):
+        reqs.extend(_safe_json(r["result_json"], {}) for r in rows(conn, "SELECT result_json FROM research_commands WHERE kind='research_request' ORDER BY rowid"))
+    if has_table(conn, "execution_commands"):
+        reqs.extend(_safe_json(r["result_json"], {}) for r in rows(conn, "SELECT result_json FROM execution_commands WHERE kind='research_request' ORDER BY rowid"))
+    if rid is not None:
+        reqs = [r for r in reqs if r.get("round_id") == rid]
+
+    resps: list[dict] = []
+    if has_table(conn, "policy_science_responses"):
+        for r in rows(conn, "SELECT response_id, request_id, data_json, created_at FROM policy_science_responses ORDER BY rowid"):
+            parsed = _safe_json(r["data_json"], {})
+            if isinstance(parsed, dict):
+                resps.append({**parsed, "response_id": parsed.get("response_id") or r["response_id"], "request_id": parsed.get("request_id") or r["request_id"], "created_at": parsed.get("created_at") or r["created_at"]})
+    if has_table(conn, "research_commands"):
+        resps.extend(_safe_json(r["result_json"], {}) for r in rows(conn, "SELECT result_json FROM research_commands WHERE kind='research_response' ORDER BY rowid"))
+    if has_table(conn, "execution_commands"):
+        resps.extend(_safe_json(r["result_json"], {}) for r in rows(conn, "SELECT result_json FROM execution_commands WHERE kind='research_response' ORDER BY rowid"))
+    if rid is not None:
+        resps = [r for r in resps if r.get("round_id") == rid]
+
+    outcomes: list[dict] = []
+    if has_table(conn, "policy_science_outcomes"):
+        if include_history:
+            outcomes = [_safe_json(r["data_json"], {}) for r in rows(conn, "SELECT data_json FROM policy_science_outcomes ORDER BY rowid DESC")]
+            if rid is not None:
+                outcomes = [o for o in outcomes if o.get("round_id") == rid]
+        else:
+            item = row(
+                conn,
+                "SELECT step_id,admission_id,json_extract(data_json,'$.family_id') AS family_id, "
+                "json_extract(data_json,'$.round_id') AS round_id, "
+                "COALESCE(json_extract(data_json,'$.created_at'),created_at) AS created_at, "
+                "json_extract(data_json,'$.result.author_result') AS author_result, "
+                "json_extract(data_json,'$.result.status') AS result_status "
+                "FROM policy_science_outcomes ORDER BY rowid DESC LIMIT 1",
+            )
+            if item is not None and (rid is None or item.get("round_id") == rid):
+                outcomes = [
+                    {
+                        **{k: item[k] for k in ("step_id", "admission_id", "family_id", "created_at")},
+                        "result": {
+                            k: v
+                            for k, v in (("author_result", item["author_result"]), ("status", item["result_status"]))
+                            if v is not None
+                        },
+                    }
+                ]
+
+    windows: list[dict] = []
+    if include_history and has_table(conn, "policy_science_windows"):
+        windows = [_safe_json(r["data_json"], {}) for r in rows(conn, "SELECT data_json FROM policy_science_windows ORDER BY rowid DESC")]
+        if rid is not None:
+            windows = [w for w in windows if w.get("round_id") == rid]
+
+    exec_windows: list[dict] = []
+    if include_history and has_table(conn, "policy_science_execution_windows"):
+        exec_windows = [_safe_json(r["data_json"], {}) for r in rows(conn, "SELECT data_json FROM policy_science_execution_windows ORDER BY rowid DESC")]
+
+    current_head_ids: set[str] = set()
+    if has_table(conn, "research_heads"):
+        current_head_ids = {r["version_id"] for r in rows(conn, "SELECT version_id FROM research_heads") if r.get("version_id")}
+
+    conclusions: list[dict] = []
+    if has_table(conn, "policy_science_conclusions"):
+        for r in rows(conn, "SELECT data_json FROM policy_science_conclusions ORDER BY rowid"):
+            rep = _safe_json(r["data_json"], {})
+            if not rep:
+                continue
+            if rid is not None and rep.get("round_id") != rid:
+                continue
+            vid = rep.get("version_id")
+            applicable = bool(vid and vid in current_head_ids) and (not mandate or rep.get("mandate_version") == mandate.get("mandate_version"))
+            conclusions.append({**rep, "current_applicable": applicable})
+
+    focus = None
+    if has_table(conn, "policy_science_focus"):
+        f_row = row(conn, "SELECT data_json FROM policy_science_focus ORDER BY rowid DESC LIMIT 1")
+        focus = _safe_json((f_row or {}).get("data_json"), None)
+
+    value: dict[str, Any] = {
+        "mandate": mandate,
+        "families": families,
+        "problems": [],
+        "active_candidate_artifact_ids": [],
+        "strategy_windows": windows,
+        "outcomes": outcomes,
+        "execution_windows": exec_windows,
+        "requests": reqs,
+        "responses": resps,
+        "conclusions": conclusions,
+        "focus": focus,
+        "legacy_unbound": mandate is None,
+    }
+    if not include_history:
+        value["history_projection"] = "current-only/v1"
+    return value
+
+
+def _ro_recent_steps_projection(conn: sqlite3.Connection, *, limit: int = 20) -> dict[str, Any]:
+    if not has_table(conn, "policy_steps"):
+        return {"recent_steps": []}
+    return {
+        "recent_steps": rows(
+            conn,
+            "SELECT step_id,policy_run_id,action,role,status,error FROM policy_steps ORDER BY rowid DESC LIMIT ?",
+            (limit,),
+        )
+    }
+
+
+def _ro_decision_detail_projection(conn: sqlite3.Connection, step_id: str) -> dict[str, Any] | None:
+    if not has_table(conn, "policy_steps"):
+        return None
+    item = row(conn, "SELECT * FROM policy_steps WHERE step_id=?", (step_id,))
+    if item is None:
+        return None
+    value = dict(item)
+    for key in list(value):
+        if key.endswith("_json") and value[key]:
+            value[key.removesuffix("_json")] = _safe_json(value.pop(key), {})
+    return value
+
+
+def _ro_family_progress_projection(conn: sqlite3.Connection, family_id: str) -> dict[str, Any] | None:
+    if not has_table(conn, "policy_science_families"):
+        return None
+    fam = row(conn, "SELECT * FROM policy_science_families WHERE family_id=?", (family_id,))
+    if fam is None:
+        return None
+    versions = (
+        rows(
+            conn,
+            "SELECT version_id,artifact_id,kind,revision_number,parent_version_id,content_hash,created_at "
+            "FROM research_versions WHERE lineage_id=? ORDER BY rowid",
+            (family_id,),
+        )
+        if has_table(conn, "research_versions")
+        else []
+    )
+    return {"family_id": family_id, "family": fam, "versions": versions}
+
+
+def _ro_delivery_snapshot_projection(conn: sqlite3.Connection) -> dict[str, Any]:
+    snap = _ro_research_snapshot(conn)
+    tree = _ro_research_tree_projection(conn)
+    artifacts = snap.get("artifacts") or []
+    by_kind = {k: [a for a in artifacts if a.get("kind") == k] for k in _STAGE_ORDER}
+    plan = (by_kind["experiment_plan"][-1] if by_kind["experiment_plan"] else None)
+    proposal = (by_kind["proposal"][-1] if by_kind["proposal"] else None)
+    return {
+        "schema_version": "research-delivery/v1",
+        "topic_contract": snap.get("topic_contract"),
+        "current_selection": snap.get("current_selection"),
+        "research_tree": tree,
+        "experiment_plan": plan,
+        "proposal": proposal,
+        "artifacts": artifacts,
+        "legacy_proposal": _ro_latest_proposal(conn),
+    }
+
+
+def _ro_atom_evidence_needs_projection(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    if not has_table(conn, "policy_evidence_needs"):
+        return []
+    needs = []
+    for item in rows(conn, "SELECT need_id, target_json, created_at FROM policy_evidence_needs ORDER BY created_at, need_id"):
+        target = _safe_json(item.get("target_json"), {})
+        rounds_rows = (
+            rows(
+                conn,
+                "SELECT job_id, ordinal, status, result_json FROM policy_evidence_rounds WHERE need_id=? ORDER BY ordinal",
+                (target.get("need_id", item["need_id"]),),
+            )
+            if has_table(conn, "policy_evidence_rounds")
+            else []
+        )
+        needs.append(
+            {
+                "need_id": target.get("need_id", item["need_id"]),
+                "target": target,
+                "rounds": len(rounds_rows),
+                "status": "retired",
+                "history": [
+                    {**{k: v for k, v in r.items() if k != "result_json"}, "result": _safe_json(r.get("result_json"), {})}
+                    for r in rounds_rows
+                ],
+            }
+        )
+    return needs
+
+
+# ---------------------------------------------------------------------------
 # Unified Read-Only Adapter Class (Path | str or existing sqlite3.Connection)
 # ---------------------------------------------------------------------------
 
 class LegacyReadOnlyAdapter:
     """Strictly read-only facade over core_v2, r1_policy_v1, and legacy_p3 databases."""
 
-    def __init__(self, target: str | Path | sqlite3.Connection, *, readonly_static: bool = False) -> None:
+    def __init__(self, target: str | Path | sqlite3.Connection, *, readonly_static: bool = True) -> None:
         self._conn: sqlite3.Connection | None = target if isinstance(target, sqlite3.Connection) else None
         self._path: Path | None = None if self._conn is not None else _resolve_db_path(target)
         self._readonly_static = bool(readonly_static)
@@ -1652,6 +3619,165 @@ class LegacyReadOnlyAdapter:
 
     def schema_era(self) -> Literal["core_v2", "r1_policy_v1", "legacy_p3", "unknown"]:
         return self._run(detect_schema_era)
+
+    def rounds_projection(self) -> list[dict[str, Any]]:
+        return self._run(_ro_round_list)
+
+    def round_detail(self, round_id: str | None) -> dict[str, Any] | None:
+        return self._run(lambda conn: _ro_round_get(conn, round_id))
+
+    def round_allows_evidence(self, evidence_id: str, *, round_id: str | None = None) -> bool:
+        def _check(conn: sqlite3.Connection) -> bool:
+            rid = round_id if round_id is not None else _ro_active_round_id(conn)
+            if rid is None:
+                return True
+            ev = row(conn, "SELECT paper_id FROM evidence WHERE evidence_id=?", (evidence_id,)) if has_table(conn, "evidence") else None
+            return bool(ev and _ro_allows_paper(conn, ev["paper_id"], round_id=rid))
+
+        return self._run(_check)
+
+    def research_snapshot(self) -> dict[str, Any]:
+        return self._run(_ro_research_snapshot)
+
+    def summary_projection(
+        self,
+        run_id: str,
+        *,
+        label: str | None = None,
+        workspace_path: str | None = None,
+        run_tag: str | None = None,
+        sidecar_meta: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return self._run(
+            lambda conn: _ro_summary_projection(
+                conn,
+                run_id,
+                label=label,
+                workspace_path=workspace_path,
+                run_tag=run_tag,
+                sidecar_meta=sidecar_meta,
+            )
+        )
+
+    def reader_bundle_projection(self, run_id: str, *, state_snap: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self._run(lambda conn: _ro_reader_bundle_projection(conn, run_id, state_snap=state_snap))
+
+    def history_projection(
+        self,
+        collection: str,
+        cursor: int = 0,
+        limit: int = 20,
+        *,
+        base_url_prefix: str | None = None,
+    ) -> dict[str, Any]:
+        return self._run(
+            lambda conn: _ro_history_projection(conn, collection, cursor, limit, base_url_prefix=base_url_prefix)
+        )
+
+    def history_detail(self, collection: str, identity: str) -> dict[str, Any]:
+        return self._run(lambda conn: _ro_history_detail(conn, collection, identity))
+
+    def handoff_fallback(
+        self,
+        run_id: str,
+        target_version_id: str | None = None,
+        *,
+        allow_legacy_fallback: bool = True,
+    ) -> dict[str, Any]:
+        return self._run(
+            lambda conn: _ro_handoff_fallback(
+                conn,
+                run_id,
+                target_version_id,
+                allow_legacy_fallback=allow_legacy_fallback,
+            )
+        )
+
+    def evidence_projection(self) -> dict[str, Any]:
+        return self._run(_ro_evidence_projection)
+
+    def rubrics_projection(self) -> dict[str, Any]:
+        return self._run(_ro_rubrics_projection)
+
+    def proposal_detail_projection(self, actions: list[dict] | None = None) -> dict[str, Any]:
+        return self._run(lambda conn: _ro_proposal_detail_projection(conn, actions or []))
+
+    def ledger_projection(self) -> dict[str, Any]:
+        return self._run(_ro_ledger_projection)
+
+    def versions_projection(self) -> dict[str, Any]:
+        return self._run(_ro_versions_projection)
+
+    def policy_runs_projection(self, http_execution_view_fn: Any = None) -> dict[str, Any]:
+        return self._run(lambda conn: _ro_policy_runs_projection(conn, http_execution_view_fn=http_execution_view_fn))
+
+    def review_inbox_projection(self) -> dict[str, Any]:
+        return self._run(_ro_review_inbox_projection)
+
+    def policy_statepoints_projection(self) -> dict[str, Any]:
+        return self._run(_ro_policy_statepoints_projection)
+
+    def policy_plan_projection(self) -> dict[str, Any]:
+        return self._run(_ro_policy_plan_projection)
+
+    def research_tree_projection(self) -> dict[str, Any]:
+        return self._run(_ro_research_tree_projection)
+
+    def science_observation_projection(self, *, include_history: bool = False) -> dict[str, Any]:
+        return self._run(lambda conn: _ro_science_observation_projection(conn, include_history=include_history))
+
+    def recent_steps_projection(self, *, limit: int = 20) -> dict[str, Any]:
+        return self._run(lambda conn: _ro_recent_steps_projection(conn, limit=limit))
+
+    def decision_detail_projection(self, step_id: str) -> dict[str, Any] | None:
+        return self._run(lambda conn: _ro_decision_detail_projection(conn, step_id))
+
+    def family_progress_projection(self, family_id: str) -> dict[str, Any] | None:
+        return self._run(lambda conn: _ro_family_progress_projection(conn, family_id))
+
+    def delivery_snapshot_projection(self) -> dict[str, Any]:
+        return self._run(_ro_delivery_snapshot_projection)
+
+    def atom_evidence_needs_projection(self) -> list[dict[str, Any]]:
+        return self._run(_ro_atom_evidence_needs_projection)
+
+    def latest_legacy_proposal(self) -> dict | None:
+        return self._run(_ro_latest_proposal)
+
+    def latest_policy_mandate(self) -> dict | None:
+        def _read_m(conn: sqlite3.Connection) -> dict | None:
+            if has_table(conn, "policy_science_mandates"):
+                r = row(conn, "SELECT data_json FROM policy_science_mandates ORDER BY rowid DESC LIMIT 1")
+                if r and r.get("data_json"):
+                    return _safe_json(r["data_json"], None)
+            if has_table(conn, "research_commands"):
+                r = row(conn, "SELECT result_json FROM research_commands WHERE kind='policy_mandate' ORDER BY rowid DESC LIMIT 1")
+                if r and r.get("result_json"):
+                    return _safe_json(r["result_json"], None)
+            return None
+
+        return self._run(_read_m)
+
+    def legacy_request_by_id(self, request_id: str) -> dict | None:
+        def _read_req(conn: sqlite3.Connection) -> dict | None:
+            if has_table(conn, "policy_science_requests"):
+                r = row(conn, "SELECT data_json FROM policy_science_requests WHERE request_id=?", (request_id,))
+                if r and r.get("data_json"):
+                    return _safe_json(r["data_json"], None)
+            if has_table(conn, "research_commands"):
+                r = row(
+                    conn,
+                    "SELECT result_json FROM research_commands WHERE kind='research_request' AND idempotency_key=?",
+                    (f"research-request:{request_id}",),
+                )
+                if r and r.get("result_json"):
+                    return _safe_json(r["result_json"], None)
+            return None
+
+        return self._run(_read_req)
+
+    def costs_projection(self) -> dict[str, Any]:
+        return self._run(_ro_costs_projection)
 
     def unresolved_operations(
         self,

@@ -197,3 +197,96 @@ def test_requirement_interpretation_is_explicit_scoped_and_keeps_original_text()
     schema=plan_output_schema(legacy)
     assert 'requirement_interpretations' not in schema['properties']
     assert 'RequirementInterpretation' not in schema.get('$defs',{})
+
+
+def test_author_payload_validates_schema_strips_nulls_and_blocks_on_unknown(tmp_path, monkeypatch):
+    import base64
+    from edara.framework.execution.context import execution_scope, job_scope
+    from edara.framework.execution.service import RuntimeControlError, RuntimeService
+    from edara.framework.p1a.client import LiveModelClient
+    from edara.framework.p1a.db import Database
+    from edara.framework.policy.authoring import author_payload
+    from edara.framework.policy.entrypoints import finish_job, start_job
+    from edara.framework.research.models import MethodDraft
+    from edara.framework.research.service import ResearchService
+    from tests.framework.test_execution_operations import _raw
+    from tests.framework.test_p1a_live_ledger import _profile
+    from tests.framework.test_research_versions import idea_request, approve, promotion
+
+    db = Database(tmp_path / "author.db")
+    try:
+        scientific = ResearchService(db.conn)
+        scientific.initialize()
+        RuntimeService(db.conn).initialize()
+        contract = scientific.register_contract({
+            "topic": "Controlled authoring fixture",
+            "rq_ids": ["rq-1"],
+            "research_questions": ["Does the bounded contrast change the outcome?"],
+            "scope_rq_ids": ["rq-1"],
+            "required_rq_ids_by_stage": {stage: ["rq-1"] for stage in ("idea", "method", "proposal")},
+        })
+        db.execute("INSERT INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) VALUES('p1','Paper','fixture','h1','fixture','fake','parsed','2026-01-01')")
+        db.execute("INSERT INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,created_at) VALUES('s1','p1',1,'Results','Bounded contrast text.','sh1','2026-01-01')")
+        db.execute("INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) VALUES('e1','p1','s1','atom','Bounded contrast','{}','Bounded contrast text.','admitted','accepted','2026-01-01')")
+        gap_data = {"gap_id": "g", "motif": "missing_bridge", "claim": "Gap", "evidence_ids": ["e1"], "mechanism_ids": [], "conditions": [], "reason": "Test", "rq_ids": ["rq-1"]}
+        from edara.framework.execution.store import canonical, digest
+        db.execute(
+            "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+            ("material:gap:g", digest(gap_data), "research_material", "test", canonical({"material_kind": "gap", "material_id": "g", "data": gap_data}), "2026-01-01"),
+        )
+        db.conn.commit()
+        idea_req = idea_request(contract)
+        idea = scientific.create_version(idea_req.model_copy(update={"payload": {**idea_req.payload, "evidence_ids": ["e1"]}}))
+        approve(db, scientific, idea)
+        scientific.promote(promotion(scientific, idea))
+        author = LiveModelClient(db, _profile(), budget_microusd=200_000, phase="p2")
+        pkt = {
+            "upstream": [{"kind": "idea", "version_id": idea["version_id"], "payload": idea["payload"]}],
+            "evidence": idea["evidence"],
+            "output_schema": MethodDraft.model_json_schema(),
+        }
+        monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-fixture")
+
+        async def send_null(prepared, profile):
+            output = {
+                "title": "A prospective bounded method",
+                "steps": ["Compare the supplied source-grounded conditions"],
+                "validation": ["A null measured contrast would falsify the declared prediction"],
+                "risks": ["No empirical result is asserted"],
+                "required_evidence": ["e1"],
+                "risk_note": None,
+            }
+            return _raw(prepared, content=json.dumps(output))
+
+        monkeypatch.setattr("edara.framework.providers.live.send_raw", send_null)
+        with execution_scope(db, kind="author-null-fixture", budget_microusd=200_000, config={"fixture_model_config": _profile().model_dump(mode="json")}):
+            job = start_job(db, kind="policy_author_method", phase="p2", payload={"packet": pkt}, action_budget_microusd=100_000)
+            with job_scope(db, job):
+                payload = author_payload(db, author, pkt, job_id=job, kind="method")
+                finish_job(db, job, result=payload)
+        assert "risk_note" not in payload
+        assert payload["title"] == "A prospective bounded method"
+
+        async def send_bad(prepared, profile):
+            return _raw(prepared, content=json.dumps({"title": "Malformed", "steps": "not-a-list"}))
+
+        monkeypatch.setattr("edara.framework.providers.live.send_raw", send_bad)
+        with execution_scope(db, kind="author-bad-fixture", budget_microusd=200_000, config={"fixture_model_config": _profile().model_dump(mode="json")}):
+            job_bad = start_job(db, kind="policy_author_method", phase="p2", payload={"packet": pkt}, action_budget_microusd=100_000)
+            with job_scope(db, job_bad), pytest.raises(FrameworkError) as err:
+                author_payload(db, author, pkt, job_id=job_bad, kind="method")
+            assert err.value.code == "output_contract_blocked"
+
+        async def send_unknown(prepared, profile):
+            raise FrameworkError("outcome_unknown", "Unknown delivery")
+
+        pkt_unk = {**pkt, "unknown_probe": True}
+        monkeypatch.setattr("edara.framework.providers.live.send_raw", send_unknown)
+        with pytest.raises(RuntimeControlError) as err_unk:
+            with execution_scope(db, kind="author-unk-fixture", budget_microusd=200_000, config={"fixture_model_config": _profile().model_dump(mode="json")}):
+                job_unk = start_job(db, kind="policy_author_method", phase="p2", payload={"packet": pkt_unk}, action_budget_microusd=100_000)
+                with job_scope(db, job_unk):
+                    author_payload(db, author, pkt_unk, job_id=job_unk, kind="method")
+        assert err_unk.value.code == "outcome_unknown"
+    finally:
+        db.close()

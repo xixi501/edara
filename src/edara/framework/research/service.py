@@ -21,11 +21,10 @@ from ..domain.epistemic import PROSPECTIVE_STAGES, validate_epistemic_tags
 from ..domain.proposal import ArtifactRead, RevisionRecord
 from ..domain.review_packet import _filter_artifact
 from ..p1a.db import now
-from ..p2.models import P2IdeaDraft, MethodDraft
-from ..p3.models import ProposalDraft
 from ..topic.models import CONSTRAINT_POLICY, DESIGN_TARGETS, TopicConstraint, project_constraints
 from .models import (CANONICALIZATION_VERSION, POLICY_VERSION, TRANSITIONS,
-                     ExecutionContext, PromotionRequest, ReviewRequest, VersionRequest)
+                     ExecutionContext, MethodDraft, P2IdeaDraft, PromotionRequest,
+                     ProposalDraft, ReviewRequest, VersionRequest)
 from .store import canonical, digest, ensure_schema, has_table, transaction
 from .policy import LIGHT_POLICY, active_policy, is_light, select_reviewers, stage_policy
 from .design_oversight import CONDITIONAL as CONDITIONAL_OVERSIGHT, enabled as design_oversight_enabled, protocol as oversight_protocol, routing_protocol
@@ -281,11 +280,30 @@ class ResearchService:
                     (context.policy_step_id, context.policy_run_id)):
                 raise FrameworkError("execution_context_invalid", "Policy step does not belong to the supplied run")
             if context.execution_id:
-                run = self._row("SELECT * FROM policy_runs WHERE policy_run_id=?", (context.policy_run_id,))
+                run = (
+                    self._row("SELECT * FROM policy_runs WHERE policy_run_id=?", (context.policy_run_id,))
+                    if has_table(self.conn, "policy_runs")
+                    else None
+                )
                 if run is None or run.get("execution_id") != context.execution_id:
                     raise FrameworkError("execution_context_invalid", "Policy run and execution differ")
-        if context.decision_id and not self._row("SELECT decision_id FROM decisions WHERE decision_id=?", (context.decision_id,)):
-            raise FrameworkError("execution_context_invalid", "Origin decision does not exist")
+        if context.decision_id:
+            found_decision = False
+            for tbl in ("research_promotions", "research_rollbacks"):
+                if has_table(self.conn, tbl) and self._row(f"SELECT decision_id FROM {tbl} WHERE decision_id=?", (context.decision_id,)):
+                    found_decision = True
+                    break
+            if not found_decision and has_table(self.conn, "events"):
+                if self._row(
+                    "SELECT 1 FROM events WHERE reference=? OR json_extract(payload,'$.decision_id')=? LIMIT 1",
+                    (context.decision_id, context.decision_id),
+                ):
+                    found_decision = True
+            if not found_decision and has_table(self.conn, "decisions"):
+                if self._row("SELECT decision_id FROM decisions WHERE decision_id=?", (context.decision_id,)):
+                    found_decision = True
+            if not found_decision:
+                raise FrameworkError("execution_context_invalid", "Origin decision does not exist")
         return context
 
     def _job(self, context, kind, phase, payload):
@@ -450,7 +468,17 @@ class ResearchService:
             "gap": ("p2_gaps", "gap_id", ("motif", "claim", "evidence_ids", "mechanism_ids", "conditions", "reason", "rq_ids")),
             "mechanism": ("p2_mechanisms", "mechanism_id", ("canonical", "aliases")),
         }[kind]
-        row = self._row(f"SELECT * FROM {table} WHERE {key}=?", (identity,)) if has_table(self.conn, table) else None
+        row = None
+        if has_table(self.conn, "research_commands"):
+            cmd = self._row(
+                "SELECT result_json FROM research_commands WHERE idempotency_key=? AND kind='research_material'",
+                (f"material:{kind}:{identity}",),
+            )
+            if cmd:
+                parsed = json.loads(cmd["result_json"])
+                row = parsed.get("data", parsed)
+        if row is None and has_table(self.conn, table):
+            row = self._row(f"SELECT * FROM {table} WHERE {key}=?", (identity,))
         if not row:
             raise FrameworkError("dependency_missing", f"{kind} {identity} is missing")
         payload = _normalize({name: _decode(row[name]) for name in fields if name in row})
@@ -481,7 +509,7 @@ class ResearchService:
         contract = self.current_contract()
         if not contract or contract["version_id"] != request.topic_contract_version:
             raise FrameworkError("stale_snapshot", "Research contract changed")
-        from ..policy.research_tree import draft_authority
+        from ..policy.tree_store import draft_authority
         closing_authority = draft_authority(self.conn, request.kind, request.dependency_version_ids, execution_id=request.execution_context.execution_id)
         core_binding = {}
         if round_id:
@@ -615,15 +643,28 @@ class ResearchService:
             lineage = previous["lineage_id"] if previous else request.artifact_id
             provenance = {"execution_context": context.model_dump(mode="json"), "reason": request.reason,
                           "finding_ids": list(request.finding_ids), "changed_locations": list(request.changed_locations)}
-            if not content.get("evidence_search_policy") and has_table(self.conn, "policy_science_mandates"):
-                from ..policy.science import PolicyScienceService
-                search_policy = (PolicyScienceService(self.conn).mandate() or {}).get("evidence_search_policy")
+            if not content.get("evidence_search_policy"):
+                search_policy = None
+                if has_table(self.conn, "research_commands"):
+                    for cmd in self.conn.execute(
+                        "SELECT result_json FROM research_commands WHERE kind='research_mandate' ORDER BY rowid DESC"
+                    ):
+                        try:
+                            val = json.loads(cmd["result_json"] or "{}").get("evidence_search_policy")
+                            if val:
+                                search_policy = val
+                                break
+                        except (ValueError, TypeError):
+                            continue
+                if not search_policy and has_table(self.conn, "policy_science_mandates"):
+                    from ..experiments.responsibility import read_mandate
+                    search_policy = (read_mandate(self.conn) or {}).get("evidence_search_policy")
                 if search_policy in {"topic-first-atom/v1", "topic-core-first-atom/v2", "idea-first-evidence/v3"}:
                     provenance["evidence_search_policy"] = search_policy
             for field in ("round_id", "core_set_id", "core_assessment_ids", "evidence_search_policy"):
                 if content.get(field):
                     provenance[field] = content[field]
-            from ..policy.research_tree import draft_authority
+            from ..policy.tree_store import draft_authority
             closing_authority = draft_authority(self.conn, request.kind, request.dependency_version_ids, execution_id=context.execution_id)
             if closing_authority:
                 provenance['plan_completion'] = {'protocol':closing_authority['protocol'], 'trigger':closing_authority['trigger'],
@@ -1005,7 +1046,7 @@ class ResearchService:
                 result.update(qualification="stale", blocking_reasons=[{"code": "parent_ineligible", "target": dep["version_id"]}], required_actions=["review_parent"])
                 # Restricted final delivery can receive an independent diagnostic
                 # Review without making an unqualified ancestor scientifically valid.
-                from ..policy.research_tree import final_review_required, closing
+                from ..policy.tree_store import final_review_required, closing
                 if version['kind'] == 'experiment_plan' and closing(self.conn) and final_review_required(self.conn) and matches:
                     assessment = evaluate_bundle(self.conn, matches[0]['bundle_id'])
                     result.update(review_bundle_id=matches[0]['bundle_id'],
@@ -1191,8 +1232,9 @@ class ResearchService:
                        "previous_selection": previous, "qualification": eligibility,
                        "comparison_refs": list(request.comparison_refs), "reason": request.reason,
                        "execution_context": context.model_dump(mode="json")}
-            self.conn.execute("INSERT INTO decisions VALUES(?,?,?,?,?,?,?)",
-                              (decision_id, "research", request.binding_fingerprint, "promote", version["version_id"], request.reason, now()))
+            if has_table(self.conn, "decisions"):
+                self.conn.execute("INSERT INTO decisions VALUES(?,?,?,?,?,?,?)",
+                                  (decision_id, "research", request.binding_fingerprint, "promote", version["version_id"], request.reason, now()))
             self.conn.execute("INSERT INTO research_promotions VALUES(?,?,?,?,?,?)",
                               (decision_id, version["version_id"], revision, job, canonical(receipt), now()))
             self.conn.execute("INSERT INTO research_selection VALUES(1,?,?,?) ON CONFLICT(singleton) DO UPDATE SET "

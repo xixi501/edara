@@ -6,7 +6,6 @@ import pytest
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope
-from edara.framework.p2.agents import rollback
 from edara.framework.research.models import VersionRequest
 from tests.framework.test_research_versions import research, idea_request, approve, promotion
 
@@ -40,7 +39,7 @@ def test_selection_rollback_preserves_science_and_cost_and_monotonic_revision(re
     svc.promote(promotion(svc, version))
     science = db.fetchall("SELECT * FROM research_versions")
     votes = db.fetchall("SELECT * FROM research_review_attempts")
-    calls = db.fetchall("SELECT * FROM calls")
+    calls = db.fetchall("SELECT * FROM events WHERE kind='fake_call'")
     plan = _preview(svc, contract)
     assert plan["applicable"]
     receipt = _apply(svc, plan)
@@ -49,7 +48,7 @@ def test_selection_rollback_preserves_science_and_cost_and_monotonic_revision(re
     assert _apply(svc, plan) == receipt
     assert db.fetchall("SELECT * FROM research_versions") == science
     assert db.fetchall("SELECT * FROM research_review_attempts") == votes
-    assert db.fetchall("SELECT * FROM calls") == calls
+    assert db.fetchall("SELECT * FROM events WHERE kind='fake_call'") == calls
     command = promotion(svc, version).model_copy(update={"expected_selection_revision": 2,
                                                         "idempotency_key": "reselect"})
     svc.promote(command)
@@ -71,17 +70,6 @@ def test_rollback_preview_is_cas_bound_and_busy_execution_blocks(research):
     assert error.value.code == "stale_snapshot"
     with execution_scope(db, kind="active_research", budget_microusd=0):
         assert "runtime_not_quiescent" in _preview(svc, contract)["blocking_reasons"]
-
-
-def test_status_only_statepoint_is_historical_and_cannot_flip_status(research):
-    db, svc, contract = research
-    db.execute("INSERT INTO p2_statepoints VALUES(?,?,?,?)", ("legacy", "before_decision", '{"branches":{}}', "old"))
-    db.conn.commit()
-    before = db.conn.total_changes
-    with pytest.raises(FrameworkError) as error:
-        rollback(db, "legacy")
-    assert error.value.code == "historical_statepoint"
-    assert db.conn.total_changes == before
 
 
 def test_preview_detects_selected_idea_head_edit_without_selection_change(research):
@@ -107,7 +95,7 @@ def test_restore_historical_content_appends_a_new_unreviewed_version(research):
         "payload": {**first["payload"], "prediction": "A different prospective observation."}}))
     before = db.conn.total_changes
     records = db.fetchall("SELECT * FROM research_versions")
-    votes, calls = db.fetchall("SELECT * FROM research_review_attempts"), db.fetchall("SELECT * FROM calls")
+    votes, calls = db.fetchall("SELECT * FROM research_review_attempts"), db.fetchall("SELECT * FROM events WHERE kind='fake_call'")
     plan = _restore_plan(svc, first, second, contract)
     assert db.conn.total_changes == before
     assert plan["applicable"]
@@ -120,7 +108,7 @@ def test_restore_historical_content_appends_a_new_unreviewed_version(research):
     assert svc.eligibility(restored["version_id"])["qualification"] == "undetermined"
     assert db.fetchall("SELECT * FROM research_versions ORDER BY rowid")[:2] == records
     assert db.fetchall("SELECT * FROM research_review_attempts") == votes
-    assert db.fetchall("SELECT * FROM calls") == calls
+    assert db.fetchall("SELECT * FROM events WHERE kind='fake_call'") == calls
 
 
 @pytest.mark.parametrize("change", ["head", "dependency", "busy"])
@@ -149,7 +137,7 @@ def test_restore_rechecks_exact_dependencies_head_and_quiescence(research, chang
     second = svc.create_version(method_request.model_copy(update={"expected_head": first["version_id"],
         "idempotency_key": "method-2", "payload": {**first["payload"], "steps": ["Use a different unit assignment."]}}))
     plan = _restore_plan(svc, first, second, contract)
-    calls = db.fetchall("SELECT * FROM calls")
+    calls = db.fetchall("SELECT * FROM events WHERE kind='fake_call'")
     assert plan["applicable"]
     assert proposal["version_id"] in plan["affected_version_ids"]
     assert plan["dependency_applicability"][0]["eligibility"]["qualification"] == "eligible"
@@ -170,13 +158,13 @@ def test_restore_rechecks_exact_dependencies_head_and_quiescence(research, chang
             with pytest.raises(FrameworkError) as error:
                 _restore(svc, plan)
             assert error.value.code == "stale_snapshot"
-        assert db.fetchall("SELECT * FROM calls") == calls
+        assert db.fetchall("SELECT * FROM events WHERE kind='fake_call'") == calls
         restored = _restore(svc, _restore_plan(svc, first, second, contract))
         assert restored["payload"] == first["payload"]
         assert svc.eligibility(idea["version_id"])["qualification"] == "eligible"
-        assert db.fetchall("SELECT * FROM calls") == calls
+        assert db.fetchall("SELECT * FROM events WHERE kind='fake_call'") == calls
         return
     with pytest.raises(FrameworkError) as error:
         _restore(svc, plan)
     assert error.value.code == "stale_snapshot"
-    assert db.fetchall("SELECT * FROM calls") == calls
+    assert db.fetchall("SELECT * FROM events WHERE kind='fake_call'") == calls

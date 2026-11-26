@@ -13,10 +13,11 @@ from pydantic import Field
 from ..domain.contracts import Contract, FrameworkError
 from ..execution.context import execution_scope, job_scope
 from ..execution.service import RuntimeService, TERMINAL
+from ..execution.store import digest, has_table, row
 from ..p1a.db import Database
 from ..policy.entrypoints import finish_job, raise_if_control, start_job
 from ..policy.runtime import freeze_runtime_config
-from .research_api import _http_error
+from .research_api import _http_error, read_mandate_32t
 
 
 Action = Literal["prepare_resources", "implement_experiment", "verify_implementation",
@@ -242,20 +243,158 @@ class ExperimentWorkers:
             thread.start()
 
 
+def _resolve_mandate_for_preview(conn, expected_mandate_version: str) -> dict:
+    current = read_mandate_32t(conn)
+    if not current or current.get("mandate_version") != expected_mandate_version:
+        raise FrameworkError("stale_snapshot", "The research mandate changed")
+    return current
+
+
+def _mandate_policy_subset(current: dict) -> dict:
+    fields = (
+        "active",
+        "target_stage",
+        "allowed_actions",
+        "allowed_artifact_kinds",
+        "plan_proposal_version_id",
+        "preparation_plan_version_id",
+        "require_supplementary_search",
+        "evidence_search_policy",
+        "idea_portfolio",
+    )
+    return {k: current[k] for k in fields if k in current}
+
+
+def _plan_authorization_preview_32t(service, *, expected_mandate_version: str, expected_proposal_version: str) -> dict:
+    from ..research.policy import PLAN_POLICY
+
+    conn = service.conn
+    current = _resolve_mandate_for_preview(conn, expected_mandate_version)
+    proposal = service.research.get_version(expected_proposal_version)
+    if (
+        not proposal
+        or proposal["kind"] != "proposal"
+        or service.research._version_issues(proposal)
+        or service.research.eligibility(expected_proposal_version)["qualification"] != "eligible"
+    ):
+        raise FrameworkError("proposal_not_ready", "Plan-only authorization requires the exact current eligible Proposal")
+    if "execute_experiment" in (current.get("allowed_actions") or []):
+        raise FrameworkError("plan_scope_conflict", "Existing execution authority requires explicit scope revision, not implicit narrowing")
+    req_search = bool(current.get("require_supplementary_search"))
+    search_done = (not req_search) or bool(
+        has_table(conn, "jobs") and row(conn, "SELECT 1 FROM jobs WHERE kind='scout_query' AND status='done' LIMIT 1")
+    )
+    prior_requirement = {
+        "required": req_search,
+        "completed": search_done,
+        "search_completed": search_done,
+        "status": "completed" if search_done else "incomplete",
+        "blocking_reasons": [] if search_done else ["supplementary_search_required"],
+        "disposition_coverage": {},
+    }
+    transition = service.research.review_policy_preview(PLAN_POLICY, author_review_routing="author-review/v1")
+    blockers = list(transition["blocking_reasons"])
+    if current.get("plan_proposal_version_id"):
+        blockers.append("plan_scope_already_authorized")
+    if not prior_requirement["completed"]:
+        blockers.append("prior_search_requirement_incomplete")
+    policy = _mandate_policy_subset(current)
+    policy.update(
+        target_stage="experiment_plan",
+        active=True,
+        allowed_actions=["inspect", "author_artifact", "review_version", "conclude", "request_user_input"],
+        allowed_artifact_kinds=["experiment_plan"],
+        plan_proposal_version_id=expected_proposal_version,
+    )
+    policy.pop("idea_portfolio", None)
+    body = {
+        "schema_version": "plan-only-authorization/v1",
+        "scope": "plan",
+        "expected_mandate_version": expected_mandate_version,
+        "expected_proposal_version": expected_proposal_version,
+        "topic_contract_version": current["topic_contract_version"],
+        "proposal_content_hash": proposal["content_hash"],
+        "proposed_policy": policy,
+        "review_transition": transition,
+        "search_requirement_reuse": {
+            "mandate_version": expected_mandate_version,
+            "topic_contract_version": current["topic_contract_version"],
+            "proposal_version_id": expected_proposal_version,
+        },
+        "prior_run_requirements": prior_requirement,
+        "budget": RuntimeService(conn).budget(),
+        "budget_granted": False,
+        "model_calls_required_for_authorization": 0,
+        "execution_authorized": False,
+        "new_execution_required": True,
+        "blocking_reasons": blockers,
+        "applicable": not blockers,
+    }
+    if current.get("idea_portfolio"):
+        body["idea_portfolio"] = current["idea_portfolio"]
+    return {**body, "preview_id": digest(body)}
+
+
+def _preparation_authorization_preview_32t(service, *, expected_mandate_version: str, expected_plan_version: str) -> dict:
+    conn = service.conn
+    current = _resolve_mandate_for_preview(conn, expected_mandate_version)
+    plan = service.research.get_version(expected_plan_version)
+    if (
+        not plan
+        or plan["kind"] != "experiment_plan"
+        or service.research._version_issues(plan)
+        or service.research.eligibility(expected_plan_version)["qualification"] != "eligible"
+    ):
+        raise FrameworkError("plan_ineligible", "Preparation requires the exact current reviewed Plan")
+    if "execute_experiment" in (current.get("allowed_actions") or []):
+        raise FrameworkError("preparation_scope_conflict", "Narrow existing execution authority explicitly")
+    blockers = []
+    try:
+        RuntimeService(conn).assert_quiescent([expected_plan_version])
+    except FrameworkError as error:
+        blockers.append(error.code)
+    policy = _mandate_policy_subset(current)
+    policy.update(
+        active=True,
+        target_stage="experiment_plan",
+        preparation_plan_version_id=expected_plan_version,
+        plan_proposal_version_id=plan["payload"]["proposal_version_id"],
+        allowed_actions=[
+            "inspect", "author_artifact", "review_version",
+            "prepare_resources", "implement_experiment", "verify_implementation",
+            "conclude", "request_user_input",
+        ],
+        allowed_artifact_kinds=["experiment_plan"],
+    )
+    policy.pop("idea_portfolio", None)
+    body = {
+        "scope": "preparation",
+        "expected_plan_version": expected_plan_version,
+        "expected_mandate_version": expected_mandate_version,
+        "proposed_policy": policy,
+        "plan_content_hash": plan["content_hash"],
+        "budget": RuntimeService(conn).budget(),
+        "budget_granted": False,
+        "execution_authorized": False,
+        "new_execution_required": True,
+        "blocking_reasons": blockers,
+        "applicable": not blockers,
+    }
+    return {**body, "preview_id": digest(body)}
+
+
 def register_experiment_routes(app, get_workspace):
     app.state.experiment_workers = ExperimentWorkers(app)
 
     @app.post("/api/runs/{run_id}/experiment-authorizations/preview")
     def authorization_preview(run_id: str, request: PlanAuthorizationPreview):
-        from ..policy.science import PolicyScienceService
         with _service(get_workspace(run_id)) as (service, _):
-            return _public(PolicyScienceService(service.conn).plan_authorization_preview(**request.model_dump()))
+            return _public(_plan_authorization_preview_32t(service, **request.model_dump()))
 
     @app.post("/api/runs/{run_id}/preparation-authorizations/preview")
     def preparation_authorization_preview(run_id: str, request: PreparationAuthorizationPreview):
-        from ..policy.science import PolicyScienceService
         with _service(get_workspace(run_id)) as (service, _):
-            return _public(PolicyScienceService(service.conn).preparation_authorization_preview(**request.model_dump()))
+            return _public(_preparation_authorization_preview_32t(service, **request.model_dump()))
 
     @app.get("/api/runs/{run_id}/experiment-state")
     def state(run_id: str):
@@ -328,8 +467,8 @@ def register_experiment_routes(app, get_workspace):
                 if config.get("mode") and config["mode"] != request.mode:
                     raise FrameworkError("mode_mismatch", "Command mode must match its explicitly selected execution configuration")
                 config = {**config, "mode": request.mode, "budget_microusd": request.budget_microusd}
-                mandate = service.research.conn.execute("SELECT data_json FROM policy_science_mandates ORDER BY rowid DESC LIMIT 1").fetchone()
-                if mandate and json.loads(mandate[0]).get("preparation_plan_version_id") and request.action in {"prepare_resources", "implement_experiment", "verify_implementation"}:
+                mandate = read_mandate_32t(service.research.conn)
+                if mandate and mandate.get("preparation_plan_version_id") and request.action in {"prepare_resources", "implement_experiment", "verify_implementation"}:
                     if config.get("preparation", {}).get("schema_version") != "experiment-preparation/v1":
                         raise FrameworkError("preparation_policy_missing", "Choose a bounded preparation execution profile")
                     config["authorization_scope"] = "preparation"

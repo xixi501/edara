@@ -32,7 +32,7 @@ def test_policy_cli_is_read_only_until_explicit_zero_cost_apply(research, tmp_pa
     assert main(args) == 0
     second = json.loads(capsys.readouterr().out)
     assert second["execution_id"] == first["execution_id"]
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 0
     assert service.get_version(idea["version_id"])["payload"] == idea["payload"]
     assert service.eligibility(idea["version_id"])["qualification"] == "undetermined"
     client, prefix = client_for(db.path.parent)
@@ -56,7 +56,7 @@ def test_runtime_preserves_old_suite_and_selects_new_stage(research):
                                             stage=stage, policy_version=policy)
         assert len(reviewers) == expected
         assert bool(arbiter) is adjudicator
-    assert not db.fetchone("SELECT 1 FROM calls")
+    assert not db.fetchone("SELECT 1 FROM events WHERE kind='fake_call'")
 
 
 def test_workbench_configuration_readiness_is_stage_specific(tmp_path, monkeypatch):
@@ -79,23 +79,28 @@ def _maintenance_job(db, identity, kind, phase, payload, execution_id, parent, *
 
 
 def _maintenance_selected(research):
-    from edara.framework.policy.db import ensure_schema
     from tests.framework.test_research_versions import approve, promotion
     db, service, contract = research
     first = service.create_version(idea_request(contract))
     approve(db, service, first)
     service.promote(promotion(service, first))
-    ensure_schema(db)
+    db.conn.executescript(
+        "CREATE TABLE IF NOT EXISTS policy_runs ("
+        "policy_run_id TEXT PRIMARY KEY, workspace TEXT, mode TEXT, policy_model TEXT, audit_model TEXT, "
+        "max_steps INTEGER, budget_microusd INTEGER, config_sha256 TEXT, config_json TEXT, execution_id TEXT, "
+        "status TEXT, started_at TEXT, ended_at TEXT, error TEXT);"
+        "CREATE TABLE IF NOT EXISTS policy_steps ("
+        "step_id TEXT PRIMARY KEY, policy_run_id TEXT, step INTEGER, idempotency_key TEXT, observation_sha256 TEXT, "
+        "action TEXT, decision_json TEXT, audit_json TEXT, status TEXT, created_at TEXT, decision_job_id TEXT, audit_job_id TEXT, "
+        "action_job_id TEXT, result_json TEXT, error TEXT);"
+    )
     return db, service, contract
 
 
 def _maintenance_step(db, service, execution, contract, selection_revision):
     from edara.framework.execution.store import canonical
-    from edara.framework.policy.science import PolicyScienceService
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    science.ensure_mandate(contract["version_id"])
-    science.sync_families()
+    from edara.framework.policy.bootstrap import _ensure_mandate
+    _ensure_mandate(db.conn, contract["version_id"])
     decision = {
         "action": "select_candidate",
         "parameters": {"operation": "withdraw"},
@@ -141,7 +146,7 @@ def test_light_withdrawal_uses_real_decision_without_invented_audit(research):
     db, service, contract = _maintenance_selected(research)
     service.apply_review_policy(service.review_policy_preview(), idempotency_key="light",
                                 execution_context={"source": "test", "actor": "operator"})
-    calls = db.fetchone("SELECT COUNT(*) n FROM calls")["n"]
+    calls = db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"]
     with execution_scope(db, kind="policy", budget_microusd=100_000) as execution:
         action, maintenance, decision = _maintenance_step(db, service, execution, contract, service.selection_revision())
         planner = _maintenance_job(db, "saved-planner", "policy_decision", "policy",
@@ -156,7 +161,7 @@ def test_light_withdrawal_uses_real_decision_without_invented_audit(research):
             assert rejected.value.code == "runtime_maintenance_only"
             _withdraw_selection(service, contract, maintenance)
     assert service.current_selection() is None
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == calls
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == calls
     assert not db.fetchone("SELECT 1 FROM jobs WHERE kind='policy_audit'")
 
 
@@ -172,7 +177,7 @@ def test_review_recover_cli_preserves_incomplete_old_bundle(research, capsys):
         expected_topic_contract_version=contract["version_id"], idempotency_key="partial-bundle", mode="fake",
         execution_context=ExecutionContext(source="test", actor="reviewer-runner")), policy)
     _perform(db, bundle, reviewers[0], role="reviewer")
-    before = db.fetchone("SELECT COUNT(*) n FROM calls")["n"]
+    before = db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"]
     args = ["review-recover", "--workspace", str(db.path.parent), "--bundle", bundle["bundle_id"],
             "--expected-binding-fingerprint", bundle["binding_sha256"], "--idempotency-key", "recover-old-slot"]
     assert main(args) == 0
@@ -181,5 +186,5 @@ def test_review_recover_cli_preserves_incomplete_old_bundle(research, capsys):
     assert first["result"]["review_completed"] is False
     assert main(args) == 0
     assert json.loads(capsys.readouterr().out)["execution_id"] == first["execution_id"]
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == before
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == before
     assert len(get_bundle(db.conn, bundle["bundle_id"])["policy"]["reviewers"]) == 3

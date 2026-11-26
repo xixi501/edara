@@ -11,7 +11,6 @@ from edara.framework.execution.read_scope import memoized_read
 from edara.framework.execution.service import RuntimeService
 from edara.framework.experiments.effects import EffectService
 from edara.framework.policy.entrypoints import start_job
-from edara.framework.policy import research_tree
 from edara.framework.policy.research_rounds import read_scope_key
 from edara.framework.research.models import VersionRequest
 from edara.framework.research.service import ResearchService
@@ -51,12 +50,10 @@ def _chain(research, label):
 
 
 def test_exact_parent_proofs_shared_only_within_binding_or_dependency_phase(research, monkeypatch):
+    from edara.framework.policy import tree_store
     database, scientific, contract = research
     idea, method, proposal = _chain(research, 'proof-reuse')
-    research_tree.configure(database.conn, TREE_CONFIG)
-    research_tree.register_version(database.conn, idea)
-    research_tree.activate(database.conn, idea['version_id'], reason='Use the reviewed route',
-        idempotency_key='proof-route', priority=[idea['version_id']])
+    tree_store.ensure_tree_schema(database.conn)
     reads = Counter()
     original = ResearchService._evidence.__wrapped__
 
@@ -68,7 +65,15 @@ def test_exact_parent_proofs_shared_only_within_binding_or_dependency_phase(rese
         return original(self, identity)
 
     monkeypatch.setattr(ResearchService, '_evidence', evidence)
-    with execution_scope(database, kind='fixture', config=TREE_CONFIG, budget_microusd=100_000):
+    with execution_scope(database, kind='fixture', config=TREE_CONFIG, budget_microusd=100_000) as execution:
+        tree_store.insert_branch(
+            database.conn,
+            branch_id='br-proof',
+            execution_id=execution['execution_id'],
+            artifact_id=idea['artifact_id'],
+            kind='idea',
+            fork_reason='initial',
+        )
         identity = start_job(database, kind='policy_author_experiment_plan', phase='p2',
             payload={'decision': {'parent_versions': [method['version_id'], proposal['version_id']]}})
         frozen = database.fetchone('SELECT input_bindings_json FROM jobs WHERE job_id=?', (identity,))[0]
@@ -127,4 +132,4 @@ def test_effect_rechecks_lease_after_verification_without_releasing_holds(db, mo
         assert expired.value.code == 'runtime_lease_lost'
         assert effects.get('effect')['attempts'] == attempts
         assert effects.runtime.budget() == before
-        assert not db.fetchone('SELECT 1 FROM execution_effect_intents')
+        assert not db.fetchone("SELECT 1 FROM execution_commands WHERE kind='effect_intent'")

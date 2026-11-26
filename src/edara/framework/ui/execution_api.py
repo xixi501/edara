@@ -255,13 +255,23 @@ def output_recovery_view(conn, operation):
 
 
 def operation_view(conn, operation):
-    history = [dict(item) for item in conn.execute(
-        "SELECT * FROM execution_processing WHERE operation_id=? ORDER BY rowid LIMIT 101",
-        (operation["operation_id"],))]
+    history = []
+    if has_table(conn, "execution_commands"):
+        for item in conn.execute(
+            "SELECT result_json, created_at FROM execution_commands WHERE kind='operation_processing' "
+            "AND json_extract(result_json,'$.operation_id')=? ORDER BY rowid LIMIT 101",
+            (operation["operation_id"],),
+        ):
+            data = json.loads(item["result_json"])
+            history.append({**data, "created_at": data.get("created_at") or item["created_at"], "result_json": json.dumps(data.get("result")) if data.get("result") is not None else data.get("result_json")})
+    if not history and has_table(conn, "execution_processing"):
+        history = [dict(item) for item in conn.execute(
+            "SELECT * FROM execution_processing WHERE operation_id=? ORDER BY rowid LIMIT 101",
+            (operation["operation_id"],))]
     from ..providers.resilience import state
     transport = None if operation['profile'].get('effect_type') else state(conn,operation)
     return {**operation, 'transport_recovery': transport, "processing_history": [
-        {**item, "result": json.loads(item["result_json"]) if item["result_json"] else None}
+        {**item, "result": item["result"] if "result" in item and not isinstance(item.get("result_json"), str) else (json.loads(item["result_json"]) if item.get("result_json") else item.get("result"))}
         for item in history[:100]], "processing_history_truncated": len(history) > 100,
         "output_recovery": output_recovery_view(conn, operation)}
 

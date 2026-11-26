@@ -34,18 +34,19 @@ from ..execution.store import canonical, digest, has_table, now, row, rows, tran
 from ..experiments import science as exp_science
 from ..experiments import store as exp_store
 from ..experiments import tasks as exp_tasks
+from ..experiments.resources import ResourceService
 from ..experiments.responsibility import deny_plan_execution
 from ..p1a.db import Database
 from ..p1a.entailment import EntailmentVerifier
-from ..p2.db import ensure_schema as ensure_p2_schema
 from ..providers.resilience import EndpointCircuitBreaker
 from ..research import design_oversight, ideation, policy as research_policy, preflight, repair_routing
 from ..research.models import ExecutionContext, ReviewRequest, VersionRequest
 from ..research.reviews import Reviewer, arun_bundle, evaluate_bundle, run_bundle
 from ..research.service import ResearchService
+from ..scout.db import ensure_schema as ensure_scout_schema
 from ..scout.sources import build_default_multi_search_client
 from ..topic.planner import TopicPlanner
-from . import reopening, tree_store, user_wait
+from . import reopening, research_rounds, tree_store
 from .unified_evidence import (
     arun_breadth_search,
     arun_targeted_novelty_search,
@@ -80,6 +81,46 @@ DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 30.0
 DEFAULT_LEASE_TTL_SECONDS = 120
 LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS = 44
 LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS = 4
+
+_DESIGN_ACTIONS = (
+    "organize_evidence",
+    "inspect",
+    "seek_evidence",
+    "admit_evidence",
+    "assess_evidence",
+    "author_artifact",
+    "focus_candidate",
+    "review_version",
+    "review_portfolio",
+    "select_candidate",
+    "conclude",
+    "request_user_input",
+)
+_MANDATE_POLICY_FIELDS = frozenset({
+    "target_stage",
+    "candidate_target",
+    "candidate_max",
+    "stagnation_limit",
+    "allowed_actions",
+    "allowed_artifact_kinds",
+    "scientific_caps",
+    "require_supplementary_search",
+    "evidence_search_policy",
+    "idea_portfolio",
+    "active",
+    "plan_proposal_version_id",
+    "preparation_plan_version_id",
+    "authorization_scope",
+    "research_tree",
+})
+
+
+def _design_actions(idea_portfolio: Any = None) -> tuple[str, ...]:
+    if hasattr(idea_portfolio, "model_dump"):
+        idea_portfolio = idea_portfolio.model_dump(mode="json")
+    if isinstance(idea_portfolio, Mapping) and idea_portfolio.get("protocol") == "candidate-comparison/v2":
+        return tuple(a for a in _DESIGN_ACTIONS if a != "review_portfolio") + ("compare_candidates",)
+    return _DESIGN_ACTIONS
 
 
 @dataclass(frozen=True)
@@ -505,10 +546,12 @@ class TreePipelineEngine:
         self.runtime.initialize()
         self.research = ResearchService(self.conn)
         self.research.initialize()
-        ensure_p2_schema(self.db)
+        ensure_scout_schema(self.db)
         tree_store.ensure_tree_schema(self.conn)
         self.operations = OperationService(self.conn)
         self.operations.initialize()
+        exp_store.initialize(self.conn)
+        ResourceService(self.conn, self.workspace / "experiment-assets").initialize()
 
         self.execution_id = execution_id
         loaded_exec = self.runtime.get_execution(execution_id) if execution_id else None
@@ -1145,11 +1188,7 @@ class TreePipelineEngine:
                     continue
                 pvid = task.get("plan_version_id")
                 if pvid in affected_versions:
-                    existing_res = (
-                        exp_store.values(self.conn, "design_resolutions", plan_version_id=pvid)
-                        if has_table(self.conn, "experiment_design_resolutions")
-                        else []
-                    )
+                    existing_res = exp_store.values(self.conn, "design_resolutions", plan_version_id=pvid)
                     already_resolved = any(
                         r.get("disposition") == "superseded_by_upstream"
                         and r.get("execution_id") in {None, self.execution_id}
@@ -2340,16 +2379,8 @@ class TreePipelineEngine:
         if branch is not None:
             result["branch_id"] = branch["branch_id"]
 
-        required_tables = (
-            "policy_science_requests",
-            "policy_science_responses",
-            "policy_science_mandates",
-            "policy_science_commands",
-            "jobs",
-            "execution_state",
-        )
-        if self.execution_id and all(has_table(self.conn, tbl) for tbl in required_tables):
-            existing_requests = user_wait.requests(self.conn, self.execution_id)
+        if self.execution_id and has_table(self.conn, "jobs") and has_table(self.conn, "execution_state") and has_table(self.conn, "execution_commands"):
+            existing_requests = self._list_research_requests()
             open_request = next((q for q in existing_requests if not q.get("answered")), None)
             if open_request is not None:
                 result["request_id"] = open_request["request_id"]
@@ -2366,17 +2397,14 @@ class TreePipelineEngine:
                         (self.execution_id,),
                     )
                 if bound_job is not None:
-                    from .science import PolicyScienceService
-
-                    ps = PolicyScienceService(self.conn)
-                    mandate = ps.mandate()
+                    mandate = self._read_mandate()
                     if mandate is None:
                         contract = self.research.current_contract()
                         if contract is not None:
                             mandate = self._ensure_mandate_for_scope(contract)
                     expected_mandate_version = mandate.get("mandate_version") if mandate else None
                     request_seq = len(existing_requests)
-                    created = ps.request_user_input(
+                    created = self._create_research_request(
                         {
                             "status": "needs_resources",
                             "question": f"Configure required model or stage resources for {stage} ({self.execution_id}).",
@@ -2613,8 +2641,44 @@ class TreePipelineEngine:
                 fallback_ids=admitted_ids,
                 limit=4,
             )
-            if not row(self.conn, "SELECT gap_id FROM p2_gaps WHERE gap_id=?", (gap_id,)):
-                with transaction(self.conn):
+            gap_stamp = now()
+            gap_dict = {
+                "gap_id": gap_id,
+                "motif": "contradiction_or_open_question",
+                "claim": mechanism,
+                "evidence_ids": ev_subset,
+                "mechanism_ids": [],
+                "conditions": [],
+                "reason": "Stage 3 ideation gap",
+                "rq_ids": rq_ids,
+                "status": "proposed",
+                "created_at": gap_stamp,
+            }
+            mat_key = f"material:gap:{gap_id}"
+            with transaction(self.conn):
+                if has_table(self.conn, "research_commands") and not row(
+                    self.conn,
+                    "SELECT 1 FROM research_commands WHERE idempotency_key=?",
+                    (mat_key,),
+                ):
+                    mat_payload = {"material_kind": "gap", "material_id": gap_id, "data": gap_dict}
+                    self.conn.execute(
+                        "INSERT OR IGNORE INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) "
+                        "VALUES(?,?,?,?,?,?)",
+                        (
+                            mat_key,
+                            digest(mat_payload),
+                            "research_material",
+                            str(self.execution_id or "@stage3"),
+                            canonical(mat_payload),
+                            gap_stamp,
+                        ),
+                    )
+                if has_table(self.conn, "p2_gaps") and not row(
+                    self.conn,
+                    "SELECT gap_id FROM p2_gaps WHERE gap_id=?",
+                    (gap_id,),
+                ):
                     self.conn.execute(
                         "INSERT INTO p2_gaps(gap_id, motif, claim, evidence_ids, mechanism_ids, conditions, reason, rq_ids, status, created_at) "
                         "VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -2628,7 +2692,7 @@ class TreePipelineEngine:
                             "Stage 3 ideation gap",
                             json.dumps(rq_ids),
                             "proposed",
-                            now(),
+                            gap_stamp,
                         ),
                     )
             return {
@@ -3017,13 +3081,148 @@ class TreePipelineEngine:
             "_novelty_checked": True,
         }
 
-    def _ensure_mandate_for_scope(self, contract: Mapping[str, Any]) -> dict[str, Any]:
-        from .science import PolicyScienceService
-        from .science_models import MandatePolicy, design_actions
+    def _read_mandate(self) -> dict[str, Any] | None:
+        if not has_table(self.conn, "research_commands"):
+            return None
+        active_round = research_rounds.active_id(self.conn)
+        scope = research_rounds.scope_id(self.conn) if active_round is not None else None
+        for saved in rows(self.conn, "SELECT result_json, created_at FROM research_commands WHERE kind='research_mandate' ORDER BY rowid DESC"):
+            item = json.loads(saved["result_json"])
+            mid = item.get("mandate_version") or item.get("version_id")
+            if not mid:
+                continue
+            if active_round is not None and item.get("round_id") != scope:
+                continue
+            return {**item, "mandate_version": mid, "version_id": mid, "created_at": item.get("created_at") or saved["created_at"]}
+        return None
 
-        ps = PolicyScienceService(self.conn)
-        ps.initialize()
-        mandate = ps.mandate() or ps.ensure_mandate(contract["version_id"])
+    def _save_mandate(self, body: Mapping[str, Any], previous: str | None = None, *, job_id: str | None = None) -> dict[str, Any]:
+        stamped = research_rounds.stamp(self.conn, dict(body))
+        identity = "mandate-" + digest([previous, stamped])
+        stamp = now()
+        result = {**stamped, "mandate_version": identity, "version_id": identity, "previous_version": previous, "created_at": stamp}
+        if has_table(self.conn, "research_commands"):
+            self.conn.execute(
+                "INSERT OR IGNORE INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+                (f"mandate:{identity}", digest(stamped), "research_mandate", str(job_id or "@mandate"), canonical(result), stamp),
+            )
+        return result
+
+    def _list_research_requests(self) -> list[dict[str, Any]]:
+        resp_by_req: dict[str, dict[str, Any]] = {}
+        for tbl in ("research_commands", "execution_commands"):
+            if has_table(self.conn, tbl):
+                for saved in rows(self.conn, f"SELECT result_json, created_at FROM {tbl} WHERE kind='research_response' ORDER BY rowid"):
+                    val = json.loads(saved["result_json"])
+                    rid = val.get("request_id")
+                    if rid:
+                        resp_by_req[rid] = {**val, "created_at": val.get("created_at") or saved["created_at"]}
+        by_id: dict[str, dict[str, Any]] = {}
+        order: list[str] = []
+        for tbl in ("research_commands", "execution_commands"):
+            if has_table(self.conn, tbl):
+                for saved in rows(self.conn, f"SELECT result_json, created_at FROM {tbl} WHERE kind='research_request' ORDER BY rowid"):
+                    raw = json.loads(saved["result_json"])
+                    payload = raw.get("payload") if isinstance(raw.get("payload"), dict) else {}
+                    merged = {**payload, **{k: v for k, v in raw.items() if k != "payload"}}
+                    merged.setdefault("created_at", saved["created_at"])
+                    rid = merged.get("request_id")
+                    if not rid:
+                        continue
+                    if rid not in by_id:
+                        order.append(rid)
+                    by_id[rid] = merged
+        out: list[dict[str, Any]] = []
+        for rid in order:
+            value = by_id[rid]
+            eid = value.get("execution_id")
+            if not eid and value.get("job_id") and has_table(self.conn, "jobs"):
+                jrow = row(self.conn, "SELECT execution_id FROM jobs WHERE job_id=?", (value["job_id"],))
+                eid = (jrow or {}).get("execution_id")
+            if self.execution_id and eid != self.execution_id:
+                continue
+            answer = resp_by_req.get(rid)
+            out.append({**value, "request_id": rid, "execution_id": eid, "answered": bool(answer), "response": answer})
+        return out
+
+    def _create_research_request(self, request_dict: Mapping[str, Any]) -> dict[str, Any]:
+        req = research_rounds.stamp(self.conn, dict(request_dict))
+        req_hash = digest(req)
+        with transaction(self.conn):
+            for tbl in ("execution_commands", "research_commands"):
+                if has_table(self.conn, tbl):
+                    old = row(
+                        self.conn,
+                        f"SELECT request_hash, result_json FROM {tbl} WHERE kind='research_request' "
+                        "AND (idempotency_key=? OR json_extract(result_json,'$.idempotency_key')=?) LIMIT 1",
+                        (f"research-req:{req['idempotency_key']}", req["idempotency_key"]),
+                    )
+                    if old:
+                        if old["request_hash"] != req_hash:
+                            raise FrameworkError("idempotency_conflict", "Research request idempotency key reused with different inputs")
+                        return json.loads(old["result_json"])
+            identity = "question-" + digest(req)
+            stamp = now()
+            record = {
+                **req,
+                "request_id": identity,
+                "job_id": req.get("job_id"),
+                "execution_id": self.execution_id,
+                "status": req["status"],
+                "request_kind": req["status"],
+                "payload": req,
+                "answered": False,
+                "created_at": stamp,
+            }
+            if has_table(self.conn, "execution_commands") and (self.execution_id is not None or not has_table(self.conn, "research_commands")):
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO execution_commands(idempotency_key, request_hash, kind, execution_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+                    (f"research-req:{identity}", req_hash, "research_request", self.execution_id, canonical(record), stamp),
+                )
+            elif has_table(self.conn, "research_commands"):
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+                    (f"research-req:{identity}", req_hash, "research_request", str(req.get("job_id") or "@request"), canonical(record), stamp),
+                )
+            return record
+
+    def _ensure_mandate_for_scope(self, contract: Mapping[str, Any]) -> dict[str, Any]:
+        with transaction(self.conn):
+            mandate = self._read_mandate()
+            if (self.research.current_contract() or {}).get("version_id") != contract["version_id"]:
+                raise FrameworkError("stale_snapshot", "No current R1 contract matches the mandate")
+            if not mandate:
+                mandate = self._save_mandate(
+                    {
+                        "target_stage": "proposal",
+                        "candidate_target": 2,
+                        "candidate_max": 3,
+                        "stagnation_limit": 5,
+                        "allowed_actions": list(_design_actions(None)),
+                        "allowed_artifact_kinds": ["idea", "method", "proposal"],
+                        "scientific_caps": {},
+                        "require_supplementary_search": False,
+                        "active": True,
+                        "topic_contract_version": contract["version_id"],
+                    },
+                    None,
+                    job_id=self.execution_id,
+                )
+            elif mandate["topic_contract_version"] != contract["version_id"]:
+                policy = {k: mandate[k] for k in _MANDATE_POLICY_FIELDS if k in mandate}
+                mandate = self._save_mandate(
+                    {
+                        **policy,
+                        "topic_contract_version": contract["version_id"],
+                        "contract_change": {
+                            "previous_contract_version": mandate["topic_contract_version"],
+                            "authorized_current_contract_version": contract["version_id"],
+                        },
+                    },
+                    mandate["mandate_version"],
+                    job_id=self.execution_id,
+                )
+
         if self.authorization_scope in {"research_plan", "research_preparation"}:
             if (
                 "execute_experiment" in (mandate.get("allowed_actions") or ())
@@ -3038,37 +3237,50 @@ class TreePipelineEngine:
                 and research_policy.active_policy(self.conn) != research_policy.PLAN_POLICY
             )
             if needs_scope or needs_plan_policy:
-                try:
-                    mandate = ps.configure_research_tree(self.config, execution_id=self.execution_id) or mandate
-                except FrameworkError as exc:
-                    if (
-                        exc.code == "research_tree_authorization_invalid"
-                        and "execute_experiment" in (mandate.get("allowed_actions") or ())
-                        and "experiment_plan" in (mandate.get("allowed_artifact_kinds") or ())
-                        and mandate.get("topic_contract_version") == contract["version_id"]
-                        and mandate.get("active")
-                    ):
-                        return mandate
-                    if exc.code != "review_policy_change_blocked":
-                        raise
-                    try:
-                        blockers = json.loads(str(exc))
-                    except (TypeError, ValueError):
-                        raise exc
-                    if blockers != ["runtime_not_quiescent"] or not self.execution_id:
-                        raise
-                    # Self-owned mid-run mandate transition when no other execution is active or in-flight.
-                    if self.runtime.inflight(self.execution_id) != 0:
-                        raise
-                    others = [
-                        item
-                        for item in self.runtime.executions()
-                        if item["execution_id"] != self.execution_id
-                        and item["status"] not in TERMINAL
-                        and (item["inflight"] or (item["desired_control"] == "run" and item["status"] == "running"))
-                    ]
-                    if others:
-                        raise
+                ROUTING_KEY, ROUTING = "author_review_routing", "author-review/v1"
+                if self.authorization_scope == "research_plan":
+                    routing_row = row(self.conn, "SELECT value FROM meta WHERE key='author_review_routing'") if has_table(self.conn, "meta") else None
+                    routing_active = bool(routing_row and routing_row["value"] == ROUTING)
+                    if research_policy.active_policy(self.conn) != research_policy.PLAN_POLICY or not routing_active:
+                        preview = self.research.review_policy_preview(
+                            research_policy.PLAN_POLICY,
+                            author_review_routing=ROUTING,
+                        )
+                        if preview["applicable"]:
+                            self.research.apply_review_policy(
+                                preview,
+                                idempotency_key="research-plan-review-policy:" + str(self.execution_id or "scope"),
+                                execution_context={
+                                    "source": "system",
+                                    "actor": "frozen-research-plan-authority",
+                                    **({"execution_id": self.execution_id} if self.execution_id else {}),
+                                },
+                            )
+                        else:
+                            blockers = list(preview["blocking_reasons"] or ())
+                            if blockers != ["runtime_not_quiescent"] or not self.execution_id:
+                                raise FrameworkError("review_policy_change_blocked", canonical(blockers))
+                            if self.runtime.inflight(self.execution_id) != 0:
+                                raise FrameworkError("review_policy_change_blocked", canonical(blockers))
+                            others = [
+                                item
+                                for item in self.runtime.executions()
+                                if item["execution_id"] != self.execution_id
+                                and item["status"] not in TERMINAL
+                                and (item["inflight"] or (item["desired_control"] == "run" and item["status"] == "running"))
+                            ]
+                            if others:
+                                raise FrameworkError("review_policy_change_blocked", canonical(blockers))
+                            with transaction(self.conn):
+                                self.conn.execute(
+                                    "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                                    (research_policy.META_KEY, research_policy.PLAN_POLICY),
+                                )
+                                self.conn.execute(
+                                    "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                                    (ROUTING_KEY, ROUTING),
+                                )
+                if mandate.get("authorization_scope") != self.authorization_scope:
                     if "execute_experiment" in (mandate.get("allowed_actions") or ()):
                         if (
                             "experiment_plan" in (mandate.get("allowed_artifact_kinds") or ())
@@ -3076,40 +3288,41 @@ class TreePipelineEngine:
                             and mandate.get("active")
                         ):
                             return mandate
-                        raise
-                    from . import research_tree as legacy_tree
-                    ROUTING_KEY, ROUTING = "author_review_routing", "author-review/v1"
-
-                    if self.authorization_scope == legacy_tree.PLAN_SCOPE:
-                        with transaction(self.conn):
-                            self.conn.execute(
-                                "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                                (research_policy.META_KEY, research_policy.PLAN_POLICY),
-                            )
-                            self.conn.execute(
-                                "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                                (ROUTING_KEY, ROUTING),
-                            )
-                    if legacy_tree.validate_config(self.config) and not legacy_tree.enabled(self.conn):
-                        legacy_tree.configure(self.conn, self.config, self.execution_id)
-                    policy = {k: mandate[k] for k in MandatePolicy.model_fields if k in mandate}
+                        raise FrameworkError(
+                            "research_tree_authorization_invalid",
+                            "Explicitly narrow existing experimental authority before DFS",
+                        )
+                    policy = {k: mandate[k] for k in _MANDATE_POLICY_FIELDS if k in mandate}
+                    requested_portfolio = self.config.get("idea_portfolio") or mandate.get("idea_portfolio")
                     policy.update(
                         authorization_scope=self.authorization_scope,
                         research_tree=self.config.get("research_tree"),
                         target_stage="experiment_plan",
-                        allowed_actions=list(design_actions(self.config.get("idea_portfolio") or mandate.get("idea_portfolio")))
+                        allowed_actions=list(_design_actions(requested_portfolio))
                         + (
                             ["prepare_resources", "implement_experiment", "verify_implementation"]
-                            if self.authorization_scope == legacy_tree.SCOPE
+                            if self.authorization_scope == "research_preparation"
                             else []
                         ),
                         allowed_artifact_kinds=["idea", "method", "proposal", "experiment_plan"],
                         active=True,
                     )
+                    if requested_portfolio:
+                        from ..research.idea_portfolio import parse_config
+                        policy["idea_portfolio"] = parse_config(requested_portfolio).model_dump(mode="json")
+                        is_comparison = (requested_portfolio or {}).get("protocol") == "candidate-comparison/v2"
+                        policy["candidate_target"] = 2 if is_comparison else 3
+                        policy["candidate_max"] = 3
+                    else:
+                        policy.pop("idea_portfolio", None)
+                        policy["allowed_actions"] = [
+                            item for item in policy["allowed_actions"]
+                            if item not in {"review_portfolio", "compare_candidates"}
+                        ]
                     policy.pop("plan_proposal_version_id", None)
                     policy.pop("preparation_plan_version_id", None)
                     with transaction(self.conn):
-                        mandate = ps._save_mandate(
+                        mandate = self._save_mandate(
                             {
                                 **policy,
                                 "topic_contract_version": mandate["topic_contract_version"],
@@ -3122,6 +3335,7 @@ class TreePipelineEngine:
                                 },
                             },
                             mandate["mandate_version"],
+                            job_id=self.execution_id,
                         )
         return mandate
 

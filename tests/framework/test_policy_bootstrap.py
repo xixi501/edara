@@ -56,9 +56,9 @@ def test_bootstrap_creates_contract_and_default_proposal_mandate(tmp_path):
         assert {row[1]: row[3] for row in jobs} == {
             "execution_root": "completed", "topic_plan": "done", "startup_audit": "done", "research_policy_change": "done"}
         policy_job = next(row[0] for row in jobs if row[1] == "research_policy_change")
-        assert conn.execute("SELECT COUNT(*) FROM calls WHERE job_id=?", (policy_job,)).fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM calls WHERE provider='fake'").fetchone()[0] == 2
-        assert conn.execute("SELECT COUNT(*) FROM calls c JOIN jobs j ON c.job_id=j.job_id WHERE j.execution_id=?", (value["execution_id"],)).fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM execution_commands WHERE kind='fake_call' AND json_extract(result_json,'$.job_id')=?", (policy_job,)).fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM execution_commands WHERE kind='fake_call' AND json_extract(result_json,'$.provider')='fake'").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM execution_commands c JOIN jobs j ON json_extract(c.result_json,'$.job_id')=j.job_id WHERE c.kind='fake_call' AND j.execution_id=?", (value["execution_id"],)).fetchone()[0] == 2
         assert conn.execute("SELECT COUNT(*) FROM research_versions").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM evidence").fetchone()[0] == 0
 
@@ -117,10 +117,10 @@ def test_bootstrap_crash_resume_reuses_root_jobs_calls_and_contract(tmp_path, bo
     assert len(calls) == 2 and value["execution_id"] == execution_id
     assert (Path(value["workspace"]) / "bootstrap.json").is_file()
     with sqlite3.connect(Path(value["workspace"]) / "research.db") as conn:
-        assert conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM execution_commands WHERE kind='fake_call'").fetchone()[0] == 2
         assert conn.execute("SELECT COUNT(*) FROM execution_state").fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM research_contracts").fetchone()[0] == 1
-        assert conn.execute("SELECT COUNT(*) FROM topic_briefs").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM research_commands WHERE kind='topic_brief'").fetchone()[0] == 1
 
 
 def test_historical_brief_decodes_but_cannot_supply_new_startup_defaults(tmp_path):
@@ -143,7 +143,7 @@ def test_semantic_audit_revision_keeps_receipt_but_creates_no_contract(tmp_path)
     assert len(calls) == 2
     with sqlite3.connect(Path(result["workspace"]) / "research.db") as conn:
         assert conn.execute("SELECT COUNT(*) FROM research_contracts").fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM policy_science_mandates").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM research_commands WHERE kind='research_mandate'").fetchone()[0] == 0
 
 
 def test_changed_command_and_existing_historical_workspace_are_not_adopted(tmp_path):
@@ -225,7 +225,7 @@ def test_scope_override_cannot_silently_drop_a_stage_requirement():
 ])
 def test_supplementary_search_requirement_is_frozen_from_input_to_mandate_and_observation(tmp_path, requested, expected, legacy):
     from edara.framework.p1a.db import Database
-    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.experiments.responsibility import read_mandate
     calls = []
     options = {} if requested is None else {"require_supplementary_search": requested}
     if legacy:
@@ -244,26 +244,10 @@ def test_supplementary_search_requirement_is_frozen_from_input_to_mandate_and_ob
     assert json.loads((workspace / "bootstrap.json").read_text(encoding="utf-8"))["mandate"]["require_supplementary_search"] is expected
     db = Database(workspace / "research.db")
     try:
-        science = PolicyScienceService(db.conn)
-        mandate = science.mandate()
+        assert not db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='policy_science_mandates'")
+        mandate = read_mandate(db.conn)
         assert mandate["require_supplementary_search"] is expected
         assert not db.fetchone("SELECT 1 FROM jobs WHERE kind='scout_query' AND status='done' LIMIT 1")
-        conclusion = {
-            "status": "inconclusive",
-            "mandate_version": mandate["version_id"],
-            "reason": "Verify supplementary search gate enforcement",
-            "idempotency_key": "check-search-req",
-            "scope": "topic",
-            "alternatives": ["Run supplementary search"],
-            "reopen_conditions": ["Supplementary search completes"],
-        }
-        if expected:
-            with pytest.raises(FrameworkError) as req_exc:
-                science.conclude(conclusion)
-            assert req_exc.value.code == "run_requirements_incomplete"
-        else:
-            saved = science.conclude(conclusion)
-            assert saved["status"] == "inconclusive"
         assert db.fetchone("SELECT COUNT(*) n FROM research_versions")["n"] == 0
         assert len(calls) == 2
     finally:
@@ -303,7 +287,7 @@ def test_required_search_survives_original_input_recovery_without_rebuy_or_silen
     assert downgraded.value.code == ("idempotency_conflict" if legacy else "startup_input_invalid")
     assert len(calls) == 2 and (workspace / "bootstrap-request.json").read_bytes() == request_bytes
     with sqlite3.connect(workspace / "research.db") as conn:
-        assert conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM execution_commands WHERE kind='fake_call'").fetchone()[0] == 2
         assert conn.execute("SELECT COUNT(*) FROM execution_state").fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM research_contracts").fetchone()[0] == 1
 

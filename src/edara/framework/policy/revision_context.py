@@ -12,6 +12,17 @@ from . import research_rounds
 PROTOCOL = 'revision-context/v1'
 
 
+def _scoped_step(conn, step: dict) -> bool:
+    rid = research_rounds.active_id(conn)
+    if rid is None:
+        return True
+    if has_table(conn, 'policy_runs'):
+        r = conn.execute('SELECT execution_id FROM policy_runs WHERE policy_run_id=?', (step.get('policy_run_id'),)).fetchone()
+        if r and r[0]:
+            return research_rounds.execution_round(conn, r[0]) == research_rounds.scope_id(conn)
+    return True
+
+
 def build(conn, artifacts, problems, *, contract=None, before_step_rowid=None):
     service = ResearchService(conn)
     contract = contract or service.current_contract()
@@ -37,7 +48,7 @@ def build(conn, artifacts, problems, *, contract=None, before_step_rowid=None):
                 "WHERE action='author_artifact' AND status IN ('done','done_recovered') "
                 "AND json_extract(result_json,'$.version_id')=? AND (? IS NULL OR rowid<?) ORDER BY rowid DESC",
                 (version['version_id'], before_step_rowid, before_step_rowid))
-            step = next((dict(r) for r in records if research_rounds.scoped_step(conn, dict(r))), None)
+            step = next((dict(r) for r in records if _scoped_step(conn, dict(r))), None)
             decision = json.loads(step['decision_json']) if step else {}
             paths = changed_paths(_filter_artifact(previous['payload'], scope), _filter_artifact(version['payload'], scope))
             feedback = [dict(f) for p in related for f in p.get('feedback', [])

@@ -60,7 +60,7 @@ def test_transient_get_failure_retains_original_body_and_bounded_attempts(db, mo
         result = svc.fetch(job(db), url='https://source.invalid/data', purpose='Read public data')
         effect = svc.effects.get(result['effect_id'])
         assert len(effect['attempts']) == len(calls) == 2
-        receipt = db.fetchone('SELECT evidence_json FROM execution_transport_receipts WHERE operation_id=?', (result['effect_id'],))
+        receipt = db.fetchone("SELECT json_extract(result_json,'$.evidence_json') AS evidence_json FROM execution_commands WHERE kind='operation_transport_receipt' AND json_extract(result_json,'$.operation_id')=?", (result['effect_id'],))
         assert base64.b64decode(json.loads(receipt['evidence_json'])['evidence']['body_base64']) == b'failure'
 
 
@@ -264,7 +264,7 @@ def test_compressed_transfer_is_rejected_before_decoding_or_admission(db, monkey
             svc.fetch(job(db), url='https://source.invalid/compressed', purpose='Read fixed bytes')
         assert error.value.code == 'resource_encoding_unsupported'
         assert seen == ['identity'] and svc.resources.list() == []
-        effect_id = db.fetchone('SELECT operation_id FROM execution_effects')['operation_id']
+        effect_id = db.fetchone("SELECT operation_id FROM execution_operations ORDER BY rowid DESC LIMIT 1")['operation_id']
         effect = svc.effects.get(effect_id)
         assert effect['result']['error_code'] == 'resource_encoding_unsupported'
         assert any(x.get('rejected_content_encoding') == 'gzip' for x in effect['observations'])

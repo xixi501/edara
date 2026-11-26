@@ -139,7 +139,6 @@ def test_saved_tree_goal_never_overrides_runtime_control(tmp_path, control):
 def test_prior_qualified_plan_does_not_count_as_current_paused_or_stopped_goal(tmp_path, monkeypatch, control):
     """Projection retains old R1 proof but does not score a controlled entry as complete."""
     from edara.framework.execution import batch as batch_module
-    from edara.framework.policy.science import PolicyScienceService
     from edara.framework.research.service import ResearchService
 
     batch, manifest, workers = plan_batch(tmp_path)
@@ -170,8 +169,6 @@ def test_prior_qualified_plan_does_not_count_as_current_paused_or_stopped_goal(t
     monkeypatch.setattr(ResearchService, "eligibility",
         lambda self, identity: {"qualification":"eligible", "review_completed":True,
                                "required_reviewers":1, "completed_reviewers":1})
-    monkeypatch.setattr(PolicyScienceService, "_conclusion_applicable",
-        lambda self, saved: saved == conclusion)
     before = batch.snapshot(manifest["batch_id"])["entries"][0]
     assert before["goal_verified"] is False and before["execution_id"] is None
     assert not before['delivery_verified'] and not before['plan_reviewed_verified']

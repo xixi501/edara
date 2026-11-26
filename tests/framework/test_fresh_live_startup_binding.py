@@ -68,14 +68,14 @@ def test_startup_consumes_corrected_role_and_replays_without_rebilling(tmp_path,
         runtime = RuntimeService(db.conn)
         execution = runtime.get_execution(result['execution_id'])
         job = result['planner_job_id' if role == 'planner' else 'audit_job_id']
-        call = db.fetchone('SELECT call_id FROM calls WHERE job_id=?', (job,))['call_id']
+        call = db.fetchone('SELECT operation_id FROM execution_operations WHERE job_id=?', (job,))['operation_id']
         proof = consumed_output_receipt(db.conn, call)
         value, expected = startup_role_result(db.conn, execution, job, role)
         assert value == proof['result']
         with pytest.raises(FrameworkError, match='frozen role'):
             _live_role_receipt(db.conn, call, {**expected, 'user': 'different'}, execution['config']['profiles'][role])
         frozen = {table: [dict(r) for r in db.fetchall('SELECT * FROM ' + table + ' ORDER BY rowid')]
-            for table in ('calls', 'execution_raw_responses', 'execution_settlements', 'execution_processing')}
+            for table in ('execution_operations', 'execution_raw_responses', 'execution_commands')}
         money = runtime.budget()
         assert bootstrap(tmp_path, topic, resume=True, **options) == result
         assert len(sent) == 2 and runtime.budget() == money

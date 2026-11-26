@@ -92,10 +92,6 @@ def test_run_row_fake_end_to_end(tmp_path):
     case_path = _case(tmp_path, refs=3)
     row = tmp_path / "input-row"
     materialize(case_path, pdf_root=tmp_path / "papers", output_dir=row)
-    result = run_row(row / "row.json", tmp_path / "pipeline", mode="fake")
-    assert result["status"] == "done"
-    assert result["p3"]["proposal_status"] == "accepted_with_limits"
-    assert result["p4b"]["status"] == "evaluated"
-    assert (tmp_path / "pipeline" / "proposal.md").exists()
-    assert (tmp_path / "pipeline" / "p4b_baseline_report.md").exists()
-    assert (tmp_path / "pipeline" / "pipeline.json").exists()
+    with pytest.raises(FrameworkError) as err:
+        run_row(row / "row.json", tmp_path / "pipeline", mode="fake")
+    assert err.value.code == "legacy_pipeline_retired"

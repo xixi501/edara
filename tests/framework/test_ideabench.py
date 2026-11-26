@@ -12,7 +12,7 @@ from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope
 from edara.framework.execution.service import RuntimeService
 from edara.framework.execution.store import digest
-from edara.framework.p1b.models import WorkItem
+from edara.framework.scout.models import WorkItem
 from edara.framework.research.fake import FakeStageClient
 from edara.framework.scout import boundary
 from edara.framework.scout.runner import ScoutRunner

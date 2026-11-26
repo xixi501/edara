@@ -57,12 +57,13 @@ class RuntimeService:
             exclude = (" AND NOT EXISTS (SELECT 1 FROM execution_operations o WHERE o.operation_id=c.call_id)"
                        if has_table(self.conn, "execution_operations") else "")
             legacy = rows(self.conn, "SELECT c.* FROM calls c WHERE 1=1" + exclude) if has_table(self.conn, "calls") else []
+            has_jobs = has_table(self.conn, "jobs")
             for item in legacy:
                 spent += int(item["cost_microusd"] or 0)
                 held += int(item["held_microusd"] or 0)
                 if item["phase"] in {"unknown", "dispatching", "received_raw"}:
                     unknown += int(item["held_microusd"] or 0)
-                if not row(self.conn, "SELECT 1 FROM jobs WHERE job_id=?", (item["job_id"],)):
+                if not (has_jobs and row(self.conn, "SELECT 1 FROM jobs WHERE job_id=?", (item["job_id"],))):
                     unattributed += int(item["cost_microusd"] or 0) + int(item["held_microusd"] or 0)
         if has_table(self.conn, "execution_attempts"):
             where, args = "", ()
@@ -101,9 +102,22 @@ class RuntimeService:
             if row(self.conn, "SELECT 1 FROM execution_scopes WHERE scope_id='topic'"):
                 raise FrameworkError("budget_exists", "Use an explicit grant; a new run cannot reset the topic budget")
             # A missing historical upper bound is not a zero-cost liability.
-            if row(self.conn, "SELECT 1 FROM calls WHERE provider='live' AND phase IN ('unknown','dispatching','received_raw') "
-                   "AND COALESCE(held_microusd,0)=0 AND COALESCE(cost_microusd,0)=0 LIMIT 1"):
+            if (has_table(self.conn, "calls")
+                    and row(self.conn, "SELECT 1 FROM calls WHERE provider='live' AND phase IN ('unknown','dispatching','received_raw') "
+                            "AND COALESCE(held_microusd,0)=0 AND COALESCE(cost_microusd,0)=0 LIMIT 1")):
                 raise FrameworkError("historical_liability_unknown", "Historical unknown calls have no bounded liability")
+            if has_table(self.conn, "execution_operations") and has_table(self.conn, "execution_attempts"):
+                op_cols = {c[1] for c in self.conn.execute("PRAGMA table_info(execution_operations)")}
+                provider_filter = "o.provider='live'" if "provider" in op_cols else "json_extract(o.profile_json,'$.effect_type') IS NULL"
+                if row(
+                    self.conn,
+                    f"SELECT 1 FROM execution_attempts a JOIN execution_operations o ON o.operation_id=a.operation_id "
+                    f"WHERE {provider_filter} "
+                    f"AND (a.transport_status IN ('dispatching','outcome_unknown') "
+                    f"OR (a.transport_status='response_captured' AND a.billing_status='billing_unknown')) "
+                    f"AND COALESCE(a.held_microusd,0)=0 AND COALESCE(a.cost_microusd,0)=0 LIMIT 1",
+                ):
+                    raise FrameworkError("historical_liability_unknown", "Historical unknown calls have no bounded liability")
             usage = self._usage("topic")
             ceiling = usage["settled_cost_microusd"] + usage["outstanding_hold_microusd"] + amount_microusd
             self._amount(ceiling, zero=True)
@@ -193,17 +207,12 @@ class RuntimeService:
                 return self.get_execution(old["execution_id"])
             from .batch import guard_submission
             guard_submission(self.conn, command, frozen, idempotency_key, budget_microusd)
-            from ..policy import preparation_handoff as handoff
-            preparation_handoff = None
-            if frozen.get(handoff.FIELD) is not None:
-                preparation_handoff = handoff.validate_submission(self.conn, command, frozen,
-                    source=source, budget_microusd=budget_microusd)
-            source_transition=None
+            if frozen.get('reviewed_preparation_handoff') is not None:
+                raise RuntimeControlError('legacy_continuation_retired', 'Legacy reviewed_preparation_handoff is retired in v2')
             if frozen.get('mainline_transition') is not None:
                 raise RuntimeControlError('legacy_continuation_retired', 'Legacy mainline_transition is retired in v2')
             if frozen.get("source_selection_transition") is not None:
-                source_transition=research_rounds.validate_source_selection_transition(self.conn,command,frozen,
-                    source=source,budget_microusd=budget_microusd)
+                raise RuntimeControlError('legacy_continuation_retired', 'Legacy source_selection_transition is retired in v2')
             if frozen.get('research_route_continuation') is not None:
                 raise RuntimeControlError('legacy_continuation_retired', 'Legacy research_route_continuation is retired in v2')
             if frozen.get("unstarted_execution_replacement") is not None:
@@ -213,7 +222,7 @@ class RuntimeService:
                 fresh_startup=(command.get('kind')=='topic_bootstrap' and source in {'human','cli'}
                     and frozen.get('round_id')==research_rounds.processing_scope(self.conn)
                     and frozen.get('processing_policy')==research_rounds.FRESH_PROCESSING)
-                if frozen.get('retained_billing_liabilities') is not None and ((source not in {'human', 'cli'} and (source, actor) != ('system', 'policy-commander')) or command.get('kind') != 'policy' and not fresh_startup and not core_completion and not preparation_handoff):
+                if frozen.get('retained_billing_liabilities') is not None and ((source not in {'human', 'cli'} and (source, actor) != ('system', 'policy-commander')) or command.get('kind') != 'policy' and not fresh_startup and not core_completion):
                     raise RuntimeControlError('retained_billing_continuation_invalid', 'Only explicit Policy, fresh startup or exactly authorized Core completion may retain the original rejection')
                 liability = frozen.get('retained_billing_liabilities')
                 covered = set()
@@ -240,12 +249,6 @@ class RuntimeService:
             )
             self.conn.execute("INSERT INTO execution_scopes VALUES(?,'topic','run',?,0)", ("run:" + identity, budget_microusd))
             receipt={"execution_id":identity,"job_id":identity}
-            if preparation_handoff:
-                receipt[handoff.FIELD] = handoff.record(self, preparation_handoff, identity, idempotency_key=idempotency_key)
-            if source_transition:
-                receipt["source_selection_transition"]=research_rounds.record_source_selection_transition(
-                    self,source_transition,identity,idempotency_key=idempotency_key,
-                    reason=frozen["source_selection_transition"]["reason"])
             self._receipt(idempotency_key, request, "submit", identity, receipt)
             self._event("execution_submitted", identity, request)
             return self.get_execution(identity)
@@ -508,12 +511,12 @@ class RuntimeService:
                 if bundle:
                     versions.add(json.loads(bundle["binding_json"])["version_id"])
         if dfs:
-            from ..policy import research_tree
-            if not research_tree.enabled(self.conn):
+            from ..policy import tree_store
+            if not tree_store.tree_enabled(self.conn):
                 raise RuntimeControlError("runtime_tree_uninitialized", "The frozen DFS execution requires its research tree")
             bindings.pop("selection_revision", None)
             if "active_path_revision" not in bindings:
-                bindings["active_path_revision"] = research_tree.current_cursor(self.conn)["revision"]
+                bindings["active_path_revision"] = tree_store.current_cursor(self.conn)["revision"]
             if qualified_parents:
                 from ..research.service import ResearchService
                 research = ResearchService(self.conn)
@@ -522,13 +525,11 @@ class RuntimeService:
                 # A portfolio review deliberately spans every reviewed direction,
                 # including an ineligible one; only its deterministic frontier is
                 # selectable. Other DFS parents must remain exactly qualified.
-                from ..policy.problem_scope import requires_eligible_parents
-                portfolio_review = not requires_eligible_parents(decision.get('action'))
+                portfolio_review = decision.get('action') in {"review_portfolio", "compare_candidates"}
                 for identity in sorted(qualified_parents):
                     qualification = research.eligibility(identity)
-                    from ..policy.research_tree import draft_authority
                     kind = decision.get('artifact_kind') or payload.get('kind')
-                    authority = draft_authority(self.conn, kind, sorted(qualified_parents))
+                    authority = tree_store.draft_authority(self.conn, kind, sorted(qualified_parents))
                     if authority:
                         bindings.setdefault('draft_parent_bindings', {})[identity] = research.get_version(identity)['content_hash']
                         continue
@@ -556,7 +557,12 @@ class RuntimeService:
 
     def _admitted_revision_input(self, job_id, version, issues, bindings):
         """An unchanged admitted draft may be read for repair, never as a parent."""
-        if not version or not has_table(self.conn, 'policy_science_admissions'):
+        if not version:
+            return False
+        has_admissions = has_table(self.conn, 'policy_science_admissions')
+        has_exec_cmds = has_table(self.conn, 'execution_commands')
+        has_res_cmds = has_table(self.conn, 'research_commands')
+        if not (has_admissions or has_exec_cmds or has_res_cmds):
             return False
         from ..research.service import ResearchService
         research = ResearchService(self.conn)
@@ -575,8 +581,29 @@ class RuntimeService:
                     or decision.get('contract_version') != bindings.get('topic_contract_version')
                     or decision.get('mandate_version') != bindings.get('mandate_version')):
                 continue
-            saved = row(self.conn, 'SELECT data_json FROM policy_science_admissions WHERE job_id=?', (action['job_id'],))
-            admission = json.loads(saved['data_json']) if saved else {}
+            admission = None
+            if has_exec_cmds:
+                cmd = row(
+                    self.conn,
+                    "SELECT result_json FROM execution_commands WHERE kind IN ('science_admission','research_admission','research_request','research_response') "
+                    "AND (idempotency_key=? OR json_extract(result_json,'$.job_id')=?) ORDER BY rowid DESC LIMIT 1",
+                    (f"admission:{action['job_id']}", action['job_id']),
+                )
+                if cmd and cmd.get('result_json'):
+                    admission = json.loads(cmd['result_json'])
+            if admission is None and has_res_cmds:
+                cmd = row(
+                    self.conn,
+                    "SELECT result_json FROM research_commands WHERE kind IN ('science_admission','research_admission','research_request','research_response') "
+                    "AND (idempotency_key=? OR json_extract(result_json,'$.job_id')=?) ORDER BY rowid DESC LIMIT 1",
+                    (f"admission:{action['job_id']}", action['job_id']),
+                )
+                if cmd and cmd.get('result_json'):
+                    admission = json.loads(cmd['result_json'])
+            if admission is None and has_admissions:
+                saved = row(self.conn, 'SELECT data_json FROM policy_science_admissions WHERE job_id=?', (action['job_id'],))
+                admission = json.loads(saved['data_json']) if saved else None
+            admission = admission or {}
             if admission.get('decision') != {k:v for k,v in decision.items() if k != 'step_id'}:
                 continue
             original = next((v for v in admission.get('input_snapshot', {}).get('versions', [])
@@ -584,13 +611,44 @@ class RuntimeService:
             if (not original or original.get('eligibility', {}).get('qualification') != 'stale'
                     or original['eligibility'].get('blocking_reasons') != issues):
                 continue
-            from ..policy.science import PolicyScienceService
             try:
-                if original['content'] == PolicyScienceService(self.conn)._content(identity):
+                if original['content'] == self._version_content(research, identity):
                     return True
             except FrameworkError:
                 continue
         return False
+
+    @staticmethod
+    def _version_content(research, version_id, seen=None):
+        seen = set() if seen is None else set(seen)
+        if version_id in seen:
+            raise FrameworkError("dependency_cycle", "Scientific content contains a dependency cycle")
+        seen.add(version_id)
+        version = research.get_version(version_id)
+        if not version:
+            raise FrameworkError("version_not_found", version_id)
+        unordered = {"evidence_ids", "required_evidence", "mechanism_ids", "rq_ids", "baseline", "scope", "limitations"}
+        def _norm(value, references, key="", *, strip=()):
+            if isinstance(value, dict):
+                return {name: _norm(child, references, name) for name, child in value.items() if name not in strip}
+            if isinstance(value, (tuple, list)):
+                projected = [_norm(child, references, key) for child in value]
+                distinct = {digest(item): item for item in projected}
+                return [distinct[k] for k in sorted(distinct)] if key in unordered else projected
+            if isinstance(value, str):
+                return references.get(value, value.strip())
+            return value
+        refs = {item["evidence_id"]: digest(_norm(item, {}, strip={"evidence_id", "paper_id", "section_id", "content_hash"})) for item in version["evidence"]}
+        refs.update({item["id"]: digest(_norm(item["payload"], refs)) for item in version["materials"]})
+        deps = [{"kind": item["kind"], "content": RuntimeService._version_content(research, item["version_id"], seen)} for item in version["dependencies"]]
+        from ..policy import research_rounds
+        vround = research_rounds.version_round(version)
+        return {**({"round_id": vround} if vround else {}), "kind": version["kind"],
+                "payload": _norm(version["payload"], refs, strip={"title"}),
+                "evidence": sorted({refs[item["evidence_id"]] for item in version["evidence"]}),
+                "materials": sorted(refs[item["id"]] for item in version["materials"]),
+                "dependencies": sorted(deps, key=digest),
+                "requirements": [_norm(item, refs, strip={"requirement_id", "source_ref"}) for item in version["requirements"]]}
 
     def _check_job_dependencies(self, job_id):
         from .context import current_context
@@ -621,9 +679,21 @@ class RuntimeService:
             if current != fingerprint:
                 raise RuntimeControlError("runtime_inputs_changed", "Bound evidence changed before dispatch: " + evidence_id)
         if bindings.get("mandate_version"):
-            from ..policy.science import PolicyScienceService
-            mandate = PolicyScienceService(self.conn).mandate()
-            if not mandate or mandate["version_id"] != bindings["mandate_version"]:
+            mandate = None
+            if has_table(self.conn, "research_commands"):
+                cmd = row(
+                    self.conn,
+                    "SELECT result_json FROM research_commands WHERE kind='research_mandate' "
+                    "AND (idempotency_key=? OR json_extract(result_json,'$.version_id')=? OR json_extract(result_json,'$.mandate_version')=?) "
+                    "ORDER BY rowid DESC LIMIT 1",
+                    (f"mandate:{bindings['mandate_version']}", bindings["mandate_version"], bindings["mandate_version"]),
+                )
+                if cmd and cmd.get("result_json"):
+                    mandate = json.loads(cmd["result_json"])
+            if mandate is None and has_table(self.conn, "policy_science_mandates"):
+                from ..experiments.responsibility import read_mandate
+                mandate = read_mandate(self.conn)
+            if not mandate or (mandate.get("version_id") or mandate.get("mandate_version")) != bindings["mandate_version"]:
                 raise RuntimeControlError("runtime_inputs_changed", "Research authorization changed before dispatch")
         if ("topic_contract_version" in bindings and
                 (research.current_contract() or {}).get("version_id") != bindings["topic_contract_version"]):
@@ -646,9 +716,9 @@ class RuntimeService:
         if "selection_revision" in bindings and research.selection_revision() != bindings["selection_revision"]:
             raise RuntimeControlError("runtime_inputs_changed", "Research selection changed before dispatch")
         if "active_path_revision" in bindings:
-            from ..policy import research_tree
-            if (not research_tree.enabled(self.conn) or
-                    research_tree.current_cursor(self.conn)["revision"] != bindings["active_path_revision"]):
+            from ..policy import tree_store
+            if (not tree_store.tree_enabled(self.conn) or
+                    tree_store.current_cursor(self.conn)["revision"] != bindings["active_path_revision"]):
                 raise RuntimeControlError("runtime_inputs_changed", "The active research path changed before dispatch")
         for identity in bindings.get("version_ids", []):
             version = research.get_version(identity)
@@ -656,8 +726,8 @@ class RuntimeService:
             if not version or issues and not self._admitted_revision_input(job_id, version, issues, bindings):
                 raise RuntimeControlError("runtime_inputs_changed", "Scientific input is no longer current: " + identity)
         for identity, expected in bindings.get('draft_parent_bindings', {}).items():
-            from ..policy.research_tree import closing
-            receipt = closing(self.conn)
+            from ..policy.tree_store import closing
+            receipt = closing(self.conn, execution_id=job['execution_id'])
             parent = research.get_version(identity)
             if not receipt or receipt['execution_id'] != job['execution_id'] or not parent or parent['content_hash'] != expected:
                 raise RuntimeControlError('runtime_inputs_changed', 'The closing draft dependency changed')

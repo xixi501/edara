@@ -9,13 +9,26 @@ from ..domain.contracts import FrameworkError
 from ..domain.live import ModelProfile
 from ..p1a.client import FakeModelClient, LiveModelClient, heuristic_fake_atomizer, heuristic_fake_linker
 from ..p1a.db import Database
-from ..p1b.fake import FixtureJsonClient
-from ..p1b.search import ArxivSearchClient, FakeSearchClient
-from ..p2.fake import (heuristic_canonical, heuristic_cross, heuristic_p2_critic, heuristic_p2_gaps,
-                       heuristic_p2_ideas, heuristic_p2_method, heuristic_p2_method_critic)
+from ..research.fake import (
+    FixtureJsonClient,
+    heuristic_canonical,
+    heuristic_cross,
+    heuristic_p2_critic,
+    heuristic_p2_gaps,
+    heuristic_p2_ideas,
+    heuristic_p2_method,
+    heuristic_p2_method_critic,
+)
 from ..scout.coverage import CoverageJudge
 from ..scout.fake import heuristic_search
-from ..scout.sources import CrossrefClient, MultiSearchClient, OpenAlexClient, SemanticScholarClient
+from ..scout.sources import (
+    ArxivSearchClient,
+    CrossrefClient,
+    FakeSearchClient,
+    MultiSearchClient,
+    OpenAlexClient,
+    SemanticScholarClient,
+)
 from ..topic.planner import TopicPlanner
 Dispatcher = None
 PolicyModel = None
@@ -33,6 +46,48 @@ def load_profile(path: str | Path) -> ModelProfile:
     return ModelProfile.model_validate(value)
 
 
+def _validate_tree_config(config):
+    if "final_plan_review_required" in config and type(config["final_plan_review_required"]) is not bool:
+        raise FrameworkError("research_tree_authorization_invalid", "Final Plan Review constraint must be an explicit boolean")
+    settings = config.get("research_tree")
+    scope = config.get("authorization_scope")
+    is_v2 = config.get("protocol") == "tree-pipeline/v2" or (isinstance(settings, dict) and settings.get("protocol") == "tree-pipeline/v2")
+    if is_v2:
+        if scope == "research_plan" and any(config.get(key) for key in
+                ("preparation", "experiment", "experiment_config", "resource_grants", "preparation_resources", "preparation_sources")):
+            raise FrameworkError("research_plan_authorization_invalid",
+                "Research Plan authority cannot include preparation, execution Backend or resource grants")
+        return True
+    if settings is None and scope != "research_plan":
+        return False
+    targets = {"research_preparation": "preparation_ready", "research_plan": "plan_reviewed"}
+    target = targets.get(scope)
+    if scope == "research_plan" and (settings or {}).get("completion_target") == "plan_delivered":
+        target = "plan_delivered"
+    if target is None or settings != {"protocol": "priority-dfs/v1", "completion_target": target}:
+        raise FrameworkError("research_tree_authorization_invalid",
+            "DFS requires explicit research_preparation/preparation_ready or research_plan/plan_reviewed authority")
+    if scope == "research_plan" and any(config.get(key) for key in
+            ("preparation", "experiment", "experiment_config", "resource_grants", "preparation_resources", "preparation_sources")):
+        raise FrameworkError("research_plan_authorization_invalid",
+            "Research Plan authority cannot include preparation, execution Backend or resource grants")
+    return True
+
+
+def _validate_closeout_config(config):
+    policy = (config or {}).get("plan_closeout_policy")
+    if policy is not None and (
+        policy != "budget-reserve/v1"
+        or config.get("authorization_scope") != "research_plan"
+        or (config.get("research_tree") or {}).get("completion_target") != "plan_delivered"
+        or config.get("final_plan_review_required") is not True
+    ):
+        raise FrameworkError(
+            "plan_closeout_authorization_invalid",
+            "Budget reserve closeout requires explicit complete delivery and final independent Review",
+        )
+
+
 def freeze_runtime_config(config: dict) -> dict:
     """Resolve explicitly supplied configuration files once, without reading credentials."""
     try:
@@ -44,15 +99,14 @@ def freeze_runtime_config(config: dict) -> dict:
     for mod_name, attr in (
         ("edara.framework.execution.dispatch_deadline", "validate"),
         ("edara.framework.execution.control_cost", "validate"),
-        ("edara.framework.policy.validation_checkpoints", "validate"),
         ("edara.framework.storage.legacy_ro_adapter", "validate_config"),
-        ("edara.framework.policy.research_tree", "validate_closeout_config"),
     ):
         try:
             mod = __import__(mod_name, fromlist=[attr])
             getattr(mod, attr)(config)
         except ImportError:
             pass
+    _validate_closeout_config(config)
     try:
         from .guidance import validate_version
         validate_version(config.get("policy_guidance_version"))
@@ -60,7 +114,6 @@ def freeze_runtime_config(config: dict) -> dict:
         pass
     from ..scout.boundary import validate as validate_boundary
     validate_boundary(config.get("literature_boundary"))
-    from .research_tree import validate_config
     from .research_rounds import validate_config as validate_round
     from ..research.idea_portfolio import parse_config
     validate_round(config)
@@ -86,7 +139,7 @@ def freeze_runtime_config(config: dict) -> dict:
             raise FrameworkError("execution_config_invalid", f"Unknown execution_profile: {config['execution_profile']!r}")
     if "high_budget_authorized" in config and type(config["high_budget_authorized"]) is not bool:
         raise FrameworkError("execution_config_invalid", "high_budget_authorized must be a strict boolean")
-    validate_config(config)
+    _validate_tree_config(config)
     from ..research.reviews import PANEL_RESILIENCE_PROTOCOL
     if config.get("review_panel_resilience") not in (None, PANEL_RESILIENCE_PROTOCOL):
         raise FrameworkError("execution_config_invalid", "Unknown review panel resilience policy")
@@ -120,7 +173,7 @@ def freeze_runtime_config(config: dict) -> dict:
     if frozen.get('research_tree') and frozen.get('authorization_scope') == 'research_preparation':
         from ..experiments.responsibility import POLICY
         frozen['preparation'] = {**frozen.get('preparation', {}), 'responsibility_policy': POLICY}
-    validate_config(frozen)
+    _validate_tree_config(frozen)
     return frozen
 
 
@@ -390,9 +443,6 @@ def build(workspace: str | Path, config: dict) -> Runtime:
                                              budget_microusd=budget, phase="policy"),
                              guidance_version=config.get("policy_guidance_version"))
     audit = None
-    if config.get("audit_model_config") and PolicyModel is not None:
-        audit = PolicyModel(LiveModelClient(memory, load_profile(config["audit_model_config"]),
-                                            budget_microusd=budget, phase="policy_audit"))
     def client(key, phase):
         return (LiveModelClient(memory, load_profile(config[key]), budget_microusd=budget, phase=phase)
                 if config.get(key) else None)

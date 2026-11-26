@@ -33,14 +33,14 @@ from edara.framework.execution.service import RuntimeService
 from edara.framework.execution.store import canonical, digest
 from edara.framework.p1a.db import Database, now
 from edara.framework.p1a.ingest import processing_workspace
-from edara.framework.p2.db import ensure_schema as ensure_p2_schema
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.policy.entrypoints import start_job
 from edara.framework.policy.research_rounds import FRESH_PROCESSING
-from edara.framework.policy.science import PolicyScienceService
 from edara.framework.policy.tree_store import ensure_tree_schema
 from edara.framework.providers.live import prepare_call
 from edara.framework.research.policy import PLAN_POLICY
 from edara.framework.research.service import ResearchService
+from edara.framework.scout.db import ensure_schema as ensure_scout_schema
 from edara.framework.storage import legacy_ro_adapter
 from edara.framework.storage.legacy_ro_adapter import (
     COVERAGE_ERROR,
@@ -151,7 +151,7 @@ def _setup_core_v2_db(ws: Path, *, wal: bool = False) -> Path:
     db_path = ws / "research.db"
     db = Database(db_path)
     try:
-        ensure_p2_schema(db)
+        ensure_scout_schema(db)
         RuntimeService(db.conn).initialize()
         ResearchService(db.conn).initialize()
         ensure_tree_schema(db.conn)
@@ -399,6 +399,42 @@ def test_detect_schema_era_classifies_all_eras_and_precedence(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 
+def _ensure_legacy_tables(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS calls (
+            call_id TEXT PRIMARY KEY,
+            job_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            model TEXT NOT NULL,
+            request_sha256 TEXT,
+            response_sha256 TEXT,
+            phase TEXT NOT NULL,
+            attempt INTEGER NOT NULL DEFAULT 0,
+            cost_microusd INTEGER NOT NULL DEFAULT 0,
+            held_microusd INTEGER NOT NULL DEFAULT 0,
+            request_json TEXT,
+            response_json TEXT,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS execution_processing (
+            processing_id TEXT PRIMARY KEY,
+            operation_id TEXT NOT NULL,
+            raw_id TEXT NOT NULL,
+            processor_version TEXT NOT NULL,
+            status TEXT NOT NULL,
+            result_json TEXT,
+            error_code TEXT,
+            error TEXT,
+            created_at TEXT NOT NULL
+        );
+        """
+    )
+
+
 def test_unresolved_reports_attempts_and_legacy_calls_with_scoping_and_covered(tmp_path: Path):
     ws = tmp_path / "unresolved_ws"
     db_path = _setup_core_v2_db(ws, wal=False)
@@ -406,6 +442,7 @@ def test_unresolved_reports_attempts_and_legacy_calls_with_scoping_and_covered(t
     try:
         ops = OperationService(db.conn)
         ops.initialize()
+        _ensure_legacy_tables(db.conn)
         stamp = now()
         profile_json = canonical(_profile().model_dump(mode="json"))
         req_json = canonical({"system": "s", "user": "u"})
@@ -421,7 +458,9 @@ def test_unresolved_reports_attempts_and_legacy_calls_with_scoping_and_covered(t
                 (op_id, job_id, "atomize", "live", "deepseek-flash", None, None, "done", 1, 0, 0, req_json, None, None, stamp, stamp),
             )
             db.execute(
-                "INSERT INTO execution_operations VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO execution_operations (operation_id, job_id, execution_id, action_scope_id, "
+                "work_key, request_hash, request_json, prepared_json, profile_json, recovery_policy_json, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (op_id, job_id, "exec-1", "scope-1", wk, "b" * 64, req_json, prep_json, profile_json, rec_json, stamp),
             )
         for op_id, job_id, t_status, b_status, held in (
@@ -499,9 +538,7 @@ def _build_captured_context_rejection_db(ws: Path) -> dict:
         op_id = "retained-op-" + uuid.uuid4().hex[:10]
         runtime = RuntimeService(db.conn)
         with execution_scope(db, kind="policy", source="cli", actor="fixture-user", config=plan_cfg, budget_microusd=1_000_000) as exc:
-            science = PolicyScienceService(db.conn)
-            science.initialize()
-            science.ensure_mandate(contract["version_id"])
+            _ensure_mandate(db.conn, contract["version_id"])
             job = start_job(db, kind="policy", phase="policy", payload={"fixture": "oversized"})
             prepared = prepare_call(
                 profile,
@@ -649,10 +686,14 @@ def _build_plan_design_recovery_db(ws: Path, *, with_saved_interpretation: bool 
                 action_job_id TEXT,
                 decision_json TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS policy_science_mandates (
+                mandate_version TEXT PRIMARY KEY,
+                parent_version TEXT,
+                data_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
             """
         )
-        science = PolicyScienceService(db.conn)
-        science.initialize()
         mandate_version = "mandate-plan-1"
         proposal_version_id = "prop-v1"
         mandate_body = {
@@ -751,6 +792,7 @@ def _build_plan_design_recovery_db(ws: Path, *, with_saved_interpretation: bool 
             request = {**request_base, "prepared": prepared.model_dump(mode="json")}
             ops = OperationService(db.conn)
             ops.initialize()
+            _ensure_legacy_tables(db.conn)
             ops.prepare(
                 op_id,
                 job_id=author_job_id,
@@ -763,8 +805,6 @@ def _build_plan_design_recovery_db(ws: Path, *, with_saved_interpretation: bool 
             ops.claim(op_id)
             raw = _raw_http_response(prepared, status_code=200, content_obj=plan_payload)
             ops.capture_raw(op_id, 1, raw)
-            db.execute("UPDATE calls SET provider='live' WHERE call_id=?", (op_id,))
-            db.conn.commit()
             ops.process_saved(op_id)
             raw_row = db.fetchone("SELECT raw_id FROM execution_raw_responses WHERE operation_id=?", (op_id,))
             err_payload = {
@@ -1143,6 +1183,7 @@ def _build_source_review_recovery_db(ws: Path, *, with_saved_interpretation: boo
             request = {**request_base, "prepared": prepared.model_dump(mode="json")}
             ops = OperationService(db.conn)
             ops.initialize()
+            _ensure_legacy_tables(db.conn)
             ops.prepare(
                 op_id,
                 job_id=review_job_id,
@@ -1155,8 +1196,6 @@ def _build_source_review_recovery_db(ws: Path, *, with_saved_interpretation: boo
             ops.claim(op_id)
             raw = _raw_http_response(prepared, status_code=200, content_obj=review_body)
             ops.capture_raw(op_id, 1, raw)
-            db.execute("UPDATE calls SET provider='live' WHERE call_id=?", (op_id,))
-            db.conn.commit()
             ops.process_saved(op_id)
             raw_row = db.fetchone("SELECT raw_id FROM execution_raw_responses WHERE operation_id=?", (op_id,))
             db.execute(
@@ -1275,3 +1314,357 @@ def test_preview_and_verified_source_review_recovery_readonly(tmp_path: Path):
         )
     finally:
         _unfreeze_dir(ws_saved)
+
+
+# ---------------------------------------------------------------------------
+# 7. Extended Phase 3 Read-Only Matrix & Full HTTP 409 Write-Block Audit
+# ---------------------------------------------------------------------------
+
+
+def _build_synthetic_era_workspace(ws: Path, era_tag: str) -> Path:
+    ws.mkdir(parents=True, exist_ok=True)
+    db_path = ws / "research.db"
+    stamp = "2026-01-15T00:00:00Z"
+
+    if era_tag == "v25":
+        db_path = _setup_core_v2_db(ws, wal=False)
+        db = Database(db_path, initialize=False)
+        try:
+            svc = ResearchService(db.conn)
+            contract = svc.register_contract({
+                "topic": f"Era {era_tag} topic",
+                "rq_ids": ["rq-1"],
+                "research_questions": ["Does intervention improve score?"],
+                "scope_rq_ids": ["rq-1"],
+                "required_rq_ids_by_stage": {s: ["rq-1"] for s in ("idea", "method", "proposal")},
+            })
+            _ensure_mandate(db.conn, contract["version_id"])
+            with db.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                    ("p1", "Seed Paper", "fixture", "h-p1", "fixture", "fake", "parsed", stamp),
+                )
+                conn.execute(
+                    "INSERT INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+                    ("s1", "p1", 1, "Results", "Effect observed.", "sh1", stamp),
+                )
+                conn.execute(
+                    "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    ("e1", "p1", "s1", "atom", "Bounded gain observed.", "{}", "Effect observed.", "admitted", "accepted_with_limits", stamp),
+                )
+                gap_data = {
+                    "gap_id": "g1", "motif": "missing_bridge", "claim": "Gap claim.",
+                    "evidence_ids": ["e1"], "mechanism_ids": [], "conditions": [],
+                    "reason": "Missing contrast.", "rq_ids": ["rq-1"],
+                }
+                conn.execute(
+                    "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                    ("material:gap:g1", digest(gap_data), "research_material", "test", canonical({"material_kind": "gap", "material_id": "g1", "data": gap_data}), stamp),
+                )
+            svc.create_version({
+                "artifact_id": "idea-v25",
+                "kind": "idea",
+                "expected_head": None,
+                "topic_contract_version": contract["version_id"],
+                "idempotency_key": "idea-v25",
+                "reason": "Seed v25 idea",
+                "execution_context": {"source": "test", "actor": "tester"},
+                "payload": {
+                    "title": "Era v25 Idea",
+                    "gap_id": "g1",
+                    "operator": "measurement",
+                    "mechanism": "Measure effect.",
+                    "prediction": "Effect holds.",
+                    "falsifier": "No effect.",
+                    "evidence_ids": ["e1"],
+                    "mechanism_ids": [],
+                    "rq_ids": ["rq-1"],
+                },
+            })
+        finally:
+            db.close()
+    else:
+        conn = sqlite3.connect(str(db_path))
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+                CREATE TABLE papers (
+                    paper_id TEXT PRIMARY KEY, title TEXT, source_path TEXT,
+                    raw_sha256 TEXT, raw_path TEXT, mode TEXT, status TEXT, created_at TEXT
+                );
+                CREATE TABLE evidence (
+                    evidence_id TEXT PRIMARY KEY, paper_id TEXT, section_id TEXT, kind TEXT,
+                    claim TEXT, payload TEXT, quote TEXT, status TEXT, review_status TEXT, created_at TEXT
+                );
+                CREATE TABLE p3_proposals (
+                    proposal_id TEXT PRIMARY KEY, title TEXT, status TEXT,
+                    content_sha256 TEXT, content_json TEXT, content_md TEXT,
+                    created_at TEXT, updated_at TEXT
+                );
+                CREATE TABLE p3_claims (
+                    claim_id TEXT PRIMARY KEY, proposal_id TEXT, section TEXT,
+                    text TEXT, evidence_ids TEXT
+                );
+                CREATE TABLE reviews (
+                    review_id TEXT PRIMARY KEY, target_kind TEXT, target_id TEXT,
+                    verdict TEXT, findings TEXT, scores TEXT, created_at TEXT
+                );
+                CREATE TABLE jobs (
+                    job_id TEXT PRIMARY KEY, paper_id TEXT, kind TEXT, phase TEXT,
+                    status TEXT, payload TEXT, error TEXT, created_at TEXT, finished_at TEXT
+                );
+                CREATE TABLE calls (
+                    call_id TEXT PRIMARY KEY, job_id TEXT, kind TEXT, phase TEXT,
+                    model TEXT, attempt INTEGER, cost_microusd INTEGER, held_microusd INTEGER,
+                    error TEXT, created_at TEXT
+                );
+                """
+            )
+            prop_json = json.dumps({
+                "title": f"Legacy Proposal {era_tag}",
+                "problem": "Legacy problem",
+                "gap": "Legacy gap",
+                "idea": "Legacy idea",
+                "method": ["Step 1"],
+                "validation": ["Check 1"],
+                "claims": [{"section": "method", "text": "Legacy claim", "evidence_ids": ["e1"]}],
+            })
+            conn.execute("INSERT INTO papers VALUES('p1','Legacy Paper','src','sha','src','fake','parsed',?)", (stamp,))
+            conn.execute("INSERT INTO evidence VALUES('e1','p1','s1','atom','Legacy evidence','{}','Quote','admitted','accepted',?)", (stamp,))
+            conn.execute(
+                "INSERT INTO p3_proposals VALUES('prop-legacy','Legacy Proposal','accepted_with_limits',?,?, '# Legacy Proposal', ?, ?)",
+                (hashlib.sha256(prop_json.encode()).hexdigest(), prop_json, stamp, stamp),
+            )
+            conn.execute("INSERT INTO p3_claims VALUES('c1','prop-legacy','method','Legacy claim','[\"e1\"]')")
+            conn.execute("INSERT INTO reviews VALUES('rev-1','p3_proposal','prop-legacy','accepted_with_limits','[]','{}',?)", (stamp,))
+            conn.execute("INSERT INTO calls VALUES('call-1','job-1','policy_author_proposal','p3','deepseek-chat',1,120,0,NULL,?)", (stamp,))
+
+            if era_tag in {"v22", "v23", "v24", "survey_08_rubric_drift"}:
+                conn.executescript(
+                    """
+                    CREATE TABLE p2_corpus (paper_id TEXT PRIMARY KEY);
+                    CREATE TABLE p2_gaps (gap_id TEXT PRIMARY KEY, claim TEXT);
+                    CREATE TABLE policy_runs (
+                        policy_run_id TEXT PRIMARY KEY, status TEXT, mode TEXT,
+                        error TEXT, started_at TEXT, ended_at TEXT
+                    );
+                    CREATE TABLE policy_steps (
+                        step_id TEXT PRIMARY KEY, step INTEGER, action TEXT,
+                        role TEXT, status TEXT, error TEXT, created_at TEXT
+                    );
+                    """
+                )
+                conn.execute("INSERT INTO p2_corpus VALUES('p1')")
+                conn.execute("INSERT INTO p2_gaps VALUES('g1','Legacy gap')")
+                conn.execute("INSERT INTO policy_runs VALUES('pr-1','plan_reviewed','fake',NULL,?,?)", (stamp, stamp))
+                conn.execute("INSERT INTO policy_steps VALUES('ps-1',1,'author','author','completed',NULL,?)", (stamp,))
+
+            if era_tag in {"v23", "v24", "survey_08_rubric_drift"}:
+                conn.executescript(
+                    """
+                    CREATE TABLE rubric_versions (version TEXT PRIMARY KEY, rubric_id TEXT, criteria_json TEXT, validation TEXT, supporting_runs TEXT, status TEXT);
+                    CREATE TABLE rubric_assignments (scope_key TEXT PRIMARY KEY, version TEXT);
+                    CREATE TABLE rubric_evaluations (proposal_id TEXT, rubric_version TEXT, ratings_json TEXT, summary TEXT);
+                    CREATE TABLE rubric_proposals (proposal_id TEXT PRIMARY KEY, target_version TEXT, status TEXT);
+                    """
+                )
+                criteria = json.dumps([{"id": "c1", "name": "Clarity"}])
+                if era_tag == "survey_08_rubric_drift":
+                    # Simulate drifted survey_08 rubric_policy with non-default schema tokens
+                    conn.execute(
+                        "INSERT INTO rubric_versions VALUES('survey-v8-drift','survey_08_drift', ?, '{\"drift\":true}', '[\"survey_08\"]', 'active')",
+                        (criteria,),
+                    )
+                    conn.execute("INSERT INTO rubric_assignments VALUES('default','survey-v8-drift')")
+                    conn.execute("INSERT INTO rubric_evaluations VALUES('prop-legacy','survey-v8-drift','[{\"criterion\":\"c1\",\"score\":4}]','Drifted survey rubric')")
+                else:
+                    conn.execute("INSERT INTO rubric_versions VALUES('rub-v1','default',?,'null','[]','active')", (criteria,))
+                    conn.execute("INSERT INTO rubric_assignments VALUES('default','rub-v1')")
+                    conn.execute("INSERT INTO rubric_evaluations VALUES('prop-legacy','rub-v1','[]','Standard')")
+
+            if era_tag == "v24":
+                conn.executescript(
+                    """
+                    CREATE TABLE research_contracts (version_id TEXT PRIMARY KEY, content_hash TEXT, payload_json TEXT, created_at TEXT);
+                    CREATE TABLE research_heads (artifact_id TEXT PRIMARY KEY, version_id TEXT);
+                    CREATE TABLE research_versions (
+                        version_id TEXT PRIMARY KEY, artifact_id TEXT, kind TEXT, revision_number INTEGER,
+                        parent_version_id TEXT, lineage_id TEXT, content_hash TEXT, canonicalization_version TEXT,
+                        topic_contract_version TEXT, payload_json TEXT, dependencies_json TEXT,
+                        evidence_json TEXT, materials_json TEXT, requirements_json TEXT, provenance_json TEXT,
+                        job_id TEXT, created_at TEXT
+                    );
+                    CREATE TABLE research_commands (
+                        idempotency_key TEXT PRIMARY KEY, request_hash TEXT, kind TEXT,
+                        job_id TEXT, result_json TEXT, created_at TEXT
+                    );
+                    """
+                )
+            conn.execute("PRAGMA journal_mode=DELETE")
+            conn.commit()
+        finally:
+            conn.close()
+        for suffix in ("-wal", "-shm"):
+            sidecar = db_path.with_name(db_path.name + suffix)
+            if sidecar.exists():
+                sidecar.unlink()
+    return db_path
+
+
+@pytest.mark.parametrize(
+    "era_tag",
+    ["v21", "v22", "v23", "v24", "v25", "survey_08_rubric_drift", "legacy_p3"],
+)
+def test_extended_ro_matrix_zero_bytes_delta_and_http_surfaces(tmp_path: Path, era_tag: str):
+    fastapi = pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from edara.framework.ui.server import create_app
+
+    ws = tmp_path / f"era_{era_tag}"
+    db_path = _build_synthetic_era_workspace(ws, era_tag)
+    db_bytes_before = db_path.read_bytes()
+
+    _freeze_dir(ws)
+    try:
+        before_stats = {p.name: (p.stat().st_size, p.stat().st_mtime_ns) for p in sorted(ws.iterdir())}
+        with open_readonly_sqlite(db_path) as conn:
+            adapter = LegacyReadOnlyAdapter(conn)
+            summary = adapter.summary_projection(run_id=era_tag, label=era_tag, workspace_path=str(ws))
+            assert summary["schema_era"]
+            detail = adapter.proposal_detail_projection(actions=[])
+            assert isinstance(detail, dict)
+            ev = adapter.evidence_projection()
+            assert "papers" in ev and "evidence" in ev and "claims" in ev
+            ledger = adapter.ledger_projection()
+            assert "calls" in ledger and "jobs" in ledger
+            versions = adapter.versions_projection()
+            assert isinstance(versions, dict)
+            rubrics = adapter.rubrics_projection()
+            assert isinstance(rubrics, dict)
+            bundle = adapter.reader_bundle_projection(run_id=era_tag)
+            assert bundle["run_id"] == era_tag
+
+        app = create_app([ws], read_only=True)
+        with TestClient(app) as client:
+            runs = client.get("/api/runs").json()["runs"]
+            assert len(runs) == 1
+            run_id = runs[0]["run_id"]
+            for route in (
+                f"/api/runs/{run_id}/reader-bundle",
+                f"/api/runs/{run_id}/human-dossier?format=json",
+            ):
+                resp = client.get(route)
+                assert resp.status_code == 200, f"{era_tag} GET {route} failed: {resp.text}"
+                assert "no such table" not in resp.text.lower()
+            ds_resp = client.get(f"/api/runs/{run_id}/downstream-handoff")
+            if era_tag == "v25":
+                assert ds_resp.status_code == 200
+                assert ds_resp.json()["schema_version"] == "edara.downstream-experiment-handoff/v2"
+            else:
+                assert ds_resp.status_code in {200, 422}
+                assert "no such table" not in ds_resp.text.lower()
+
+        assert db_path.read_bytes() == db_bytes_before
+        assert not (ws / "deliveries").exists()
+        assert not db_path.with_name(db_path.name + "-wal").exists()
+        assert not db_path.with_name(db_path.name + "-shm").exists()
+        after_stats = {p.name: (p.stat().st_size, p.stat().st_mtime_ns) for p in sorted(ws.iterdir())}
+        assert after_stats == before_stats
+    finally:
+        _unfreeze_dir(ws)
+
+
+def test_ro_adapter_http_write_routes_return_409_across_ui_surface(tmp_path: Path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from edara.framework.ui.server import create_app
+
+    ws = tmp_path / "ro_http_surface"
+    _build_synthetic_era_workspace(ws, "v25")
+    human_ctx = {"source": "human", "actor": "reviewer"}
+
+    _freeze_dir(ws)
+    try:
+        with TestClient(create_app([ws], read_only=True)) as client:
+            run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+            write_routes = [
+                (f"/api/runs/{run_id}/actions", {"action": "annotate", "actor": "reviewer", "reason": "ro block"}),
+                (f"/api/runs/{run_id}/rubric-actions", {"action": "reject_candidate", "version": "v1", "actor": "reviewer", "reason": "ro block"}),
+                (f"/api/runs/{run_id}/policy-runs/start", {"mode": "fake", "execute": True, "budget_microusd": 1000, "idempotency_key": "ro-1"}),
+                (f"/api/runs/{run_id}/policy-runs/pol-1/budget", {"amount_microusd": 1000, "actor": "user", "reason": "ro block", "idempotency_key": "ro-2"}),
+                (f"/api/runs/{run_id}/policy-runs/pol-1/pause", {"action": "pause", "expected_control_revision": 0, "idempotency_key": "ro-3", "actor": "user", "reason": "ro block"}),
+                (f"/api/runs/{run_id}/executions", {"kind": "policy", "parameters": {"mode": "fake", "budget_microusd": 1000, "idempotency_key": "ro-4"}}),
+                (f"/api/runs/{run_id}/budget/open", {"amount_microusd": 1000, "idempotency_key": "ro-5", "actor": "user", "reason": "ro block"}),
+                (f"/api/runs/{run_id}/budget/grants", {"amount_microusd": 1000, "idempotency_key": "ro-6", "actor": "user", "reason": "ro block"}),
+                (f"/api/runs/{run_id}/executions/exec-1/controls", {"action": "pause", "expected_control_revision": 0, "idempotency_key": "ro-7", "actor": "user", "reason": "ro block"}),
+                (f"/api/runs/{run_id}/artifacts/art-1/versions", {"artifact_id": "art-1", "kind": "idea", "payload": {}, "expected_head": None, "topic_contract_version": "tc", "idempotency_key": "ro-8", "reason": "ro block", "execution_context": human_ctx}),
+                (f"/api/runs/{run_id}/promotions", {"candidate_version_id": "v1", "expected_candidate_head": "v1", "expected_topic_contract_version": "tc", "expected_selection_revision": 0, "review_bundle_id": "b1", "binding_fingerprint": "fp", "idempotency_key": "ro-9", "reason": "ro block", "execution_context": human_ctx}),
+                (f"/api/runs/{run_id}/reviews", {"version_id": "v1", "expected_head": "v1", "expected_topic_contract_version": "tc", "idempotency_key": "ro-10", "mode": "fake", "budget_microusd": 0, "execution_context": human_ctx}),
+                (f"/api/runs/{run_id}/rollbacks", {"preview": {}, "idempotency_key": "ro-11", "execution_context": human_ctx}),
+                (f"/api/runs/{run_id}/rounds/start", {"preview": {}, "idempotency_key": "ro-12", "execution_context": human_ctx}),
+                (f"/api/runs/{run_id}/topic-contract/versions", {"payload": {"topic": "ro block", "questions": [{"rq_id": "rq1", "question": "?"}], "scope_rq_ids": ["rq1"], "required_rq_ids_by_stage": {"idea": ["rq1"], "method": ["rq1"], "proposal": ["rq1"]}}, "expected_version": None, "idempotency_key": "ro-13", "reason": "ro block", "execution_context": human_ctx}),
+                (f"/api/runs/{run_id}/downstream-feedback", {"feedback": {"target_version_id": "v1"}, "idempotency_key": "ro-14", "actor": "downstream-experiment"}),
+                (f"/api/runs/{run_id}/research-requests/req-1/responses", {"idempotency_key": "ro-15", "expected_mandate_version": "mv-1", "answer": "ro block", "actor": "user"}),
+                (f"/api/runs/{run_id}/research-requests/req-1/resources", {"execution_id": "exec-1", "execution_profile_version": "ep-1", "expected_revision": 0, "expected_control_revision": 0, "idempotency_key": "ro-17", "reason": "ro block"}),
+                (f"/api/runs/{run_id}/resource-inventory/import-model", {"execution_id": "exec-1", "role": "policy_model_config", "idempotency_key": "ro-18"}),
+                (f"/api/runs/{run_id}/experiments", {"plan_version_id": "pv1", "mode": "fake", "idempotency_key": "ro-16", "reason": "ro block"}),
+            ]
+            for url, payload in write_routes:
+                resp = client.post(url, json=payload)
+                assert resp.status_code == 409, f"Expected 409 for {url}, got {resp.status_code}: {resp.text}"
+
+        # Verify import-model & supply_resources also return 409 when data_root IS configured and write 0 files to data_root/.workbench
+        ro_data_root = tmp_path / "ro_data_root"
+        ro_data_root.mkdir()
+        with TestClient(create_app([ws], data_root=ro_data_root, read_only=True)) as client_with_root:
+            run_id = client_with_root.get("/api/runs").json()["runs"][0]["run_id"]
+            resp_imp = client_with_root.post(
+                f"/api/runs/{run_id}/resource-inventory/import-model",
+                json={"execution_id": "exec-1", "role": "policy_model_config", "idempotency_key": "ro-imp-root"},
+            )
+            assert resp_imp.status_code == 409, resp_imp.text
+            resp_sup = client_with_root.post(
+                f"/api/runs/{run_id}/research-requests/req-1/resources",
+                json={"execution_id": "exec-1", "execution_profile_version": "ep-1", "expected_revision": 0, "expected_control_revision": 0, "idempotency_key": "ro-sup-root", "reason": "ro block"},
+            )
+            assert resp_sup.status_code == 409, resp_sup.text
+        assert not (ro_data_root / ".workbench").exists()
+    finally:
+        _unfreeze_dir(ws)
+
+    # Even with a real execution carrying a frozen policy_model_config, read_only=True must return 409 and write 0 files
+    ws_core = tmp_path / "ro_import_model_core"
+    db_core_path = _setup_core_v2_db(ws_core, wal=False)
+    from edara.framework.execution.context import execution_scope
+    from edara.framework.p1a.db import Database as _Database
+
+    db = _Database(db_core_path)
+    try:
+        with execution_scope(
+            db,
+            kind="policy",
+            config={
+                "mode": "fake",
+                "policy_model_config": {"profile_id": "ro-frozen-model", "provider": "fake", "model": "fake-model"},
+            },
+            budget_microusd=1000,
+        ) as exc_rec:
+            exec_id = exc_rec["execution_id"]
+    finally:
+        db.close()
+
+    ro_data_root_2 = tmp_path / "ro_data_root_2"
+    ro_data_root_2.mkdir()
+    _freeze_dir(ws_core)
+    try:
+        with TestClient(create_app([ws_core], data_root=ro_data_root_2, read_only=True)) as client_core:
+            rid = client_core.get("/api/runs").json()["runs"][0]["run_id"]
+            resp_imp_real = client_core.post(
+                f"/api/runs/{rid}/resource-inventory/import-model",
+                json={"execution_id": exec_id, "role": "policy_model_config", "idempotency_key": "ro-imp-real"},
+            )
+            assert resp_imp_real.status_code == 409, resp_imp_real.text
+        assert not (ro_data_root_2 / ".workbench").exists()
+    finally:
+        _unfreeze_dir(ws_core)

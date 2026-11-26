@@ -134,29 +134,9 @@ class PortfolioReviewOutput(Contract):
     pairings: tuple[CandidateRelation, ...] = ()
 
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS research_idea_portfolios (
-    portfolio_id TEXT PRIMARY KEY,
-    binding_sha256 TEXT NOT NULL UNIQUE,
-    binding_json TEXT NOT NULL,
-    packet_json TEXT NOT NULL,
-    result_json TEXT NOT NULL,
-    receipt_json TEXT NOT NULL,
-    job_id TEXT NOT NULL UNIQUE,
-    created_at TEXT NOT NULL
-);
-"""
-
-
 def ensure_schema(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
-    for operation in ("UPDATE", "DELETE"):
-        conn.execute(
-            f"CREATE TRIGGER IF NOT EXISTS immutable_idea_portfolio_{operation.lower()} "
-            f"BEFORE {operation} ON research_idea_portfolios BEGIN "
-            "SELECT RAISE(ABORT,'immutable idea portfolio'); END"
-        )
-    conn.commit()
+    from .store import ensure_schema as ensure_r1_schema
+    ensure_r1_schema(conn)
 
 
 def config_from_mandate(mandate: dict | None) -> IdeaPortfolioConfig | None:
@@ -177,9 +157,21 @@ def parse_config(value):
 
 def active(conn) -> bool:
     """Whether the active research round freezes an Idea portfolio protocol."""
-    from ..policy.science import PolicyScienceService
-    mandate = PolicyScienceService(conn).mandate()
-    return bool(mandate and mandate.get("idea_portfolio"))
+    if has_table(conn, "research_commands"):
+        for cmd in conn.execute(
+            "SELECT result_json FROM research_commands WHERE kind='research_mandate' ORDER BY rowid DESC"
+        ):
+            try:
+                data = json.loads(cmd["result_json"] or "{}")
+                if data.get("idea_portfolio"):
+                    return True
+            except (ValueError, TypeError):
+                continue
+    if has_table(conn, "policy_science_mandates"):
+        from ..experiments.responsibility import read_mandate
+        mandate = read_mandate(conn)
+        return bool(mandate and mandate.get("idea_portfolio"))
+    return False
 
 
 def candidate_versions(research, artifacts: list[dict]) -> list[dict]:
@@ -581,14 +573,24 @@ def candidate_cost(conn, version: dict) -> int:
         ):
             jobs.add(attempt["job_id"])
     jobs = {job for job in jobs if job}
-    if not jobs or not has_table(conn, "calls"):
+    if not jobs:
         return 0
-    row = conn.execute(
-        "SELECT COALESCE(SUM(COALESCE(cost_microusd,0)+COALESCE(held_microusd,0)),0) "
-        "FROM calls WHERE job_id IN (" + ",".join("?" for _ in jobs) + ")",
-        tuple(sorted(jobs)),
-    ).fetchone()
-    return int(row[0] or 0)
+    marks = ",".join("?" for _ in jobs)
+    if has_table(conn, "calls"):
+        row = conn.execute(
+            "SELECT COALESCE(SUM(COALESCE(cost_microusd,0)+COALESCE(held_microusd,0)),0) "
+            "FROM calls WHERE job_id IN (" + marks + ")",
+            tuple(sorted(jobs)),
+        ).fetchone()
+        return int(row[0] or 0)
+    if has_table(conn, "execution_attempts"):
+        row = conn.execute(
+            "SELECT COALESCE(SUM(COALESCE(cost_microusd,0)+COALESCE(held_microusd,0)),0) "
+            "FROM execution_attempts WHERE job_id IN (" + marks + ")",
+            tuple(sorted(jobs)),
+        ).fetchone()
+        return int(row[0] or 0)
+    return 0
 
 
 def _review_summary(conn, version: dict) -> dict:
@@ -1019,17 +1021,26 @@ def create_or_reuse(
         "created_at": now(),
         **analysis,
     }
+    record = {
+        "portfolio_id": portfolio_id,
+        "binding_sha256": binding_hash,
+        "binding": binding,
+        "packet": packet,
+        "result": output.model_dump(mode="json"),
+        "receipt": receipt,
+        "job_id": job_id,
+        "created_at": receipt["created_at"],
+    }
     with transaction(conn):
         conn.execute(
-            "INSERT INTO research_idea_portfolios VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) "
+            "VALUES(?,?,?,?,?,?)",
             (
-                portfolio_id,
+                f"idea_portfolio:{binding_hash}",
                 binding_hash,
-                canonical(binding),
-                canonical(packet),
-                canonical(output.model_dump(mode="json")),
-                canonical(receipt),
+                "idea_portfolio",
                 job_id,
+                canonical(record),
                 receipt["created_at"],
             ),
         )
@@ -1037,6 +1048,24 @@ def create_or_reuse(
 
 
 def get(conn, portfolio_id: str) -> dict | None:
+    if has_table(conn, "research_commands"):
+        cmd = conn.execute(
+            "SELECT result_json FROM research_commands WHERE kind='idea_portfolio' "
+            "AND json_extract(result_json,'$.portfolio_id')=? ORDER BY rowid DESC LIMIT 1",
+            (portfolio_id,),
+        ).fetchone()
+        if cmd is not None:
+            data = json.loads(cmd["result_json"])
+            return {
+                "portfolio_id": data["portfolio_id"],
+                "binding_sha256": data["binding_sha256"],
+                "job_id": data["job_id"],
+                "created_at": data["created_at"],
+                "binding": data["binding"],
+                "packet": data["packet"],
+                "result": data["result"],
+                "receipt": data["receipt"],
+            }
     if not has_table(conn, "research_idea_portfolios"):
         return None
     row = conn.execute(
@@ -1059,7 +1088,26 @@ def get(conn, portfolio_id: str) -> dict | None:
 
 
 def latest_for_candidates(conn, candidate_ids: list[str]) -> dict | None:
-    if not candidate_ids or not has_table(conn, "research_idea_portfolios"):
+    if not candidate_ids:
+        return None
+    if has_table(conn, "research_commands"):
+        for cmd in conn.execute(
+            "SELECT result_json FROM research_commands WHERE kind='idea_portfolio' ORDER BY rowid DESC"
+        ):
+            value = json.loads(cmd["result_json"])
+            stored = value.get("receipt", {}).get("candidate_version_ids", [])
+            if len(stored) == len(set(stored)) and set(stored) == set(candidate_ids):
+                return {
+                    "portfolio_id": value["portfolio_id"],
+                    "binding_sha256": value["binding_sha256"],
+                    "job_id": value["job_id"],
+                    "created_at": value["created_at"],
+                    "binding": value["binding"],
+                    "packet": value["packet"],
+                    "result": value["result"],
+                    "receipt": value["receipt"],
+                }
+    if not has_table(conn, "research_idea_portfolios"):
         return None
     for row in conn.execute(
         "SELECT portfolio_id FROM research_idea_portfolios ORDER BY rowid DESC"
@@ -1206,30 +1254,62 @@ class FakeIdeaPortfolioClient:
         else:
             result = self.response_factory(packet)
         raw = canonical(result)
+        req_json = canonical({"system": system, "user": user})
+        req_sha = hashlib.sha256((system + "\n" + user).encode("utf-8")).hexdigest()
+        stamp = now()
         call_id = "call-fake-" + hashlib.sha256(
             (job_id + ":idea-portfolio").encode()
         ).hexdigest()[:24]
-        self.db.execute(
-            "INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,"
-            "request_json,response_json,cost_microusd,held_microusd,created_at,updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                call_id,
-                job_id,
-                kind,
-                "fake",
-                "idea-portfolio-fixture",
-                "fake",
-                1,
-                canonical({"system": system, "user": user}),
-                raw,
-                0,
-                0,
-                now(),
-                now(),
-            ),
-        )
-        self.db.conn.commit()
+        conn = self.db.conn if hasattr(self.db, "conn") else self.db
+        if has_table(conn, "calls"):
+            conn.execute(
+                "INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,"
+                "request_json,response_json,cost_microusd,held_microusd,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    call_id,
+                    job_id,
+                    kind,
+                    "fake",
+                    "idea-portfolio-fixture",
+                    "fake",
+                    1,
+                    req_json,
+                    raw,
+                    0,
+                    0,
+                    stamp,
+                    stamp,
+                ),
+            )
+        payload = {
+            "call_id": call_id,
+            "job_id": job_id,
+            "kind": kind,
+            "provider": "fake",
+            "model": "idea-portfolio-fixture",
+            "phase": "fake",
+            "attempt": 1,
+            "cost_microusd": 0,
+            "held_microusd": 0,
+            "request_json": req_json,
+            "response_json": raw,
+        }
+        payload_json = canonical(payload)
+        if has_table(conn, "events"):
+            conn.execute(
+                "INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",
+                ("research", "fake_call", call_id, payload_json, stamp),
+            )
+        if has_table(conn, "execution_state") and has_table(conn, "execution_commands"):
+            exec_row = conn.execute("SELECT execution_id FROM jobs WHERE job_id=?", (job_id,)).fetchone() if has_table(conn, "jobs") else None
+            exec_id = exec_row[0] if exec_row else None
+            conn.execute(
+                "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (f"fake-call:{call_id}", req_sha, "fake_call", exec_id, payload_json, stamp),
+            )
+        conn.commit()
         self.last_call_id = call_id
         self.last_raw_result = result
         return result

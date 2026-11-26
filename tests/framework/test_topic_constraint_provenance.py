@@ -106,7 +106,7 @@ def test_constraint_preview_is_pure_and_save_binds_human_origin_without_changing
     assert saved.json()["version"]["version_id"] == preview.json()["proposed_version_id"]
     assert saved.json()["version"]["payload"] == preview.json()["payload"]
     assert service._contract(initial["version_id"]) == initial
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 0
 
 
 @pytest.mark.parametrize("origin", ["planner", "reviewer"])
@@ -160,7 +160,7 @@ def test_author_and_evidence_packets_apply_object_scope_but_legacy_topic_wire_is
 
 def test_source_admission_does_not_turn_planner_screening_suggestions_into_hard_gates(research, tmp_path):
     from edara.framework.execution.context import execution_scope
-    from edara.framework.p1b.search import FakeSearchClient
+    from edara.framework.scout.sources import FakeSearchClient
     from edara.framework.scout.admission import AdmissionRunner
     from edara.framework.scout.fake import heuristic_search
     from edara.framework.scout.runner import ScoutRunner

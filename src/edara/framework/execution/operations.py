@@ -45,10 +45,11 @@ JSON_RECOVERY_CODES = {
 JSON_RECOVERY_PROCESSORS = tuple(JSON_RECOVERY_CODES)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS execution_operations (
- operation_id TEXT PRIMARY KEY REFERENCES calls(call_id), job_id TEXT NOT NULL,
+ operation_id TEXT PRIMARY KEY, job_id TEXT NOT NULL,
  execution_id TEXT NOT NULL, action_scope_id TEXT NOT NULL, work_key TEXT NOT NULL, request_hash TEXT NOT NULL,
  request_json TEXT NOT NULL, prepared_json TEXT NOT NULL, profile_json TEXT NOT NULL,
- recovery_policy_json TEXT NOT NULL, created_at TEXT NOT NULL);
+ recovery_policy_json TEXT NOT NULL, created_at TEXT NOT NULL,
+ kind TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT 'live', model TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS execution_attempts (
  operation_id TEXT NOT NULL REFERENCES execution_operations(operation_id), number INTEGER NOT NULL,
  execution_id TEXT NOT NULL, action_scope_id TEXT NOT NULL, job_id TEXT NOT NULL,
@@ -56,38 +57,170 @@ CREATE TABLE IF NOT EXISTS execution_attempts (
  cost_microusd INTEGER NOT NULL DEFAULT 0, held_microusd INTEGER NOT NULL,
  transport_status TEXT NOT NULL, billing_status TEXT NOT NULL,
  retry_at REAL, created_at TEXT NOT NULL, PRIMARY KEY(operation_id,number));
-CREATE TABLE IF NOT EXISTS execution_transport_receipts (
- receipt_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, attempt_number INTEGER NOT NULL,
- status TEXT NOT NULL, evidence_json TEXT NOT NULL, created_at TEXT NOT NULL,
- UNIQUE(operation_id,attempt_number,status));
 CREATE TABLE IF NOT EXISTS execution_raw_responses (
  raw_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, attempt_number INTEGER NOT NULL,
  raw_hash TEXT NOT NULL, raw_json TEXT NOT NULL, created_at TEXT NOT NULL,
  UNIQUE(operation_id,attempt_number));
-CREATE TABLE IF NOT EXISTS execution_response_selections (
- operation_id TEXT PRIMARY KEY, raw_id TEXT NOT NULL UNIQUE, attempt_number INTEGER NOT NULL, created_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS execution_settlements (
- settlement_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, attempt_number INTEGER NOT NULL,
- raw_id TEXT NOT NULL, status TEXT NOT NULL, metering_json TEXT NOT NULL,
- created_at TEXT NOT NULL, UNIQUE(operation_id,attempt_number,status));
-CREATE TABLE IF NOT EXISTS execution_processing (
- processing_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, raw_id TEXT NOT NULL,
- processor_version TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT,
- error_code TEXT, error TEXT, created_at TEXT NOT NULL,
- UNIQUE(operation_id,raw_id,processor_version));
-CREATE TABLE IF NOT EXISTS execution_continuations (
- continuation_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL,
- origin_job_id TEXT NOT NULL, origin_execution_id TEXT NOT NULL,
- job_id TEXT NOT NULL, execution_id TEXT NOT NULL, action_scope_id TEXT NOT NULL,
- owner_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(operation_id,job_id,execution_id));
 """
 
 
+def _prefix_bounds(prefix: str) -> tuple[str, str]:
+    assert prefix.endswith(":")
+    return prefix, prefix[:-1] + ";"
+
+
+def _load_cmd_json(item: dict | None) -> dict | None:
+    if not item or not item.get("result_json"):
+        return None
+    return json.loads(item["result_json"])
+
+
+def get_response_selection(conn, operation_id: str) -> dict | None:
+    if has_table(conn, "execution_commands"):
+        cmd = row(
+            conn,
+            "SELECT result_json FROM execution_commands WHERE idempotency_key=? AND kind='operation_response_selection'",
+            (f"response-selection:{operation_id}",),
+        )
+        loaded = _load_cmd_json(cmd)
+        if loaded is not None:
+            return loaded
+    if has_table(conn, "execution_response_selections"):
+        return row(conn, "SELECT raw_id, attempt_number, created_at FROM execution_response_selections WHERE operation_id=?", (operation_id,))
+    return None
+
+
+def get_transport_receipt(conn, operation_id: str, attempt_number: int, statuses: tuple[str, ...]) -> dict | None:
+    if has_table(conn, "execution_commands") and statuses:
+        keys = tuple(f"transport-receipt:{operation_id}:{attempt_number}:{st}" for st in statuses)
+        marks = ",".join("?" for _ in keys)
+        cmd = row(
+            conn,
+            f"SELECT result_json, created_at FROM execution_commands WHERE kind='operation_transport_receipt' AND idempotency_key IN ({marks}) ORDER BY rowid DESC LIMIT 1",
+            keys,
+        )
+        loaded = _load_cmd_json(cmd)
+        if loaded is not None:
+            if "evidence_json" not in loaded and "evidence" in loaded:
+                loaded["evidence_json"] = canonical(loaded["evidence"])
+            if "created_at" not in loaded:
+                loaded["created_at"] = cmd["created_at"]
+            return loaded
+    if has_table(conn, "execution_transport_receipts") and statuses:
+        marks = ",".join("?" for _ in statuses)
+        return row(
+            conn,
+            f"SELECT * FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=? AND status IN ({marks}) ORDER BY rowid DESC LIMIT 1",
+            (operation_id, attempt_number, *statuses),
+        )
+    return None
+
+
+def get_settlement(conn, operation_id: str, attempt_number: int, status: str) -> dict | None:
+    if has_table(conn, "execution_commands"):
+        cmd = row(
+            conn,
+            "SELECT result_json, created_at FROM execution_commands WHERE idempotency_key=? AND kind='operation_settlement'",
+            (f"settlement:{operation_id}:{attempt_number}:{status}",),
+        )
+        loaded = _load_cmd_json(cmd)
+        if loaded is not None:
+            if "metering_json" not in loaded and "metering" in loaded:
+                loaded["metering_json"] = canonical(loaded["metering"])
+            if "created_at" not in loaded:
+                loaded["created_at"] = cmd["created_at"]
+            return loaded
+    if has_table(conn, "execution_settlements"):
+        return row(
+            conn,
+            "SELECT * FROM execution_settlements WHERE operation_id=? AND attempt_number=? AND status=?",
+            (operation_id, attempt_number, status),
+        )
+    return None
+
+
+def get_processing(conn, operation_id: str, raw_id: str | None, processor_version: str) -> dict | None:
+    if not raw_id:
+        return None
+    if has_table(conn, "execution_commands"):
+        cmd = row(
+            conn,
+            "SELECT result_json, created_at FROM execution_commands WHERE idempotency_key=? AND kind='operation_processing'",
+            (f"processing:{operation_id}:{raw_id}:{processor_version}",),
+        )
+        loaded = _load_cmd_json(cmd)
+        if loaded is not None:
+            if "created_at" not in loaded:
+                loaded["created_at"] = cmd["created_at"]
+            return loaded
+    if has_table(conn, "execution_processing"):
+        return row(
+            conn,
+            "SELECT * FROM execution_processing WHERE operation_id=? AND raw_id=? AND processor_version=?",
+            (operation_id, raw_id, processor_version),
+        )
+    return None
+
+
+def list_processing_for_operation(conn, operation_id: str) -> list[dict]:
+    records = []
+    seen_ids = set()
+    if has_table(conn, "execution_commands"):
+        lo, hi = _prefix_bounds(f"processing:{operation_id}:")
+        for item in rows(
+            conn,
+            "SELECT result_json, created_at FROM execution_commands WHERE kind='operation_processing' AND idempotency_key>=? AND idempotency_key<? ORDER BY rowid ASC",
+            (lo, hi),
+        ):
+            loaded = _load_cmd_json(item)
+            if loaded is not None:
+                if "created_at" not in loaded:
+                    loaded["created_at"] = item["created_at"]
+                pid = loaded.get("processing_id")
+                if pid:
+                    seen_ids.add(pid)
+                records.append(loaded)
+    if has_table(conn, "execution_processing"):
+        for item in rows(conn, "SELECT * FROM execution_processing WHERE operation_id=? ORDER BY rowid ASC", (operation_id,)):
+            if item.get("processing_id") not in seen_ids:
+                records.append(item)
+    return records
+
+
+def get_continuation(conn, operation_id: str, job_id: str) -> dict | None:
+    if has_table(conn, "execution_commands"):
+        lo, hi = _prefix_bounds(f"continuation:{operation_id}:{job_id}:")
+        cmd = row(
+            conn,
+            "SELECT result_json, created_at FROM execution_commands WHERE kind='operation_continuation' AND idempotency_key>=? AND idempotency_key<? ORDER BY rowid DESC LIMIT 1",
+            (lo, hi),
+        )
+        loaded = _load_cmd_json(cmd)
+        if loaded is not None:
+            if "created_at" not in loaded:
+                loaded["created_at"] = cmd["created_at"]
+            return loaded
+    if has_table(conn, "execution_continuations"):
+        return row(
+            conn,
+            "SELECT * FROM execution_continuations WHERE operation_id=? AND job_id=? ORDER BY rowid DESC LIMIT 1",
+            (operation_id, job_id),
+        )
+    return None
+
+
 def ensure_schema(conn):
-    selection_backfill = not has_table(conn, 'execution_response_selections')
     for statement in SCHEMA.split(";"):
         if statement.strip():
             conn.execute(statement)
+    op_cols = {item[1] for item in conn.execute("PRAGMA table_info(execution_operations)")}
+    for name, column_def in (
+        ("kind", "TEXT NOT NULL DEFAULT ''"),
+        ("provider", "TEXT NOT NULL DEFAULT 'live'"),
+        ("model", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if name not in op_cols:
+            conn.execute(f"ALTER TABLE execution_operations ADD COLUMN {name} {column_def}")
     # Transactional, lossless migration of the old one-response-per-operation table.
     unique_operation = any(index[2] and [column[2] for column in conn.execute(
         'PRAGMA index_info("' + index[1].replace('"', '""') + '")')] == ['operation_id']
@@ -108,13 +241,7 @@ def ensure_schema(conn):
             raise FrameworkError('response_migration_invalid', 'Raw response migration must preserve every byte and identity')
         conn.execute('DROP TABLE execution_raw_responses')
         conn.execute('ALTER TABLE execution_raw_responses_v2 RENAME TO execution_raw_responses')
-    if selection_backfill or unique_operation:
-        conn.execute("INSERT OR IGNORE INTO execution_response_selections SELECT r.operation_id,r.raw_id,r.attempt_number,r.created_at "
-                     "FROM execution_raw_responses r JOIN execution_operations o ON o.operation_id=r.operation_id "
-                     "WHERE json_extract(r.raw_json,'$.status_code') BETWEEN 200 AND 299 "
-                     "OR json_extract(o.profile_json,'$.effect_type') IS NOT NULL ORDER BY r.rowid")
-    for table in ("execution_operations", "execution_transport_receipts", "execution_raw_responses",
-                  "execution_settlements", "execution_processing", "execution_continuations", "execution_response_selections"):
+    for table in ("execution_operations", "execution_raw_responses"):
         for operation in ("UPDATE", "DELETE"):
             conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_{table}_{operation.lower()} "
                          f"BEFORE {operation} ON {table} BEGIN "
@@ -222,8 +349,7 @@ class OperationService:
                  "recovery_policy": json.loads(operation["recovery_policy_json"])}
         value["attempts"] = rows(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? ORDER BY number", (operation_id,))
         value['responses'] = rows(self.conn, 'SELECT * FROM execution_raw_responses WHERE operation_id=? ORDER BY attempt_number', (operation_id,))
-        selected = (row(self.conn, 'SELECT raw_id FROM execution_response_selections WHERE operation_id=?', (operation_id,))
-                    if has_table(self.conn, 'execution_response_selections') else None)
+        selected = get_response_selection(self.conn, operation_id)
         successful = next((r for r in value['responses'] if
             (r['raw_id'] == selected['raw_id'] if selected else
              value['profile'].get('effect_type') or 200 <= json.loads(r['raw_json']).get('status_code', 0) < 300)), None)
@@ -236,13 +362,29 @@ class OperationService:
         if value['request'].get('response_mode') == 'text/v1' and not value['profile'].get('effect_type'):
             from .output_wire import TEXT_PROCESSING_VERSION
             processor = TEXT_PROCESSING_VERSION
-        value["processing"] = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND raw_id=? AND processor_version=?",
-                                  (operation_id, raw_id, processor))
+        value["processing"] = get_processing(self.conn, operation_id, raw_id, processor)
         if processor == PROCESSOR_VERSION:
             value["original_processing"] = value["processing"]
-            recovered = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND raw_id=? AND processor_version IN (" +
-                            ','.join('?' for _ in JSON_RECOVERY_PROCESSORS) + ") ORDER BY rowid DESC LIMIT 1",
-                            (operation_id, raw_id, *JSON_RECOVERY_PROCESSORS))
+            recovered = None
+            if raw_id:
+                if has_table(self.conn, "execution_commands"):
+                    rec_keys = tuple(f"processing:{operation_id}:{raw_id}:{pv}" for pv in JSON_RECOVERY_PROCESSORS)
+                    rec_cmd = row(
+                        self.conn,
+                        "SELECT result_json, created_at FROM execution_commands WHERE kind='operation_processing' "
+                        "AND idempotency_key IN (" + ",".join("?" for _ in rec_keys) + ") ORDER BY rowid DESC LIMIT 1",
+                        rec_keys,
+                    )
+                    recovered = _load_cmd_json(rec_cmd)
+                    if recovered is not None and "created_at" not in recovered:
+                        recovered["created_at"] = rec_cmd["created_at"]
+                if recovered is None and has_table(self.conn, "execution_processing"):
+                    recovered = row(
+                        self.conn,
+                        "SELECT * FROM execution_processing WHERE operation_id=? AND raw_id=? AND processor_version IN ("
+                        + ",".join("?" for _ in JSON_RECOVERY_PROCESSORS) + ") ORDER BY rowid DESC LIMIT 1",
+                        (operation_id, raw_id, *JSON_RECOVERY_PROCESSORS),
+                    )
             if recovered:
                 value["processing"] = recovered
         latest = (next(a for a in value['attempts'] if a['number'] == successful['attempt_number']) if successful
@@ -267,12 +409,10 @@ class OperationService:
 
     def _binding(self, operation, job_id, *, publish=False):
         job_id = job_id or operation["job_id"]
-        if not row(self.conn, "SELECT 1 FROM jobs WHERE job_id=?", (job_id,)):
+        if not has_table(self.conn, "jobs") or not row(self.conn, "SELECT 1 FROM jobs WHERE job_id=?", (job_id,)):
             raise FrameworkError("operation_job_missing", "Operation consumer job is missing")
         if not publish:
-            continuation = None if job_id == operation["job_id"] else row(self.conn,
-                "SELECT * FROM execution_continuations WHERE operation_id=? AND job_id=? ORDER BY rowid DESC LIMIT 1",
-                (operation["operation_id"], job_id))
+            continuation = None if job_id == operation["job_id"] else get_continuation(self.conn, operation["operation_id"], job_id)
             if job_id != operation["job_id"] and continuation is None:
                 raise FrameworkError("operation_owner_mismatch", "Consumer has no continuation receipt")
             return continuation
@@ -281,9 +421,24 @@ class OperationService:
                                      expected_control_revision=context["control_revision"])
         if job_id != operation["job_id"]:
             identity = "cont-" + digest([operation["operation_id"], job_id, context["execution_id"]])[:32]
-            self.conn.execute("INSERT OR IGNORE INTO execution_continuations VALUES(?,?,?,?,?,?,?,?,?)",
-                              (identity, operation["operation_id"], operation["job_id"], operation["execution_id"],
-                               job_id, context["execution_id"], context["action_scope_id"], canonical(context["owner_token"]), now()))
+            cmd_key = f"continuation:{operation['operation_id']}:{job_id}:{context['execution_id']}"
+            stamp = now()
+            record = {
+                "continuation_id": identity,
+                "operation_id": operation["operation_id"],
+                "origin_job_id": operation["job_id"],
+                "origin_execution_id": operation["execution_id"],
+                "job_id": job_id,
+                "execution_id": context["execution_id"],
+                "action_scope_id": context["action_scope_id"],
+                "owner_json": canonical(context["owner_token"]),
+                "created_at": stamp,
+            }
+            self.conn.execute(
+                "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (cmd_key, operation["request_hash"], "operation_continuation", context["execution_id"], canonical(record), stamp),
+            )
         elif context["execution_id"] != operation["execution_id"]:
             raise FrameworkError("operation_owner_mismatch", "Origin job cannot be rebound to a different execution")
         return context
@@ -299,9 +454,48 @@ class OperationService:
         verify_output_wire(profile, prepared, request)
         verify_prepared_call(profile, prepared, messages=wire_messages(request), tools=[])
         with transaction(self.conn):
-            bound = rows(self.conn, "SELECT o.operation_id FROM execution_operations o JOIN calls c ON c.call_id=o.operation_id "
-                         "WHERE c.kind=? AND (o.job_id=? OR EXISTS (SELECT 1 FROM execution_continuations x "
-                         "WHERE x.operation_id=o.operation_id AND x.job_id=?))", (kind, job_id, job_id))
+            cont_ops = set()
+            if has_table(self.conn, "execution_commands"):
+                cont_ops.update(
+                    json.loads(r["result_json"])["operation_id"]
+                    for r in rows(
+                        self.conn,
+                        "SELECT result_json FROM execution_commands WHERE kind='operation_continuation' "
+                        "AND json_extract(result_json,'$.job_id')=?",
+                        (job_id,),
+                    )
+                    if r.get("result_json")
+                )
+            if has_table(self.conn, "execution_continuations"):
+                cont_ops.update(
+                    r["operation_id"]
+                    for r in rows(self.conn, "SELECT operation_id FROM execution_continuations WHERE job_id=?", (job_id,))
+                )
+            op_cols = {c[1] for c in self.conn.execute("PRAGMA table_info(execution_operations)")}
+            has_op_kind = "kind" in op_cols
+            has_calls = has_table(self.conn, "calls")
+            if cont_ops:
+                marks = ",".join("?" for _ in cont_ops)
+                candidates = rows(
+                    self.conn,
+                    f"SELECT operation_id{', kind' if has_op_kind else ''} FROM execution_operations "
+                    f"WHERE job_id=? OR operation_id IN ({marks})",
+                    (job_id, *sorted(cont_ops)),
+                )
+            else:
+                candidates = rows(
+                    self.conn,
+                    f"SELECT operation_id{', kind' if has_op_kind else ''} FROM execution_operations WHERE job_id=?",
+                    (job_id,),
+                )
+            bound = []
+            for cand in candidates:
+                cand_kind = cand.get("kind") or ""
+                if not cand_kind and has_calls:
+                    c = row(self.conn, "SELECT kind FROM calls WHERE call_id=?", (cand["operation_id"],))
+                    cand_kind = c["kind"] if c else ""
+                if cand_kind == kind:
+                    bound.append(cand)
             if any(item["operation_id"] != operation_id for item in bound):
                 raise FrameworkError("operation_identity_conflict", "This job/kind already owns a different logical operation")
             existing = self.get(operation_id)
@@ -316,7 +510,7 @@ class OperationService:
                     raise FrameworkError("operation_identity_conflict", "Operation input/profile differs from its frozen request")
                 self._binding(existing, job_id, publish=True)
                 return existing
-            if row(self.conn, "SELECT 1 FROM calls WHERE call_id=?", (operation_id,)):
+            if has_calls and row(self.conn, "SELECT 1 FROM calls WHERE call_id=?", (operation_id,)):
                 raise FrameworkError("legacy_operation_unbound", "Historical calls cannot acquire a new execution identity")
             context = require_job(self.conn, job_id, publish=True)
             self.runtime.assert_dispatch(context["execution_id"], context["owner_token"],
@@ -348,31 +542,40 @@ class OperationService:
                 raise FrameworkError("operation_continuation_required", "Continue the original unresolved operation " + unresolved["operation_id"])
             exclude_origin = ((request.get('capacity_recovery') or {}).get('rejection', {}).get('operation_id')
                               or (request.get('wire_downgrade') or {}).get('origin_operation_id') or '')
-            blocked = row(self.conn, "SELECT o.operation_id,p.error FROM execution_operations o "
-                "JOIN execution_processing p ON p.operation_id=o.operation_id "
-                "WHERE o.work_key=? AND o.operation_id<>? AND p.status='invalid' "
-                "AND (p.processor_version LIKE 'output-semantic/%' OR ((p.processor_version='model-json/v1' "
-                "OR p.processor_version LIKE 'structured-output-processing/v1:%') "
-                "AND NOT EXISTS (SELECT 1 FROM execution_processing q WHERE q.operation_id=o.operation_id "
-                "AND q.status='valid' AND q.processor_version LIKE 'structured-output-processing/v1:%'))) LIMIT 1",
-                (work_key, exclude_origin))
+            blocked = None
+            for cand_op in rows(self.conn, "SELECT operation_id FROM execution_operations WHERE work_key=? AND operation_id<>?", (work_key, exclude_origin)):
+                proc_rows = list_processing_for_operation(self.conn, cand_op["operation_id"])
+                has_valid_struct = any(
+                    q.get("status") == "valid" and str(q.get("processor_version") or "").startswith("structured-output-processing/v1:")
+                    for q in proc_rows
+                )
+                for p in proc_rows:
+                    if p.get("status") != "invalid":
+                        continue
+                    pv = str(p.get("processor_version") or "")
+                    if pv.startswith("output-semantic/") or ((pv == "model-json/v1" or pv.startswith("structured-output-processing/v1:")) and not has_valid_struct):
+                        blocked = {"operation_id": cand_op["operation_id"], "error": p.get("error")}
+                        break
+                if blocked:
+                    break
             if blocked:
                 from .output_contract import OutputIssue
                 error = OutputIssue("Continue the original blocked output " + blocked["operation_id"],
                                     original_error=blocked["error"], classification="original_output_pending")
                 error.operation_id = blocked["operation_id"]
                 raise error
-            legacy = rows(self.conn, "SELECT c.* FROM calls c WHERE c.kind=? AND c.provider='live' "
-                          "AND c.phase IN ('unknown','dispatching','received_raw') "
-                          "AND NOT EXISTS (SELECT 1 FROM execution_operations o WHERE o.operation_id=c.call_id)", (kind,))
-            for old in legacy:
-                try:
-                    old_request = json.loads(old["request_json"])
-                except (ValueError, TypeError):
-                    continue
-                if (isinstance(old_request, dict) and old_request.get("system") == request["system"] and
-                        old_request.get("user") == request["user"] and not _legacy_complete(old, old_request)):
-                    raise FrameworkError("legacy_unknown_dependency", "An identical historical request has an unresolved outcome: " + old["call_id"])
+            if has_calls:
+                legacy = rows(self.conn, "SELECT c.* FROM calls c WHERE c.kind=? AND c.provider='live' "
+                              "AND c.phase IN ('unknown','dispatching','received_raw') "
+                              "AND NOT EXISTS (SELECT 1 FROM execution_operations o WHERE o.operation_id=c.call_id)", (kind,))
+                for old in legacy:
+                    try:
+                        old_request = json.loads(old["request_json"])
+                    except (ValueError, TypeError):
+                        continue
+                    if (isinstance(old_request, dict) and old_request.get("system") == request["system"] and
+                            old_request.get("user") == request["user"] and not _legacy_complete(old, old_request)):
+                        raise FrameworkError("legacy_unknown_dependency", "An identical historical request has an unresolved outcome: " + old["call_id"])
             execution = self.runtime.get_execution(context["execution_id"])
             config = execution.get("config", {})
             if not _profile_authorized(self.conn, config, profile, request):
@@ -381,17 +584,18 @@ class OperationService:
             recovery = execution_policy(self.conn, execution['execution_id'], config)
             policy = validate_policy(recovery.get('model_transport', recovery.get('confirmed_not_sent', {})))
             stamp = now()
-            self.conn.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,request_sha256,phase,attempt,"
-                              "cost_microusd,held_microusd,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                              (operation_id, job_id, kind, "live", profile.model, prepared.request_fingerprint,
-                               "prepared", 0, 0, 0, canonical(request), stamp, stamp))
+            if has_calls:
+                self.conn.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,request_sha256,phase,attempt,"
+                                  "cost_microusd,held_microusd,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                  (operation_id, job_id, kind, "live", profile.model, prepared.request_fingerprint,
+                                   "prepared", 0, 0, 0, canonical(request), stamp, stamp))
             self.conn.execute(
                 "INSERT INTO execution_operations(operation_id,job_id,execution_id,action_scope_id,work_key,"
-                "request_hash,request_json,prepared_json,profile_json,recovery_policy_json,created_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                "request_hash,request_json,prepared_json,profile_json,recovery_policy_json,created_at,kind,provider,model) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (operation_id, job_id, context["execution_id"], context["action_scope_id"], work_key, digest(request),
                  canonical(request), canonical(prepared.model_dump(mode="json")),
-                 canonical(profile.model_dump(mode="json")), canonical(policy), stamp))
+                 canonical(profile.model_dump(mode="json")), canonical(policy), stamp, kind, "live", profile.model))
         return self._operation(operation_id)
 
     def claim(self, operation_id, *, job_id=None):
@@ -419,7 +623,11 @@ class OperationService:
                     raise FrameworkError('retry_waiting', canonical(recovery))
             quote = int(operation["prepared"]["quote"]["cost_bound_microusd"])
             self.runtime.check_job_dependencies(context["job_id"])
-            if row(self.conn, "SELECT kind FROM calls WHERE call_id=?", (operation_id,))["kind"] == "output_correction":
+            op_kind = operation.get("kind") or ""
+            if not op_kind and has_table(self.conn, "calls"):
+                c = row(self.conn, "SELECT kind FROM calls WHERE call_id=?", (operation_id,))
+                op_kind = c["kind"] if c else ""
+            if op_kind == "output_correction":
                 from .correction import check_original_action_budget
                 check_original_action_budget(self.conn, operation, quote)
             # Scientific verification can take time even without DB changes.
@@ -439,6 +647,8 @@ class OperationService:
             return {"status": "granted", "operation_id": operation_id, "attempt_number": number}
 
     def _project(self, operation_id):
+        if not has_table(self.conn, "calls"):
+            return
         attempts = rows(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? ORDER BY number", (operation_id,))
         operation = self.get(operation_id)
         raw = operation['raw']
@@ -471,10 +681,10 @@ class OperationService:
             attempt = row(self.conn, "SELECT * FROM execution_attempts WHERE operation_id=? AND number=?", (operation_id, attempt_number))
             if attempt is None:
                 raise FrameworkError("attempt_missing", "Failure has no durable send claim")
-            prior = row(self.conn, "SELECT * FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=? AND status IN ('not_sent','outcome_unknown')",
-                        (operation_id, attempt_number))
+            prior = get_transport_receipt(self.conn, operation_id, attempt_number, ("not_sent", "outcome_unknown"))
             if prior:
-                if prior["status"] != status or json.loads(prior["evidence_json"]) != evidence:
+                prior_ev = prior.get("evidence") if "evidence" in prior else json.loads(prior["evidence_json"])
+                if prior["status"] != status or prior_ev != evidence:
                     raise FrameworkError("attempt_identity_conflict", "A saved transport failure cannot be rewritten")
                 return prior
             retry_at = None
@@ -482,14 +692,30 @@ class OperationService:
             policy = operation_policy(self.conn, operation)
             if proof and policy.get('protocol') != PROTOCOL and policy.get("enabled") and attempt_number < policy["max_attempts"]:
                 retry_at = self.clock() + policy["backoff_seconds"][attempt_number - 1]
-            self.conn.execute("INSERT INTO execution_transport_receipts VALUES(?,?,?,?,?,?)",
-                              ("tr-" + digest([operation_id, attempt_number, status])[:32], operation_id,
-                               attempt_number, status, canonical(evidence), now()))
+            stamp = now()
+            receipt_id = "tr-" + digest([operation_id, attempt_number, status])[:32]
+            cmd_key = f"transport-receipt:{operation_id}:{attempt_number}:{status}"
+            receipt_payload = {
+                "receipt_id": receipt_id,
+                "operation_id": operation_id,
+                "attempt_number": attempt_number,
+                "status": status,
+                "evidence": evidence,
+                "evidence_json": canonical(evidence),
+                "created_at": stamp,
+            }
+            self.conn.execute(
+                "INSERT INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (cmd_key, operation["request_hash"], "operation_transport_receipt",
+                 operation["execution_id"], canonical(receipt_payload), stamp),
+            )
             self.conn.execute("UPDATE execution_attempts SET transport_status=?,billing_status=?,held_microusd=?,retry_at=? "
                               "WHERE operation_id=? AND number=?",
                               (status, "not_due" if proof else "billing_unknown", 0 if proof else attempt["held_microusd"],
                                retry_at, operation_id, attempt_number))
-            self.conn.execute("UPDATE calls SET error=? WHERE call_id=?", (str(error), operation_id))
+            if has_table(self.conn, "calls"):
+                self.conn.execute("UPDATE calls SET error=? WHERE call_id=?", (str(error), operation_id))
             self._project(operation_id)
 
     def capture_raw(self, operation_id, attempt_number, raw_response):
@@ -507,14 +733,25 @@ class OperationService:
                 if json.loads(captured['raw_json']) != value:
                     raise FrameworkError("raw_identity_conflict", "A captured attempt response cannot be replaced")
                 return captured
+            stamp = now()
             raw_id = "raw-" + digest([operation_id, attempt_number, value])[:32]
             self.conn.execute("INSERT INTO execution_raw_responses VALUES(?,?,?,?,?,?)",
-                              (raw_id, operation_id, attempt_number, digest(value), canonical(value), now()))
+                              (raw_id, operation_id, attempt_number, digest(value), canonical(value), stamp))
             self.conn.execute("UPDATE execution_attempts SET transport_status='response_captured',billing_status='billing_unknown' "
                               "WHERE operation_id=? AND number=?", (operation_id, attempt_number))
             if 200 <= response.status_code < 300:
-                self.conn.execute('INSERT OR IGNORE INTO execution_response_selections VALUES(?,?,?,?)',
-                                  (operation_id, raw_id, attempt_number, now()))
+                sel_payload = {
+                    "operation_id": operation_id,
+                    "raw_id": raw_id,
+                    "attempt_number": attempt_number,
+                    "created_at": stamp,
+                }
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) "
+                    "VALUES(?,?,?,?,?,?)",
+                    (f"response-selection:{operation_id}", operation["request_hash"], "operation_response_selection",
+                     operation["execution_id"], canonical(sel_payload), stamp),
+                )
             self._project(operation_id)
         captured = row(self.conn, 'SELECT * FROM execution_raw_responses WHERE raw_id=?', (raw_id,))
         latest = self._operation(operation_id)
@@ -537,15 +774,28 @@ class OperationService:
         status = "settled" if metering.status == "metered" else "billing_unknown"
         identity = "settle-" + digest([operation["operation_id"], raw_record["raw_id"], payload])[:32]
         with transaction(self.conn):
-            prior = row(self.conn, "SELECT * FROM execution_settlements WHERE operation_id=? AND attempt_number=? AND status=?",
-                        (operation["operation_id"], raw_record["attempt_number"], status))
+            prior = get_settlement(self.conn, operation["operation_id"], raw_record["attempt_number"], status)
             if prior:
                 if json.loads(prior["metering_json"]) != payload:
                     raise FrameworkError("settlement_conflict", "Frozen pricing settlement cannot be rewritten")
                 return prior
-            self.conn.execute("INSERT INTO execution_settlements VALUES(?,?,?,?,?,?,?)",
-                              (identity, operation["operation_id"], raw_record["attempt_number"], raw_record["raw_id"],
-                               status, canonical(payload), now()))
+            stamp = now()
+            settlement_record = {
+                "settlement_id": identity,
+                "operation_id": operation["operation_id"],
+                "attempt_number": raw_record["attempt_number"],
+                "raw_id": raw_record["raw_id"],
+                "status": status,
+                "metering_json": canonical(payload),
+                "created_at": stamp,
+            }
+            self.conn.execute(
+                "INSERT INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (f"settlement:{operation['operation_id']}:{raw_record['attempt_number']}:{status}",
+                 operation["request_hash"], "operation_settlement",
+                 operation["execution_id"], canonical(settlement_record), stamp),
+            )
             if metering.status == "metered":
                 self.conn.execute("UPDATE execution_attempts SET cost_microusd=?,held_microusd=0,billing_status='settled' "
                                   "WHERE operation_id=? AND number=?",
@@ -556,13 +806,12 @@ class OperationService:
                     for scope in ("topic", "run:" + attempt["execution_id"], attempt["action_scope_id"]):
                         self.conn.execute("UPDATE execution_scopes SET blocked=1 WHERE scope_id=?", (scope,))
             self._project(operation["operation_id"])
-        return row(self.conn, "SELECT * FROM execution_settlements WHERE settlement_id=?", (identity,))
+        return settlement_record
 
     def process_saved(self, operation_id, *, job_id=None):
         operation = self._operation(operation_id)
         with transaction(self.conn):
-            needs_continuation = bool(job_id and job_id != operation["job_id"] and not row(
-                self.conn, "SELECT 1 FROM execution_continuations WHERE operation_id=? AND job_id=?", (operation_id, job_id)))
+            needs_continuation = bool(job_id and job_id != operation["job_id"] and get_continuation(self.conn, operation_id, job_id) is None)
             self._binding(operation, job_id, publish=needs_continuation)
         if operation["profile"].get("effect_type"):
             from ..experiments.effects import EffectService
@@ -601,11 +850,26 @@ class OperationService:
             except Exception as exc:
                 code, error = getattr(exc, "code", "invalid_model_output"), str(exc)
             identity = "process-" + digest([operation_id, raw_record["raw_id"], processor_version])[:32]
+            stamp = now()
+            proc_record = {
+                "processing_id": identity,
+                "operation_id": operation_id,
+                "raw_id": raw_record["raw_id"],
+                "processor_version": processor_version,
+                "status": "valid" if result is not None else "invalid",
+                "result_json": canonical(result) if result is not None else None,
+                "error_code": code,
+                "error": error,
+                "created_at": stamp,
+            }
             with transaction(self.conn):
-                self.conn.execute("INSERT OR IGNORE INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)",
-                                  (identity, operation_id, raw_record["raw_id"], processor_version,
-                                   "valid" if result is not None else "invalid", canonical(result) if result is not None else None,
-                                   code, error, now()))
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) "
+                    "VALUES(?,?,?,?,?,?)",
+                    (f"processing:{operation_id}:{raw_record['raw_id']}:{processor_version}",
+                     operation["request_hash"], "operation_processing",
+                     operation["execution_id"], canonical(proc_record), stamp),
+                )
         processed = self._operation(operation_id)["processing"]
         if processed["status"] != "valid":
             raise FrameworkError(processed["error_code"] or "invalid_model_output", processed["error"] or "Saved response is invalid")
@@ -649,13 +913,18 @@ class OperationService:
         operation = self._operation(operation_id)
         if operation["profile"].get("effect_type"):
             raise FrameworkError("operation_receipt_invalid", "A non-model effect is not a saved model result")
-        call = row(self.conn, "SELECT * FROM calls WHERE call_id=?", (operation_id,))
-        origin = row(self.conn, "SELECT execution_id FROM jobs WHERE job_id=?", (operation["job_id"],))
+        call = row(self.conn, "SELECT * FROM calls WHERE call_id=?", (operation_id,)) if has_table(self.conn, "calls") else None
+        origin = row(self.conn, "SELECT execution_id FROM jobs WHERE job_id=?", (operation["job_id"],)) if has_table(self.conn, "jobs") else None
         execution = row(self.conn, "SELECT config_json,config_sha256 FROM execution_state WHERE execution_id=?", (operation["execution_id"],))
-        if (call is None or call["job_id"] != operation["job_id"] or call["provider"] != "live"
+        if (operation.get("provider", "live") != "live"
                 or not origin or origin["execution_id"] != operation["execution_id"] or not execution):
             raise FrameworkError("operation_receipt_invalid", "Call origin or provider receipt is missing")
-        if digest(operation["request"]) != operation["request_hash"] or digest(json.loads(call["request_json"])) != operation["request_hash"]:
+        if call is not None:
+            if call["job_id"] != operation["job_id"] or call["provider"] != "live":
+                raise FrameworkError("operation_receipt_invalid", "Call origin or provider receipt is missing")
+            if digest(json.loads(call["request_json"])) != operation["request_hash"]:
+                raise FrameworkError("operation_receipt_invalid", "Call request differs from immutable operation")
+        if digest(operation["request"]) != operation["request_hash"]:
             raise FrameworkError("operation_receipt_invalid", "Call request differs from immutable operation")
         if request is not None and any(operation["request"].get(key) != value for key, value in request.items()):
             raise FrameworkError("operation_receipt_invalid", "Actual request differs from expected review input")
@@ -678,11 +947,16 @@ class OperationService:
                 raise ValueError("Frozen execution configuration hash differs")
             if not _profile_authorized(self.conn, config, profile, operation['request']):
                 raise ValueError("Operation profile is absent from the original frozen configuration")
-            if (call["model"] != profile.model or call["request_sha256"] != prepared.request_fingerprint
+            if ((operation.get("model") and operation["model"] != profile.model)
                     or operation["request"].get("prepared") != operation["prepared"]
-                    or raw_response.request_fingerprint != prepared.request_fingerprint
-                    or call["response_sha256"] != hashlib.sha256(base64.b64decode(raw_response.body_base64, validate=True)).hexdigest()
-                    or json.loads(call["response_json"]) != json.loads(raw_record["raw_json"])):
+                    or raw_response.request_fingerprint != prepared.request_fingerprint):
+                raise ValueError("Model, wire or captured response projection differs")
+            if call is not None and (
+                call["model"] != profile.model
+                or call["request_sha256"] != prepared.request_fingerprint
+                or call["response_sha256"] != hashlib.sha256(base64.b64decode(raw_response.body_base64, validate=True)).hexdigest()
+                or json.loads(call["response_json"]) != json.loads(raw_record["raw_json"])
+            ):
                 raise ValueError("Model, wire or captured response projection differs")
             verify_output_wire(profile, prepared, operation["request"])
             verify_prepared_call(profile, prepared, messages=wire_messages(operation["request"]), tools=[])
@@ -872,6 +1146,17 @@ class OperationService:
                 scoped.update(
                     x["operation_id"]
                     for x in rows(conn, f"SELECT operation_id FROM execution_operations WHERE job_id IN ({marks})", job_ids_tuple)
+                )
+            if has_table(conn, "execution_commands"):
+                scoped.update(
+                    json.loads(x["result_json"])["operation_id"]
+                    for x in rows(
+                        conn,
+                        f"SELECT result_json FROM execution_commands WHERE kind='operation_continuation' "
+                        f"AND json_extract(result_json,'$.job_id') IN ({marks})",
+                        job_ids_tuple,
+                    )
+                    if x.get("result_json")
                 )
             if has_table(conn, "execution_continuations"):
                 scoped.update(

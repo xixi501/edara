@@ -17,8 +17,9 @@ from edara.framework.execution.service import RuntimeControlError, RuntimeServic
 from edara.framework.execution.store import EXECUTION_STATE_MIGRATIONS, canonical, digest, transaction
 from edara.framework.experiments import responsibility, store as exp_store, tasks as exp_tasks
 from edara.framework.p1a.db import Database, now
-from edara.framework.p2.db import ensure_schema as ensure_p2_schema
 from edara.framework.policy import runtime as policy_runtime, tree_store, verify_ledger
+from edara.framework.policy.bootstrap import _ensure_mandate
+from edara.framework.scout.db import ensure_schema as ensure_scout_schema
 from edara.framework.policy.tree_engine import (
     TreePipelineEngine,
     build_world_state_summary,
@@ -30,6 +31,30 @@ from edara.framework.research.service import ResearchService
 from tests.framework.test_execution_operations import _prepare, _raw
 
 
+def _seed_gap(conn, gap_id: str, motif: str = "missing_bridge", claim: str = "Claim") -> None:
+    gap_data = {
+        "gap_id": gap_id,
+        "motif": motif,
+        "claim": claim,
+        "evidence_ids": ["e-1"],
+        "mechanism_ids": [],
+        "conditions": [],
+        "reason": "Reason",
+        "rq_ids": ["rq-1"],
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+        (
+            f"material:gap:{gap_id}",
+            digest(gap_data),
+            "research_material",
+            "fixture",
+            canonical({"material_kind": "gap", "material_id": gap_id, "data": gap_data}),
+            now(),
+        ),
+    )
+
+
 def _init_db(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir(parents=True, exist_ok=True)
@@ -39,7 +64,7 @@ def _init_db(tmp_path):
     svc = ResearchService(db.conn)
     svc.initialize()
     exp_store.initialize(db.conn)
-    ensure_p2_schema(db)
+    ensure_scout_schema(db)
     tree_store.ensure_tree_schema(db.conn)
     preview = svc.review_policy_preview(LIGHT_POLICY)
     svc.apply_review_policy(
@@ -267,11 +292,7 @@ def test_async_heartbeat_loop_and_runtime_lease_lost_clean_abort(tmp_path):
             # Wait briefly so _heartbeat_loop detects runtime_lease_lost.
             await asyncio.sleep(0.08)
             with transaction(eng.conn):
-                eng.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    ("g-hb", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(eng.conn, "g-hb", "missing_bridge", "Claim")
             v = eng._create_prospective_version(
                 kind="idea",
                 artifact_id=ctx["branch"]["artifact_id"],
@@ -450,11 +471,7 @@ def test_waiting_design_and_waiting_downstream_release_lease_and_wakeup_safely(t
 
         async def s3(eng, ctx):
             with transaction(eng.conn):
-                eng.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    ("g-wait", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(eng.conn, "g-wait", "missing_bridge", "Claim")
             v = eng._create_prospective_version(
                 kind="idea",
                 artifact_id=ctx["branch"]["artifact_id"],
@@ -528,21 +545,19 @@ def test_waiting_design_and_waiting_downstream_release_lease_and_wakeup_safely(t
         ws2, db2, rt2, svc2 = _init_db(tmp_path / "ds")
         try:
             contract2 = _seed_contract(svc2)
-            from edara.framework.policy.science import EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, PolicyScienceService
-            from edara.framework.policy.science_models import MandatePolicy
-            ps2 = PolicyScienceService(db2.conn)
-            ps2.initialize()
-            m2 = ps2.ensure_mandate(contract2["version_id"])
-            pol2 = MandatePolicy.model_validate({k: m2[k] for k in MandatePolicy.model_fields if k in m2}).model_dump(mode="json")
+            m2 = _ensure_mandate(db2.conn, contract2["version_id"])
+            pol2 = responsibility.MandatePolicy.model_validate(
+                {k: m2[k] for k in responsibility.MandatePolicy.model_fields if k in m2}
+            ).model_dump(mode="json")
             pol2.update(
                 active=True,
                 authorization_scope="full_research",
                 target_stage="writing_ready",
-                allowed_actions=list(dict.fromkeys([*m2["allowed_actions"], *EXPERIMENT_ACTIONS])),
-                allowed_artifact_kinds=list(dict.fromkeys([*m2["allowed_artifact_kinds"], *EXPERIMENT_KINDS])),
+                allowed_actions=list(dict.fromkeys([*m2["allowed_actions"], *responsibility.EXPERIMENT_ACTIONS])),
+                allowed_artifact_kinds=list(dict.fromkeys([*m2["allowed_artifact_kinds"], *responsibility.EXPERIMENT_KINDS])),
             )
             with transaction(db2.conn):
-                ps2._save_mandate({**pol2, "topic_contract_version": contract2["version_id"]}, m2["mandate_version"])
+                responsibility.save_mandate(db2.conn, {**pol2, "topic_contract_version": contract2["version_id"]}, m2["mandate_version"])
             ds_waited = False
 
             async def s0_b(eng, _ctx):
@@ -761,11 +776,7 @@ def test_branch_scoped_outcome_unknown_isolates_branch_a_while_sibling_branch_b_
 
         async def _s3_iso(eng_obj, ctx):
             with transaction(eng_obj.conn):
-                eng_obj.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    ("g-iso-b", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(eng_obj.conn, "g-iso-b", "missing_bridge", "Claim")
             v = eng_obj._create_prospective_version(
                 kind="idea",
                 artifact_id=ctx["branch"]["artifact_id"],
@@ -836,11 +847,7 @@ def test_superseded_by_upstream_resolves_needs_design_deadlock_cleanly(tmp_path)
                 }
             ):
                 with transaction(db.conn):
-                    db.conn.execute(
-                        "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                        "VALUES(?,?,?,?,?,?,?,?,?)",
-                        ("g-sup", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                    )
+                    _seed_gap(db.conn, "g-sup", "missing_bridge", "Claim")
                 ectx = ExecutionContext(source="test", actor="tester", execution_id=eid)
                 idea_v = eng._create_prospective_version(
                     kind="idea",
@@ -892,13 +899,10 @@ def test_superseded_by_upstream_resolves_needs_design_deadlock_cleanly(tmp_path)
                     reason="proposal",
                 )
                 eng._review_version(prop_v, stage="stage_5", exec_ctx=ectx, reviewers=revs)
-                from edara.framework.policy.science import PolicyScienceService
-
-                ps = PolicyScienceService(db.conn)
-                ps.initialize()
-                mandate = ps.ensure_mandate(contract["version_id"])
+                mandate = _ensure_mandate(db.conn, contract["version_id"])
                 with transaction(db.conn):
-                    mandate = ps._save_mandate(
+                    mandate = responsibility.save_mandate(
+                        db.conn,
                         {
                             "active": True,
                             "authorization_scope": "research_preparation",
@@ -1069,22 +1073,19 @@ def test_local_tree_worker_manager_multithreaded_sqlite_isolation(tmp_path, monk
     """Wave 2: _LocalTreeWorkerManager.start() & resume_execution() isolate SQLite connections per worker thread."""
     ws, db, rt, svc = _init_db(tmp_path / "mgr")
     contract = _seed_contract(svc)
-    from edara.framework.policy.science import EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, PolicyScienceService
-    from edara.framework.policy.science_models import MandatePolicy
-
-    ps = PolicyScienceService(db.conn)
-    ps.initialize()
-    mandate = ps.ensure_mandate(contract["version_id"])
-    pol = MandatePolicy.model_validate({k: mandate[k] for k in MandatePolicy.model_fields if k in mandate}).model_dump(mode="json")
+    mandate = _ensure_mandate(db.conn, contract["version_id"])
+    pol = responsibility.MandatePolicy.model_validate(
+        {k: mandate[k] for k in responsibility.MandatePolicy.model_fields if k in mandate}
+    ).model_dump(mode="json")
     pol.update(
         active=True,
         authorization_scope="full_research",
         target_stage="writing_ready",
-        allowed_actions=list(dict.fromkeys([*mandate["allowed_actions"], *EXPERIMENT_ACTIONS])),
-        allowed_artifact_kinds=list(dict.fromkeys([*mandate["allowed_artifact_kinds"], *EXPERIMENT_KINDS])),
+        allowed_actions=list(dict.fromkeys([*mandate["allowed_actions"], *responsibility.EXPERIMENT_ACTIONS])),
+        allowed_artifact_kinds=list(dict.fromkeys([*mandate["allowed_artifact_kinds"], *responsibility.EXPERIMENT_KINDS])),
     )
     with transaction(db.conn):
-        ps._save_mandate({**pol, "topic_contract_version": contract["version_id"]}, mandate["mandate_version"])
+        responsibility.save_mandate(db.conn, {**pol, "topic_contract_version": contract["version_id"]}, mandate["mandate_version"])
     db.close()
 
     from tests.framework.test_tree_pipeline_engine import (
@@ -1207,11 +1208,7 @@ def test_afork_branch_drains_inflight_tasks_in_arun_without_cancel_or_programmin
 
         async def s3(eng: TreePipelineEngine, ctx: dict):
             with transaction(eng.conn):
-                eng.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    (f"g-drain-{ctx['branch']['branch_id']}", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(eng.conn, f"g-drain-{ctx['branch']['branch_id']}", "missing_bridge", "Claim")
             ver = eng._create_prospective_version(
                 kind="idea",
                 artifact_id=ctx["branch"]["artifact_id"],

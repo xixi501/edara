@@ -1,7 +1,7 @@
 from edara.framework.execution.batch import BatchService
 from edara.framework.execution.service import RuntimeService
+from edara.framework.experiments.responsibility import write_research_request, write_research_response
 from edara.framework.p1a.db import Database
-from edara.framework.policy.science import PolicyScienceService
 from edara.framework.policy.entrypoints import finish_job
 from tests.framework.test_shared_execution_capacity import batch, entry_scope
 import pytest
@@ -17,10 +17,10 @@ def test_waiting_question_frees_worker_slot_and_answer_retains_original_identity
     assert set(workers.entries) == {'0','1'}
     original = workers.entries['0']
     with entry_scope(original) as (db, job):
-        science = PolicyScienceService(db.conn); science.initialize()
-        question = science.request_user_input({'status':'needs_user_decision','question':'Which authorized direction should continue?',
-            'reason':'The alternatives have different scope.', 'options':['first','second'],
-            'expected_mandate_version':None,'idempotency_key':'waiting-question','job_id':job})
+        with db.transaction() as conn:
+            question = write_research_request(conn, {'status':'needs_user_decision','question':'Which authorized direction should continue?',
+                'reason':'The alternatives have different scope.', 'options':['first','second'],
+                'expected_mandate_version':None,'idempotency_key':'waiting-question','job_id':job})
         finish_job(db, job, result=question)
         runtime = RuntimeService(db.conn)
         runtime.finish(original['execution_id'], 'waiting', result={'status':'needs_user_decision'})
@@ -33,15 +33,14 @@ def test_waiting_question_frees_worker_slot_and_answer_retains_original_identity
     assert waiting['status'] == 'waiting' and waiting['pending_user_requests'][0]['question'] == question['question']
     db = Database(original['workspace']/'research.db')
     try:
-        science = PolicyScienceService(db.conn)
         answer = {'expected_mandate_version':None, 'idempotency_key':'one-answer','answer':'first'}
-        science.respond(question['request_id'], **answer)
+        write_research_response(db.conn, question['request_id'], **answer)
         state = service.tick(manifest['batch_id'])
         entry = next(e for e in state['entries'] if e['entry_id']=='0')
         assert entry['execution_id'] == original['execution_id']
         assert not entry['pending_user_requests']
         assert RuntimeService(db.conn).budget() == budget
-        science.respond(question['request_id'], **answer)
+        write_research_response(db.conn, question['request_id'], **answer)
         service.tick(manifest['batch_id'])
         assert len(RuntimeService(db.conn).executions()) == 1
     finally:

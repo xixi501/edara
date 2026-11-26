@@ -112,7 +112,10 @@ def test_captured_subject_survives_interruption_before_processing(db, monkeypatc
         saved = OperationService(reopened.conn).get(identity)
         assert result["result"] == {"value": 9}
         assert saved["raw"] == original["raw"] and len(sent) == len(saved["attempts"]) == 1
-        assert reopened.fetchone("SELECT COUNT(*) n FROM execution_settlements WHERE operation_id=?", (identity,))["n"] == 1
+        assert reopened.fetchone(
+            "SELECT COUNT(*) n FROM execution_commands WHERE kind='operation_settlement' AND json_extract(result_json,'$.operation_id')=?",
+            (identity,),
+        )["n"] == 1
     finally:
         reopened.close()
 

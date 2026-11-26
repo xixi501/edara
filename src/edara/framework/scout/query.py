@@ -14,7 +14,7 @@ from urllib.parse import unquote
 
 from ..domain.contracts import FrameworkError
 from ..execution.store import canonical, digest, has_table, row
-from ..p1b.models import WorkItem
+from .models import WorkItem
 
 STOP = frozenset({"the", "and", "for", "with", "from", "that", "this", "are", "was", "were",
                   "has", "have", "not", "but", "can", "our", "their", "which", "into", "its",
@@ -115,6 +115,7 @@ def _live_source(source):
     if provider == "edara.framework.scout.sources.MultiSearchClient":
         return bool(source.get("sources")) and all(_live_source(item) for item in source["sources"])
     return provider in {
+        "edara.framework.scout.sources.ArxivSearchClient",
         "edara.framework.p1b.search.ArxivSearchClient",
         "edara.framework.scout.sources.OpenAlexClient",
         "edara.framework.scout.sources.CrossrefClient",
@@ -138,7 +139,12 @@ def _receipt_verified(receipts, source=None):
 
 
 def _source_name(descriptor):
-    return "arxiv" if descriptor.get("provider") == "edara.framework.p1b.search.ArxivSearchClient" else descriptor.get("source")
+    if descriptor.get("provider") in {
+        "edara.framework.scout.sources.ArxivSearchClient",
+        "edara.framework.p1b.search.ArxivSearchClient",
+    }:
+        return "arxiv"
+    return descriptor.get("source")
 
 
 def _source_results(result, inputs, works, mode, status):

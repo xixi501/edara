@@ -18,7 +18,7 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 
 from ..domain.contracts import Contract, FrameworkError
-from ..p2.models import P2IdeaDraft
+from .models import P2IdeaDraft
 
 DEFAULT_PROXIMITY_THRESHOLD = 0.82
 DEFAULT_ELO_RATING = 1500.0

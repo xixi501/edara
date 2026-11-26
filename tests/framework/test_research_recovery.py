@@ -124,15 +124,20 @@ def test_managed_never_started_slot_recovers_without_replacing_original_attempt(
                 assert run_bundle(db, bundle, reviewers)["status"] == "unavailable"
             monkeypatch.setenv("DEEPSEEK_API_KEY", "fixture-no-network")
         original = dict(db.fetchone("SELECT * FROM research_review_attempts"))
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
-        assert db.fetchone("SELECT COUNT(*) n FROM research_review_dispatches")["n"] == 1
+        assert not db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_operations'") or db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
+        assert db.fetchone("SELECT COUNT(*) n FROM research_commands WHERE kind='review_dispatch'")["n"] == 1
         with execution_scope(db, kind="review_recovery", budget_microusd=100_000):
             assert run_bundle(db, bundle, _live_suite(db))["status"] == "pass"
         assert len(sends) == 3
         assert db.fetchone("SELECT COUNT(*) n FROM research_review_attempts")["n"] == 3
         assert dict(db.fetchone("SELECT * FROM research_review_attempts WHERE attempt_id=?", (original["attempt_id"],))) == original
-        recovery = db.fetchone("SELECT * FROM research_review_recoveries WHERE attempt_id=?", (original["attempt_id"],))
-        call = db.fetchone("SELECT job_id FROM calls WHERE call_id=?", (recovery["operation_id"],))
+        rec_row = db.fetchone(
+            "SELECT result_json FROM research_commands WHERE kind='review_recovery' AND json_extract(result_json,'$.attempt_id')=?",
+            (original["attempt_id"],),
+        )
+        assert rec_row is not None
+        recovery = json.loads(rec_row["result_json"])
+        call = db.fetchone("SELECT job_id FROM execution_operations WHERE operation_id=?", (recovery["operation_id"],))
         assert call["job_id"] == recovery["job_id"] != original["job_id"]
         assert evaluate_bundle(db.conn, bundle)["status"] == "pass"
     finally:
@@ -155,7 +160,7 @@ def test_legacy_no_call_slot_cannot_claim_never_started_proof(tmp_path, monkeypa
             result = run_bundle(db, bundle, _live_suite(db))
             assert result["recovery_error"]["code"] == "review_protocol_unbound"
         assert sends == []
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        assert not db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_operations'") or db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
         assert dict(db.fetchone("SELECT * FROM research_review_attempts")) == original
     finally:
         db.close()
@@ -187,7 +192,7 @@ def test_never_started_proof_rejects_active_or_observed_or_reconfigured_slot(tmp
                 expected = "review_configuration_missing" if config else "review_slot_already_observed"
                 assert result["recovery_error"]["code"] == expected
         assert sends == []
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        assert not db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_operations'") or db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
         assert db.fetchone("SELECT COUNT(*) n FROM research_review_attempts")["n"] == 1
     finally:
         db.close()
@@ -214,18 +219,19 @@ def test_never_started_consumer_crash_keeps_one_operation_and_one_vote(tmp_path,
                 interrupt.setattr(OperationService, "claim", crash)
             with pytest.raises(FixtureCrash), execution_scope(db, kind="review_recovery", budget_microusd=100_000):
                 run_bundle(db, bundle, reviewers)
-        old_calls = [dict(row) for row in db.fetchall("SELECT call_id,job_id FROM calls")]
+        has_ops = db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_operations'")
+        old_calls = [dict(row) for row in db.fetchall("SELECT operation_id AS call_id, job_id FROM execution_operations")] if has_ops else []
         assert len(old_calls) == (1 if second_boundary == "after_prepare" else 0)
         assert sends == []
         with execution_scope(db, kind="review_recovery", budget_microusd=100_000):
             assert run_bundle(db, bundle, _live_suite(db))["status"] == "pass"
         assert len(sends) == 3
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 3
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 3
         assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 3
         assert db.fetchone("SELECT COUNT(*) n FROM research_review_attempts")["n"] == 3
-        assert db.fetchone("SELECT COUNT(*) n FROM research_review_recoveries")["n"] == 1
+        assert db.fetchone("SELECT COUNT(*) n FROM research_commands WHERE kind='review_recovery'")["n"] == 1
         for old_call in old_calls:
-            assert dict(db.fetchone("SELECT call_id,job_id FROM calls WHERE call_id=?", (old_call["call_id"],))) == old_call
+            assert dict(db.fetchone("SELECT operation_id AS call_id, job_id FROM execution_operations WHERE operation_id=?", (old_call["call_id"],))) == old_call
         assert dict(db.fetchone("SELECT * FROM research_review_attempts WHERE attempt_id=?", (original["attempt_id"],))) == original
     finally:
         db.close()
@@ -299,7 +305,7 @@ def test_not_sent_review_continues_original_operation_in_new_run(tmp_path):
             assert second["execution_id"] == new["execution_id"]
         assert dict(db.fetchone("SELECT * FROM execution_operations WHERE operation_id=?", (original["operation_id"],))) == original
         assert dict(db.fetchone("SELECT * FROM execution_attempts WHERE operation_id=? AND number=1", (original["operation_id"],))) == first_attempt
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 3
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 3
         assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 4
     finally:
         db.close()
@@ -313,7 +319,7 @@ def test_reviewer_descriptor_cannot_claim_another_live_profile(tmp_path):
             reviewers[0] = Reviewer(reviewers[0].reviewer_id, "another-family", "f" * 64, reviewers[0].client)
             bundle = _bundle(db, reviewers)
             assert run_bundle(db, bundle, reviewers)["status"] == "unavailable"
-            assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+            assert not db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_operations'") or db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
     finally:
         db.close()
 
@@ -333,7 +339,7 @@ def test_pause_during_response_preserves_review_fact_and_sends_no_next_vote(tmp_
             assert attempts[0]["status"] == "complete"
             assert [item.client.invocations for item in reviewers] == [1, 0, 0]
             assert RuntimeService(db.conn).budget()["unknown_hold_microusd"] > 0
-            assert db.fetchone("SELECT COUNT(*) n FROM decisions WHERE action='promote'")["n"] == 0
+            assert not db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_promotions'") or db.fetchone("SELECT COUNT(*) n FROM research_promotions")["n"] == 0
         assert RuntimeService(db.conn).get_execution(execution["execution_id"])["status"] == "paused"
         assert evaluate_bundle(db.conn, bundle)["status"] == "pending"
     finally:
@@ -356,11 +362,14 @@ def test_multiple_saved_votes_have_distinct_recovery_consumers_and_one_action_ca
         with execution_scope(db, kind="review_recovery", budget_microusd=0):
             result = recover_bundle(db, bundle_id)
             assert result["status"] == "pass"
-            consumers = db.fetchall("SELECT j.job_id,j.action_scope_id FROM jobs j JOIN research_review_recoveries r ON r.job_id=j.job_id")
+            consumers = db.fetchall(
+                "SELECT j.job_id,j.action_scope_id FROM jobs j JOIN research_commands r "
+                "ON r.kind='review_recovery' AND json_extract(r.result_json,'$.job_id')=j.job_id"
+            )
             assert len({row["job_id"] for row in consumers}) == 3
             assert len({row["action_scope_id"] for row in consumers}) == 1
         assert [dict(row) for row in db.fetchall("SELECT * FROM research_review_attempts")] == before
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 3
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 3
         assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 3
     finally:
         db.close()
@@ -380,6 +389,6 @@ def test_raw_only_recovery_failure_has_blocked_jobs_and_never_sends(tmp_path):
             jobs = db.fetchall("SELECT status FROM jobs WHERE kind IN ('research_review_recovery','research_review_recovery_slot')")
             assert jobs and all(row["status"] == "blocked" for row in jobs)
         assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 1
-        assert db.fetchone("SELECT COUNT(*) n FROM research_review_recoveries")["n"] == 0
+        assert db.fetchone("SELECT COUNT(*) n FROM research_commands WHERE kind='review_recovery'")["n"] == 0
     finally:
         db.close()

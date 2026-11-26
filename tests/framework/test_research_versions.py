@@ -6,8 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
+from edara.framework.execution.operations import OperationService
+from edara.framework.execution.service import RuntimeService
+from edara.framework.execution.store import canonical, digest
 from edara.framework.p1a.db import Database, now
-from edara.framework.p2.db import ensure_schema
 from edara.framework.research.fake import FakeStageClient, fake_reviewers
 from edara.framework.research.models import ExecutionContext, PromotionRequest, ReviewRequest, VersionRequest
 from edara.framework.research.reviews import Reviewer, get_bundle, run_bundle
@@ -17,7 +19,8 @@ from edara.framework.research.service import ResearchService
 @pytest.fixture
 def research(tmp_path):
     db = Database(tmp_path / "research.db")
-    ensure_schema(db)
+    RuntimeService(db.conn).initialize()
+    OperationService(db.conn).initialize()
     svc = ResearchService(db.conn)
     svc.initialize()
     contract = svc.register_contract({"topic": "Test competing source-grounded hypotheses",
@@ -33,9 +36,20 @@ def research(tmp_path):
             conn.execute("INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) "
                          "VALUES(?,?,?,?,?,?,?,?,?,?)", (identity, "p", "s", "atom", "A bounded effect was observed.", "{}",
                          "Observed a bounded effect.", "admitted", "accepted_with_limits", stamp))
-        conn.execute("INSERT INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                     "VALUES(?,?,?,?,?,?,?,?,?)", ("g", "missing_bridge", "The bridge has not been evaluated.", '["e1","e2"]', "[]", "[]",
-                     "A cross-condition comparison is missing.", '["rq-1"]', stamp))
+        gap_data = {
+            "gap_id": "g",
+            "motif": "missing_bridge",
+            "claim": "The bridge has not been evaluated.",
+            "evidence_ids": ["e1", "e2"],
+            "mechanism_ids": [],
+            "conditions": [],
+            "reason": "A cross-condition comparison is missing.",
+            "rq_ids": ["rq-1"],
+        }
+        conn.execute(
+            "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+            ("material:gap:g", digest(gap_data), "research_material", "test", canonical({"material_kind": "gap", "material_id": "g", "data": gap_data}), stamp),
+        )
     yield db, svc, contract
     db.close()
 
@@ -79,7 +93,7 @@ def test_same_science_reuses_version_without_calls(research):
     same = svc.create_version(idea_request(contract, head=first["version_id"], key="same", payload=payload))
     assert same["version_id"] == first["version_id"]
     assert same["unchanged"]
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 3
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 3
     with pytest.raises(sqlite3.IntegrityError, match="immutable"):
         db.execute("UPDATE research_versions SET content_hash='forged'")
     db.conn.rollback()
@@ -128,7 +142,6 @@ def test_idempotent_selection_is_atomic_across_connections(research):
         receipts = list(executor.map(lambda _: submit(), range(2)))
     assert receipts[0] == receipts[1]
     assert db.fetchone("SELECT COUNT(*) n FROM research_promotions")["n"] == 1
-    assert db.fetchone("SELECT COUNT(*) n FROM decisions WHERE action='promote'")["n"] == 1
     assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='research_promoted'")["n"] == 1
     with pytest.raises(FrameworkError) as error:
         svc.promote(command.model_copy(update={"reason": "Different content for the same command key"}))
@@ -147,7 +160,7 @@ def test_selection_rolls_back_whole_transaction_on_event_failure(research):
         svc.promote(command)
     assert svc.current_selection() is None
     assert db.fetchone("SELECT COUNT(*) n FROM research_promotions")["n"] == 0
-    assert db.fetchone("SELECT COUNT(*) n FROM decisions WHERE action='promote'")["n"] == 0
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='research_promoted'")["n"] == 0
     db.execute("DROP TRIGGER fail_promotion")
     db.conn.commit()
     assert svc.promote(command)["selection_revision"] == 1
@@ -222,13 +235,13 @@ def test_exact_parent_chain_and_local_revision_invalidation(research):
                  "claims": [{"section": "problem", "text": "A bounded source observation motivates the design.", "evidence_ids": ["e1"]}]})
     proposal = svc.create_version(proposal_request)
     approve(db, svc, proposal)
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 9
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 9
     revised = svc.create_version(method_request.model_copy(update={"expected_head": method["version_id"], "idempotency_key": "method-revised",
         "payload": {**method["payload"], "steps": ["Use a different unit assignment."]}}))
     assert revised["version_id"] != method["version_id"]
     assert svc.eligibility(idea["version_id"])["qualification"] == "eligible"
     assert svc.eligibility(proposal["version_id"])["qualification"] == "stale"
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 9
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 9
 
 
 def test_independent_candidate_does_not_invalidate_selected_idea(research):
@@ -249,7 +262,7 @@ def test_new_artifact_identity_cannot_buy_another_identical_scientific_review(re
     with pytest.raises(FrameworkError) as error:
         svc.create_version(idea_request(contract, artifact="renamed-candidate", key="alias"))
     assert error.value.code == "duplicate_scientific_content"
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 3
+    assert db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 3
 
 
 def test_read_only_snapshot_ignores_logs_and_costs(research):
@@ -257,7 +270,8 @@ def test_read_only_snapshot_ignores_logs_and_costs(research):
     version = svc.create_version(idea_request(contract))
     approve(db, svc, version)
     before = svc.snapshot()["snapshot_token"]
-    db.execute("UPDATE calls SET cost_microusd=42")
+    db.execute("DROP TRIGGER immutable_events_update")
+    db.execute("UPDATE events SET payload=json_set(payload, '$.cost_microusd', 42) WHERE kind='fake_call'")
     db.event("research", "test_log", None, {})
     conn = sqlite3.connect(db.path.as_uri() + "?mode=ro", uri=True)
     try:
@@ -268,6 +282,8 @@ def test_read_only_snapshot_ignores_logs_and_costs(research):
 
 
 def test_legacy_read_does_not_initialize_or_convert_acceptance(tmp_path):
+    from edara.framework.scout.db import ensure_schema
+
     db = Database(tmp_path / "research.db")
     ensure_schema(db)
     svc = ResearchService(db.conn)

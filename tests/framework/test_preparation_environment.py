@@ -69,8 +69,8 @@ def test_failed_build_never_creates_verified_environment(db, monkeypatch):
         with pytest.raises(FrameworkError, match='has not succeeded'):
             EnvironmentService(db.conn, db.path.parent).prepare_recipe(job(db),
                 {'image_reference': 'python:fixture'}, backend=backend)
-        assert db.fetchone('SELECT COUNT(*) n FROM experiment_environments')['n'] == 0
-        failed = backend.effects.get(backend.effects.conn.execute("SELECT operation_id FROM execution_effects ORDER BY rowid DESC LIMIT 1").fetchone()[0])
+        assert not db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='experiment_facts'") or db.fetchone("SELECT COUNT(*) n FROM experiment_facts WHERE fact_kind='environments'")['n'] == 0
+        failed = backend.effects.get(backend.effects.conn.execute("SELECT operation_id FROM execution_operations ORDER BY rowid DESC LIMIT 1").fetchone()[0])
         assert failed['result']['status'] == 'failed' and failed['raw'] is not None
 
 
@@ -101,7 +101,7 @@ def test_following_step_consumes_original_system_probe_without_a_second_attempt(
         proof = PreparationTools(db)._receipt(job(db, 'next-step'), 'python-probe', python_probe=True)
         assert proof['result']['status'] == 'succeeded'
         assert len(effects.get('python-probe')['attempts']) == 1
-        assert db.fetchone("SELECT COUNT(*) n FROM execution_continuations WHERE operation_id='python-probe'")['n'] == 1
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='operation_continuation' AND json_extract(result_json,'$.operation_id')='python-probe'")['n'] == 1
 
 
 def test_production_tools_resolve_backend_per_job_and_close_it_lazily(db, monkeypatch):

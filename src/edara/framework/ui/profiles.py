@@ -60,6 +60,50 @@ def _validate_closeout_config(config):
                              'Budget reserve closeout requires explicit complete delivery and final independent Review')
 
 
+TREE_PROTOCOL = 'priority-dfs/v1'
+TREE_V2_PROTOCOL = 'tree-pipeline/v2'
+TREE_SCOPE = 'research_preparation'
+TREE_PLAN_SCOPE = 'research_plan'
+TREE_TARGETS = {TREE_SCOPE: 'preparation_ready', TREE_PLAN_SCOPE: 'plan_reviewed'}
+
+
+def validate_tree_config(config: dict) -> bool:
+    if 'final_plan_review_required' in config and type(config['final_plan_review_required']) is not bool:
+        raise FrameworkError('research_tree_authorization_invalid', 'Final Plan Review constraint must be an explicit boolean')
+    settings = config.get('research_tree')
+    scope = config.get('authorization_scope')
+    is_v2 = config.get('protocol') == TREE_V2_PROTOCOL or (isinstance(settings, dict) and settings.get('protocol') == TREE_V2_PROTOCOL)
+    if is_v2:
+        if scope == TREE_PLAN_SCOPE and any(
+            config.get(key)
+            for key in ('preparation', 'experiment', 'experiment_config', 'resource_grants', 'preparation_resources', 'preparation_sources')
+        ):
+            raise FrameworkError(
+                'research_plan_authorization_invalid',
+                'Research Plan authority cannot include preparation, execution Backend or resource grants',
+            )
+        return True
+    if settings is None and scope != TREE_PLAN_SCOPE:
+        return False
+    target = TREE_TARGETS.get(scope)
+    if scope == TREE_PLAN_SCOPE and (settings or {}).get('completion_target') == 'plan_delivered':
+        target = 'plan_delivered'
+    if target is None or settings != {'protocol': TREE_PROTOCOL, 'completion_target': target}:
+        raise FrameworkError(
+            'research_tree_authorization_invalid',
+            'DFS requires explicit research_preparation/preparation_ready or research_plan/plan_reviewed authority',
+        )
+    if scope == TREE_PLAN_SCOPE and any(
+        config.get(key)
+        for key in ('preparation', 'experiment', 'experiment_config', 'resource_grants', 'preparation_resources', 'preparation_sources')
+    ):
+        raise FrameworkError(
+            'research_plan_authorization_invalid',
+            'Research Plan authority cannot include preparation, execution Backend or resource grants',
+        )
+    return True
+
+
 class ExecutionProfile(Contract):
     mode: str = "live"
     roles: dict[str, str | list[str]] = Field(default_factory=dict)
@@ -85,7 +129,6 @@ class ExecutionProfile(Contract):
 
     @model_validator(mode='after')
     def research_preparation_scope(self):
-        from ..policy.research_tree import validate_config, SCOPE, PLAN_SCOPE
         from ..research.idea_portfolio import parse_config
         dumped = self.model_dump(mode='json')
         if self.idea_portfolio is not None:
@@ -98,12 +141,12 @@ class ExecutionProfile(Contract):
                 _validate_closeout_config(dumped)
             except FrameworkError as error:
                 raise ValueError(str(error)) from error
-        if self.research_tree is not None or self.authorization_scope in {SCOPE, PLAN_SCOPE}:
+        if self.research_tree is not None or self.authorization_scope in {TREE_SCOPE, TREE_PLAN_SCOPE}:
             try:
-                configured = validate_config(dumped)
+                configured = validate_tree_config(dumped)
             except FrameworkError as error:
                 raise ValueError(str(error)) from error
-            if not configured or self.authorization_scope == SCOPE and self.preparation is None:
+            if not configured or self.authorization_scope == TREE_SCOPE and self.preparation is None:
                 raise ValueError('DFS preparation requires its explicit bounded preparation policy')
         return self
 

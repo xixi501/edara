@@ -12,7 +12,7 @@ import pytest
 from edara.framework.execution.context import execution_scope
 from edara.framework.p1a.client import LiveModelClient
 from edara.framework.p1a.db import Database
-from edara.framework.p1b.search import ArxivSearchClient
+from edara.framework.scout.sources import ArxivSearchClient
 from edara.framework.policy import research_scope
 from edara.framework.providers import live as providers_live
 from edara.framework.providers.registry import ProviderRegistry
@@ -98,7 +98,7 @@ def test_run_bundle_3_seat_wal_async_concurrency_wall_clock(tmp_path, monkeypatc
                 assert elapsed < 0.55, f"{policy_mode} run_bundle took {elapsed:.3f}s (expected < 0.55s)"
                 attempts = get_bundle(sub_db.conn, bundle_id)["attempts"]
                 assert len(attempts) == 3 and all(a["status"] == "complete" for a in attempts)
-                assert sub_db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 3
+                assert sub_db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 3
                 assert evaluate_bundle(sub_db.conn, bundle_id)["status"] == "pass"
             finally:
                 sub_db.close()
@@ -387,8 +387,12 @@ def test_run_live_seats_3phase_completes_phase3_with_empty_deferred_recovery(tmp
         assert deferred_processed_calls == []
         assert deferred_ref_calls == []
         structured_rows = db.fetchall(
-            "SELECT operation_id, status, processor_version FROM execution_processing "
-            "WHERE status='valid' AND processor_version LIKE 'structured-output-processing/%'"
+            "SELECT json_extract(result_json,'$.operation_id') AS operation_id, "
+            "json_extract(result_json,'$.status') AS status, "
+            "json_extract(result_json,'$.processor_version') AS processor_version "
+            "FROM execution_commands WHERE kind='operation_processing' "
+            "AND json_extract(result_json,'$.status')='valid' "
+            "AND json_extract(result_json,'$.processor_version') LIKE 'structured-output-processing/%'"
         )
         assert len(structured_rows) == 3
         attempts = get_bundle(db.conn, bundle_id)["attempts"]
@@ -517,7 +521,7 @@ def test_run_bundle_retry_fatal_error_halts_without_dispatching_seat0(tmp_path, 
                 assert len(ops.get(row["operation_id"])["attempts"]) == 1
         else:
             # Seat 0 claimed attempt #2, was NEVER dispatched over HTTP, and was cleanly settled as not_sent (0 hold).
-            seat0_call = db.fetchone("SELECT call_id, action_scope_id FROM calls JOIN jobs USING(job_id) WHERE job_id=?", (seat0_job_id,))
+            seat0_call = db.fetchone("SELECT o.operation_id AS call_id, j.action_scope_id FROM execution_operations o JOIN jobs j USING(job_id) WHERE o.job_id=?", (seat0_job_id,))
             assert seat0_call is not None
             seat0_tickets = [t for t in tickets if t["operation_id"] == seat0_call["call_id"]]
             assert [t["attempt_number"] for t in seat0_tickets] == [1, 2]
@@ -629,7 +633,7 @@ def test_run_bundle_phase1b_early_control_error_aborts_claimed_seat0_and_recover
         assert sent_calls == []
 
         seat0_row = db.fetchone(
-            "SELECT c.call_id, j.action_scope_id FROM calls c JOIN jobs j ON j.job_id=c.job_id WHERE c.job_id=?",
+            "SELECT o.operation_id AS call_id, j.action_scope_id FROM execution_operations o JOIN jobs j ON j.job_id=o.job_id WHERE o.job_id=?",
             (seat0_job_id,),
         )
         assert seat0_row is not None

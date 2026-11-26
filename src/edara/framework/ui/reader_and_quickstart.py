@@ -22,9 +22,20 @@ from ..domain.contracts import FrameworkError
 from ..execution.read_scope import scoped_read
 from ..execution.store import digest, has_table, row, rows
 from ..research.service import ResearchService
+from ..storage.legacy_ro_adapter import LegacyReadOnlyAdapter
 from ..storage.readonly import is_readonly_workspace
 from .policy_worker import merge_parser_defaults
-from .research_api import _http_error, _read_service, read_round_selector
+from .research_api import (
+    _http_error,
+    _read_service,
+    active_round_id_32t,
+    ensure_mandate_32t,
+    read_mandate_32t,
+    read_round_selector,
+    require_writable_app_or_workspace,
+    round_preview_32t,
+    round_start_32t,
+)
 
 STAGE_ORDER = ("idea", "method", "proposal", "experiment_plan")
 STAGE_LABELS = {
@@ -386,289 +397,9 @@ def _active_chain(research: dict[str, Any], state_snap: dict[str, Any]) -> dict[
 @scoped_read
 def build_reader_bundle(conn, *, run_id: str, state_snap: dict[str, Any]) -> dict[str, Any]:
     """Build a single-shot hydrated reader bundle with provenance quotes, Markdown report, and downstream contract."""
-    service = ResearchService(conn)
-    research = service.snapshot()
-    contract = research.get("topic_contract")
-    chain_map = _active_chain(research, state_snap)
-
-    legacy_proposal = None
-    if not any(chain_map.values()) and has_table(conn, "p3_proposals"):
-        p_row = row(conn, "SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
-        if p_row:
-            legacy_proposal = {
-                "proposal_id": p_row["proposal_id"],
-                "title": p_row["title"],
-                "status": p_row["status"],
-                "content": json.loads(p_row["content_json"]) if p_row.get("content_json") else {},
-            }
-
-    cited_eids: set[str] = set()
-    hydrated_chain: dict[str, Any] = {}
-    for kind in STAGE_ORDER:
-        ver = chain_map.get(kind)
-        if not ver:
-            hydrated_chain[kind] = None
-            continue
-        eids = [e["evidence_id"] for e in ver.get("evidence", []) if isinstance(e, dict) and e.get("evidence_id")]
-        cited_eids.update(eids)
-        elig = ver.get("eligibility") or service.eligibility(ver["version_id"])
-        hydrated_chain[kind] = {
-            "version_id": ver["version_id"],
-            "artifact_id": ver["artifact_id"],
-            "kind": kind,
-            "label": STAGE_LABELS[kind],
-            "revision_number": ver.get("revision_number", 1),
-            "created_at": ver.get("created_at"),
-            "title": ver["payload"].get("title") or ver["payload"].get("objective") or STAGE_LABELS[kind],
-            "qualification": elig.get("qualification", "pending"),
-            "review_completed": bool(elig.get("review_completed")),
-            "blocking_reasons": elig.get("blocking_reasons") or [],
-            "carried_limits": elig.get("carried_limits") or [],
-            **({"panel_degradation": elig["panel_degradation"]} if elig.get("panel_degradation") else {}),
-            **({"panel_resilience": elig["panel_resilience"]} if elig.get("panel_resilience") else {}),
-            "evidence_ids": eids,
-            "sections": _extract_readable_sections(kind, ver["payload"]),
-            "raw_payload": ver["payload"],
-        }
-
-    evidence_map: dict[str, dict[str, Any]] = {}
-    if has_table(conn, "evidence") and has_table(conn, "papers"):
-        ev_rows = rows(
-            conn,
-            "SELECT e.evidence_id,e.paper_id,e.section_id,e.kind,e.claim,e.quote,e.status,e.review_status,p.title AS paper_title "
-            "FROM evidence e LEFT JOIN papers p ON p.paper_id=e.paper_id "
-            "WHERE e.status='admitted' ORDER BY e.rowid DESC LIMIT 80",
-        )
-        prefix_url = "/api/runs/" + quote(run_id, safe="")
-        for er in ev_rows:
-            eid = er["evidence_id"]
-            if eid in cited_eids or len(evidence_map) < 40:
-                evidence_map[eid] = {
-                    "evidence_id": eid,
-                    "paper_id": er["paper_id"],
-                    "paper_title": er["paper_title"] or er["paper_id"],
-                    "section_id": er["section_id"],
-                    "claim": er["claim"],
-                    "quote": er["quote"],
-                    "status": er["review_status"] or er["status"],
-                    "content_url": f"{prefix_url}/sources/{quote(str(er['paper_id']), safe='')}/content" if er["paper_id"] else None,
-                }
-
-    paper_count = conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0] if has_table(conn, "papers") else 0
-    admitted_ev_count = conn.execute("SELECT COUNT(*) FROM evidence WHERE status='admitted'").fetchone()[0] if has_table(conn, "evidence") else 0
-    policy_run_row = row(conn, "SELECT * FROM policy_runs ORDER BY rowid DESC LIMIT 1") if has_table(conn, "policy_runs") else None
-    policy_status = (policy_run_row or {}).get("status")
-    tree_status = ((state_snap.get("policy") or {}).get("research_tree") or {}).get("status")
-    is_delivered = policy_status in ("plan_delivered", "plan_reviewed") or tree_status in ("plan_delivered", "plan_reviewed")
-
-    stages_bar = [
-        {
-            "id": "evidence",
-            "label": STAGE_LABELS["evidence"],
-            "state": "done" if admitted_ev_count > 0 else ("active" if paper_count > 0 else "pending"),
-            "qualification": f"{paper_count} 篇文献 · {admitted_ev_count} 条证据",
-            "version_id": None,
-        }
-    ]
-    has_review_complete: set[str] = set()
-    if has_table(conn, "research_review_bundles") and has_table(conn, "research_review_attempts"):
-        for rrow in rows(
-            conn,
-            "SELECT DISTINCT json_extract(b.binding_json,'$.target_version_id') AS vid "
-            "FROM research_review_bundles b JOIN research_review_attempts a ON a.bundle_id=b.bundle_id "
-            "WHERE a.status='complete'",
-        ):
-            if rrow.get("vid"):
-                has_review_complete.add(str(rrow["vid"]))
-
-    highest_idx = max((i for i, k in enumerate(STAGE_ORDER) if hydrated_chain.get(k)), default=-1)
-    for idx, kind in enumerate(STAGE_ORDER):
-        item = hydrated_chain.get(kind)
-        if item:
-            qual = item["qualification"]
-            reviewed_or_advanced = (
-                qual == "eligible"
-                or item["review_completed"]
-                or item["version_id"] in has_review_complete
-                or idx < highest_idx
-                or is_delivered
-            )
-            effective_done = qual == "eligible" or (is_delivered and qual in ("stale", "eligible", "undetermined")) or idx < highest_idx or (item["version_id"] in has_review_complete and not item.get("blocking_reasons"))
-            display_qual = (
-                "已交付" if (is_delivered and kind == "experiment_plan")
-                else ("已通过" if effective_done else ("已评审" if reviewed_or_advanced else "待评审"))
-            )
-            st = "done" if effective_done else ("active" if reviewed_or_advanced else "reviewing")
-            stages_bar.append({
-                "id": kind,
-                "label": STAGE_LABELS[kind],
-                "state": st,
-                "qualification": display_qual,
-                "raw_qualification": qual,
-                "title": item["title"],
-                "version_id": item["version_id"],
-            })
-        elif kind == "proposal" and legacy_proposal:
-            stages_bar.append({
-                "id": kind,
-                "label": STAGE_LABELS[kind],
-                "state": "done",
-                "qualification": legacy_proposal["status"],
-                "title": legacy_proposal["title"],
-                "version_id": None,
-            })
-        else:
-            stages_bar.append({
-                "id": kind,
-                "label": STAGE_LABELS[kind],
-                "state": "pending",
-                "qualification": "待生成",
-                "title": None,
-                "version_id": None,
-            })
-
-    recent_activity: list[dict[str, Any]] = []
-    if has_table(conn, "policy_steps"):
-        for s_row in rows(conn, "SELECT step_id,action,role,status,error,created_at FROM policy_steps ORDER BY rowid DESC LIMIT 12"):
-            recent_activity.append({
-                "id": s_row["step_id"],
-                "action": s_row["action"],
-                "role": s_row["role"],
-                "status": s_row["status"],
-                "error": s_row["error"],
-                "created_at": s_row["created_at"],
-            })
-
-    from .server import Workspace as _Workspace
-    execs = (state_snap.get("runtime") or {}).get("executions") or []
-    running_exec = next((e for e in execs if e.get("status") in ("running", "queued", "draining")), None)
-    highest_kind = next((k for k in reversed(STAGE_ORDER) if hydrated_chain.get(k)), None)
-    last_act = recent_activity[0] if recent_activity else None
-    primary_model_row = (
-        row(conn, "SELECT model FROM calls WHERE kind IN ('policy_selection','policy_author_idea','policy_author_proposal','policy_author_experiment_plan','policy') ORDER BY rowid DESC LIMIT 1")
-        if has_table(conn, "calls") else None
-    )
-    if not primary_model_row and has_table(conn, "calls"):
-        primary_model_row = row(conn, "SELECT model FROM calls ORDER BY rowid DESC LIMIT 1")
-    step_count_row = row(conn, "SELECT COUNT(*) n FROM policy_steps") if has_table(conn, "policy_steps") else None
-    step_count = int(step_count_row["n"]) if step_count_row else 0
-    if running_exec:
-        delivery_state = "running"
-        delivery_label = "研究中"
-    elif is_delivered:
-        delivery_state = "delivered"
-        delivery_label = "完整方案已交付"
-    elif policy_status in ("paused", "waiting_reconciliation", "stopped", "failed"):
-        delivery_state = "paused"
-        delivery_label = "已暂停（保留阶段成果）"
-    elif highest_kind:
-        delivery_state = "in_progress"
-        delivery_label = f"已生成 {STAGE_LABELS.get(highest_kind, highest_kind)}"
-    else:
-        delivery_state = "draft"
-        delivery_label = "待启动研究"
-    delivery_summary = {
-        "status": delivery_state,
-        "label": delivery_label,
-        "note": _Workspace._friendly_status_note("running" if running_exec else policy_status, last_act, highest_kind),
-        "policy_status": policy_status,
-        "tree_status": tree_status,
-        "highest_stage": highest_kind,
-        "paper_count": int(paper_count),
-        "evidence_count": int(admitted_ev_count),
-        "step_count": step_count,
-        "primary_model": (primary_model_row or {}).get("model"),
-        "last_error": (last_act or {}).get("error"),
-    }
-
-    topic_title = (
-        ((contract or {}).get("payload") or {}).get("topic")
-        or (legacy_proposal or {}).get("title")
-        or run_id
-    )
-    md_lines = [
-        f"# {topic_title}",
-        "",
-        f"- **工作区 ID**: `{run_id}` | **研究轮次**: `{state_snap.get('round_id') or 'default'}`",
-        f"- **入库文献与证据**: `{paper_count}` 篇论文 · `{admitted_ev_count}` 条核验原子证据",
-        "",
-    ]
-    if contract and contract.get("payload"):
-        cp = contract["payload"]
-        rqs = cp.get("questions") or [
-            {"rq_id": rid, "question": q}
-            for rid, q in zip(cp.get("rq_ids", []), cp.get("research_questions", []))
-        ]
-        if rqs:
-            md_lines.append("## 研究问题与范围契约 (Topic Contract)")
-            for q in rqs:
-                md_lines.append(f"- **`{q.get('rq_id', 'RQ')}`**: {q.get('question', '')}")
-            md_lines.append("")
-    for kind in reversed(STAGE_ORDER):
-        item = hydrated_chain.get(kind)
-        if not item:
-            continue
-        md_lines.append(f"## {item['label']}：{item['title']}")
-        md_lines.append(f"> 版本 `{item['version_id'][:16]}` (Rev {item['revision_number']}) · 资格状态：`{item['qualification']}`")
-        if item.get("panel_degradation"):
-            pd = item["panel_degradation"]
-            md_lines.append(
-                f"> **评审面板降级披露 (`{pd.get('protocol', 'panel-resilience/v1')}`)**: "
-                f"已完成 `{pd.get('completed_reviewers')}/{pd.get('required_reviewers')}` 席位，不可用席位已永久记录于 `carried_limits`。"
-            )
-        md_lines.append("")
-        for sec in item["sections"]:
-            md_lines.append(f"### {sec['heading']}")
-            md_lines.append(sec["body"])
-            md_lines.append("")
-        if item["evidence_ids"]:
-            md_lines.append("### 绑定溯源证据 (Provenance Citations)")
-            for eid in item["evidence_ids"]:
-                ev = evidence_map.get(eid)
-                if ev:
-                    md_lines.append(f"- **`[{eid[:12]}]`** *{ev['paper_title']}*: {ev['claim']}")
-                else:
-                    md_lines.append(f"- **`[{eid}]`**")
-            md_lines.append("")
-    if legacy_proposal and not any(hydrated_chain.values()):
-        md_lines.append(f"## 历史研究提案：{legacy_proposal['title']}")
-        md_lines.append(_str_or_join(legacy_proposal["content"]))
-        md_lines.append("")
-
-    highest = hydrated_chain.get("experiment_plan") or hydrated_chain.get("proposal") or hydrated_chain.get("method") or hydrated_chain.get("idea")
-    if highest:
-        from ..experiments.downstream_handoff import build_handoff
-        downstream_contract = build_handoff(conn, run_id=run_id, target_version_id=highest["version_id"])
-    else:
-        downstream_contract = {
-            "schema_version": "edara.downstream-experiment-handoff/v1",
-            "run_id": run_id,
-            "round_id": state_snap.get("round_id"),
-            "topic": topic_title,
-            "source_stage": None,
-            "source_version_id": None,
-            "qualification": None,
-            "empirically_validated": False,
-            "payload": legacy_proposal["content"] if legacy_proposal else {},
-            "carried_limits": [],
-            "cited_evidence": [],
-        }
-
+    bundle = LegacyReadOnlyAdapter(conn).reader_bundle_projection(run_id, state_snap=state_snap)
     return {
-        "schema_version": "edara.reader-bundle/v1",
-        "run_id": run_id,
-        "round_id": state_snap.get("round_id"),
-        "historical": bool(state_snap.get("historical")),
-        "topic_title": topic_title,
-        "topic_contract": contract,
-        "delivery_summary": delivery_summary,
-        "stages": stages_bar,
-        "chain": hydrated_chain,
-        "legacy_proposal": legacy_proposal,
-        "evidence_map": evidence_map,
-        "recent_activity": recent_activity,
-        "markdown_report": "\n".join(md_lines).strip() + "\n",
-        "downstream_contract": downstream_contract,
+        **bundle,
         "runtime": state_snap.get("runtime"),
         "budget": state_snap.get("budget"),
     }
@@ -798,7 +529,7 @@ def get_cached_human_dossier(
             lock.release()
 
 
-def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_workspace):
+def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_workspace, *, read_only: bool | None = None):
     from .human_dossier import translation_cache_root
 
     store = app.state.profile_store
@@ -937,29 +668,30 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
     @app.get("/api/runs/{run_id}/downstream-handoff")
     def downstream_handoff_get(run_id: str, target_version: str | None = Query(default=None)):
         workspace = get_workspace(run_id)
-        from ..experiments.downstream_handoff import build_handoff
         with _read_service(workspace) as service:
             try:
-                return build_handoff(service.conn, run_id=workspace.path.name, target_version_id=target_version)
+                return LegacyReadOnlyAdapter(service.conn).handoff_fallback(
+                    workspace.path.name,
+                    target_version_id=target_version,
+                    allow_legacy_fallback=True,
+                )
             except FrameworkError as error:
                 raise _http_error(error) from error
 
     @app.post("/api/runs/{run_id}/downstream-feedback")
     def downstream_feedback_post(run_id: str, req: DownstreamFeedbackHTTPRequest):
         workspace = get_workspace(run_id)
-        if _workspace_is_readonly(workspace):
-            raise HTTPException(409, detail="Workspace is read-only")
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
         from ..experiments.downstream_handoff import ingest_downstream_feedback
         from ..p1a.db import Database
         from ..execution.service import RuntimeService, TERMINAL
         from ..execution.context import execution_scope
-        from ..policy import research_rounds
 
         db = Database(workspace.db_path)
         try:
             runtime = RuntimeService(db.conn)
             runtime.initialize()
-            round_id = research_rounds.active_id(db.conn)
+            round_id = active_round_id_32t(db.conn)
             cmd = {
                 "kind": "research_response",
                 "subkind": "downstream_result_feedback",
@@ -1005,8 +737,8 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             except Exception:
                 exec_profiles = []
         return {
-            "writable": bool(store.writable),
-            "can_create_topic": topic_root is not None,
+            "writable": False if read_only is True else bool(store.writable),
+            "can_create_topic": False if read_only is True else (topic_root is not None),
             "env_configured": env_status,
             "presets": list(QUICK_PRESETS),
             "existing_execution_profiles": exec_profiles,
@@ -1014,6 +746,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
 
     @app.post("/api/quick-setup/apply")
     def quick_setup_apply(req: QuickSetupApplyRequest):
+        require_writable_app_or_workspace(app_readonly=read_only)
         if not store.writable:
             raise HTTPException(422, {"code": "data_root_required", "message": "需要可写 --data-root 才能保存一键配置"})
         preset = next((p for p in QUICK_PRESETS if p["preset_id"] == req.preset_id), None)
@@ -1335,6 +1068,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         idempotency_key: str = Form(default=""),
         files: list[UploadFile] = File(default=[]),
     ):
+        require_writable_app_or_workspace(app_readonly=read_only)
         if topic_root is None:
             raise HTTPException(422, {"code": "data_root_required", "message": "需要可写 --data-root 才能创建并启动课题"})
         clean_topic = " ".join(topic.split())
@@ -1375,107 +1109,123 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
 
         def _background_launch():
             import shutil as _shutil
-            from ..policy.bootstrap import bootstrap
-            from ..policy import research_rounds
             from ..execution.service import RuntimeService
             from ..execution.context import execution_scope
-            from ..policy.science import PolicyScienceService
-            from ..policy.materials import staged_documents
+            from ..topic import service as topic_svc
 
             try:
                 planner_prof = resolved_cfg.get("topic_model_config") or resolved_cfg.get("policy_model_config")
-                audit_prof = resolved_cfg.get("audit_model_config") or planner_prof
                 ev_policy = resolved_cfg.get("evidence_search_policy") or "idea-first-evidence/v3"
 
-                boot_kwargs: dict[str, Any] = {
-                    "files": upload_paths,
-                    "user_constraints": user_constraints,
-                    "out_of_scope": out_of_scope,
-                    "budget_microusd": budget_microusd,
-                    "mode": mode,
-                    "evidence_search_policy": ev_policy,
-                    "require_supplementary_search": True,
-                    "idempotency_key": f"{idem}:bootstrap",
-                    **({"idea_portfolio": resolved_cfg["idea_portfolio"]} if resolved_cfg.get("idea_portfolio") else {}),
-                }
-                if mode == "live":
-                    boot_kwargs["planner_profile"] = planner_prof
-                    boot_kwargs["audit_profile"] = audit_prof
-                else:
-                    class _DemoPlannerAuditor:
-                        def __init__(self, db_obj):
-                            self.db = db_obj
-
-                        def complete_json(self, system: str, user: str, **_kw: Any) -> dict[str, Any]:
-                            if "verdict" in system and "approve|revise|reject" in system:
-                                return {
-                                    "verdict": "approve",
-                                    "coverage": "Complete mechanism-neutral research contract.",
-                                    "issues": [],
-                                    "required_changes": [],
-                                    "reason": "Contract faithfully scopes the user's research question.",
-                                }
-                            return {
-                                "topic": clean_topic,
-                                "scope": f"Bounded empirical design and falsification protocol for {clean_topic}",
-                                "research_questions": [
-                                    f"在给定边界下，影响「{clean_topic}」有效性的核心机制与可证伪条件是什么？",
-                                    "与匹配基线相比，最小受控实验如何排除主要替代解释？",
-                                ],
-                                "scope_question_indices": [1, 2],
-                                "required_question_indices_by_stage": {
-                                    "idea": [1],
-                                    "method": [1, 2],
-                                    "proposal": [1, 2],
-                                },
-                                "query_directions": [
-                                    {"name": "Core mechanism and baselines", "queries": [clean_topic[:80]]}
-                                ],
-                                "inclusion": ["公开可复现基准与受控消融研究"],
-                                "exclusion": ["未经核验的闭源商业宣传材料"],
-                                "min_papers": 3,
-                                "max_papers": 10,
-                            }
-
-                    boot_kwargs["planner_factory"] = lambda db_obj, _b: _DemoPlannerAuditor(db_obj)
-                    boot_kwargs["audit_factory"] = lambda db_obj, _b: _DemoPlannerAuditor(db_obj)
-
-                bootstrap(topic_root, clean_topic, **boot_kwargs)
-                boot_ready.set()
+                created = topic_svc.create(
+                    topic_root,
+                    clean_topic,
+                    mode="upload" if upload_paths else "scout",
+                    files=upload_paths,
+                    evidence_search_policy=ev_policy,
+                )
+                doc_list = [
+                    {"document_sha256": d["sha256"], "title": d.get("title"), "exists": True}
+                    for d in (created.get("documents") or [])
+                    if d.get("sha256")
+                ]
 
                 w_db = Database(ws_path / "research.db")
                 round_id = None
+                started_scope = None
                 try:
                     if mode == "live":
                         w_db.meta_set("research_mode", "live")
                     r_svc = ResearchService(w_db.conn)
-                    p_svc = PolicyScienceService(w_db.conn)
+                    r_svc.initialize()
                     rt_svc = RuntimeService(w_db.conn)
-                    contract = r_svc.current_contract()
-                    mandate = p_svc.mandate()
-                    target_goal = (resolved_cfg.get("research_tree") or {}).get("completion_target", "plan_delivered")
-                    from ..policy import research_scope as _research_scope
+                    rt_svc.initialize()
+
+                    if mode == "live" and planner_prof:
+                        from ..p1a.client import LiveModelClient
+                        from ..topic.planner import TopicPlanner
+
+                        client = LiveModelClient(planner_prof, db=w_db, budget_microusd=budget_microusd)
+                        planner_api = TopicPlanner(client, min_papers=3, max_papers=10)
+                        plan_obj = planner_api.plan(
+                            clean_topic,
+                            context={
+                                "user_constraints": list(user_constraints),
+                                "out_of_scope": list(out_of_scope),
+                                "seed_documents": [{"title": d.get("title"), "sha256": d["document_sha256"]} for d in doc_list],
+                            },
+                        )
+                        contract_in = {
+                            "topic": clean_topic,
+                            "rq_ids": [f"rq-{i}" for i in range(1, len(plan_obj.research_questions) + 1)],
+                            "research_questions": list(plan_obj.research_questions),
+                            "scope_rq_ids": [f"rq-{i}" for i in range(1, len(plan_obj.research_questions) + 1)],
+                            "required_rq_ids_by_stage": {
+                                "idea": ["rq-1"],
+                                "method": [f"rq-{i}" for i in range(1, len(plan_obj.research_questions) + 1)],
+                                "proposal": [f"rq-{i}" for i in range(1, len(plan_obj.research_questions) + 1)],
+                            },
+                            "user_constraints": list(user_constraints),
+                            "out_of_scope": list(out_of_scope),
+                        }
+                    else:
+                        contract_in = {
+                            "topic": clean_topic,
+                            "rq_ids": ["rq-1", "rq-2"],
+                            "research_questions": [
+                                f"在给定边界下，影响「{clean_topic}」有效性的核心机制与可证伪条件是什么？",
+                                "与匹配基线相比，最小受控实验如何排除主要替代解释？",
+                            ],
+                            "scope_rq_ids": ["rq-1", "rq-2"],
+                            "required_rq_ids_by_stage": {
+                                "idea": ["rq-1"],
+                                "method": ["rq-1", "rq-2"],
+                                "proposal": ["rq-1", "rq-2"],
+                            },
+                            "user_constraints": list(user_constraints),
+                            "out_of_scope": list(out_of_scope),
+                        }
+
+                    boot_exec = rt_svc.submit(
+                        {"kind": "topic_bootstrap", "request": {"topic": clean_topic, "mode": mode}},
+                        idempotency_key=f"http:{idem}:bootstrap",
+                        source="human",
+                        actor="user",
+                        budget_microusd=0,
+                        config={"mode": mode},
+                    )
+                    with execution_scope(w_db, kind="topic_bootstrap", execution_id=boot_exec["execution_id"]):
+                        contract = r_svc.register_contract(contract_in)
+                        mandate = ensure_mandate_32t(
+                            w_db.conn,
+                            contract["version_id"],
+                            require_supplementary_search=True,
+                            evidence_search_policy=ev_policy,
+                            idea_portfolio=resolved_cfg.get("idea_portfolio"),
+                            job_id=boot_exec["execution_id"],
+                        )
+                        rt_svc.finish(
+                            boot_exec["execution_id"],
+                            result={"contract_version": contract["version_id"], "mandate_version": mandate["mandate_version"]},
+                        )
+                    boot_ready.set()
+
                     effective_scope = resolved_cfg.get("research_scope")
                     if effective_scope is None and resolved_cfg.get("idea_portfolio"):
-                        effective_scope = _research_scope.portfolio_default()
+                        effective_scope = {"max_core_sources": 4, "max_parallel_tasks": 3}
+                    target_goal = (resolved_cfg.get("research_tree") or {}).get("completion_target", "plan_delivered")
                     round_req = {
-                        "expected_round_id": research_rounds.active_id(w_db.conn),
-                        "expected_topic_contract_version": (contract or {}).get("version_id"),
-                        "expected_mandate_version": (mandate or {}).get("mandate_version"),
-                        "predecessor_execution_id": None,
-                        "expected_control_revision": None,
+                        "expected_round_id": active_round_id_32t(w_db.conn),
+                        "expected_topic_contract_version": contract["version_id"],
+                        "expected_mandate_version": mandate["mandate_version"],
                         "evidence_search_policy": ev_policy,
-                        "material_carryover": {
-                            "paper_ids": [],
-                            "document_sha256s": [d["document_sha256"] for d in staged_documents(w_db.conn) if d.get("exists")],
-                        },
-                        "retained_billing_liabilities": None,
+                        "materials": {"papers": [], "documents": doc_list},
+                        "original_inputs": doc_list,
                         "completion_target": target_goal,
                         **({"research_scope": effective_scope} if effective_scope is not None else {}),
                         "reason": "由研究工作台向导初始化首轮研究范围",
                     }
-                    proposed = research_rounds.preview(w_db.conn, round_req)
-                    started_scope = None
+                    proposed = round_preview_32t(w_db.conn, round_req)
                     if proposed.get("applicable"):
                         cmd = {"kind": "research_round_start", "request": {"preview": proposed}}
                         exec_rec = rt_svc.submit(
@@ -1487,14 +1237,35 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                             config={"mode": "local"},
                         )
                         with execution_scope(w_db, kind="research_round_start", execution_id=exec_rec["execution_id"]):
-                            started_round = research_rounds.start(
+                            started_round = round_start_32t(
                                 w_db.conn,
                                 proposed,
                                 idempotency_key=f"{idem}:round1",
                                 execution_context={"source": "human", "actor": "user", "execution_id": exec_rec["execution_id"]},
                             )
                             round_id = started_round["round_id"]
-                            started_scope = (started_round.get("request") or {}).get("research_scope")
+                            started_scope = effective_scope
+                            if has_table(w_db.conn, "research_commands"):
+                                from ..execution.store import canonical, now as _now, transaction as _tx
+                                rc_payload = {
+                                    "round_id": round_id,
+                                    "contract_version": contract["version_id"],
+                                    "execution_id": exec_rec["execution_id"],
+                                }
+                                with _tx(w_db.conn):
+                                    w_db.conn.execute(
+                                        "INSERT OR IGNORE INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) "
+                                        "VALUES(?,?,?,?,?,?)",
+                                        (
+                                            f"round-contract:{round_id}",
+                                            digest(rc_payload),
+                                            "research_round_contract",
+                                            exec_rec["execution_id"],
+                                            canonical(rc_payload),
+                                            _now(),
+                                        ),
+                                    )
+                            rt_svc.finish(exec_rec["execution_id"], result=started_round)
                 finally:
                     w_db.close()
 

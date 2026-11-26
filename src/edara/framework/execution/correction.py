@@ -9,7 +9,7 @@ from pydantic import BaseModel, ValidationError
 
 from ..domain.contracts import FrameworkError
 from .context import job_scope, require_job
-from .operations import OperationService
+from .operations import OperationService, list_processing_for_operation
 from .output_contract import OutputContract, OutputIssue, decode_output
 from .read_scope import memoized_read
 from .service import RuntimeControlError, RuntimeService
@@ -114,8 +114,11 @@ def complete_validated(client, system: str, user: str, *, job_id: str, kind: str
         op = OperationService(client.db.conn).get(origin) if origin else None
         if not op or not op.get("raw") or op["request"].get("system") != system or op["request"].get("user") != user:
             raise
-        recorded = row(client.db.conn, "SELECT kind FROM calls WHERE call_id=?", (origin,))
-        if not recorded or recorded["kind"] != kind:
+        recorded_kind = op.get("kind") or ""
+        if not recorded_kind and has_table(client.db.conn, "calls"):
+            recorded = row(client.db.conn, "SELECT kind FROM calls WHERE call_id=?", (origin,))
+            recorded_kind = recorded["kind"] if recorded else ""
+        if recorded_kind != kind:
             raise
         OperationService(client.db.conn)._binding(op, job_id, publish=False)
         if captured_capacity_failure(client.db.conn, op):
@@ -156,11 +159,25 @@ def complete_validated(client, system: str, user: str, *, job_id: str, kind: str
             ) from second_err
         if child_op and hasattr(client, "db"):
             proc_id = "process-" + digest([origin, op["raw"]["raw_id"], f"{PROTOCOL}:1"])[:32]
+            stamp = now()
+            proc_record = {
+                "processing_id": proc_id,
+                "operation_id": origin,
+                "raw_id": op["raw"]["raw_id"],
+                "processor_version": f"{PROTOCOL}:1",
+                "status": "valid",
+                "result_json": canonical({"correction_operation_id": child_op, "number": 1}),
+                "error_code": None,
+                "error": None,
+                "created_at": stamp,
+            }
             with transaction(client.db.conn):
                 client.db.conn.execute(
-                    "INSERT OR IGNORE INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)",
-                    (proc_id, origin, op["raw"]["raw_id"], f"{PROTOCOL}:1", "valid",
-                     canonical({"correction_operation_id": child_op, "number": 1}), None, None, now()),
+                    "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) "
+                    "VALUES(?,?,?,?,?,?)",
+                    (f"processing:{origin}:{op['raw']['raw_id']}:{PROTOCOL}:1",
+                     op["request_hash"], "operation_processing",
+                     op["execution_id"], canonical(proc_record), stamp),
                 )
         return validated
 
@@ -168,20 +185,24 @@ def complete_validated(client, system: str, user: str, *, job_id: str, kind: str
 @memoized_read
 def consumed_output_receipt(conn, origin_operation_id: str, *, job_id: str | None = None) -> dict:
     from .output import processed_receipt
-    if has_table(conn, "execution_processing"):
-        saved = row(conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version=? AND status='valid' ORDER BY rowid DESC LIMIT 1",
-                    (origin_operation_id, f"{PROTOCOL}:1"))
-        if saved and saved.get("result_json"):
-            fact = json.loads(saved["result_json"])
-            child_id = fact.get("correction_operation_id")
-            if isinstance(child_id, str):
-                if job_id:
-                    operations = OperationService(conn)
-                    operations._binding(operations._operation(origin_operation_id), job_id, publish=False)
-                receipt = processed_receipt(conn, child_id)
-                return {**receipt, "origin_operation_id": origin_operation_id,
-                        "correction_operation_id": child_id, "correction_number": fact.get("number", 1),
-                        "correction_receipt_id": saved["processing_id"]}
+    saved = None
+    matching = [
+        item for item in list_processing_for_operation(conn, origin_operation_id)
+        if item.get("processor_version") == f"{PROTOCOL}:1" and item.get("status") == "valid"
+    ]
+    if matching:
+        saved = matching[-1]
+    if saved and saved.get("result_json"):
+        fact = json.loads(saved["result_json"])
+        child_id = fact.get("correction_operation_id")
+        if isinstance(child_id, str):
+            if job_id:
+                operations = OperationService(conn)
+                operations._binding(operations._operation(origin_operation_id), job_id, publish=False)
+            receipt = processed_receipt(conn, child_id)
+            return {**receipt, "origin_operation_id": origin_operation_id,
+                    "correction_operation_id": child_id, "correction_number": fact.get("number", 1),
+                    "correction_receipt_id": saved["processing_id"]}
     return processed_receipt(conn, origin_operation_id, job_id=job_id)
 
 
@@ -227,8 +248,11 @@ def correction_preview(conn, operation_id: str, *, completion_execution_id=None)
     op = OperationService(conn).get(operation_id)
     if not op:
         return {"status": "forbidden", "remaining_attempts": 0, "history": [], "scientific_qualification": "not_granted"}
-    history = rows(conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version LIKE ? ORDER BY processor_version",
-                   (operation_id, PROTOCOL + ":%")) if has_table(conn, "execution_processing") else []
+    history = sorted(
+        (h for h in list_processing_for_operation(conn, operation_id)
+         if str(h.get("processor_version") or "").startswith(PROTOCOL + ":")),
+        key=lambda h: str(h.get("processor_version") or ""),
+    )
     return {"status": "corrected_pending_consumer" if any(h["status"] == "valid" for h in history) else "available_to_original_consumer",
             "remaining_attempts": max(0, 1 - len(history)), "history": history, "scientific_qualification": "not_granted"}
 

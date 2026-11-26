@@ -50,8 +50,17 @@ def author_system_for_packet(packet: dict | None) -> str:
 
 
 def _original_call(db, client, job_id, kind):
+    from ..execution.store import has_table
     call_id = getattr(client, "last_call_id", None)
-    call = db.fetchone("SELECT job_id,kind,response_json FROM calls WHERE call_id=?", (call_id,)) if call_id else None
+    call = None
+    if call_id:
+        if has_table(db.conn, "execution_operations"):
+            op_cols = {c[1] for c in db.conn.execute("PRAGMA table_info(execution_operations)")}
+            if "kind" in op_cols:
+                op_row = db.fetchone("SELECT job_id,kind FROM execution_operations WHERE operation_id=?", (call_id,))
+                if op_row:
+                    raw = db.fetchone("SELECT raw_json FROM execution_raw_responses WHERE operation_id=? ORDER BY attempt_number DESC LIMIT 1", (call_id,)) if has_table(db.conn, "execution_raw_responses") else None
+                    call = {**dict(op_row), "response_json": raw["raw_json"] if raw else None}
     if call and (call["job_id"] != job_id or call["kind"] != "policy_author_" + kind):
         raise FrameworkError("author_response_unbound", "The original author response belongs to another job or task")
     return call_id, bool(call and call["response_json"])
@@ -65,20 +74,23 @@ def _invalid(error):
 def _legacy_original(db, client, existing, *, job_id, kind, system, user):
     """Read an already captured old chain without entering a sending API."""
     from ..execution.operations import OperationService
+    from ..execution.store import has_table
 
     identity = json.loads(existing["payload"]).get("original_call_id")
-    call = db.fetchone("SELECT * FROM calls WHERE call_id=?", (identity,))
-    if (not call or call["job_id"] != job_id or call["kind"] != "policy_author_" + kind
-            or not call["response_json"]):
-        raise FrameworkError("author_repair_receipt_missing", "The old repair has no complete original author receipt")
     operations = OperationService(db.conn)
-    if operations.get(identity) is not None:
-        value = operations.verify_receipt(identity, job_id, request={"system": system, "user": user})["result"]
-    else:
-        request = json.loads(call["request_json"])
-        if call["provider"] != "fake" or request.get("system") != system or request.get("user") != user:
-            raise FrameworkError("author_repair_binding_conflict", "An old author response needs its exact original request")
-        value = json.loads(call["response_json"])
+    op = operations.get(identity) if identity else None
+    call = None
+    if has_table(db.conn, "execution_operations"):
+        op_cols = {c[1] for c in db.conn.execute("PRAGMA table_info(execution_operations)")}
+        if "kind" in op_cols and identity:
+            op_row = db.fetchone("SELECT * FROM execution_operations WHERE operation_id=?", (identity,))
+            if op_row:
+                raw = db.fetchone("SELECT raw_json FROM execution_raw_responses WHERE operation_id=? ORDER BY attempt_number DESC LIMIT 1", (identity,)) if has_table(db.conn, "execution_raw_responses") else None
+                call = {**dict(op_row), "response_json": raw["raw_json"] if raw else None}
+    if (not call or call["job_id"] != job_id or call["kind"] != "policy_author_" + kind
+            or not call["response_json"] or op is None):
+        raise FrameworkError("author_repair_receipt_missing", "The old repair has no complete original author receipt")
+    value = operations.verify_receipt(identity, job_id, request={"system": system, "user": user})["result"]
     client.last_call_id = identity
     client.last_raw_result = value
     return value
@@ -268,24 +280,42 @@ def author_payload(db, client, packet, *, job_id, kind):
         from ..execution.operations import OperationService
         from ..execution.output_contract import OutputIssue
         from ..execution.store import has_table, row, rows
-        if has_table(db.conn, "execution_operations") and has_table(db.conn, "execution_processing"):
+        if has_table(db.conn, "execution_operations") and (has_table(db.conn, "execution_processing") or has_table(db.conn, "execution_commands")):
             for item in rows(db.conn, "SELECT operation_id FROM execution_operations WHERE job_id=?", (job_id,)):
                 op = OperationService(db.conn).get(item["operation_id"])
                 contract = (op or {}).get("request", {}).get("output_contract", {})
-                if (
-                    contract.get("role") == "policy_author_experiment_plan"
-                    and contract.get("version") == "structured-output/v1"
-                    and row(
+                has_invalid_semantic = False
+                has_plan_interp = False
+                if has_table(db.conn, "execution_commands"):
+                    proc_rows = rows(
+                        db.conn,
+                        "SELECT result_json FROM execution_commands WHERE kind='operation_processing' AND json_extract(result_json,'$.operation_id')=?",
+                        (item["operation_id"],),
+                    )
+                    for pr in proc_rows:
+                        pdata = json.loads(pr["result_json"])
+                        if pdata.get("status") == "invalid" and str(pdata.get("processor_version") or "").startswith("output-semantic/"):
+                            has_invalid_semantic = True
+                        if pdata.get("processor_version") == "plan-design-interpretation/v2":
+                            has_plan_interp = True
+                if not has_invalid_semantic and has_table(db.conn, "execution_processing"):
+                    has_invalid_semantic = bool(row(
                         db.conn,
                         "SELECT 1 FROM execution_processing WHERE operation_id=? "
                         "AND status='invalid' AND processor_version LIKE 'output-semantic/%'",
                         (item["operation_id"],),
-                    )
-                    and not row(
+                    ))
+                if not has_plan_interp and has_table(db.conn, "execution_processing"):
+                    has_plan_interp = bool(row(
                         db.conn,
                         "SELECT 1 FROM execution_processing WHERE operation_id=? AND processor_version=?",
                         (item["operation_id"], "plan-design-interpretation/v2"),
-                    )
+                    ))
+                if (
+                    contract.get("role") == "policy_author_experiment_plan"
+                    and contract.get("version") == "structured-output/v1"
+                    and has_invalid_semantic
+                    and not has_plan_interp
                 ):
                     raise OutputIssue(
                         "The original Plan needs explicit local design interpretation before its consumer resumes",
@@ -328,17 +358,21 @@ def author_payload(db, client, packet, *, job_id, kind):
                 raise FrameworkError("author_format_invalid", "The single author format-repair slot already failed")
         with job_scope(db, child):
             try:
-                original = db.fetchone("SELECT call_id FROM calls WHERE job_id=? AND kind='policy_author_format_repair'", (child,))
+                from ..execution.store import has_table
+                original = None
+                if has_table(db.conn, "execution_operations"):
+                    op_cols = {c[1] for c in db.conn.execute("PRAGMA table_info(execution_operations)")}
+                    if "kind" in op_cols:
+                        op_row = db.fetchone("SELECT operation_id AS call_id FROM execution_operations WHERE job_id=? AND kind='policy_author_format_repair'", (child,))
+                        if op_row:
+                            original = op_row
                 if not original:
                     raise FrameworkError("author_repair_receipt_missing", "An old repair without an original call cannot start a new scientific rewrite")
                 from ..execution.operations import OperationService
                 from ..execution.output import process_captured, processed_receipt
                 operation = OperationService(db.conn).get(original["call_id"])
                 if operation is None:
-                    saved = db.fetchone("SELECT provider,response_json FROM calls WHERE call_id=?", (original["call_id"],))
-                    if saved["provider"] != "fake":
-                        raise FrameworkError("author_repair_receipt_missing", "Historical live repair requires its original R2 receipt")
-                    repaired = json.loads(saved["response_json"])
+                    raise FrameworkError("author_repair_receipt_missing", "Historical live repair requires its original R2 receipt")
                 elif existing["status"] == "done" and existing["result"]:
                     repaired = processed_receipt(db.conn, original["call_id"], job_id=child)["result"]
                 elif operation.get("raw"):

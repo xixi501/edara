@@ -29,12 +29,12 @@ from edara.framework.execution.service import RuntimeService
 from edara.framework.execution.store import transaction
 from edara.framework.experiments import science
 from edara.framework.experiments.models import AnalysisDefinition
+from edara.framework.experiments.responsibility import MandatePolicy, save_mandate
 from edara.framework.experiments.service import ExperimentService
 from edara.framework.experiments.store import put as put_fact
 from edara.framework.p1a.db import Database, now
-from edara.framework.p2.models import P2IdeaDraft
-from edara.framework.policy.science import PolicyScienceService
-from edara.framework.policy.science_models import MandatePolicy
+from edara.framework.policy.bootstrap import _ensure_mandate
+from edara.framework.research.models import P2IdeaDraft
 from edara.framework.research import (
     candidate_comparison,
     design_oversight,
@@ -99,8 +99,20 @@ def _record_novelty_search(db: Database, version: dict, idx: int) -> None:
 
 
 def _gap_id(db: Database) -> str:
-    row = db.fetchone("SELECT gap_id FROM p2_gaps LIMIT 1")
-    return row["gap_id"] if row else "gap-1"
+    from edara.framework.execution.store import has_table
+    if has_table(db.conn, "research_commands"):
+        cmd = db.fetchone(
+            "SELECT result_json FROM research_commands "
+            "WHERE kind='research_material' AND idempotency_key LIKE 'material:gap:%' LIMIT 1"
+        )
+        if cmd:
+            parsed = json.loads(cmd["result_json"])
+            return parsed.get("id") or parsed.get("gap_id") or (parsed.get("data") or {}).get("gap_id") or "gap-1"
+    if has_table(db.conn, "p2_gaps"):
+        row = db.fetchone("SELECT gap_id FROM p2_gaps LIMIT 1")
+        if row:
+            return row["gap_id"]
+    return "gap-1"
 
 
 def _idea_payload(title: str, ev_id: str = "e1", *, gap_id: str = "gap-1", **extra) -> dict:
@@ -243,9 +255,8 @@ def _sample_plan_payload(proposal_version_id: str, mandate_version: str, **overr
 
 def test_novelty_tristate_eliminates_degraded_after_exhaustion_and_blocks_unverified(research):
     db, service, contract = research
-    science_policy = PolicyScienceService(db.conn)
-    science_policy.initialize()
-    mandate = science_policy.ensure_mandate(
+    mandate = _ensure_mandate(
+        db.conn,
         contract["version_id"],
         idea_portfolio={"protocol": candidate_comparison.PROTOCOL, "oversight_protocol": design_oversight.GROUNDED},
     )
@@ -811,11 +822,10 @@ def test_substance_before_style_gate_and_prompt_trim(research):
 
 def test_lineage_inventory_split_units_anti_leakage_and_outcome_disposition(research):
     db, service, contract = research
-    science_policy = PolicyScienceService(db.conn)
-    science_policy.initialize()
-    base_mandate = science_policy.ensure_mandate(contract["version_id"])
+    base_mandate = _ensure_mandate(db.conn, contract["version_id"])
     with transaction(db.conn):
-        mandate = science_policy._save_mandate(
+        mandate = save_mandate(
+            db.conn,
             {
                 **MandatePolicy(
                     allowed_artifact_kinds=(

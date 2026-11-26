@@ -8,11 +8,13 @@ from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope
 from edara.framework.execution.service import RuntimeService
 from edara.framework.experiments import store as exp_store
-from edara.framework.experiments.responsibility import POLICY as RESPONSIBILITY_POLICY
+from edara.framework.experiments.responsibility import (
+    POLICY as RESPONSIBILITY_POLICY,
+    MandatePolicy,
+    read_mandate,
+    save_mandate,
+)
 from edara.framework.p1a.db import Database
-from edara.framework.policy.db import ensure_schema
-from edara.framework.policy.science import PolicyScienceService
-from edara.framework.policy.science_models import MandatePolicy
 from edara.framework.research.models import VersionRequest
 from edara.framework.research.service import ResearchService
 from edara.framework.ui.server import Workspace, create_app
@@ -46,11 +48,10 @@ def _setup_qualified_plan(research):
     ]
     plan = _make_exp_version(svc, contract, 'experiment_plan', payload, [proposal['version_id']], artifact='model-plan')
     approve(db, svc, plan)
-    science = PolicyScienceService(db.conn)
     narrow = MandatePolicy.model_validate({k: old[k] for k in MandatePolicy.model_fields if k in old}).model_dump(mode='json')
     narrow['allowed_actions'] = ['inspect', 'author_artifact', 'review_version', 'conclude', 'request_user_input']
     with exp_store.transaction(db.conn):
-        original = science._save_mandate({**narrow, 'topic_contract_version': contract['version_id']}, old['mandate_version'])
+        original = save_mandate(db.conn, {**narrow, 'topic_contract_version': contract['version_id']}, old['mandate_version'])
     with execution_scope(db, kind='experiment_authorize', source='human', config={'mode': 'local'}) as execution:
         authorized = experiments.authorize({
             'job_id': execution['execution_id'],
@@ -91,6 +92,13 @@ def test_call_history_keeps_original_failed_request_response_and_fees(research):
     from edara.framework.ui.server import create_app, Workspace
     from fastapi.testclient import TestClient
     with db.transaction() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS calls ("
+            "call_id TEXT PRIMARY KEY, job_id TEXT, kind TEXT, provider TEXT, model TEXT, "
+            "request_sha256 TEXT, phase TEXT, attempt INTEGER, cost_microusd INTEGER DEFAULT 0, "
+            "held_microusd INTEGER DEFAULT 0, request_json TEXT, response_sha256 TEXT, response_json TEXT, "
+            "error TEXT, created_at TEXT, updated_at TEXT)"
+        )
         conn.execute('INSERT INTO calls(call_id,job_id,kind,provider,model,phase,cost_microusd,held_microusd,request_json,response_json,error,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
             ('retained-failure','missing-legacy-job','fixture','fake','fixture','unknown',17,23,
              json.dumps({'original_request':MARKER}),json.dumps({'original_response':MARKER}),
@@ -110,10 +118,17 @@ def test_call_history_keeps_original_failed_request_response_and_fees(research):
 
 def current_fixture(research, *, unknown=False, history_count=24):
     db, service, experiments, plan, mandate, config = _setup_qualified_plan(research)
-    science = PolicyScienceService(db.conn)
-    science.sync_families()
-    ensure_schema(db)
-    family = science.family_for(plan['version_id'])
+    family = plan['lineage_id']
+    with db.transaction() as conn:
+        conn.executescript(
+            "CREATE TABLE IF NOT EXISTS policy_steps (step_id TEXT PRIMARY KEY, policy_run_id TEXT, step INTEGER, "
+            "idempotency_key TEXT, observation_sha256 TEXT, action TEXT, decision_json TEXT, status TEXT, error TEXT, "
+            "cost_microusd INTEGER DEFAULT 0, result_json TEXT, action_job_id TEXT, created_at TEXT);"
+            "CREATE TABLE IF NOT EXISTS policy_science_admissions (admission_id TEXT PRIMARY KEY, job_id TEXT, step_id TEXT, "
+            "family_id TEXT, branch_id TEXT, input_fingerprint TEXT, data_json TEXT, created_at TEXT);"
+            "CREATE TABLE IF NOT EXISTS policy_science_outcomes (step_id TEXT PRIMARY KEY, admission_id TEXT, data_json TEXT, created_at TEXT);"
+            "CREATE TABLE IF NOT EXISTS policy_science_conclusions (conclusion_id TEXT PRIMARY KEY, data_json TEXT, created_at TEXT);"
+        )
     payload = MARKER + ' saved original content' * 8000
     records = []
     with db.transaction() as conn:
@@ -173,7 +188,6 @@ def test_first_response_is_small_and_does_not_build_full_histories(research, mon
     original_budget = RuntimeService(db.conn).budget()
     def forbidden(*args, **kwargs):
         raise AssertionError('First response eagerly constructed a full historical read model')
-    monkeypatch.setattr(PolicyScienceService, 'progress', forbidden)
     monkeypatch.setattr(workbench_api, 'full_workbench_snapshot', forbidden)
     monkeypatch.setattr(ExperimentService, 'snapshot', forbidden)
     monkeypatch.setattr(RuntimeService, 'executions', forbidden)
@@ -258,7 +272,7 @@ def test_next_current_read_observes_real_gate_and_control_change(research):
                 topic_contract_version=plan['topic_contract_version'],dependency_version_ids=tuple(d['version_id'] for d in plan['dependencies']),
                 idempotency_key='fixture-new-plan',reason='New scientific design requires a new Review',
                 execution_context={'source':'test','actor':'fixture'},
-                payload={**plan['payload'],'mandate_version':PolicyScienceService(other.conn).mandate()['mandate_version'],
+                payload={**plan['payload'],'mandate_version':read_mandate(other.conn)['mandate_version'],
                          'objective':'A changed prospective design needs independent Review'}))
             runtime.control(execution_id,'resume',expected_control_revision=1,idempotency_key='fixture-resume')
         finally:
@@ -315,11 +329,21 @@ def test_closed_output_failure_is_not_reloaded_but_raw_detail_stays_available(re
         operations.claim('closed-failure')
         operations.capture_raw('closed-failure', 1, _raw(prepared, content=json.dumps({'error':MARKER})))
     raw_id = db.fetchone("SELECT raw_id FROM execution_raw_responses WHERE operation_id='closed-failure'")['raw_id']
+    from edara.framework.execution.store import canonical, digest
     with db.transaction() as conn:
         conn.execute("UPDATE jobs SET status='done' WHERE job_id='closed-consumer'")
-        conn.execute('INSERT INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)',
-            ('retained-failure','closed-failure',raw_id,'structured-output-processing/fixture','invalid',None,
-             'model_json_shape',json.dumps({'original_failure':MARKER}),'fixture'))
+        proc_rec = {
+            'processing_id': 'retained-failure', 'operation_id': 'closed-failure', 'raw_id': raw_id,
+            'processor_version': 'structured-output-processing/fixture', 'status': 'invalid',
+            'result': None, 'result_json': None, 'error_code': 'model_json_shape',
+            'error': json.dumps({'original_failure': MARKER}), 'created_at': 'fixture',
+        }
+        conn.execute(
+            'INSERT INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)',
+            (f'processing:closed-failure:{raw_id}:structured-output-processing/fixture',
+             digest(['closed-failure', raw_id, 'structured-output-processing/fixture']),
+             'operation_processing', None, canonical(proc_rec), 'fixture'),
+        )
         conn.execute('INSERT INTO policy_steps(step_id,policy_run_id,step,idempotency_key,observation_sha256,action,decision_json,status,result_json,action_job_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
             ('closed-step','history',1,'closed-step','bound','inspect','{}','done',json.dumps({'status':'failed','original':MARKER}),
              'closed-consumer','fixture'))

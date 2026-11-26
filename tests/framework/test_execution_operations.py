@@ -127,7 +127,7 @@ def test_saved_raw_replays_without_new_attempt_and_survives_connection_reopen(db
         assert first["billing_status"] == "settled"
         assert service.process_saved("op-1") == first
         assert reopened.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 1
-        assert reopened.fetchone("SELECT COUNT(*) n FROM execution_settlements")["n"] == 1
+        assert reopened.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='operation_settlement'")["n"] == 1
     finally:
         reopened.close()
 
@@ -170,7 +170,7 @@ def test_saved_result_cross_run_is_pure_read_and_cannot_authorize_new_send(db, m
         assert db.conn.total_changes == changes and list(db.conn.iterdump()) == before
         with pytest.raises(FrameworkError, match="continuation receipt"):
             service.verify_receipt("op-1", "new-job")
-        assert db.fetchone("SELECT COUNT(*) n FROM execution_continuations")["n"] == 0
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='operation_continuation'")["n"] == 0
 
 
 @pytest.mark.parametrize("fault", ["fake", "model", "parsed", "config"])
@@ -181,12 +181,14 @@ def test_saved_result_rechecks_provider_model_parser_and_frozen_configuration(db
         service.capture_raw("op-1", 1, _raw(prepared))
         service.process_saved("op-1")
         if fault == "fake":
-            db.execute("UPDATE calls SET provider='fake' WHERE call_id='op-1'")
+            db.execute("DROP TRIGGER immutable_execution_operations_update")
+            db.execute("UPDATE execution_operations SET provider='fake' WHERE operation_id='op-1'")
         elif fault == "model":
-            db.execute("UPDATE calls SET model='different-model' WHERE call_id='op-1'")
+            db.execute("DROP TRIGGER immutable_execution_operations_update")
+            db.execute("UPDATE execution_operations SET model='different-model' WHERE operation_id='op-1'")
         elif fault == "parsed":
-            db.execute("DROP TRIGGER immutable_execution_processing_update")
-            db.execute("UPDATE execution_processing SET result_json='{}' WHERE operation_id='op-1'")
+            db.execute("DROP TRIGGER immutable_execution_commands_update")
+            db.execute("UPDATE execution_commands SET result_json=json_set(result_json, '$.result_json', '{}') WHERE kind='operation_processing' AND json_extract(result_json,'$.operation_id')='op-1'")
         else:
             db.execute("UPDATE execution_state SET config_json='{}' WHERE execution_id=?", (execution["execution_id"],))
         db.conn.commit()
@@ -200,8 +202,10 @@ def test_saved_result_rejects_fake_call_without_operation_raw_proof(db):
     service = OperationService(db.conn)
     service.initialize()
     _job(db, "fake-job")
-    db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,request_json,response_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-               ("fake-call", "fake-job", "fixture", "fake", "fixture", "fake", "{}", '{"result":"invented"}', now(), now()))
+    db.execute(
+        "INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",
+        ("fake", "fake_call", "fake-call", json.dumps({"call_id": "fake-call", "job_id": "fake-job", "kind": "fixture", "provider": "fake", "model": "fixture"}), now()),
+    )
     db.conn.commit()
     with pytest.raises(FrameworkError) as error:
         service.saved_result("fake-call")
@@ -252,7 +256,7 @@ def test_only_typed_unsent_proof_and_frozen_retry_policy_allow_another_attempt(d
             service.claim("op-1")
         assert error.value.code == "not_sent_exhausted"
         assert len(service.get("op-1")["attempts"]) == 3
-        assert db.fetchone("SELECT COUNT(*) n FROM execution_transport_receipts")["n"] == 3
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='operation_transport_receipt'")["n"] == 3
         assert RuntimeService(db.conn).budget()["outstanding_hold_microusd"] == 0
     assert confirmed_not_sent(FrameworkError("not_sent", "connection failed")) is None
 
@@ -285,7 +289,7 @@ def test_explicit_continuation_retains_original_call_and_parent_scopes(db):
         result = service.process_saved("op-1", job_id="consumer-job")
         assert result["continuation_id"]
         assert result["origin_job_id"] == "job-1"
-        assert db.fetchone("SELECT job_id FROM calls WHERE call_id='op-1'")["job_id"] == "job-1"
+        assert db.fetchone("SELECT job_id FROM execution_operations WHERE operation_id='op-1'")["job_id"] == "job-1"
         assert service.get("op-1")["attempts"][0]["execution_id"] == origin
         assert service.get("op-1")["attempts"][1]["execution_id"] == current_context(db.conn)["execution_id"]
 
@@ -312,7 +316,7 @@ def test_audited_messages_must_match_actual_frozen_wire(db):
             service.prepare("mismatched-wire", job_id="job-1", kind="fixture", profile=profile, prepared=prepared,
                             request={"system": "different instructions", "user": "user", "prepared": prepared.model_dump(mode="json")})
         assert error.value.code == "identity_conflict"
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
 
 
 def test_live_client_unknown_does_not_resend_and_billing_unknown_is_usable(db, monkeypatch):
@@ -358,7 +362,7 @@ def test_unknown_work_cannot_escape_by_new_run_job_or_profile(db):
                             request={"system": "system", "user": "user", "prepared": prepared.model_dump(mode="json")})
         assert error.value.code == "operation_continuation_required"
         assert "op-1" in str(error.value)
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 1
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 1
 
 
 def test_three_independent_reviewer_slots_may_have_identical_wire(db):
@@ -384,6 +388,14 @@ def test_legacy_unknown_exact_work_is_read_only_and_requires_complete_response(d
     _, prepared = _prepared()
     request = json.dumps({"system": "system", "user": "user", "prepared": prepared.model_dump(mode="json")})
     raw = _raw(prepared, usage=False).model_dump_json() if complete else None
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS calls ("
+        "call_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, kind TEXT NOT NULL, provider TEXT NOT NULL, "
+        "model TEXT NOT NULL, phase TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, "
+        "request_sha256 TEXT, response_sha256 TEXT, cost_microusd INTEGER NOT NULL DEFAULT 0, "
+        "held_microusd INTEGER NOT NULL DEFAULT 0, request_json TEXT, response_json TEXT, error TEXT, "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    )
     db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,request_sha256,phase,attempt,cost_microusd,"
                "held_microusd,request_json,response_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                ("legacy-call", "missing-historical-job", "fixture", "live", "deepseek-flash", prepared.request_fingerprint,
@@ -488,7 +500,7 @@ def test_outer_transaction_cannot_send_or_be_implicitly_committed(db, monkeypatc
         assert not sent
         db.conn.rollback()
         assert db.fetchone("SELECT 1 FROM meta WHERE key='caller-uncommitted'") is None
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
 
 
 @pytest.mark.parametrize("model,content,shape_error", [("deepseek-flash", "not JSON", True),
@@ -522,7 +534,7 @@ def test_operation_profile_must_belong_to_frozen_runtime_configuration(db):
             service.prepare("not-configured", job_id="job-1", kind="fixture", profile=profile, prepared=prepared,
                             request={"system": "system", "user": "user", "prepared": prepared.model_dump(mode="json")})
         assert error.value.code == "operation_profile_not_authorized"
-        assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0
 
 
 @pytest.mark.parametrize("changed", ["head", "evidence"])

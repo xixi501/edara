@@ -44,7 +44,7 @@ def test_frozen_plan_to_independently_audited_writing_handoff(research):
     with execution_scope(db, kind="experiment", config={"mode": "fake"}) as execution:
         handoff = experiments.handoff({"job_id": execution["execution_id"], "version_id": synthesis["version_id"], "idempotency_key": "handoff"})
     assert handoff["status"] == "writing_ready" and not handoff["paper_generated"]
-    assert db.fetchone("SELECT COUNT(*) n FROM calls c LEFT JOIN jobs j ON j.job_id=c.job_id WHERE j.job_id IS NULL")["n"] == 0
+    assert db.fetchone("SELECT COUNT(*) n FROM events e LEFT JOIN jobs j ON j.job_id=json_extract(e.payload,'$.job_id') WHERE e.kind='fake_call' AND j.job_id IS NULL")["n"] == 0
     before = db.conn.total_changes
     experiments.snapshot()
     experiments.get_result(result["id"])

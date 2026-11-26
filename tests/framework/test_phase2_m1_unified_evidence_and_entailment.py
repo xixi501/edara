@@ -22,8 +22,8 @@ from edara.framework.p1a.entailment import (
     EntailmentVerifier,
 )
 from edara.framework.p1a.ingest import ingest_paper, triage_sections
-from edara.framework.p1b.models import WorkItem
-from edara.framework.p1b.search import ArxivSearchClient
+from edara.framework.scout.models import WorkItem
+from edara.framework.scout.sources import ArxivSearchClient
 from edara.framework.policy import research_scope
 from edara.framework.scout.query import atom_binding, limits, make_target
 from edara.framework.policy.entrypoints import start_job
@@ -395,11 +395,13 @@ def test_entailment_verifier_all_four_states_and_cross_family_enforcement(tmp_pa
         assert rows["ev-3"] == {"evidence_id": "ev-3", "status": "rejected", "review_status": "rejected"}
         assert rows["ev-4"] == {"evidence_id": "ev-4", "status": "rejected", "review_status": "rejected"}
 
-        ev2_review = db.fetchone(
-            "SELECT verdict, findings FROM reviews WHERE target_kind='evidence' AND target_id='ev-2' ORDER BY rowid DESC LIMIT 1"
+        ev2_ev = db.fetchone(
+            "SELECT payload FROM events WHERE kind='entailment_verified' AND reference='ev-2' ORDER BY rowid DESC LIMIT 1"
         )
-        assert ev2_review["verdict"] == "accepted_with_limits"
-        assert "hedged_claim" in ev2_review["findings"]
+        assert ev2_ev is not None
+        ev2_review = json.loads(ev2_ev["payload"])
+        assert ev2_review["review_status"] == "accepted_with_limits"
+        assert "hedged_claim" in ev2_review and ev2_review["hedged_claim"]
 
         # 4. LiveModelClient path with OutputContract & verify_evidence_entailment hook in p1a/agents.py
         profile = _profile().model_copy(update={"model_family": "anthropic"})

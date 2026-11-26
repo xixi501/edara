@@ -68,7 +68,7 @@ def test_real_live_comparison_contract_and_bounded_new_correction_attempt(resear
             assert db.fetchone('SELECT COUNT(*) n FROM execution_attempts')['n'] == count
             calls = comparison.recorded_calls(db.conn, job)
             assert len(calls) == count
-            assert sum(row['cost_microusd'] for row in calls) == db.fetchone('SELECT SUM(cost_microusd) n FROM calls')['n']
+            assert sum(row['cost_microusd'] for row in calls) == db.fetchone('SELECT SUM(cost_microusd) n FROM execution_attempts')['n']
 
 
 def test_missing_output_contract_is_detected_before_http_or_ledger_attempt(research, monkeypatch):
@@ -79,7 +79,7 @@ def test_missing_output_contract_is_detected_before_http_or_ledger_attempt(resea
     with pytest.raises(FrameworkError, match='explicit output contract'):
         client.prepare_json('system', '{}', kind='missing_comparison_contract')
     assert not sent
-    assert db.fetchone('SELECT COUNT(*) n FROM calls')['n'] == 0
+    assert db.fetchone('SELECT COUNT(*) n FROM execution_operations')['n'] == 0
 
 
 def test_transport_unknown_keeps_original_operation_without_correction_or_resend(research, monkeypatch):
@@ -119,4 +119,4 @@ def test_live_comparator_requires_a_different_author_model_family(research, monk
     client, descriptor = build_portfolio_reviewer(db, config, mode='live', budget_microusd=500_000)
     assert client.profile.model_family != author.model_family
     assert descriptor['model_family'] == client.profile.model_family
-    assert db.fetchone('SELECT COUNT(*) n FROM calls')['n'] == 0
+    assert db.fetchone('SELECT COUNT(*) n FROM execution_operations')['n'] == 0

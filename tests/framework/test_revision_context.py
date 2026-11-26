@@ -2,13 +2,16 @@
 import json
 
 from edara.framework.policy.revision_context import build
-from edara.framework.policy.db import ensure_schema
 from tests.framework.test_research_versions import research, idea_request
 
 
 def test_revision_context_keeps_intent_diff_and_only_supplied_review(research):
     db, service, contract = research
-    ensure_schema(db)
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS policy_steps ("
+        "step_id TEXT PRIMARY KEY, policy_run_id TEXT, step INTEGER, idempotency_key TEXT, "
+        "observation_sha256 TEXT, action TEXT, decision_json TEXT, status TEXT, result_json TEXT, created_at TEXT)"
+    )
     before = service.create_version(idea_request(contract))
     after = service.create_version(idea_request(contract, head=before['version_id'], key='revision',
         payload={**before['payload'], 'prediction': 'The revised contrast changes the measured outcome.'}))

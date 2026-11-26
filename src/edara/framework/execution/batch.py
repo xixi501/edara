@@ -96,6 +96,13 @@ def _scheduler_lock(path):
 
 
 def topic_binding(conn):
+    if has_table(conn, 'execution_commands'):
+        saved = row(
+            conn,
+            "SELECT result_json FROM execution_commands WHERE idempotency_key='batch-topic-binding:singleton' AND kind='batch_topic_binding'",
+        )
+        if saved and saved.get('result_json'):
+            return json.loads(saved['result_json'])
     saved = row(conn, 'SELECT binding_json FROM batch_topic_binding WHERE singleton=1') if has_table(conn, 'batch_topic_binding') else None
     return json.loads(saved['binding_json']) if saved else None
 
@@ -398,13 +405,17 @@ class BatchService:
                              (manifest['batch_id'], entry['entry_id'], entry['workspace'], ordinal))
         for entry in manifest['entries']:
             with _connect(Path(entry['workspace']) / 'research.db', write=True) as conn, transaction(conn):
-                conn.execute('CREATE TABLE IF NOT EXISTS batch_topic_binding(singleton INTEGER PRIMARY KEY CHECK(singleton=1), binding_json TEXT NOT NULL)')
+                if not has_table(conn, 'execution_commands'):
+                    from .store import initialize as init_execution_store
+                    init_execution_store(conn)
                 value = self._binding(manifest, entry)
                 if topic_binding(conn) not in (None, value):
                     raise FrameworkError('batch_topic_reserved', 'The Topic was enrolled by another coordinator')
-                conn.execute('INSERT OR IGNORE INTO batch_topic_binding VALUES(1,?)', (canonical(value),))
-                for action in ('UPDATE', 'DELETE'):
-                    conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_batch_topic_binding_{action.lower()} BEFORE {action} ON batch_topic_binding BEGIN SELECT RAISE(ABORT,'immutable batch membership'); END")
+                conn.execute(
+                    'INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) '
+                    'VALUES(?,?,?,?,?,?)',
+                    ('batch-topic-binding:singleton', digest(value), 'batch_topic_binding', '@batch', canonical(value), now()),
+                )
         with _connect(self.path, write=True) as conn, transaction(conn):
             conn.execute("UPDATE batch_entries SET status='queued' WHERE batch_id=? AND status='binding'", (manifest['batch_id'],))
             conn.execute("UPDATE batch_manifests SET status='ready' WHERE batch_id=?", (manifest['batch_id'],))
@@ -432,11 +443,11 @@ class BatchService:
 
     def _topic(self, manifest, entry):
         specification = next(item for item in manifest['entries'] if item['entry_id'] == entry['entry_id'])
-        from ..policy.research_tree import TERMINAL_TARGETS
+        from ..policy.tree_store import TERMINAL_TARGETS
         target = specification['config']['research_tree']['completion_target']
         result = {**entry, 'allocation_microusd': specification['allocation_microusd'], 'current_branch_id': None,
                   'stage': None, 'wait_reason': entry.get('error'), 'deliverables': [], 'runtime_status': None,
-                  'completion_target': target, 'authorization_scope': specification['config']['authorization_scope'],
+                  'completion_target': target, 'authorization_scope': specification['config'].get('authorization_scope') or 'full_research',
                   'configuration_sha256': digest(specification['config']), 'final_version_id': None,
                   'scientific_qualification': None, 'final_conclusion_id': None, 'completion_execution_id': None,
                   'completion_origin': None, 'goal_verified': False, 'delivery_verified':False, 'plan_reviewed_verified':False, 'timing': None}
@@ -454,7 +465,7 @@ class BatchService:
                 identity = saved['execution_id'] if saved else None
             execution = runtime.get_execution(identity) if identity else None
             result['_execution'] = execution
-            from ..policy.user_wait import requests
+            from ..experiments.responsibility import requests
             result['pending_user_requests'] = [q for q in requests(conn, identity) if not q['answered']]
             if execution:
                 from ..providers.resilience import dispatch_blockers
@@ -494,7 +505,7 @@ class BatchService:
             # A batch reports its owned execution's scientific scope, even if a
             # later manual round has since become active in the same Topic.
             with research_rounds.historical_scope(conn,round_id):
-                from ..policy.research_tree import enabled as tree_enabled, current_cursor
+                from ..policy.tree_store import tree_enabled, current_cursor
                 if round_id is None:
                     # Legacy cursor-only history remains readable. Qualification
                     # and explicit pause/stop still come from R1/R2 below.
@@ -562,24 +573,19 @@ class BatchService:
                             saved = row(conn, "SELECT data_json FROM policy_science_conclusions WHERE json_extract(data_json,'$.status')=? "
                                 "AND json_extract(data_json,'$.version_id')=? AND json_extract(data_json,'$.round_id') IS ? ORDER BY rowid DESC LIMIT 1", (target, version['version_id'], round_id))
                         if saved:
-                            from ..policy.science import PolicyScienceService
                             conclusion = json.loads(saved['data_json'])
                             result['final_conclusion_id'] = conclusion.get('conclusion_id')
                             origin = row(conn, 'SELECT execution_id FROM jobs WHERE job_id=?', (conclusion.get('job_id'),))
                             result['completion_execution_id'] = origin.get('execution_id') if origin else None
                             result['completion_origin'] = ('this_execution' if identity and result['completion_execution_id'] == identity
                                                            else 'prior_topic_record')
-                            try:
-                                from ..policy.research_tree import completeness
-                                completeness_fn = completeness
-                            except ImportError:
-                                completeness_fn = None
+                            from ..policy.delivery import _plan_completeness
                             owned_delivery = bool(identity and result['completion_execution_id'] == identity
                                 and execution['status'] == 'completed' and execution['desired_control'] == 'run')
-                            result['delivery_details'] = (completeness_fn(conn, version['version_id']) if (owned_delivery and completeness_fn is not None) else
+                            result['delivery_details'] = (_plan_completeness(conn, version['version_id']) if owned_delivery else
                                 {'complete': False, 'reason': 'not_delivered_by_this_execution'})
                             result['delivery_verified'] = result['delivery_details']['complete']
-                            applicable = PolicyScienceService(conn)._conclusion_applicable(conclusion) is True
+                            applicable = self._legacy_conclusion_applicable(conn, research, conclusion) is True
                             result['delivery_verified'] = result['delivery_verified'] and applicable
                             result['plan_reviewed_verified'] = (owned_delivery and applicable and qualification.get('qualification') == 'eligible'
                                 and result['delivery_details'].get('innovation_supported') is not False
@@ -607,6 +613,42 @@ class BatchService:
             result['goal_verified'] = False
         return result
 
+    @staticmethod
+    def _legacy_conclusion_applicable(conn, research, report):
+        status = report.get('status')
+        if status == 'plan_delivered':
+            from ..policy.delivery import _plan_completeness
+            value = _plan_completeness(conn, report.get('version_id'))
+            return value['complete'] and value.get('chain') == report.get('delivery', {}).get('chain')
+        if status == 'preparation_ready':
+            from ..experiments.service import ExperimentService
+            from ..experiments.preparation import readiness
+            from ..experiments import store as experiment_store
+            prepared = experiment_store.get(conn, report.get('preparation_id'))
+            if not prepared:
+                return False
+            try:
+                value = readiness(ExperimentService(conn), report['version_id'], prepared['implementation_id'], job_id=prepared['job_id'])
+                return value['binding_fingerprint'] == prepared['binding_fingerprint']
+            except FrameworkError:
+                return False
+        if status == 'plan_reviewed':
+            from ..research.design_oversight import is_exploratory, protocol
+            qualification = research.eligibility(report.get('version_id'))
+            return (qualification['qualification'] == 'eligible'
+                    and (not is_exploratory(protocol(conn))
+                         or qualification.get('novelty_status') == 'contrast_supported'))
+        if status == 'design_ready':
+            return research.eligibility(report.get('version_id'))['qualification'] == 'eligible'
+        if status == 'proposal_reviewed':
+            version = research.get_version(report.get('version_id'))
+            if not version or research._version_issues(version):
+                return False
+            current = research.eligibility(version['version_id'])
+            return bool(current.get('review_completed') and current.get('completed_reviewers') == 3
+                        and current.get('review_bundle_id') == report.get('review_bundle_id'))
+        return None
+
     def entry_workspace(self, batch_id: str, entry_id: str) -> str | None:
         if not self.path.is_file():
             return None
@@ -628,7 +670,7 @@ class BatchService:
             entry['admitted'] = entry['entry_id'] in admitted
             entry['worker_active'] = bool(self.workers.active(entry.get('policy_run_id')))
             entry.pop('_execution', None)
-        from ..policy.research_tree import TERMINAL_TARGETS
+        from ..policy.tree_store import TERMINAL_TARGETS
         terminal = {*TERMINAL_TARGETS, 'completed', 'inconclusive', 'failed', 'stopped'}
         status = ('completed' if all(e['status'] in terminal for e in entries) else
                   'running' if any(e['status'] in {'starting', 'running', 'draining'} for e in entries) else
@@ -670,7 +712,7 @@ class BatchService:
                 projected = [self._topic(manifest, entry) for entry in saved]
                 self._account_waits(manifest, projected)
                 from .shared_capacity import resume_ready
-                from ..policy.user_wait import resume_answered
+                from ..experiments.responsibility import resume_answered
                 for entry in projected:
                     if self._is_readonly(entry['workspace']):
                         if entry['status'] not in TERMINAL:
@@ -803,7 +845,7 @@ class BatchService:
                 raise FrameworkError('readonly_workspace', 'Workspace is read-only')
             projected = self._topic(manifest, entry)
             execution = projected['_execution']
-            from ..policy.research_tree import TERMINAL_TARGETS
+            from ..policy.tree_store import TERMINAL_TARGETS
             if not previous and action == 'resume' and projected['status'] in {*TERMINAL_TARGETS, 'completed', 'inconclusive', 'stopped', 'failed'}:
                 raise FrameworkError('execution_terminal', 'A terminal batch entry cannot restart')
             if not previous and expected_control_revision is not None and expected_control_revision != entry['control_revision']:

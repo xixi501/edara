@@ -13,7 +13,6 @@ from edara.framework.scout.coverage import CoverageJudge
 from edara.framework.topic.models import TopicBrief
 from edara.framework.topic.planner import TopicPlanner
 from tests.framework.test_p1a_live_ledger import _profile
-from tests.framework.test_p2_slice import _runner
 from tests.framework.test_ui_server import _workspace
 
 
@@ -28,27 +27,16 @@ def _resume(workspace, execution_id, key):
         db.close()
 
 
-def test_standalone_p2_jobs_share_one_real_execution_without_policy_shadow(tmp_path):
-    runner = _runner(tmp_path)
-    try:
-        result = runner.run()
-        assert result["status"] == "done"
-        execution = RuntimeService(runner.db.conn).get_execution(result["execution_id"])
-        assert execution["status"] == "completed"
-        assert runner.db.fetchone("SELECT COUNT(DISTINCT execution_id) n FROM jobs WHERE execution_id IS NOT NULL")["n"] == 1
-        assert runner.db.fetchone("SELECT COUNT(*) n FROM calls c JOIN jobs j ON j.job_id=c.job_id "
-                                 "WHERE j.execution_id IS NULL")["n"] == 0
-        table = runner.db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='policy_runs'")
-        assert not table or runner.db.fetchone("SELECT COUNT(*) n FROM policy_runs")["n"] == 0
-    finally:
-        runner.close()
-
-
 def test_unrecorded_policy_failure_cannot_acquire_an_unbound_retry(tmp_path):
     import time
+    from edara.framework.policy.bootstrap import bootstrap
     from edara.framework.policy.tree_engine import TreePipelineEngine
     from edara.framework.ui.policy_worker import PolicyWorkerManager
-    workspace = _workspace(tmp_path)
+    from tests.framework.test_policy_bootstrap import factories
+    manifest = bootstrap(tmp_path / "boot", "Fixture topic", mode="fake", budget_microusd=100_000, **factories([]))
+    workspace = tmp_path / "boot" / manifest["workspace"].split("/")[-1]
+    from pathlib import Path
+    workspace = Path(manifest["workspace"])
     calls = []
 
     class FailingClient:
@@ -174,7 +162,7 @@ def test_p1a_cli_resume_reuses_captured_raw_and_original_profiles(tmp_path, monk
     db = Database(workspace / "research.db")
     try:
         assert len(RuntimeService(db.conn).executions()) == 1
-        assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts WHERE operation_id=(SELECT call_id FROM calls ORDER BY rowid LIMIT 1)")["n"] == 1
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts WHERE operation_id=(SELECT operation_id FROM execution_operations ORDER BY rowid LIMIT 1)")["n"] == 1
     finally:
         db.close()
 
@@ -230,6 +218,13 @@ def test_observation_counts_orphan_legacy_cost_and_unknown_hold_without_runtime_
     from edara.framework.storage.readonly import readonly_connection
     db = Database(tmp_path / "research.db")
     try:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS calls ("
+            "call_id TEXT PRIMARY KEY, job_id TEXT, kind TEXT, provider TEXT, model TEXT, "
+            "request_sha256 TEXT, phase TEXT, attempt INTEGER, cost_microusd INTEGER DEFAULT 0, "
+            "held_microusd INTEGER DEFAULT 0, request_json TEXT, response_sha256 TEXT, response_json TEXT, "
+            "error TEXT, created_at TEXT, updated_at TEXT)"
+        )
         db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,cost_microusd,held_microusd,created_at,updated_at) "
                    "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                    ("orphan", "missing-job", "fixture", "live", "fixture", "unknown", 1, 13, 29, now(), now()))

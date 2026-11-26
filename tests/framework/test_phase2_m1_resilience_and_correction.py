@@ -21,7 +21,7 @@ from edara.framework.execution.operations import OperationService
 from edara.framework.execution.output_contract import OutputContract, OutputIssue
 from edara.framework.p1a.client import LiveModelClient
 from edara.framework.p1a.db import Database, now
-from edara.framework.p1b.fake import FixtureJsonClient
+from edara.framework.research.fake import FixtureJsonClient
 from edara.framework.providers import live as providers_live
 from edara.framework.providers.resilience import (
     DEFAULT_MODEL,

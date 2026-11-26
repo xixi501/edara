@@ -79,15 +79,15 @@ def _seed_delivered_chain(research_fixture):
             ),
         )
 
-    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.experiments.responsibility import save_mandate
+    from edara.framework.policy.bootstrap import _ensure_mandate
 
     ctx = ExecutionContext(source="test", actor="author")
     tc_ver = contract["version_id"]
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    base_mandate = science.ensure_mandate(tc_ver)
+    base_mandate = _ensure_mandate(db.conn, tc_ver)
     with db.transaction():
-        mandate = science._save_mandate(
+        mandate = save_mandate(
+            db.conn,
             {
                 **{k: v for k, v in base_mandate.items() if k not in {"mandate_version", "version_id", "previous_version", "created_at"}},
                 "target_stage": "experiment_plan",

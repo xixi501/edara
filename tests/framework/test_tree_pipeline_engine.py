@@ -20,10 +20,10 @@ from edara.framework.execution.store import canonical, digest, transaction
 from edara.framework.experiments.models import AnalysisDefinition
 from edara.framework.p1a.client import LiveModelClient
 from edara.framework.p1a.db import Database, now
-from edara.framework.p1b.models import WorkItem
-from edara.framework.p2.db import ensure_schema as ensure_p2_schema
+from edara.framework.scout.models import WorkItem
+from edara.framework.scout.db import ensure_schema as ensure_scout_schema
 from edara.framework.policy import cli as policy_cli
-from edara.framework.policy import research_tree, runtime as policy_runtime, tree_store, verify_ledger
+from edara.framework.policy import runtime as policy_runtime, tree_store, verify_ledger
 from edara.framework.policy.tree_engine import (
     LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS,
     PROTOCOL,
@@ -44,6 +44,30 @@ from edara.framework.research.service import ResearchService
 # ---------------------------------------------------------------------------
 # Offline Counting Fake Clients & Seed Helpers
 # ---------------------------------------------------------------------------
+
+
+def _seed_gap(conn, gap_id: str, motif: str = "missing_bridge", claim: str = "Claim") -> None:
+    gap_data = {
+        "gap_id": gap_id,
+        "motif": motif,
+        "claim": claim,
+        "evidence_ids": ["e-1"],
+        "mechanism_ids": [],
+        "conditions": [],
+        "reason": "Reason",
+        "rq_ids": ["rq-1"],
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+        (
+            f"material:gap:{gap_id}",
+            digest(gap_data),
+            "research_material",
+            "fixture",
+            canonical({"material_kind": "gap", "material_id": gap_id, "data": gap_data}),
+            now(),
+        ),
+    )
 
 
 class CountingSearchClient:
@@ -455,7 +479,7 @@ def _setup_workspace(tmp_path: Path, *, adopt_light_policy: bool = True) -> tupl
     rt.initialize()
     svc = ResearchService(db.conn)
     svc.initialize()
-    ensure_p2_schema(db)
+    ensure_scout_schema(db)
     tree_store.ensure_tree_schema(db.conn)
     if adopt_light_policy:
         preview = svc.review_policy_preview(LIGHT_POLICY)
@@ -690,12 +714,12 @@ def test_stage5b_and_stage6_fork_reuse_stage0_to_2_and_incremental_triggers(tmp_
                         "required_rq_ids_by_stage": {s: ["rq-1"] for s in ("idea", "method", "proposal")},
                     }
                 )
-            from edara.framework.policy.science import EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, PolicyScienceService
-            ps = PolicyScienceService(eng.conn)
-            ps.initialize()
-            m = ps.ensure_mandate(contract["version_id"])
+            from edara.framework.experiments.responsibility import (
+                EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, MandatePolicy, save_mandate,
+            )
+            from edara.framework.policy.bootstrap import _ensure_mandate
+            m = _ensure_mandate(eng.conn, contract["version_id"])
             if "experiment_plan" not in m.get("allowed_artifact_kinds", ()):
-                from edara.framework.policy.science_models import MandatePolicy
                 pol = MandatePolicy.model_validate({k: m[k] for k in MandatePolicy.model_fields if k in m}).model_dump(mode="json")
                 pol.update(
                     active=True,
@@ -705,7 +729,7 @@ def test_stage5b_and_stage6_fork_reuse_stage0_to_2_and_incremental_triggers(tmp_
                     allowed_artifact_kinds=list(dict.fromkeys([*m["allowed_artifact_kinds"], *EXPERIMENT_KINDS])),
                 )
                 with transaction(eng.conn):
-                    ps._save_mandate({**pol, "topic_contract_version": contract["version_id"]}, m["mandate_version"])
+                    save_mandate(eng.conn, {**pol, "topic_contract_version": contract["version_id"]}, m["mandate_version"])
             return {"contract": contract, "llm_calls": 1}
 
         async def stage_1_2(eng: TreePipelineEngine, contract: dict, _exec_ctx: ExecutionContext):
@@ -745,11 +769,7 @@ def test_stage5b_and_stage6_fork_reuse_stage0_to_2_and_incremental_triggers(tmp_
             contract_v = ctx["contract"]
             gap_id = f"gap-s3-{s3_counter}"
             with transaction(eng.conn):
-                eng.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    (gap_id, "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(eng.conn, gap_id, "missing_bridge", "Claim")
             idea_variants = (
                 {
                     "title": "Entropy-Gated Head Pruning Hypothesis",
@@ -926,11 +946,11 @@ def test_stage5b_and_stage6_fork_reuse_stage0_to_2_and_incremental_triggers(tmp_
                 nonlocal stage0_inc
                 stage0_inc += 1
                 cur_c = eng.research.current_contract()
-                from edara.framework.policy.science import EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, PolicyScienceService
-                from edara.framework.policy.science_models import MandatePolicy
-                ps_inc = PolicyScienceService(eng.conn)
-                ps_inc.initialize()
-                m_inc = ps_inc.ensure_mandate(cur_c["version_id"])
+                from edara.framework.experiments.responsibility import (
+                    EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, MandatePolicy, save_mandate,
+                )
+                from edara.framework.policy.bootstrap import _ensure_mandate
+                m_inc = _ensure_mandate(eng.conn, cur_c["version_id"])
                 if "experiment_plan" not in m_inc.get("allowed_artifact_kinds", ()):
                     pol_inc = MandatePolicy.model_validate({k: m_inc[k] for k in MandatePolicy.model_fields if k in m_inc}).model_dump(mode="json")
                     pol_inc.update(
@@ -941,7 +961,7 @@ def test_stage5b_and_stage6_fork_reuse_stage0_to_2_and_incremental_triggers(tmp_
                         allowed_artifact_kinds=list(dict.fromkeys([*m_inc["allowed_artifact_kinds"], *EXPERIMENT_KINDS])),
                     )
                     with transaction(eng.conn):
-                        ps_inc._save_mandate({**pol_inc, "topic_contract_version": cur_c["version_id"]}, m_inc["mandate_version"])
+                        save_mandate(eng.conn, {**pol_inc, "topic_contract_version": cur_c["version_id"]}, m_inc["mandate_version"])
                 return {"contract": cur_c, "llm_calls": 1}
 
             async def s12_inc(eng: TreePipelineEngine, _contract: dict, _ctx: ExecutionContext):
@@ -1081,11 +1101,7 @@ def test_stage5b_and_stage6_fork_reuse_stage0_to_2_and_incremental_triggers(tmp_
                 ):
                     # Stage 5 needs method in versions_by_kind; inject minimal method in summary.
                     with transaction(db2.conn):
-                        db2.conn.execute(
-                            "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                            "VALUES(?,?,?,?,?,?,?,?,?)",
-                            ("g-us", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                        )
+                        _seed_gap(db2.conn, "g-us", "missing_bridge", "Claim")
                     svc2 = ResearchService(db2.conn)
                     ectx_us = ExecutionContext(source="test", actor="test", execution_id=exec3["execution_id"])
                     idea_v = eng3._create_prospective_version(
@@ -1815,11 +1831,7 @@ def test_dgm_lats_forward_candidates_lineage_id_and_dual_mode_dependency_repair(
             from edara.framework.execution.context import inherited_execution_context
 
             with transaction(db.conn):
-                db.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    ("g-dgm", "gap", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(db.conn, "g-dgm", "gap", "Claim")
             ectx = ExecutionContext(source="test", actor="tester", execution_id=ex["execution_id"])
             with inherited_execution_context(
                 {
@@ -2028,11 +2040,7 @@ def test_cli_runtime_batch_ideabench_and_verify_ledger_tree_v2_integration(tmp_p
 
             async def _fake_s3(e, ctx):
                 with transaction(e.conn):
-                    e.conn.execute(
-                        "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                        "VALUES(?,?,?,?,?,?,?,?,?)",
-                        ("g-int", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                    )
+                    _seed_gap(e.conn, "g-int", "missing_bridge", "Claim")
                 v = e._create_prospective_version(
                     kind="idea",
                     artifact_id=ctx["branch"]["artifact_id"],
@@ -2521,11 +2529,7 @@ def test_automatic_novelty_gate_and_4d_limit_exhaustion_in_arun(tmp_path, monkey
             nonlocal s3_seq
             s3_seq += 1
             with transaction(eng.conn):
-                eng.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    (f"g-cos-{s3_seq}", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(eng.conn, f"g-cos-{s3_seq}", "missing_bridge", "Claim")
             ver = eng._create_prospective_version(
                 kind="idea",
                 artifact_id=f"{ctx['branch']['artifact_id']}-s3-{s3_seq}",
@@ -2639,11 +2643,7 @@ def test_automatic_novelty_gate_and_4d_limit_exhaustion_in_arun(tmp_path, monkey
             s3_b_seq += 1
             mech = distinct_mechs[(s3_b_seq - 1) % len(distinct_mechs)]
             with transaction(eng.conn):
-                eng.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    (f"g-dist-{s3_b_seq}", "missing_bridge", mech, '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(eng.conn, f"g-dist-{s3_b_seq}", "missing_bridge", mech)
             ver = eng._create_prospective_version(
                 kind="idea",
                 artifact_id=f"{ctx['branch']['artifact_id']}-d-{s3_b_seq}",
@@ -2745,11 +2745,7 @@ def test_aresume_resolves_ancestor_branch_for_version_and_runs_novelty_gate(tmp_
         eng.runtime.start(eid, owner)
         try:
             with transaction(db.conn):
-                db.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    ("g-anc", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(db.conn, "g-anc", "missing_bridge", "Claim")
             ectx = ExecutionContext(source="test", actor="setup", execution_id=eid)
             from edara.framework.execution.context import inherited_execution_context
 
@@ -2809,10 +2805,10 @@ def test_aresume_resolves_ancestor_branch_for_version_and_runs_novelty_gate(tmp_
                 )
                 eng._review_version(prop_v, stage="stage_5", exec_ctx=ectx)
                 mandate = eng._ensure_mandate_for_scope(contract)
-                from edara.framework.policy.science import EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, PolicyScienceService
-                from edara.framework.policy.science_models import MandatePolicy
+                from edara.framework.experiments.responsibility import (
+                    EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, MandatePolicy, save_mandate,
+                )
 
-                ps = PolicyScienceService(db.conn)
                 pol = MandatePolicy.model_validate({k: mandate[k] for k in MandatePolicy.model_fields if k in mandate}).model_dump(mode="json")
                 pol.update(
                     active=True,
@@ -2822,7 +2818,7 @@ def test_aresume_resolves_ancestor_branch_for_version_and_runs_novelty_gate(tmp_
                     allowed_artifact_kinds=list(dict.fromkeys([*mandate["allowed_artifact_kinds"], *EXPERIMENT_KINDS])),
                 )
                 with transaction(db.conn):
-                    mandate = ps._save_mandate({**pol, "topic_contract_version": contract["version_id"]}, mandate["mandate_version"])
+                    mandate = save_mandate(db.conn, {**pol, "topic_contract_version": contract["version_id"]}, mandate["mandate_version"])
                 plan_v = eng._create_prospective_version(
                     kind="experiment_plan",
                     artifact_id="art-anc-plan",
@@ -2930,11 +2926,7 @@ def test_aresume_resolves_ancestor_branch_for_version_and_runs_novelty_gate(tmp_
 
         async def s3_reopened(eng_obj: TreePipelineEngine, ctx: dict):
             with transaction(eng_obj.conn):
-                eng_obj.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    ("g-anc-reopen", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(eng_obj.conn, "g-anc-reopen", "missing_bridge", "Claim")
             ver = eng_obj._create_prospective_version(
                 kind="idea",
                 artifact_id=ctx["branch"]["artifact_id"],
@@ -3025,11 +3017,7 @@ def test_first_reopen_cosmetic_paraphrase_rejected_without_explicit_failed_sibli
             if ctx.get("novelty_feedback") is not None:
                 received_feedbacks.append(dict(ctx["novelty_feedback"]))
             with transaction(eng.conn):
-                eng.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    (f"g-w3-a-{s3_seq}", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(eng.conn, f"g-w3-a-{s3_seq}", "missing_bridge", "Claim")
             variants = (
                 (
                     "Dynamic Entropy Head Pruning",
@@ -3172,11 +3160,7 @@ def test_ancestor_reopen_aresume_cosmetic_paraphrase_rejected_without_explicit_f
         eng.runtime.start(eid, owner)
         try:
             with transaction(db.conn):
-                db.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    ("g-w3-anc", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(db.conn, "g-w3-anc", "missing_bridge", "Claim")
             ectx = ExecutionContext(source="test", actor="setup", execution_id=eid)
             from edara.framework.execution.context import inherited_execution_context
 
@@ -3236,10 +3220,10 @@ def test_ancestor_reopen_aresume_cosmetic_paraphrase_rejected_without_explicit_f
                 )
                 eng._review_version(prop_v, stage="stage_5", exec_ctx=ectx)
                 mandate = eng._ensure_mandate_for_scope(contract)
-                from edara.framework.policy.science import EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, PolicyScienceService
-                from edara.framework.policy.science_models import MandatePolicy
+                from edara.framework.experiments.responsibility import (
+                    EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, MandatePolicy, save_mandate,
+                )
 
-                ps = PolicyScienceService(db.conn)
                 pol = MandatePolicy.model_validate({k: mandate[k] for k in MandatePolicy.model_fields if k in mandate}).model_dump(mode="json")
                 pol.update(
                     active=True,
@@ -3249,7 +3233,7 @@ def test_ancestor_reopen_aresume_cosmetic_paraphrase_rejected_without_explicit_f
                     allowed_artifact_kinds=list(dict.fromkeys([*mandate["allowed_artifact_kinds"], *EXPERIMENT_KINDS])),
                 )
                 with transaction(db.conn):
-                    mandate = ps._save_mandate({**pol, "topic_contract_version": contract["version_id"]}, mandate["mandate_version"])
+                    mandate = save_mandate(db.conn, {**pol, "topic_contract_version": contract["version_id"]}, mandate["mandate_version"])
                 plan_v = eng._create_prospective_version(
                     kind="experiment_plan",
                     artifact_id="art-w3-anc-plan",
@@ -3355,11 +3339,7 @@ def test_ancestor_reopen_aresume_cosmetic_paraphrase_rejected_without_explicit_f
             nonlocal s3_attempt
             s3_attempt += 1
             with transaction(eng_obj.conn):
-                eng_obj.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    (f"g-w3-anc-re-{s3_attempt}", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(eng_obj.conn, f"g-w3-anc-re-{s3_attempt}", "missing_bridge", "Claim")
             ver = eng_obj._create_prospective_version(
                 kind="idea",
                 artifact_id=f"{ctx['branch']['artifact_id']}-p-{s3_attempt}",
@@ -3485,12 +3465,12 @@ class _PreflightBlockedPlanAuthor(CountingAuthorClient):
 
 
 def _authorize_full_research_mandate(eng: TreePipelineEngine, contract: dict) -> None:
-    from edara.framework.policy.science import EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, PolicyScienceService
-    from edara.framework.policy.science_models import MandatePolicy
+    from edara.framework.experiments.responsibility import (
+        EXPERIMENT_ACTIONS, EXPERIMENT_KINDS, MandatePolicy, save_mandate,
+    )
+    from edara.framework.policy.bootstrap import _ensure_mandate
 
-    ps = PolicyScienceService(eng.conn)
-    ps.initialize()
-    mandate = ps.ensure_mandate(contract["version_id"])
+    mandate = _ensure_mandate(eng.conn, contract["version_id"])
     if "experiment_plan" not in mandate.get("allowed_artifact_kinds", ()):
         pol = MandatePolicy.model_validate(
             {k: mandate[k] for k in MandatePolicy.model_fields if k in mandate}
@@ -3503,7 +3483,7 @@ def _authorize_full_research_mandate(eng: TreePipelineEngine, contract: dict) ->
             allowed_artifact_kinds=list(dict.fromkeys([*mandate["allowed_artifact_kinds"], *EXPERIMENT_KINDS])),
         )
         with transaction(eng.conn):
-            ps._save_mandate({**pol, "topic_contract_version": contract["version_id"]}, mandate["mandate_version"])
+            save_mandate(eng.conn, {**pol, "topic_contract_version": contract["version_id"]}, mandate["mandate_version"])
 
 
 @pytest.mark.parametrize(
@@ -3626,11 +3606,7 @@ def test_empty_review_dict_with_reviewers_configured_does_not_advance_stages_3_t
 
         async def s3_empty(eng: TreePipelineEngine, ctx: dict):
             with transaction(eng.conn):
-                eng.conn.execute(
-                    "INSERT OR IGNORE INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                    ("g-w4-empty-s3", "missing_bridge", "Claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', now()),
-                )
+                _seed_gap(eng.conn, "g-w4-empty-s3", "missing_bridge", "Claim")
             ver = eng._create_prospective_version(
                 kind="idea",
                 artifact_id=f"{ctx['branch']['artifact_id']}-empty-s3",

@@ -37,21 +37,29 @@ def _ensure_snapshot_root(root: Path) -> None:
         pass
 
 
-def _stage_readonly_wal_snapshot(resolved_db: Path, wal_path: Path) -> Path:
+def _stage_readonly_wal_snapshot(
+    resolved_db: Path,
+    wal_path: Path | None,
+    shm_path: Path | None = None,
+) -> Path:
     """Stage an immutable temp snapshot of (db, db-wal, db-shm) without touching source mtimes."""
-    shm_path = wal_path.with_name(resolved_db.name + "-shm")
+    if shm_path is None:
+        candidate = resolved_db.with_name(resolved_db.name + "-shm")
+        if not candidate.exists() and wal_path is not None:
+            candidate = wal_path.with_name(resolved_db.name + "-shm")
+        shm_path = candidate
     db_st = resolved_db.stat()
-    wal_st = wal_path.stat()
-    shm_st = shm_path.stat() if shm_path.exists() else None
+    wal_st = wal_path.stat() if wal_path is not None and wal_path.exists() else None
+    shm_st = shm_path.stat() if shm_path is not None and shm_path.exists() else None
     key_basis = "|".join(
         [
             str(resolved_db),
             str(db_st.st_ino),
             str(db_st.st_size),
             str(db_st.st_mtime_ns),
-            str(wal_st.st_ino),
-            str(wal_st.st_size),
-            str(wal_st.st_mtime_ns),
+            str(wal_st.st_ino) if wal_st else "0",
+            str(wal_st.st_size) if wal_st else "0",
+            str(wal_st.st_mtime_ns) if wal_st else "0",
             str(shm_st.st_ino) if shm_st else "0",
             str(shm_st.st_size) if shm_st else "0",
             str(shm_st.st_mtime_ns) if shm_st else "0",
@@ -82,9 +90,10 @@ def _stage_readonly_wal_snapshot(resolved_db: Path, wal_path: Path) -> Path:
                 try:
                     shutil.copy2(resolved_db, stage_dir / resolved_db.name)
                     os.chmod(stage_dir / resolved_db.name, 0o644)
-                    shutil.copy2(wal_path, stage_dir / f"{resolved_db.name}-wal")
-                    os.chmod(stage_dir / f"{resolved_db.name}-wal", 0o644)
-                    if shm_path.exists():
+                    if wal_path is not None and wal_path.exists():
+                        shutil.copy2(wal_path, stage_dir / f"{resolved_db.name}-wal")
+                        os.chmod(stage_dir / f"{resolved_db.name}-wal", 0o644)
+                    if shm_path is not None and shm_path.exists():
                         shutil.copy2(shm_path, stage_dir / f"{resolved_db.name}-shm")
                         os.chmod(stage_dir / f"{resolved_db.name}-shm", 0o644)
                     (stage_dir / ".ready").write_text(key_basis, encoding="utf-8")
@@ -118,10 +127,31 @@ def open_readonly_sqlite(
     raw_path = Path(path)
     resolved = raw_path.resolve()
     target = resolved
+    def _resolve_wal_and_shm() -> tuple[Path, Path]:
+        wal = resolved.with_name(resolved.name + "-wal")
+        if not wal.exists():
+            raw_wal = raw_path.with_name(raw_path.name + "-wal")
+            if raw_wal.exists():
+                wal = raw_wal
+        shm = resolved.with_name(resolved.name + "-shm")
+        if not shm.exists():
+            raw_shm = raw_path.with_name(raw_path.name + "-shm")
+            if raw_shm.exists():
+                shm = raw_shm
+        return wal, shm
+
     if immutable is True:
         use_immutable = True
     elif immutable is False:
         use_immutable = False
+        if readonly_static and resolved.is_file():
+            wal_path, shm_path = _resolve_wal_and_shm()
+            if wal_path.exists() or shm_path.exists():
+                target = _stage_readonly_wal_snapshot(
+                    resolved,
+                    wal_path if wal_path.exists() else None,
+                    shm_path if shm_path.exists() else None,
+                )
     else:
         ro_protected = bool(
             readonly_static
@@ -131,15 +161,15 @@ def open_readonly_sqlite(
             or is_readonly_workspace(resolved.parent)
         )
         if ro_protected and resolved.is_file():
-            wal_path = resolved.with_name(resolved.name + "-wal")
-            if not wal_path.exists():
-                raw_wal = raw_path.with_name(raw_path.name + "-wal")
-                if raw_wal.exists():
-                    wal_path = raw_wal
+            wal_path, shm_path = _resolve_wal_and_shm()
             if not wal_path.exists() or wal_path.stat().st_size == 0:
                 use_immutable = True
             else:
-                target = _stage_readonly_wal_snapshot(resolved, wal_path)
+                target = _stage_readonly_wal_snapshot(
+                    resolved,
+                    wal_path,
+                    shm_path if shm_path.exists() else None,
+                )
                 use_immutable = False
         else:
             use_immutable = False

@@ -5,11 +5,11 @@ import json
 
 from ..domain.contracts import FrameworkError
 from ..execution.store import has_table, row, rows
-from .store import TABLES, digest, get, public, values
+from .store import FACT_KINDS, TABLES, digest, get, public, put, values
 
 
 def _facts(conn, name: str) -> list[dict]:
-    if name in TABLES:
+    if name in FACT_KINDS:
         return values(conn, name)
     results: list[dict] = []
     if has_table(conn, "experiment_facts"):
@@ -22,6 +22,38 @@ def _facts(conn, name: str) -> list[dict]:
             payload = json.loads(r["payload_json"]) if r.get("payload_json") else {}
             results.append({**dict(r), **payload, "fact_kind": name})
     return results
+
+
+def record_external_exposure(
+    conn,
+    *,
+    plan_version_id: str,
+    branch_id: str | None = None,
+    lineage_id: str | None = None,
+    target_version_id: str | None = None,
+    dataset_split_id: str = "default",
+    units: tuple[str, ...] | list[str] = (),
+    exposed_result_ids: tuple[str, ...] | list[str] = (),
+    empirically_validated: bool = False,
+    feedback_sha256: str = "",
+    execution_status: str = "external_observed",
+    job_id: str | None = None,
+) -> dict:
+    """Append an external exposure receipt to experiment_facts for family-wide anti-leakage."""
+    payload = {
+        "plan_version_id": plan_version_id,
+        "target_version_id": target_version_id or plan_version_id,
+        "branch_id": branch_id,
+        "lineage_id": lineage_id,
+        "dataset_split_id": dataset_split_id or "default",
+        "units": list(units or ()),
+        "exposed_result_ids": list(exposed_result_ids or ()),
+        "empirically_validated": bool(empirically_validated),
+        "feedback_sha256": feedback_sha256,
+        "execution_status": execution_status,
+        "execution_statuses": [execution_status],
+    }
+    return put(conn, "external_exposure_receipts", plan_version_id, job_id, payload)
 
 
 def _get_fact(conn, identity: str) -> dict | None:
@@ -193,23 +225,57 @@ def _validate_outcome_disposition(
             )
 
 
+def _has_closing_draft_authority(conn, kind: str, dependency_ids: list[str], *, proposal_version_id: str) -> bool:
+    """Check whether an active frozen closing receipt authorizes draft advancement without legacy imports."""
+    if kind != "experiment_plan" or list(dependency_ids) != [proposal_version_id]:
+        return False
+    from ..execution.context import current_context
+    context = current_context(conn)
+    if not context or not context.get("execution_id"):
+        return False
+    exec_id = context["execution_id"]
+    receipt = None
+    if has_table(conn, "execution_commands"):
+        cmd = row(
+            conn,
+            "SELECT result_json FROM execution_commands WHERE kind='research_tree_closing' AND execution_id=? ORDER BY rowid DESC LIMIT 1",
+            (exec_id,),
+        )
+        if cmd and cmd.get("result_json"):
+            receipt = json.loads(cmd["result_json"])
+    if receipt is None and has_table(conn, "policy_research_tree_closing"):
+        legacy = row(conn, "SELECT data_json FROM policy_research_tree_closing ORDER BY rowid DESC LIMIT 1")
+        if legacy and legacy.get("data_json"):
+            receipt = json.loads(legacy["data_json"])
+    if not receipt or receipt.get("execution_id") != exec_id:
+        return False
+    if has_table(conn, "execution_state"):
+        st = row(conn, "SELECT tree_status FROM execution_state WHERE execution_id=?", (exec_id,))
+        if st and st.get("tree_status") in {"completed", "abandoned", "exhausted", "inconclusive"}:
+            return False
+    return True
+
+
 def validate_version(service, kind, payload, dependencies):
-    from ..policy.science import PolicyScienceService
-    from .service import ExperimentService
+    from .responsibility import require_mandate
     materials = []
     parents = {d["version_id"]: d for d in dependencies}
     if kind == "experiment_plan":
         if payload["proposal_version_id"] not in parents:
             raise FrameworkError("dependency_mismatch", "Plan must bind its declared exact Proposal")
-        mandate = PolicyScienceService(service.conn)._mandate(payload["mandate_version"])
+        mandate = require_mandate(service.conn, payload["mandate_version"], research=service)
         if "experiment_plan" not in mandate["allowed_artifact_kinds"]:
             raise FrameworkError("experiment_not_authorized", "The mandate does not authorize experiments")
         if not payload["rq_ids"]:
             raise FrameworkError("invalid_scope", "A plan must identify its experimental question subset")
         if mandate.get("plan_proposal_version_id"):
             proposal = service.get_version(payload["proposal_version_id"])
-            from ..policy.research_tree import draft_authority
-            closing_authority = draft_authority(service.conn, kind, [d['version_id'] for d in dependencies])
+            closing_authority = _has_closing_draft_authority(
+                service.conn,
+                kind,
+                [d["version_id"] for d in dependencies],
+                proposal_version_id=payload["proposal_version_id"],
+            )
             if (payload["proposal_version_id"] != mandate["plan_proposal_version_id"] or not proposal
                     or service._version_issues(proposal) or not closing_authority and service.eligibility(proposal["version_id"])["qualification"] != "eligible"):
                 raise FrameworkError("plan_proposal_mismatch", "Plan-only authority binds the exact current eligible Proposal")

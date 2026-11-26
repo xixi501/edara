@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
-from edara.framework.p1b.search import ArxivSearchClient, parse_arxiv, _retry_after
+from edara.framework.scout.sources import ArxivSearchClient, parse_arxiv, _retry_after
 from edara.framework.scout.runner import ScoutRunner, search_history, _source_identity, _sha, _canonical
 
 
@@ -119,7 +119,7 @@ def test_connection_failure_has_attempt_receipts_without_fabricated_response(tmp
     def fail(request):
         sent.append(request)
         raise httpx.ConnectError("fixture connection failed", request=request)
-    monkeypatch.setattr("edara.framework.p1b.search.time.sleep", lambda seconds: None)
+    monkeypatch.setattr("edara.framework.scout.sources.time.sleep", lambda seconds: None)
     runner = ScoutRunner(tmp_path / "work", client(fail), mode="live")
     try:
         result = runner.run("A generic topic", ["calibration"])

@@ -8,8 +8,8 @@ pytest.importorskip('playwright.sync_api')
 from playwright.sync_api import expect
 
 from edara.framework.p1a.db import Database
-from edara.framework.policy.db import ensure_schema
 from edara.framework.execution.service import RuntimeService
+from edara.framework.experiments.responsibility import read_mandate, write_research_request
 from tests.framework.test_workbench_browser import browser, workbench, page
 
 
@@ -21,7 +21,12 @@ def reads(page):
 
 
 def seed_history(topic):
-    db=Database(topic['path']/'research.db');ensure_schema(db)
+    db=Database(topic['path']/'research.db')
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS policy_steps ("
+        "step_id TEXT PRIMARY KEY, policy_run_id TEXT, step INTEGER, idempotency_key TEXT, "
+        "observation_sha256 TEXT, action TEXT, decision_json TEXT, status TEXT, created_at TEXT)"
+    )
     prefix='{\n  "observation": {\n    "full_original_text": "'
     # Put a Unicode pair at the nominal first display-page boundary.
     marker='A'*(64*1024-len(prefix)-1)+'🧪'+(' source-bound detail '*4000)+' ORIGINAL_LAST_END_𠮷'
@@ -138,14 +143,13 @@ def test_full_diagnostic_snapshot_is_only_loaded_by_explicit_history_button(page
 
 
 def test_answered_request_and_contract_history_stay_available_without_prefetch(page,workbench):
-    from edara.framework.policy.science import PolicyScienceService
     db=Database(workbench.alpha['path']/'research.db')
     try:
-        science=PolicyScienceService(db.conn)
-        mandate=science.mandate()['mandate_version']
-        pending=science.request_user_input({'status':'needs_user_decision','question':'Which preserved comparison applies?',
-            'reason':'Keep the exact historical user decision','expected_mandate_version':mandate,
-            'idempotency_key':'lazy-request','options':['Original comparison']})
+        mandate=read_mandate(db.conn)['mandate_version']
+        with db.transaction() as conn:
+            pending=write_research_request(conn,{'status':'needs_user_decision','question':'Which preserved comparison applies?',
+                'reason':'Keep the exact historical user decision','expected_mandate_version':mandate,
+                'idempotency_key':'lazy-request','options':['Original comparison']})
     finally:db.close()
     endpoint=workbench.url+'/api/runs/'+workbench.alpha['run']+'/research-requests/'+pending['request_id']+'/responses'
     response=page.request.post(endpoint,data={'expected_mandate_version':mandate,'idempotency_key':'lazy-response',

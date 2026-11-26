@@ -6,10 +6,9 @@ import pytest
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope, job_scope
 from edara.framework.p1a.db import now
-from edara.framework.policy import research_rounds
-from edara.framework.policy.db import ensure_schema as ensure_policy_schema
+from edara.framework.policy import research_rounds, tree_store
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.policy.entrypoints import finish_job
-from edara.framework.policy.science import PolicyScienceService
 from edara.framework.research.policy import LIGHT_POLICY, active_policy
 from edara.framework.research.service import ResearchService
 from edara.framework.scout.admission import AdmissionRunner
@@ -24,8 +23,19 @@ TEXT = 'The observed procedure retains bounded capacity under the declared sourc
 def test_live_current_round_unscreened_source_requires_exact_original_policy_action(research, monkeypatch):
     db, service, contract = research
     ensure_scout_schema(db)
-    ensure_policy_schema(db)
-    receipt = start_round(db, research_rounds.preview(db.conn, make_round_request(db, service, contract)))
+    with db.transaction() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS policy_runs ("
+            "policy_run_id TEXT PRIMARY KEY, workspace TEXT, mode TEXT, policy_model TEXT, audit_model TEXT, "
+            "max_steps INTEGER, budget_microusd INTEGER, config_sha256 TEXT, status TEXT, started_at TEXT, execution_id TEXT)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS policy_steps ("
+            "step_id TEXT PRIMARY KEY, policy_run_id TEXT, step INTEGER, idempotency_key TEXT, "
+            "observation_sha256 TEXT, action TEXT, decision_json TEXT, status TEXT, decision_job_id TEXT, "
+            "action_job_id TEXT, created_at TEXT)"
+        )
+    receipt = start_round(db, make_round_request(db, service, contract))
     hit, wrong = 'sh-target-1', 'sh-wrong-2'
     stamp = now()
     for hid, title in ((hit, 'Target Selected Source'), (wrong, 'Other Unscreened Source')):
@@ -89,10 +99,8 @@ def test_live_current_round_unscreened_source_requires_exact_original_policy_act
                 'parameters': {'hit_id': hit, 'purpose': 'Extract the exact selected source conditions.'}}
     with execution_scope(db, kind='policy', source='cli', actor='fixture-user', config=cfg, budget_microusd=100_000) as execution:
         exec_id = execution['execution_id']
-        science = PolicyScienceService(db.conn)
-        science.initialize()
-        science.ensure_mandate(contract['version_id'])
-        science.configure_research_tree(cfg, exec_id)
+        _ensure_mandate(db.conn, contract['version_id'])
+        tree_store.ensure_tree_schema(db.conn)
         db.execute(
             "INSERT INTO policy_runs(policy_run_id,workspace,mode,policy_model,audit_model,max_steps,budget_microusd,config_sha256,status,started_at,execution_id) "
             "VALUES(?,?,?,?,?,?,?,?,?,?,?)",

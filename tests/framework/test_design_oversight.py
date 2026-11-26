@@ -4,8 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from edara.framework.domain.contracts import FrameworkError
-from edara.framework.policy.bootstrap import _brief_payload_v2
-from edara.framework.policy.science import PolicyScienceService
+from edara.framework.policy.bootstrap import _brief_payload_v2, _ensure_mandate
 from edara.framework.policy.authoring import validate_author_payload
 from edara.framework.research import candidate_comparison as comparison
 from edara.framework.research.design_oversight import require_contrast
@@ -39,9 +38,7 @@ PLAN = {
 
 
 def enable(db, contract, protocol='research-design/v1'):
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    return science.ensure_mandate(contract['version_id'], idea_portfolio={
+    return _ensure_mandate(db.conn, contract['version_id'], idea_portfolio={
         'protocol': comparison.PROTOCOL, 'oversight_protocol': protocol})
 
 
@@ -109,26 +106,6 @@ def test_method_can_return_bound_missing_input_without_a_draft():
     assert validate_author_payload('method', value, material) == value
     with pytest.raises(FrameworkError):
         validate_author_payload('method', {**value,'base_version_id':'other'}, material)
-
-
-def test_same_problem_progress_survives_strategy_rewording():
-    class State:
-        def mandate(self):
-            return {'stagnation_limit':5, 'idea_portfolio':{'oversight_protocol':'research-design/v1'}}
-
-        def _values(self, table):
-            if table == 'policy_science_windows':
-                return [{'window_id':f'w{i}', 'family_id':'same-lineage', 'strategy_hash':f'reworded-{i}',
-                         'problem_ids':['resource-definition']} for i in range(5)]
-            if table == 'policy_science_outcomes':
-                return [{'strategy_window_id':f'w{i}', 'step_id':f's{i}', 'admission_id':f'a{i}',
-                         'problem_ids':['resource-definition'], 'execution_result':'partial',
-                         'independently_checked':True, 'scientific_round_id':f'r{i}',
-                         'resolved_problem_ids':[]} for i in range(5)]
-            return []
-    result = PolicyScienceService._window_progress(State(), 'w4')
-    assert result['closed']
-    assert result['no_progress_streak'] == 5
 
 
 def test_novelty_search_budget_follows_lineage_not_version_or_attempt():

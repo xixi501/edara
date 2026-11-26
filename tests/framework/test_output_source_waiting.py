@@ -29,7 +29,7 @@ def test_slice_and_section_read_preserve_output_waiting(tmp_path, monkeypatch):
             reader.run_sections(section["paper_id"], [section["section_id"]], mode="fake")
         assert all(r["status"] == "blocked" for r in reader.db.fetchall("SELECT status FROM jobs WHERE kind='atomize'"))
         assert reader.db.fetchone("SELECT COUNT(*) n FROM evidence")["n"] == 0
-        assert reader.db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        assert reader.db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 0
         assert all(r["status"] == "waiting" for r in RuntimeService(reader.db.conn).executions())
     finally:
         reader.close()

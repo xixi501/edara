@@ -6,6 +6,8 @@ Scientific eligibility and writes belong to ResearchService.
 from __future__ import annotations
 
 import copy
+import html as _html
+import json
 import threading
 import time
 from contextlib import contextmanager
@@ -14,9 +16,325 @@ from contextvars import ContextVar
 from fastapi import HTTPException
 
 from ..domain.contracts import FrameworkError
+from ..execution.store import canonical, digest, has_table, now, row, rows, transaction
 from ..research.models import (PromotionRequest, ReviewRequest, VersionRequest,
                                RollbackPreviewRequest, RollbackRequest, RestoreVersionRequest,
                                RestoreVersionPreviewRequest, ReviewRecoveryRequest)
+from ..storage.legacy_ro_adapter import LegacyReadOnlyAdapter
+from ..storage.readonly import is_readonly_workspace
+
+_ROUND_ACTIVE_SCOPE = object()
+_read_round_ctx: ContextVar[dict | None] = ContextVar("ui_research_round_read_scope", default=None)
+_FRESH_PROCESSING = "fresh-derived/v1"
+_ROUND_POLICY = "topic-core-first-atom/v2"
+
+
+def require_writable_app_or_workspace(app_readonly: bool | None = None, workspace=None) -> None:
+    """Reject HTTP write requests with 409 Conflict when app or workspace is read-only."""
+    if app_readonly is True:
+        raise HTTPException(409, detail="Workspace is read-only")
+    if workspace is not None:
+        checker = getattr(workspace, "is_readonly", None)
+        is_ro = (
+            checker()
+            if callable(checker)
+            else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(getattr(workspace, "path", workspace)))
+        )
+        if is_ro:
+            raise HTTPException(409, detail="Workspace is read-only")
+
+
+def list_rounds_32t(conn) -> list[dict]:
+    return LegacyReadOnlyAdapter(conn).rounds_projection()
+
+
+def get_round_32t(conn, round_id: str | None) -> dict | None:
+    if not round_id:
+        return None
+    return LegacyReadOnlyAdapter(conn).round_detail(round_id)
+
+
+def active_round_id_32t(conn) -> str | None:
+    items = list_rounds_32t(conn)
+    return items[-1].get("round_id") if items else None
+
+
+def scope_round_id_32t(conn) -> str | None:
+    sel = _read_round_ctx.get()
+    return sel["round_id"] if sel and sel["connection"] is conn else active_round_id_32t(conn)
+
+
+@contextmanager
+def historical_scope_32t(conn, round_id: str | None):
+    tok = _read_round_ctx.set({"connection": conn, "round_id": round_id})
+    try:
+        yield
+    finally:
+        _read_round_ctx.reset(tok)
+
+
+def effective_policy_32t(conn, round_id: str | None = None):
+    rid = round_id or scope_round_id_32t(conn)
+    return (get_round_32t(conn, rid) or {}).get("evidence_search_policy")
+
+
+def carried_materials_32t(conn) -> dict:
+    return (get_round_32t(conn, scope_round_id_32t(conn)) or {}).get("materials", {"papers": [], "documents": []})
+
+
+def round_allows_evidence_32t(conn, evidence_id: str, *, round_id=_ROUND_ACTIVE_SCOPE) -> bool:
+    rid = active_round_id_32t(conn) if round_id is _ROUND_ACTIVE_SCOPE else round_id
+    return LegacyReadOnlyAdapter(conn).round_allows_evidence(evidence_id, round_id=rid)
+
+
+def list_mandates_32t(conn) -> list[dict]:
+    by_id: dict[str, dict] = {}
+    order: list[str] = []
+    if has_table(conn, "research_commands"):
+        for saved in rows(conn, "SELECT result_json, created_at FROM research_commands WHERE kind='research_mandate' ORDER BY rowid"):
+            item = json.loads(saved["result_json"])
+            mid = item.get("mandate_version") or item.get("version_id")
+            if not mid:
+                continue
+            item = {**item, "mandate_version": mid, "version_id": mid, "created_at": item.get("created_at") or saved["created_at"]}
+            if mid not in by_id:
+                order.append(mid)
+            by_id[mid] = item
+    if not order:
+        legacy_m = LegacyReadOnlyAdapter(conn).latest_policy_mandate()
+        if legacy_m and (legacy_m.get("mandate_version") or legacy_m.get("version_id")):
+            mid = legacy_m.get("mandate_version") or legacy_m.get("version_id")
+            return [{**legacy_m, "mandate_version": mid, "version_id": mid}]
+    values = [by_id[mid] for mid in order]
+    if active_round_id_32t(conn) is not None:
+        scope = scope_round_id_32t(conn)
+        scoped = [v for v in values if v.get("round_id") == scope]
+        if scoped:
+            return scoped
+    return values
+
+
+def read_mandate_32t(conn) -> dict | None:
+    values = list_mandates_32t(conn)
+    if values:
+        return {**values[-1], "version_id": values[-1]["mandate_version"]}
+    return LegacyReadOnlyAdapter(conn).latest_policy_mandate()
+
+
+def save_mandate_32t(conn, body: dict, previous: str | None = None, *, job_id: str | None = None) -> dict:
+    aid = active_round_id_32t(conn)
+    stamped = {"round_id": aid, **body} if aid else dict(body)
+    identity = "mandate-" + digest([previous, stamped])
+    stamp = now()
+    result = {**stamped, "mandate_version": identity, "version_id": identity, "previous_version": previous, "created_at": stamp}
+    if has_table(conn, "research_commands"):
+        with transaction(conn):
+            conn.execute(
+                "INSERT OR IGNORE INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+                (f"mandate:{identity}", digest(stamped), "research_mandate", str(job_id or "@mandate"), canonical(result), stamp),
+            )
+    return result
+
+
+def ensure_mandate_32t(
+    conn,
+    contract_version: str,
+    *,
+    require_supplementary_search=None,
+    evidence_search_policy=None,
+    idea_portfolio=None,
+    allowed_actions=None,
+    allowed_artifact_kinds=None,
+    target_stage: str = "experiment_plan",
+    job_id: str | None = None,
+) -> dict:
+    current = read_mandate_32t(conn)
+    if current and current.get("topic_contract_version") == contract_version:
+        return current
+    body = {
+        "topic_contract_version": contract_version,
+        "active": True,
+        "target_stage": target_stage,
+        "allowed_actions": list(allowed_actions or ["inspect", "author_artifact", "review_version", "conclude", "request_user_input"]),
+        "allowed_artifact_kinds": list(allowed_artifact_kinds or ["idea", "method", "proposal", "experiment_plan"]),
+        "require_supplementary_search": bool(require_supplementary_search) if require_supplementary_search is not None else False,
+        **({"evidence_search_policy": evidence_search_policy} if evidence_search_policy else {}),
+        **({"idea_portfolio": idea_portfolio} if idea_portfolio else {}),
+    }
+    return save_mandate_32t(conn, body, (current or {}).get("mandate_version"), job_id=job_id)
+
+
+def read_responses_32t(conn) -> list[dict]:
+    obs = LegacyReadOnlyAdapter(conn).science_observation_projection(include_history=True)
+    resps = list(obs.get("responses") or [])
+    if active_round_id_32t(conn) is not None:
+        scope = scope_round_id_32t(conn)
+        resps = [r for r in resps if r.get("round_id") == scope]
+    return resps
+
+
+def read_requests_32t(conn, execution_id: str | None = None) -> list[dict]:
+    obs = LegacyReadOnlyAdapter(conn).science_observation_projection(include_history=True)
+    reqs = list(obs.get("requests") or [])
+    if active_round_id_32t(conn) is not None:
+        scope = scope_round_id_32t(conn)
+        reqs = [r for r in reqs if r.get("round_id") == scope]
+    resp_by_req = {r.get("request_id"): r for r in read_responses_32t(conn) if r.get("request_id")}
+    result = []
+    for value in reqs:
+        rid = value.get("request_id")
+        if not rid:
+            continue
+        ident = value.get("execution_id")
+        if not ident and value.get("job_id") and has_table(conn, "jobs"):
+            j = row(conn, "SELECT execution_id FROM jobs WHERE job_id=?", (value["job_id"],))
+            ident = (j or {}).get("execution_id")
+        if execution_id and ident != execution_id:
+            continue
+        answer = resp_by_req.get(rid)
+        result.append({**value, "request_id": rid, "execution_id": ident, "answered": bool(answer), "response": answer})
+    return result
+
+
+def respond_to_request_32t(
+    conn,
+    request_id: str,
+    *,
+    expected_mandate_version: str | None,
+    idempotency_key: str,
+    answer,
+    actor: str = "user",
+    execution_id: str | None = None,
+) -> dict:
+    from ..execution.service import RuntimeService
+    from ..research.service import ResearchService
+
+    command = {
+        "request_id": request_id,
+        "expected_mandate_version": expected_mandate_version,
+        "answer": answer,
+        "actor": actor,
+    }
+    cmd_hash = digest(command)
+    with transaction(conn):
+        for tbl in ("execution_commands", "research_commands"):
+            if has_table(conn, tbl):
+                old = row(
+                    conn,
+                    f"SELECT request_hash, result_json FROM {tbl} WHERE kind='research_response' "
+                    "AND (idempotency_key=? OR json_extract(result_json,'$.idempotency_key')=?) LIMIT 1",
+                    (f"research-resp-cmd:{idempotency_key}", idempotency_key),
+                )
+                if old:
+                    if old["request_hash"] != cmd_hash:
+                        raise FrameworkError("idempotency_conflict", "Response idempotency key reused with different inputs")
+                    return json.loads(old["result_json"])
+        mandate = read_mandate_32t(conn)
+        if mandate is not None:
+            if mandate.get("mandate_version") != expected_mandate_version:
+                raise FrameworkError("stale_snapshot", "The research mandate changed")
+            contract = ResearchService(conn).current_contract()
+            if not contract or contract["version_id"] != mandate.get("topic_contract_version"):
+                raise FrameworkError("mandate_contract_stale", "Explicitly authorize the changed research contract")
+        pending = next((q for q in read_requests_32t(conn) if q["request_id"] == request_id), None)
+        if not pending or pending.get("answered"):
+            raise FrameworkError("request_not_pending", request_id)
+        ident = execution_id or pending.get("execution_id")
+        if ident:
+            execution = RuntimeService(conn).get_execution(ident)
+            if execution and (execution["desired_control"] == "stop" or execution["status"] in {"stopped", "completed", "failed"}):
+                raise FrameworkError("request_sealed", "A stopped or sealed execution cannot be revived by an answer")
+        if pending.get("round_id") != active_round_id_32t(conn):
+            raise FrameworkError("request_stale", "The request belongs to a historical round")
+        if pending.get("expected_mandate_version") != expected_mandate_version:
+            raise FrameworkError("stale_snapshot", "The pending request belongs to an earlier mandate")
+        changes = answer.get("mandate_changes", {}) if isinstance(answer, dict) else {}
+        if changes:
+            if mandate is None:
+                raise FrameworkError("mandate_contract_missing", "A resource answer cannot invent scientific authorization")
+            updated_body = {**mandate, **changes, "topic_contract_version": mandate["topic_contract_version"]}
+            updated_body.pop("mandate_version", None)
+            updated_body.pop("version_id", None)
+            updated_body.pop("previous_version", None)
+            updated_body.pop("created_at", None)
+            mandate = save_mandate_32t(conn, updated_body, mandate["mandate_version"], job_id=pending.get("job_id"))
+        identity = "answer-" + digest(command)
+        stamp = now()
+        aid = active_round_id_32t(conn)
+        value = {
+            **command,
+            **({"round_id": aid} if aid else {}),
+            "response_id": identity,
+            "mandate_version": (mandate or {}).get("mandate_version"),
+            "budget_granted": False,
+            "idempotency_key": idempotency_key,
+            "created_at": stamp,
+        }
+        exec_id = execution_id or pending.get("execution_id")
+        if has_table(conn, "execution_commands") and (exec_id is not None or not has_table(conn, "research_commands")):
+            conn.execute(
+                "INSERT OR IGNORE INTO execution_commands(idempotency_key, request_hash, kind, execution_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+                (f"research-resp:{request_id}", cmd_hash, "research_response", exec_id, canonical(value), stamp),
+            )
+        elif has_table(conn, "research_commands"):
+            conn.execute(
+                "INSERT OR IGNORE INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+                (f"research-resp:{request_id}", cmd_hash, "research_response", str(pending.get("job_id") or "@response"), canonical(value), stamp),
+            )
+        return value
+
+
+def round_preview_32t(conn, request: dict) -> dict:
+    from ..research.service import ResearchService
+
+    contract = ResearchService(conn).current_contract()
+    mandate = read_mandate_32t(conn)
+    if not contract or not mandate:
+        return {"applicable": False, "blocking_reasons": ["bootstrap_required"], "model_calls_required": 0, "budget_granted": False, "execution_authorized": False}
+    prev_id = active_round_id_32t(conn)
+    stamp = now()
+    body = {
+        "protocol": "research-round/v1",
+        "previous_round_id": prev_id,
+        "topic_contract_version": request.get("expected_topic_contract_version") or contract["version_id"],
+        "mandate_version": request.get("expected_mandate_version") or mandate["mandate_version"],
+        "evidence_search_policy": request.get("evidence_search_policy") or _ROUND_POLICY,
+        "processing_policy": request.get("processing_policy") or _FRESH_PROCESSING,
+        "materials": request.get("materials") or {"papers": [], "documents": []},
+        "original_inputs": request.get("original_inputs") or [],
+        "created_at": stamp,
+    }
+    rid = "round-" + digest(body)[:20]
+    return {**body, "round_id": rid, "applicable": True, "blocking_reasons": [], "model_calls_required": 0, "budget_granted": False, "execution_authorized": False}
+
+
+def round_start_32t(conn, preview: dict, *, idempotency_key: str, execution_context: dict) -> dict:
+    rid = preview.get("round_id") or ("round-" + digest(preview)[:20])
+    record = {**preview, "round_id": rid, "idempotency_key": idempotency_key}
+    stamp = now()
+    with transaction(conn):
+        if has_table(conn, "research_commands"):
+            old = row(conn, "SELECT result_json FROM research_commands WHERE idempotency_key=? AND kind='research_round'", (f"round:{rid}",))
+            if old:
+                return json.loads(old["result_json"])
+            conn.execute(
+                "INSERT INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+                (f"round:{rid}", digest(record), "research_round", str((execution_context or {}).get("execution_id") or "@round"), canonical(record), stamp),
+            )
+    return record
+
+
+def delivery_snapshot_32t(conn) -> dict:
+    return LegacyReadOnlyAdapter(conn).delivery_snapshot_projection()
+
+
+def render_delivery_html_32t(snap: dict) -> str:
+    topic = _html.escape(str(((snap.get("topic_contract") or {}).get("payload") or {}).get("topic") or (snap.get("legacy_proposal") or {}).get("title") or "Research Delivery"))
+    plan = snap.get("experiment_plan") or {}
+    proposal = snap.get("proposal") or {}
+    target = plan or proposal or {}
+    body = _html.escape(json.dumps(target.get("payload") or snap.get("legacy_proposal") or {}, ensure_ascii=False, indent=2))
+    return f"<!doctype html><html><head><meta charset='utf-8'><title>{topic}</title></head><body><h1>{topic}</h1><pre>{body}</pre></body></html>"
 
 
 def _http_error(error: FrameworkError) -> HTTPException:
@@ -39,21 +357,19 @@ read_round_selector = ContextVar("ui_read_round_selector", default=None)
 
 @contextmanager
 def read_round_scope(conn):
-    from ..policy import research_rounds
     selected = read_round_selector.get()
     if selected is None:
         yield
         return
     identity = None if selected == "legacy" else selected
-    if identity is not None and research_rounds.get(conn, identity) is None:
+    if identity is not None and get_round_32t(conn, identity) is None:
         raise FrameworkError("research_round_missing", "The selected historical round does not exist")
-    with research_rounds.historical_scope(conn, identity):
+    with historical_scope_32t(conn, identity):
         yield
 
 
 def historical_read(conn):
-    from ..policy import research_rounds
-    return read_round_selector.get() == "legacy" or research_rounds.scope_id(conn) != research_rounds.active_id(conn)
+    return read_round_selector.get() == "legacy" or scope_round_id_32t(conn) != active_round_id_32t(conn)
 
 
 @contextmanager
@@ -76,16 +392,8 @@ def _read_service(workspace):
 def _write_service(workspace):
     from ..p1a.db import Database
     from ..research.service import ResearchService
-    from ..storage.readonly import is_readonly_workspace
 
-    checker = getattr(workspace, "is_readonly", None)
-    is_ro = (
-        checker()
-        if callable(checker)
-        else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(workspace.path))
-    )
-    if is_ro:
-        raise HTTPException(409, detail="Workspace is read-only")
+    require_writable_app_or_workspace(workspace=workspace)
     if not workspace.db_path.exists():
         raise HTTPException(404, "workspace research.db missing")
     db = Database(workspace.db_path)
@@ -232,13 +540,17 @@ def register_research_routes(app, get_workspace):
 
     @app.get("/api/runs/{run_id}/research-delivery")
     def research_delivery(run_id: str, format: str = 'json'):
-        from ..policy.delivery import snapshot, render_html
         from fastapi.responses import HTMLResponse
         if format not in {'json', 'html'}:
             raise HTTPException(422, 'format must be json or html')
         with _read_service(get_workspace(run_id)) as service:
-            value = snapshot(service.conn)
-        return HTMLResponse(render_html(value)) if format == 'html' else value
+            if has_table(service.conn, "research_heads"):
+                from ..policy import delivery as policy_delivery
+
+                value = policy_delivery.snapshot(service.conn)
+                return HTMLResponse(policy_delivery.render_html(value)) if format == 'html' else value
+            value = delivery_snapshot_32t(service.conn)
+        return HTMLResponse(render_delivery_html_32t(value)) if format == 'html' else value
 
     @app.get("/api/runs/{run_id}/artifacts/{artifact_id}/versions")
     def artifact_versions(run_id: str, artifact_id: str):

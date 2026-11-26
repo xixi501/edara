@@ -19,27 +19,21 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .policy_worker import PolicyWorkerManager, merge_parser_defaults
+from .profiles import TREE_PLAN_SCOPE
 from .execution_api import (ControlCommand, register_execution_routes, resume_worker,
                             http_execution_view, require_http_resume)
+from .research_api import (
+    active_round_id_32t,
+    get_round_32t,
+    read_mandate_32t,
+    require_writable_app_or_workspace,
+)
 from ..domain.contracts import FrameworkError
+from ..storage.legacy_ro_adapter import LegacyReadOnlyAdapter
 from ..storage.readonly import is_readonly_workspace, open_readonly_sqlite
 from ..topic import service as topic_service
 
 STATIC = Path(__file__).with_name("static")
-AUDIT_SQL = """
-CREATE TABLE IF NOT EXISTS ui_human_actions (
-    action_id TEXT PRIMARY KEY,
-    action TEXT NOT NULL,
-    target_kind TEXT NOT NULL,
-    target_id TEXT,
-    target_sha TEXT,
-    actor TEXT NOT NULL,
-    reason TEXT NOT NULL,
-    prev_sha TEXT NOT NULL,
-    payload_sha TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-"""
 
 
 class ActionRequest(BaseModel):
@@ -179,12 +173,28 @@ class Workspace:
         conn.execute("PRAGMA synchronous=NORMAL")
         return conn
 
+    def _read_actions(self, conn) -> list[dict]:
+        by_id: dict[str, dict] = {}
+        order: list[str] = []
+        if self._has(conn, "ui_human_actions"):
+            for item in self.query(conn, "SELECT * FROM ui_human_actions ORDER BY rowid DESC LIMIT 200"):
+                aid = item.get("action_id")
+                if aid and aid not in by_id:
+                    order.append(aid)
+                    by_id[aid] = item
+        if self._has(conn, "research_commands"):
+            for item in self.query(conn, "SELECT result_json, created_at FROM research_commands WHERE kind='ui_human_action' ORDER BY rowid DESC LIMIT 200"):
+                parsed = _json(item.get("result_json"), {})
+                aid = parsed.get("action_id")
+                if aid and aid not in by_id:
+                    order.append(aid)
+                    by_id[aid] = parsed
+        return [by_id[aid] for aid in order[:200]]
+
     def actions(self) -> list[dict]:
         conn = self.connect()
         try:
-            if not self._has(conn, "ui_human_actions"):
-                return []
-            return self.query(conn, "SELECT * FROM ui_human_actions ORDER BY rowid DESC LIMIT 200")
+            return self._read_actions(conn)
         finally:
             conn.close()
 
@@ -196,9 +206,10 @@ class Workspace:
                 raise HTTPException(409, detail="Workspace is read-only") from error
             raise
         try:
-            conn.executescript(AUDIT_SQL)
-            proposal = self.one(conn, "SELECT proposal_id,content_sha256 FROM p3_proposals "
-                                      "ORDER BY rowid DESC LIMIT 1")
+            proposal = LegacyReadOnlyAdapter(conn).latest_legacy_proposal()
+            if proposal is None and self._has(conn, "research_versions"):
+                rv = self.one(conn, "SELECT version_id AS proposal_id, content_hash AS content_sha256 FROM research_versions WHERE kind='proposal' ORDER BY rowid DESC LIMIT 1")
+                proposal = rv
             if request.action != "annotate" and proposal is None:
                 raise HTTPException(409, "no proposal to review")
             if request.action != "annotate":
@@ -209,9 +220,8 @@ class Workspace:
             else:
                 target_id = request.target_id
                 target_sha = request.target_sha
-            previous = self.one(conn, "SELECT payload_sha FROM ui_human_actions "
-                                      "ORDER BY rowid DESC LIMIT 1")
-            prev_sha = previous["payload_sha"] if previous else "genesis"
+            prior_actions = self._read_actions(conn)
+            prev_sha = prior_actions[0]["payload_sha"] if prior_actions else "genesis"
             from datetime import datetime, timezone
             created_at = datetime.now(timezone.utc).isoformat()
             body = {"action": request.action, "target_kind": request.target_kind,
@@ -219,12 +229,33 @@ class Workspace:
                     "actor": request.actor, "reason": request.reason, "created_at": created_at}
             payload_sha = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
             action_id = "uiact-" + payload_sha[:20]
-            conn.execute("INSERT INTO ui_human_actions(action_id,action,target_kind,target_id,target_sha,"
-                         "actor,reason,prev_sha,payload_sha,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                         (action_id, request.action, request.target_kind, target_id, target_sha,
-                          request.actor, request.reason, prev_sha, payload_sha, created_at))
+            record = {
+                "action_id": action_id,
+                "action": request.action,
+                "target_kind": request.target_kind,
+                "target_id": target_id,
+                "target_sha": target_sha,
+                "actor": request.actor,
+                "reason": request.reason,
+                "prev_sha": prev_sha,
+                "payload_sha": payload_sha,
+                "created_at": created_at,
+            }
+            if not self._has(conn, "research_commands"):
+                from ..research.store import ensure_schema as ensure_r1
+                ensure_r1(conn)
+            conn.execute(
+                "INSERT INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"ui-human-action:{action_id}", payload_sha, "ui_human_action", str(target_id or "@ui"),
+                 json.dumps(record, ensure_ascii=False, sort_keys=True), created_at),
+            )
+            if self._has(conn, "ui_human_actions"):
+                conn.execute("INSERT INTO ui_human_actions(action_id,action,target_kind,target_id,target_sha,"
+                             "actor,reason,prev_sha,payload_sha,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                             (action_id, request.action, request.target_kind, target_id, target_sha,
+                              request.actor, request.reason, prev_sha, payload_sha, created_at))
             conn.commit()
-            return self.one(conn, "SELECT * FROM ui_human_actions WHERE action_id=?", (action_id,)) or {}
+            return record
         finally:
             conn.close()
 
@@ -239,56 +270,10 @@ class Workspace:
         return rows[0] if rows else None
 
     def proposal(self, conn) -> dict | None:
-        return self.one(conn, "SELECT proposal_id,status,title,content_sha256,created_at,updated_at "
-                              "FROM p3_proposals ORDER BY rowid DESC LIMIT 1")
-
-    def review(self, conn, proposal_id: str | None = None) -> dict | None:
-        proposal_id = proposal_id or (self.proposal(conn) or {}).get("proposal_id")
-        if proposal_id is None:
-            return None
-        row = self.one(conn, "SELECT * FROM reviews WHERE target_kind='p3_proposal' AND target_id=? "
-                             "ORDER BY rowid DESC LIMIT 1", (proposal_id,))
-        if row:
-            row["findings"] = _json(row.get("findings"), [])
-            row["scores"] = _json(row.get("scores"), {})
-        return row
-
-    def rubric_eval(self, conn, proposal_id: str | None = None) -> dict | None:
-        proposal_id = proposal_id or (self.proposal(conn) or {}).get("proposal_id")
-        if proposal_id is None:
-            return None
-        row = self.one(conn, "SELECT * FROM rubric_evaluations WHERE proposal_id=? "
-                             "ORDER BY rowid DESC LIMIT 1", (proposal_id,))
-        if row:
-            row["ratings"] = _json(row.get("ratings_json"), [])
-            row.pop("ratings_json", None)
-        return row
-
-    def research_qualification(self, conn, proposal_id: str | None) -> dict:
-        """Legacy review labels remain history, never the current R1 admission."""
-        from ..research.service import ResearchService
-        proposal = self.one(conn, "SELECT content_json FROM p3_proposals WHERE proposal_id=?", (proposal_id,)) if proposal_id else None
-        version_id = _json((proposal or {}).get("content_json"), {}).get("research_version_id")
-        return ResearchService(conn).eligibility(version_id or proposal_id or "unbound")
+        return LegacyReadOnlyAdapter(conn).latest_legacy_proposal()
 
     def costs(self, conn) -> dict:
-        from ..execution.service import RuntimeService
-        budget = RuntimeService(conn).budget()
-        exclude = (" WHERE NOT EXISTS (SELECT 1 FROM execution_operations o WHERE o.operation_id=c.call_id)"
-                   if self._has(conn, "execution_operations") else "")
-        sources = []
-        if self._has(conn, "calls"):
-            sources.append("SELECT c.job_id,c.cost_microusd,c.held_microusd FROM calls c" + exclude)
-        if self._has(conn, "execution_attempts"):
-            sources.append("SELECT job_id,cost_microusd,held_microusd FROM execution_attempts")
-        rows = self.query(conn, "SELECT COALESCE(j.phase,'legacy_unattributed') AS phase, "
-                                "COALESCE(SUM(c.cost_microusd),0) + COALESCE(SUM(c.held_microusd),0) AS total "
-                                "FROM (" + " UNION ALL ".join(sources) + ") c "
-                                "LEFT JOIN jobs j ON j.job_id=c.job_id GROUP BY COALESCE(j.phase,'legacy_unattributed')") if sources else []
-        return {"total": budget["settled_cost_microusd"] + budget["outstanding_hold_microusd"],
-                "by_phase": {row["phase"]: int(row["total"]) for row in rows},
-                "breakdown": {key: budget[key] for key in ("settled_cost_microusd", "outstanding_hold_microusd",
-                              "unknown_hold_microusd", "inflight_hold_microusd", "legacy_unattributed_microusd")}}
+        return LegacyReadOnlyAdapter(conn).costs_projection()
 
     def _sidecar_dossier_meta(self) -> tuple[int, dict[str, Any]]:
         from .human_dossier import dossier_cache_dir
@@ -362,7 +347,6 @@ class Workspace:
         return "课题已初始化，等待启动研究。"
 
     def summary(self) -> dict:
-        from ..execution.read_scope import read_scope
         with self._cache_lock:
             conn = self.connect()
             try:
@@ -371,132 +355,20 @@ class Workspace:
                 cache_fp = (fp, sidecar_mtime) if fp is not None else None
                 if cache_fp is not None and self._summary_cache and self._summary_cache[0] == cache_fp:
                     return copy.deepcopy(self._summary_cache[1])
-                with read_scope(conn):
-                    proposal = self.proposal(conn)
-                    review = self.review(conn, (proposal or {}).get("proposal_id"))
-                    counts = {}
-                    for key, table in (("papers", "papers"), ("evidence", "evidence"), ("mechanisms", "p2_mechanisms"),
-                                       ("conditions", "p2_conditions"), ("cross_edges", "p2_cross_edges"),
-                                       ("gaps", "p2_gaps"), ("ideas", "p2_ideas"), ("methods", "p2_methods"),
-                                       ("claims", "p3_claims")):
-                        row = self.one(conn, f"SELECT COUNT(*) n FROM {table}") if self._has(conn, table) else None
-                        counts[key] = int(row["n"]) if row else 0
-                    if self._has(conn, "p2_corpus"):
-                        counts["papers"] = int(self.one(conn, "SELECT COUNT(*) n FROM p2_corpus")["n"])
-                        counts["evidence"] = int(self.one(
-                            conn, "SELECT COUNT(*) n FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id "
-                                  "WHERE e.status='admitted'")["n"])
-                    total_papers_row = self.one(conn, "SELECT COUNT(*) n FROM papers") if self._has(conn, "papers") else None
-                    total_papers = int(total_papers_row["n"]) if total_papers_row else counts.get("papers", 0)
-                    total_admitted_row = self.one(conn, "SELECT COUNT(*) n FROM evidence WHERE status='admitted'") if self._has(conn, "evidence") else None
-                    total_evidence = int(total_admitted_row["n"]) if total_admitted_row else counts.get("evidence", 0)
-                    if proposal:
-                        counts["claims"] = int(self.one(conn, "SELECT COUNT(*) n FROM p3_claims WHERE proposal_id=?",
-                                                        (proposal["proposal_id"],))["n"])
-                    costs = self.costs(conn)
-                    p4b = self.one(conn, "SELECT COUNT(*) n FROM p4b_reports") if self._has(conn, "p4b_reports") else None
-                    qualification = self.research_qualification(conn, (proposal or {}).get("proposal_id"))
-                    from ..research.service import ResearchService
-                    research = ResearchService(conn).snapshot()
-                    stage_states = {}
-                    for kind in ("idea", "method", "proposal"):
-                        values = [a["eligibility"]["qualification"] for a in research["artifacts"] if a["kind"] == kind]
-                        stage_states[kind] = ("eligible" if "eligible" in values else values[-1] if values else "legacy_unbound")
-                    effective = qualification["qualification"]
-
-                    # Rich human-readable metadata (strictly read-only & additive)
-                    contract = research.get("topic_contract") or {}
-                    contract_topic = ((contract.get("payload") or {}).get("topic") or "").strip()
-                    artifacts_list = research.get("artifacts") or []
-                    stages_present = [k for k in ("idea", "method", "proposal", "experiment_plan")
-                                      if any(a.get("kind") == k for a in artifacts_list)]
-                    highest_stage = stages_present[-1] if stages_present else None
-                    latest_by_kind = {}
-                    for a in artifacts_list:
-                        latest_by_kind[a.get("kind")] = a
-                    highest_art = (
-                        latest_by_kind.get("proposal")
-                        or latest_by_kind.get("experiment_plan")
-                        or latest_by_kind.get("method")
-                        or latest_by_kind.get("idea")
-                    )
-                    highest_title = ""
-                    if highest_art and isinstance(highest_art.get("payload"), dict):
-                        highest_title = str(highest_art["payload"].get("title") or highest_art["payload"].get("objective") or "").strip()
-                    display_title = (
-                        sidecar_meta.get("title_en")
-                        or highest_title
-                        or contract_topic
-                        or (proposal or {}).get("title")
-                        or self.path.name
-                    )
-                    run_tag = (
-                        self.path.parents[1].name
-                        if len(self.path.parents) >= 2 and self.path.parent.name == "topics" and self.path.parents[1].name not in ("wb_data", "workspaces")
-                        else self.path.name
-                    )
-                    policy_run = self.one(conn, "SELECT * FROM policy_runs ORDER BY rowid DESC LIMIT 1") if self._has(conn, "policy_runs") else None
-                    policy_status = (policy_run or {}).get("status")
-                    last_step = self.one(conn, "SELECT step, action, status, error, created_at FROM policy_steps ORDER BY rowid DESC LIMIT 1") if self._has(conn, "policy_steps") else None
-                    step_count_row = self.one(conn, "SELECT COUNT(*) n FROM policy_steps") if self._has(conn, "policy_steps") else None
-                    step_count = int(step_count_row["n"]) if step_count_row else 0
-                    exec_running = None
-                    if self._has(conn, "jobs"):
-                        exec_running = self.one(conn, "SELECT status FROM jobs WHERE kind='policy' AND status IN ('running','queued','draining') ORDER BY rowid DESC LIMIT 1")
-                    if exec_running:
-                        display_status = "running"
-                    elif policy_status in ("plan_delivered", "plan_reviewed"):
-                        display_status = "delivered"
-                    elif policy_status in ("paused", "waiting_reconciliation", "stopped", "failed"):
-                        display_status = "paused"
-                    elif highest_stage == "experiment_plan":
-                        display_status = "delivered"
-                    elif highest_stage:
-                        display_status = "in_progress"
-                    else:
-                        display_status = "draft"
-                    primary_model_row = (
-                        self.one(conn, "SELECT model FROM calls WHERE kind IN ('policy_selection','policy_author_idea','policy_author_proposal','policy_author_experiment_plan','policy') ORDER BY rowid DESC LIMIT 1")
-                        if self._has(conn, "calls") else None
-                    )
-                    if not primary_model_row and self._has(conn, "calls"):
-                        primary_model_row = self.one(conn, "SELECT model FROM calls ORDER BY rowid DESC LIMIT 1")
-                    primary_model = (primary_model_row or {}).get("model")
-                    status_note = self._friendly_status_note(
-                        "running" if display_status == "running" else policy_status,
-                        last_step,
-                        highest_stage,
-                    )
-
-                    result = {"run_id": self.run_id, "label": self.path.name, "workspace": str(self.path),
-                              "topic": (proposal or {}).get("title") or contract_topic or self.path.name,
-                              "display_title": display_title,
-                              "topic_statement": contract_topic or display_title,
-                              "title_zh": sidecar_meta.get("title_zh"),
-                              "has_zh_translation": bool(sidecar_meta.get("has_zh_translation")),
-                              "alignment_passed": bool(sidecar_meta.get("alignment_passed")),
-                              "run_tag": run_tag,
-                              "policy_status": policy_status,
-                              "display_status": display_status,
-                              "status_note": status_note,
-                              "highest_stage": highest_stage,
-                              "stages_present": stages_present,
-                              "primary_model": primary_model,
-                              "step_count": step_count,
-                              "total_papers": total_papers,
-                              "total_evidence": total_evidence,
-                              "last_error": (last_step or {}).get("error"),
-                              "proposal_status": (proposal or {}).get("status") if effective == "eligible" else effective if proposal else None,
-                              "proposal_id": (proposal or {}).get("proposal_id"),
-                              "review_verdict": (review or {}).get("verdict") if effective == "eligible" else None,
-                              "historical_review_verdict": (review or {}).get("verdict"),
-                              "research_qualification": qualification, "research_stage_states": stage_states,
-                              "counts": counts, "cost_microusd": costs["total"], "cost_by_phase": costs["by_phase"],
-                              "cost_breakdown": costs["breakdown"],
-                              "p4b_reports": int(p4b["n"]) if p4b else 0,
-                              "hash": (proposal or {}).get("content_sha256")}
-                    self._summary_cache = (cache_fp, copy.deepcopy(result))
-                    return result
+                run_tag = (
+                    self.path.parents[1].name
+                    if len(self.path.parents) >= 2 and self.path.parent.name == "topics" and self.path.parents[1].name not in ("wb_data", "workspaces")
+                    else self.path.name
+                )
+                result = LegacyReadOnlyAdapter(conn).summary_projection(
+                    self.run_id,
+                    label=self.path.name,
+                    workspace_path=str(self.path),
+                    run_tag=run_tag,
+                    sidecar_meta=sidecar_meta,
+                )
+                self._summary_cache = (cache_fp, copy.deepcopy(result))
+                return result
             finally:
                 conn.close()
 
@@ -530,51 +402,14 @@ class Workspace:
     def evidence(self) -> dict:
         conn = self.connect()
         try:
-            hidden = self._has(conn, "p2_excluded_papers")
-            papers = self.query(conn, "SELECT paper_id,title,status FROM papers "
-                                      "WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x WHERE x.paper_id=papers.paper_id) "
-                                      "ORDER BY rowid" if hidden else
-                                      "SELECT paper_id,title,status FROM papers ORDER BY rowid")
-            corpus = self._has(conn, "p2_corpus")
-            if corpus:
-                evidence = self.query(conn, "SELECT e.evidence_id,e.paper_id,e.kind,e.claim,e.payload,e.quote,e.status "
-                                            "FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id "
-                                            "WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x "
-                                            "WHERE x.paper_id=e.paper_id) ORDER BY e.rowid LIMIT 300" if hidden else
-                                            "SELECT e.evidence_id,e.paper_id,e.kind,e.claim,e.payload,e.quote,e.status "
-                                            "FROM evidence e JOIN p2_corpus c ON c.paper_id=e.paper_id "
-                                            "ORDER BY e.rowid LIMIT 300")
-            else:
-                evidence = self.query(conn, "SELECT evidence_id,paper_id,kind,claim,payload,quote,status "
-                                            "FROM evidence WHERE NOT EXISTS (SELECT 1 FROM p2_excluded_papers x "
-                                            "WHERE x.paper_id=evidence.paper_id) ORDER BY rowid LIMIT 300" if hidden else
-                                            "SELECT evidence_id,paper_id,kind,claim,payload,quote,status "
-                                            "FROM evidence ORDER BY rowid LIMIT 300")
-            current = self.proposal(conn)
-            claims = (self.query(conn, "SELECT claim_id,proposal_id,section,text,evidence_ids "
-                                       "FROM p3_claims WHERE proposal_id=? ORDER BY rowid LIMIT 300",
-                                 (current["proposal_id"],)) if current else [])
-            for item in claims:
-                item["evidence_ids"] = _json(item.get("evidence_ids"), [])
-            return {"papers": papers, "evidence": evidence, "claims": claims}
+            return LegacyReadOnlyAdapter(conn).evidence_projection()
         finally:
             conn.close()
 
     def rubrics(self) -> dict:
         conn = self.connect()
         try:
-            if not self._has(conn, "rubric_versions"):
-                return {"active": {"default": None, "sandbox": None}, "versions": [], "proposals": []}
-            versions = self.query(conn, "SELECT * FROM rubric_versions ORDER BY rowid DESC")
-            for item in versions:
-                item["criteria_count"] = len(_json(item.pop("criteria_json", "[]"), []))
-                item["validation"] = _json(item.get("validation"), None)
-                item["supporting_runs"] = _json(item.get("supporting_runs"), [])
-            assignments = {row["scope_key"]: row["version"] for row in self.query(
-                conn, "SELECT scope_key,version FROM rubric_assignments")}
-            proposals = self.query(conn, "SELECT * FROM rubric_proposals ORDER BY rowid DESC")
-            return {"active": {"default": assignments.get("default"), "sandbox": assignments.get("sandbox")},
-                    "versions": versions, "proposals": proposals}
+            return LegacyReadOnlyAdapter(conn).rubrics_projection()
         finally:
             conn.close()
 
@@ -586,7 +421,8 @@ class Workspace:
                 raise HTTPException(409, detail="Workspace is read-only") from error
             raise
         try:
-            conn.executescript(AUDIT_SQL)
+            if not self._has(conn, "rubric_versions"):
+                raise HTTPException(404, "rubric version missing")
             row = self.one(conn, "SELECT * FROM rubric_versions WHERE version=?", (request.version,))
             if row is None:
                 raise HTTPException(404, "rubric version missing")
@@ -594,21 +430,19 @@ class Workspace:
                 raise HTTPException(409, "only a draft candidate can be changed")
             if request.action == "reject_candidate":
                 conn.execute("UPDATE rubric_versions SET status='rejected' WHERE version=?", (request.version,))
-                conn.execute("UPDATE rubric_proposals SET status='rejected' WHERE parent_version=? "
-                             "OR proposal_id LIKE ?", (request.version, "%" + request.version))
+                if self._has(conn, "rubric_proposals"):
+                    conn.execute("UPDATE rubric_proposals SET status='rejected' WHERE parent_version=? "
+                                 "OR proposal_id LIKE ?", (request.version, "%" + request.version))
             if request.action == "approve_sandbox":
-                from edara.framework.p1a.db import Database
-                from edara.framework.p3.db import ensure_schema
-                from edara.framework.p3.rubrics import RubricRegistry
-                db = Database(self.db_path)
-                try:
-                    ensure_schema(db)
-                    RubricRegistry(db).activate(version=request.version, scope_key="sandbox",
-                                                validation=row["validation"] or {"approved_by_ui": True})
-                finally:
-                    db.close()
-            previous = self.one(conn, "SELECT payload_sha FROM ui_human_actions ORDER BY rowid DESC LIMIT 1")
-            prev_sha = previous["payload_sha"] if previous else "genesis"
+                conn.execute("UPDATE rubric_versions SET status='approved' WHERE version=?", (request.version,))
+                if self._has(conn, "rubric_assignments"):
+                    conn.execute(
+                        "INSERT INTO rubric_assignments(scope_key, version, updated_at) VALUES(?,?,datetime('now')) "
+                        "ON CONFLICT(scope_key) DO UPDATE SET version=excluded.version, updated_at=excluded.updated_at",
+                        ("sandbox", request.version),
+                    )
+            prior_actions = self._read_actions(conn)
+            prev_sha = prior_actions[0]["payload_sha"] if prior_actions else "genesis"
             from datetime import datetime, timezone
             created_at = datetime.now(timezone.utc).isoformat()
             body = {"action": request.action, "target_kind": "rubric_version",
@@ -616,12 +450,33 @@ class Workspace:
                     "reason": request.reason, "created_at": created_at}
             payload_sha = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
             action_id = "uiact-" + payload_sha[:20]
-            conn.execute("INSERT INTO ui_human_actions(action_id,action,target_kind,target_id,target_sha,"
-                         "actor,reason,prev_sha,payload_sha,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                         (action_id, request.action, "rubric_version", request.version, None,
-                          request.actor, request.reason, prev_sha, payload_sha, created_at))
+            record = {
+                "action_id": action_id,
+                "action": request.action,
+                "target_kind": "rubric_version",
+                "target_id": request.version,
+                "target_sha": None,
+                "actor": request.actor,
+                "reason": request.reason,
+                "prev_sha": prev_sha,
+                "payload_sha": payload_sha,
+                "created_at": created_at,
+            }
+            if not self._has(conn, "research_commands"):
+                from ..research.store import ensure_schema as ensure_r1
+                ensure_r1(conn)
+            conn.execute(
+                "INSERT INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"ui-human-action:{action_id}", payload_sha, "ui_human_action", str(request.version),
+                 json.dumps(record, ensure_ascii=False, sort_keys=True), created_at),
+            )
+            if self._has(conn, "ui_human_actions"):
+                conn.execute("INSERT INTO ui_human_actions(action_id,action,target_kind,target_id,target_sha,"
+                             "actor,reason,prev_sha,payload_sha,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                             (action_id, request.action, "rubric_version", request.version, None,
+                              request.actor, request.reason, prev_sha, payload_sha, created_at))
             conn.commit()
-            return self.one(conn, "SELECT * FROM ui_human_actions WHERE action_id=?", (action_id,)) or {}
+            return record
         finally:
             conn.close()
 
@@ -629,23 +484,7 @@ class Workspace:
         conn = self.connect()
         try:
             conn.execute("BEGIN")
-            proposal = self.one(conn, "SELECT * FROM p3_proposals ORDER BY rowid DESC LIMIT 1") or {}
-            payload = _json(proposal.get("content_json"), {})
-            proposal_id = proposal.get("proposal_id")
-            actions = (self.query(conn, "SELECT * FROM ui_human_actions ORDER BY rowid DESC LIMIT 200")
-                       if self._has(conn, "ui_human_actions") else [])
-            latest = next((item for item in actions if item.get("target_kind") == "proposal"
-                           and item.get("target_sha") == proposal.get("content_sha256")
-                           and item.get("target_id") in {None, proposal_id}), None)
-            qualification = self.research_qualification(conn, proposal_id)
-            return {"proposal_id": proposal_id, "markdown": proposal.get("content_md", ""),
-                    "status": proposal.get("status") if qualification["qualification"] == "eligible" else qualification["qualification"],
-                    "historical_status": proposal.get("status"), "research_qualification": qualification,
-                    "title": proposal.get("title"),
-                    "claims": payload.get("claims", []), "unknowns": payload.get("unknowns", []),
-                    "review": self.review(conn, proposal_id), "rubric": self.rubric_eval(conn, proposal_id),
-                    "hash": proposal.get("content_sha256"), "human_decision": latest,
-                    "actions": actions}
+            return LegacyReadOnlyAdapter(conn).proposal_detail_projection(actions=self._read_actions(conn))
         finally:
             conn.close()
 
@@ -653,13 +492,7 @@ class Workspace:
         conn = self.connect()
         try:
             conn.execute("BEGIN")
-            calls = self.query(conn, "SELECT c.call_id,c.kind,c.phase,c.attempt,c.cost_microusd,"
-                                     "c.held_microusd,c.error,c.created_at FROM calls c ORDER BY c.rowid DESC LIMIT 300")
-            jobs = self.query(conn, "SELECT job_id,kind,phase,status,error,created_at,finished_at "
-                                    "FROM jobs ORDER BY rowid DESC LIMIT 300")
-            costs = self.costs(conn)
-            return {"calls": calls, "jobs": jobs, "cost_microusd": costs["total"],
-                    "cost_breakdown": costs["breakdown"]}
+            return LegacyReadOnlyAdapter(conn).ledger_projection()
         finally:
             conn.close()
 
@@ -685,53 +518,14 @@ class Workspace:
         conn = self.connect()
         try:
             conn.execute("BEGIN")
-            if not self._has(conn, "p3_proposals"):
-                return {"current": None, "versions": []}
-            rows = self.query(conn, "SELECT proposal_id,status,title,content_sha256,created_at "
-                                    "FROM p3_proposals ORDER BY rowid DESC")
-            current = None
-            for row in rows:
-                qualification = self.research_qualification(conn, row["proposal_id"])
-                row["qualification"] = qualification
-                row["current"] = current is None and qualification["qualification"] not in {"stale", "legacy_unbound"}
-                if row["current"]:
-                    current = row["proposal_id"]
-                row["readable"] = bool(row["title"])
-            return {"current": current, "versions": rows}
+            return LegacyReadOnlyAdapter(conn).versions_projection()
         finally:
             conn.close()
 
     def policy_runs(self) -> dict:
         conn = self.connect()
         try:
-            runs = self.query(conn, "SELECT policy_run_id,status,mode,policy_model,audit_model,"
-                                    "max_steps,budget_microusd,error,started_at,ended_at,"
-                                    "(config_json IS NOT NULL) AS resumable "
-                                    "FROM policy_runs ORDER BY rowid DESC LIMIT 10") if self._has(conn, "policy_runs") else []
-            from ..execution.service import RuntimeService
-            execution_views = [http_execution_view(conn, value) for value in RuntimeService(conn).executions()
-                               if value["command"].get("kind") == "policy"]
-            executions = {(value.get("resume_target") or {}).get("policy_run_id"): value for value in execution_views
-                          if (value.get("resume_target") or {}).get("policy_run_id")}
-            known = {run["policy_run_id"] for run in runs}
-            for policy_id, execution in executions.items():
-                if policy_id not in known:
-                    runs.insert(0, {"policy_run_id": policy_id, "status": execution["status"],
-                                    "budget_microusd": execution["budget"]["limit_microusd"],
-                                    "mode": execution["config"].get("mode"), "resumable": False})
-            for run in runs:
-                run["steps"] = self.query(conn, "SELECT step,action,role,status,error,cost_microusd "
-                                                "FROM policy_steps WHERE policy_run_id=? ORDER BY step",
-                                          (run["policy_run_id"],))
-                execution = executions.get(run["policy_run_id"])
-                run.pop("resumable", None)
-                run["execution"] = execution
-                run["can_pause"] = bool(execution and "pause" in execution["available_actions"])
-                run["can_resume"] = bool(execution and "resume" in execution["available_actions"])
-                if execution:
-                    run["historical_policy_status"] = run["status"]
-                    run["status"] = execution["status"]
-            return {"runs": runs, "budget": RuntimeService(conn).budget()}
+            return LegacyReadOnlyAdapter(conn).policy_runs_projection(http_execution_view_fn=http_execution_view)
         finally:
             conn.close()
 
@@ -783,31 +577,14 @@ class Workspace:
     def review_inbox(self) -> dict:
         conn = self.connect()
         try:
-            if not self._has(conn, "review_panels"):
-                return {"panels": []}
-            rows = self.query(conn, "SELECT panel_id,target_kind,target_id,aggregate_verdict,created_at "
-                                    "FROM review_panels WHERE aggregate_verdict!='aligned' "
-                                    "AND NOT EXISTS (SELECT 1 FROM review_arbitrations a WHERE a.panel_id=review_panels.panel_id) "
-                                    "ORDER BY rowid DESC LIMIT 30")
-            for row in rows:
-                row["votes"] = self.query(conn, "SELECT reviewer,model_family,verdict,confidence "
-                                                "FROM review_votes WHERE panel_id=? ORDER BY rowid", (row["panel_id"],))
-            return {"panels": rows}
+            return LegacyReadOnlyAdapter(conn).review_inbox_projection()
         finally:
             conn.close()
 
     def policy_statepoints(self) -> dict:
         conn = self.connect()
         try:
-            if not self._has(conn, "p2_statepoints"):
-                return {"statepoints": []}
-            points = self.query(conn, "SELECT statepoint_id,label,snapshot,created_at FROM p2_statepoints ORDER BY rowid DESC LIMIT 30")
-            for point in points:
-                snapshot = _json(point.pop("snapshot"), {})
-                bound = snapshot.get("schema_version") == "research-statepoint/v2"
-                point["historical_only"] = not bound
-                point["selection"] = (snapshot.get("research_state") or {}).get("current_selection") if bound else None
-            return {"statepoints": points, "usage": "Selection references require rollback preview/apply; status-only snapshots are historical"}
+            return LegacyReadOnlyAdapter(conn).policy_statepoints_projection()
         finally:
             conn.close()
 
@@ -815,8 +592,7 @@ class Workspace:
         raise HTTPException(422, {"code": "rollback_preview_required", "message": "Use rollback preview/apply; historical status snapshots cannot restore science"})
 
     def policy(self) -> dict:
-        from ..policy.state import plan
-        return plan(self.path, readonly_static=self.is_readonly())
+        return LegacyReadOnlyAdapter(self.db_path, readonly_static=self.is_readonly()).policy_plan_projection()
 
     def references(self) -> dict:
         conn = self.connect()
@@ -921,7 +697,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     app.state.profile_store = ProfileStore(data_root)
     app.state.data_root = data_root
     app.state.translation_cache_root = cache_root
-    register_profile_routes(app, app.state.profile_store)
+    register_profile_routes(app, app.state.profile_store, read_only=read_only)
     app.state.policy_workers = PolicyWorkerManager()
     app.state.policy_defaults = policy_defaults or {}
     app.state.research_review_factory = research_review_factory
@@ -945,8 +721,9 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.get("/api/workbench")
     def workbench_capabilities():
-        return {"data_root_configured": data_root is not None, "can_create_topic": topic_root is not None,
-                "profile_writable": data_root is not None,
+        return {"data_root_configured": data_root is not None,
+                "can_create_topic": False if read_only is True else (topic_root is not None),
+                "profile_writable": False if read_only is True else (data_root is not None),
                 "default_config_available": bool(app.state.policy_defaults),
                 "schema_version": "research-workbench/v1",
                 "default_evidence_search_policy": "idea-first-evidence/v3"}
@@ -960,6 +737,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     async def create_topic(topic: str = Form(...), mode: str = Form("scout"),
                            evidence_search_policy: Literal["topic-first-atom/v1", "topic-core-first-atom/v2", "idea-first-evidence/v3"] = Form("idea-first-evidence/v3"),
                            files: list[UploadFile] = File(default=[])):
+        require_writable_app_or_workspace(app_readonly=read_only)
         if topic_root is None:
             raise HTTPException(422, {"code": "data_root_required", "message": "Configure --data-root before creating a topic"})
         if mode not in {"scout", "upload"}:
@@ -1065,10 +843,8 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
             if request.execution_profile_version and config.get("mode") != request.mode:
                 raise FrameworkError("profile_mode_mismatch", "The execution mode must match its selected profile")
             from .policy_worker import validate_research_preparation
-            from ..policy.research_tree import PLAN_SCOPE
             validate_research_preparation({**config, 'mode': request.mode})
             with _read_service(workspace) as research:
-                from ..policy.science import PolicyScienceService
                 from ..execution.store import has_table
                 topic_policy = topic_service.read(workspace.path).get("evidence_search_policy")
                 if topic_policy and not config.get("evidence_search_policy"):
@@ -1079,8 +855,8 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                     policy = original.get("evidence_search_policy") if original is not None else topic_policy
                     if policy:
                         config.update(evidence_search_policy=policy, require_supplementary_search=True)
-                mandate = PolicyScienceService(research.conn).mandate() or {}
-                if config.get('authorization_scope') == PLAN_SCOPE:
+                mandate = read_mandate_32t(research.conn) or {}
+                if config.get('authorization_scope') == TREE_PLAN_SCOPE:
                     config['policy_protocol'] = 'research/offers-v2'
                 elif mandate.get("preparation_plan_version_id") or config.get('research_tree'):
                     if config.get("preparation", {}).get("schema_version") != "experiment-preparation/v1":
@@ -1088,7 +864,6 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                     if not config.get('research_tree'):
                         config["authorization_scope"] = "preparation"
                     config["policy_protocol"] = "research/offers-v2"
-                    from ..execution.store import has_table
                     replay = (has_table(research.conn, 'execution_commands') and research.conn.execute(
                         'SELECT e.config_json FROM execution_commands c JOIN execution_state e ON e.execution_id=c.execution_id '
                         'WHERE c.idempotency_key=?', (request.idempotency_key,)).fetchone())
@@ -1106,12 +881,11 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                         if request.mode == "live" and not config.get(role + "_model_config"):
                             raise FrameworkError("preparation_role_missing", "Preparation requires the configured role: " + role)
             if request.round_id is not None:
-                from ..policy import research_rounds
                 with _read_service(workspace) as selected_research:
-                    if request.round_id != research_rounds.active_id(selected_research.conn):
+                    if request.round_id != active_round_id_32t(selected_research.conn):
                         raise FrameworkError("research_round_inactive", "Select the actual active round before dispatch")
-                    stored_round = research_rounds.get(selected_research.conn, request.round_id)
-                    config["retained_billing_liabilities"] = stored_round.get("retained_billing_liabilities")
+                    stored_round = get_round_32t(selected_research.conn, request.round_id)
+                    config["retained_billing_liabilities"] = (stored_round or {}).get("retained_billing_liabilities")
                 config["round_id"] = request.round_id
             if config.get("evidence_search_policy") in {"topic-core-first-atom/v2", "idea-first-evidence/v3"} and not request.round_id:
                 raise FrameworkError("research_round_required", "Preview and start a round before submitting Topic-core research")
@@ -1198,7 +972,13 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     from .experiment_api import register_experiment_routes
     register_experiment_routes(app, get)
     from .resource_api import register_resource_routes
-    register_resource_routes(app, get, profile_store=app.state.profile_store, resume_worker=resume_worker)
+    register_resource_routes(
+        app,
+        get,
+        profile_store=app.state.profile_store,
+        resume_worker=resume_worker,
+        read_only=read_only,
+    )
     from .batch_api import register_batch_routes
     register_batch_routes(
         app,
@@ -1208,7 +988,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
         readonly_checker=_batch_readonly_checker,
     )
     from .reader_and_quickstart import register_reader_and_quickstart_routes
-    register_reader_and_quickstart_routes(app, registry, get)
+    register_reader_and_quickstart_routes(app, registry, get, read_only=read_only)
 
     if STATIC.exists():
         app.mount("/static", StaticFiles(directory=STATIC), name="static")

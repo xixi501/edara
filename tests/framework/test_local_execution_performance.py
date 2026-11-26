@@ -264,9 +264,10 @@ def test_observation_preserves_old_judgment_without_rebuilding_its_eligibility(r
     from edara.framework.research.service import ResearchService
     from edara.framework.research.reviews import get_bundle
     from edara.framework.research.fake import fake_reviewers
-    from tests.framework.test_policy_science import _science
+    from edara.framework.policy.bootstrap import _ensure_mandate
     from tests.framework.test_research_versions import idea_request, approve
-    db, service, contract, _, _ = _science(research)
+    db, service, contract = research
+    _ensure_mandate(db.conn, contract['version_id'])
     first = service.create_version(idea_request(contract))
     reviewed = approve(db, service, first, overrides={'rq:rq-1': verdict})
     saved = get_bundle(db.conn, reviewed['review_bundle_id'])

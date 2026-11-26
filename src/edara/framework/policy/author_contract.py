@@ -10,7 +10,7 @@ import json
 from ..domain.contracts import FrameworkError
 from ..execution.output_contract import OutputContract, strict_equal
 from ..execution.store import has_table, rows
-from ..p2.models import P2IdeaDraft
+from ..research.models import P2IdeaDraft
 
 
 IDEA_AUTHOR_CONTRACT = "idea-evidence/v1"
@@ -201,11 +201,21 @@ def original_author_request(conn, *, job_id, kind, system, packet):
         raise FrameworkError("author_contract_invalid", "Unknown or missing formal Idea author contract")
     if not has_table(conn, "execution_operations"):
         return None
-    continuation = (" OR EXISTS (SELECT 1 FROM execution_continuations x WHERE x.operation_id=o.operation_id AND x.job_id=?)"
-                    if has_table(conn, "execution_continuations") else "")
+    op_cols = {c[1] for c in conn.execute("PRAGMA table_info(execution_operations)")}
+    if has_table(conn, "execution_continuations"):
+        continuation = " OR EXISTS (SELECT 1 FROM execution_continuations x WHERE x.operation_id=o.operation_id AND x.job_id=?)"
+    elif has_table(conn, "execution_commands"):
+        continuation = (" OR EXISTS (SELECT 1 FROM execution_commands x WHERE x.kind='operation_continuation' "
+                        "AND json_extract(x.result_json,'$.operation_id')=o.operation_id "
+                        "AND json_extract(x.result_json,'$.job_id')=?)")
+    else:
+        continuation = ""
     arguments = ("policy_author_" + kind, job_id, job_id) if continuation else ("policy_author_" + kind, job_id)
-    saved = rows(conn, "SELECT o.request_json FROM execution_operations o JOIN calls c ON c.call_id=o.operation_id "
-                 "WHERE c.kind=? AND (o.job_id=?" + continuation + ")", arguments)
+    if "kind" in op_cols:
+        saved = rows(conn, "SELECT o.request_json FROM execution_operations o "
+                     "WHERE o.kind=? AND (o.job_id=?" + continuation + ")", arguments)
+    else:
+        saved = []
     if len(saved) > 1:
         raise FrameworkError("operation_identity_conflict", "One author slot has multiple original operations")
     if not saved:

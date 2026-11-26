@@ -11,8 +11,12 @@ from edara.framework.experiments import store
 from edara.framework.experiments.effects import EffectService
 from edara.framework.experiments.preparation import PreparationCoordinator, readiness
 from edara.framework.experiments.resources import ResourceService
-from edara.framework.policy.science import PolicyScienceService
-from edara.framework.policy.science_models import MandatePolicy
+from edara.framework.experiments.responsibility import (
+    MandatePolicy,
+    read_research_response,
+    requests as resp_requests,
+    save_mandate,
+)
 from tests.framework.experiment_fixture import setup, make_version, implementation, JSONClient, Backend
 from tests.framework.test_experiment_effects import job
 from tests.framework.test_research_versions import research, approve
@@ -31,11 +35,10 @@ def prepare_authority(research, *, models=False):
              'dependencies': ['preflight']}]
         plan = make_version(svc, contract, 'experiment_plan', payload, [proposal['version_id']], artifact='model-plan')
         approve(db, svc, plan)
-    science = PolicyScienceService(db.conn)
     narrow = MandatePolicy.model_validate({k: old[k] for k in MandatePolicy.model_fields if k in old}).model_dump(mode='json')
     narrow['allowed_actions'] = ['inspect', 'author_artifact', 'review_version', 'conclude', 'request_user_input']
     with store.transaction(db.conn):
-        original = science._save_mandate({**narrow, 'topic_contract_version': contract['version_id']}, old['mandate_version'])
+        original = save_mandate(db.conn, {**narrow, 'topic_contract_version': contract['version_id']}, old['mandate_version'])
     with execution_scope(db, kind='experiment_authorize', source='human', config={'mode': 'local'}) as execution:
         authorized = experiments.authorize({'job_id': execution['execution_id'], 'scope': 'preparation',
             'expected_plan_version': plan['version_id'], 'expected_mandate_version': original['mandate_version'],
@@ -234,8 +237,8 @@ def test_policy_preparation_waits_in_original_delegation_without_audit(research)
         runtime.finish(execution['execution_id'], 'waiting', result=result)
     saved = runtime.get_execution(execution['execution_id'])
     assert saved['status'] == 'waiting' and saved['result']['status'] == 'needs_resources'
-    assert db.fetchone("SELECT request_id FROM policy_science_requests WHERE request_id=?", (result['request_id'],)) is not None
-    assert not db.fetchone("SELECT 1 FROM policy_science_responses WHERE request_id=?", (result['request_id'],))
+    assert any(r['request_id'] == result['request_id'] for r in resp_requests(db.conn))
+    assert read_research_response(db.conn, result['request_id']) is None
     assert len(author.requests) == 1
     assert db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='policy_audit'")['n'] == 0
 
@@ -268,7 +271,7 @@ def test_resource_supply_probe_verifies_before_continuing_without_a_new_decision
             request_id=waiting['request_id'], expected_revision=0, expected_control_revision=0,
             resources={'experiment': compute}, idempotency_key='supply-gpu')
     assert supplied['status'] == 'needs_validation' and not supplied['can_continue']
-    assert not db.fetchone('SELECT 1 FROM policy_science_responses WHERE request_id=?', (waiting['request_id'],))
+    assert read_research_response(db.conn, waiting['request_id']) is None
     backend = ReceiptBackend(db.conn)
     probes = []
     def probe(job_id):
@@ -280,7 +283,7 @@ def test_resource_supply_probe_verifies_before_continuing_without_a_new_decision
     with execution_scope(db, kind='experiment', execution_id=execution['execution_id']):
         next_wait = experiments.implement(request, author, backend=backend)
         assert next_wait['status'] == 'needs_resources' and next_wait['request_id'] != waiting['request_id']
-        answer = json.loads(db.fetchone('SELECT data_json FROM policy_science_responses WHERE request_id=?', (waiting['request_id'],))['data_json'])
+        answer = read_research_response(db.conn, waiting['request_id'])
         assert answer['answer']['resolution'] == 'resources_provided' and answer['answer']['verified_match']['satisfied']
         assert len(probes) == 1 and len(author.requests) == 2
 

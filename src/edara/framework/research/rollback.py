@@ -132,9 +132,10 @@ def apply(service, request):
                    "preview": actual, "execution_context": context.model_dump(mode="json")}
         service.conn.execute("INSERT INTO research_rollbacks VALUES(?,?,?,?,?,?)",
                              (decision_id, revision, target, job_id, canonical(receipt), now()))
-        service.conn.execute("INSERT INTO decisions VALUES(?,?,?,?,?,?,?)",
-                             (decision_id, "research", actual["preview_id"], "rollback_selection", target,
-                              actual["request"]["reason"], now()))
+        if has_table(service.conn, "decisions"):
+            service.conn.execute("INSERT INTO decisions VALUES(?,?,?,?,?,?,?)",
+                                 (decision_id, "research", actual["preview_id"], "rollback_selection", target,
+                                  actual["request"]["reason"], now()))
         if target is None:
             service.conn.execute("DELETE FROM research_selection WHERE singleton=1")
         else:

@@ -250,7 +250,7 @@ def test_read_binding_and_snapshot_never_write_or_initialize(tmp_path):
     batch.create(manifest, idempotency_key='create')
     path = Path(manifest['entries'][0]['workspace']) / 'research.db'
     with sqlite3.connect(path) as conn:
-        binding = json.loads(conn.execute('SELECT binding_json FROM batch_topic_binding').fetchone()[0])
+        binding = json.loads(conn.execute("SELECT result_json FROM execution_commands WHERE kind='batch_topic_binding'").fetchone()[0])
         before = list(conn.iterdump())
         bound = read_binding(binding, workspace=path.parent)
         assert bound['entry']['workspace'] == str(path.parent)

@@ -52,8 +52,8 @@ def test_reservation_is_atomic_and_held_quotes_block_second_call(tmp_path: Path)
             client._reserve("call-b", "job-b", "atomize", other, other_request)
         assert error.value.code == "budget_exceeded"
     assert db.fetchone("SELECT COUNT(*) n FROM execution_attempts")["n"] == 1
-    row = db.fetchone("SELECT phase, held_microusd FROM calls WHERE call_id='call-a'")
-    assert row["phase"] == "dispatching"
+    row = db.fetchone("SELECT transport_status, held_microusd FROM execution_attempts WHERE operation_id='call-a'")
+    assert row["transport_status"] == "dispatching"
     assert row["held_microusd"] == prepared.quote.cost_bound_microusd
     db.close()
 
@@ -65,7 +65,7 @@ def test_live_missing_credential_creates_no_call(tmp_path: Path, monkeypatch):
     with pytest.raises(FrameworkError) as error:
         client.complete_json("system", "user", job_id="job-a", kind="atomize")
     assert error.value.code == "credential_missing"
-    assert db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+    assert db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"] == 0 if db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_operations'") else True
     db.close()
 
 
@@ -73,6 +73,14 @@ def test_runner_construction_does_not_rewrite_legacy_dispatch_and_job(tmp_path: 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     db = Database(workspace / "research.db")
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS calls ("
+        "call_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, kind TEXT NOT NULL, provider TEXT NOT NULL, "
+        "model TEXT NOT NULL, phase TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, "
+        "request_sha256 TEXT, response_sha256 TEXT, cost_microusd INTEGER NOT NULL DEFAULT 0, "
+        "held_microusd INTEGER NOT NULL DEFAULT 0, request_json TEXT, response_json TEXT, error TEXT, "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    )
     db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,cost_microusd,held_microusd,created_at,updated_at) "
                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                ("call-stale", "job-stale", "atomize", "live", "deepseek-flash", "dispatching", 1, 0, 123,

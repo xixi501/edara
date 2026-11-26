@@ -9,11 +9,6 @@ from pathlib import Path
 from ..domain.contracts import FrameworkError
 from ..p1a.db import Database
 from ..storage.readonly import readonly_connection
-from .control import set_status
-try:
-    from .state import plan
-except ImportError:
-    plan = None
 from .runtime import build_tree_engine
 from .verify_ledger import verify_ledger
 try:
@@ -278,32 +273,7 @@ def _review_recover(args):
 
 
 def _research_round_command(args):
-    import sqlite3
-    from .research_rounds import preview, start
-    path = (args.workspace / 'research.db').resolve()
-    if not path.is_file():
-        raise FrameworkError('workspace_missing', 'A round requires the existing Topic database')
-    if args.command == 'research-round-preview':
-        with readonly_connection(path) as conn:
-            return preview(conn, json.loads(args.request_file.read_text(encoding='utf-8')))
-    from ..execution.service import RuntimeService, TERMINAL
-    from ..execution.context import execution_scope
-    proposed = json.loads(args.preview_file.read_text(encoding='utf-8'))
-    db = Database(path)
-    try:
-        runtime = RuntimeService(db.conn)
-        runtime.initialize()
-        execution = runtime.submit({'kind':'research_round_start','preview_id':proposed['preview_id']},
-            idempotency_key=args.idempotency_key, source='cli', actor='user', budget_microusd=0, config={'mode':'local'})
-        if execution['status'] in TERMINAL:
-            return execution.get('result') or execution
-        with execution_scope(db, kind='research_round_start', execution_id=execution['execution_id']):
-            result = start(db.conn, proposed, idempotency_key=args.idempotency_key,
-                execution_context={'source':'cli','actor':'user','execution_id':execution['execution_id']})
-            runtime.finish(execution['execution_id'], result=result)
-        return result
-    finally:
-        db.close()
+    raise FrameworkError("research_round_retired", "Legacy research-round-preview/start CLI is retired in v2")
 
 
 def main(argv=None) -> int:
@@ -354,17 +324,7 @@ def main(argv=None) -> int:
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result.get("applicable") else 1
         if args.command in {"plan-authorization-preview", "preparation-authorization-preview"}:
-            from .science import PolicyScienceService
-            path = (args.workspace / "research.db").resolve()
-            with readonly_connection(path) as conn:
-                if args.command == "preparation-authorization-preview":
-                    result = PolicyScienceService(conn).preparation_authorization_preview(
-                        expected_mandate_version=args.mandate_version, expected_plan_version=args.plan_version)
-                else:
-                    result = PolicyScienceService(conn).plan_authorization_preview(
-                        expected_mandate_version=args.mandate_version, expected_proposal_version=args.proposal_version)
-            print(json.dumps(result, ensure_ascii=False, indent=2))
-            return 0
+            raise FrameworkError("legacy_authorization_retired", "Legacy PolicyScience authorization preview is retired in v2")
         if args.command == "review-recover":
             result = _review_recover(args)
             print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -402,33 +362,73 @@ def main(argv=None) -> int:
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
             return 0 if result["status"] == "bootstrapped" else 1
         if args.command in {"plan", "state"}:
-            print(json.dumps(plan(args.workspace), ensure_ascii=False, sort_keys=True, indent=2))
+            from ..execution.service import RuntimeService
+            from ..research.service import ResearchService
+            from . import tree_store
+            with readonly_connection((args.workspace / "research.db").resolve()) as conn:
+                snap = ResearchService(conn).snapshot() if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_versions'").fetchone() else {}
+                budget = RuntimeService(conn).budget()
+                execs = RuntimeService(conn).executions()
+                latest_exec = execs[-1]["execution_id"] if execs else None
+                branches = tree_store.list_branches(conn, latest_exec) if latest_exec else []
+            print(json.dumps({"snapshot": snap, "budget": budget, "branches": branches}, ensure_ascii=False, sort_keys=True, indent=2))
             return 0
         if args.command in {"pause", "cancel", "stop"}:
-            print(json.dumps(set_status(args.workspace, args.run,
-                                        {"pause": "paused", "cancel": "cancelled", "stop": "stopped"}[args.command]),
-                             ensure_ascii=False, indent=2))
+            import uuid
+            from ..execution.service import RuntimeService
+            action = {"pause": "pause", "cancel": "stop", "stop": "stop"}[args.command]
+            db = Database(args.workspace / "research.db")
+            try:
+                svc = RuntimeService(db.conn)
+                current = svc.get_execution(args.run)
+                if current is None:
+                    raise FrameworkError("execution_missing", args.run)
+                ctrl = svc.control(args.run, action, expected_control_revision=current["control_revision"],
+                                   idempotency_key="policy-control-" + uuid.uuid4().hex, reason="Explicit CLI control")
+                current = svc.get_execution(args.run)
+                print(json.dumps({"execution_id": args.run, "status": current["status"], "control": ctrl}, ensure_ascii=False, indent=2))
+            finally:
+                db.close()
             return 0
         if args.command == "budget":
-            from .budget import grant
-            print(json.dumps(grant(args.workspace, args.run, args.amount_microusd,
-                                   actor=args.actor, reason=args.reason), ensure_ascii=False, indent=2))
+            import uuid
+            from ..execution.service import RuntimeService
+            db = Database(args.workspace / "research.db")
+            try:
+                svc = RuntimeService(db.conn)
+                current = svc.get_execution(args.run)
+                if current is None:
+                    raise FrameworkError("execution_missing", args.run)
+                res = svc.grant("run:" + args.run, int(args.amount_microusd),
+                                idempotency_key="policy-grant-" + uuid.uuid4().hex,
+                                actor=args.actor, reason=args.reason)
+                effective_usd = svc.budget("run:" + args.run)["limit_microusd"]
+                print(json.dumps({"execution_id": args.run, "grant": res, "effective_microusd": effective_usd}, ensure_ascii=False, indent=2))
+            finally:
+                db.close()
             return 0
         if args.command == "runs":
+            from ..execution.store import has_table
             db = Database(args.workspace / "research.db")
-            rows = [dict(row) for row in db.fetchall("SELECT policy_run_id,status,mode,started_at,ended_at "
-                                                     "FROM policy_runs ORDER BY rowid DESC LIMIT 20")]
+            rows = (
+                [dict(r) for r in db.fetchall(
+                    "SELECT s.execution_id, j.status, s.execution_profile, s.tree_status, j.started_at, j.finished_at "
+                    "FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id ORDER BY s.rowid DESC LIMIT 20"
+                )]
+                if has_table(db.conn, "execution_state") and has_table(db.conn, "jobs")
+                else []
+            )
             db.close()
             print(json.dumps({"runs": rows}, ensure_ascii=False, indent=2))
             return 0
         if args.command == "show":
+            from ..execution.service import RuntimeService
+            from . import tree_store
             db = Database(args.workspace / "research.db")
-            run = db.fetchone("SELECT * FROM policy_runs WHERE policy_run_id=?", (args.run,))
-            steps = [dict(row) for row in db.fetchall("SELECT * FROM policy_steps WHERE policy_run_id=? "
-                                                      "ORDER BY step", (args.run,))]
+            run = RuntimeService(db.conn).get_execution(args.run)
+            checkpoints = tree_store.list_checkpoints(db.conn, execution_id=args.run) if run else []
             db.close()
-            print(json.dumps({"run": dict(run) if run else None, "steps": steps}, ensure_ascii=False,
-                             indent=2, default=str))
+            print(json.dumps({"run": run, "checkpoints": checkpoints}, ensure_ascii=False, indent=2, default=str))
             return 0
         if args.command == "run":
             if args.recover_audit_step and not args.continuation_from:
@@ -477,25 +477,14 @@ def main(argv=None) -> int:
                     memory.close()
             if args.resume:
                 from ..execution.service import RuntimeService
-                from ..execution.store import has_table
                 memory = Database(args.workspace / "research.db")
                 try:
                     service = RuntimeService(memory.conn)
                     previous = service.get_execution(args.resume)
-                    if previous is not None:
-                        execution_id = previous["execution_id"]
-                        config = previous["config"]
-                    else:
-                        row = (
-                            memory.fetchone("SELECT execution_id FROM policy_runs WHERE policy_run_id=?", (args.resume,))
-                            if has_table(memory.conn, "policy_runs")
-                            else None
-                        )
-                        if row is None or not row["execution_id"]:
-                            raise FrameworkError("legacy_execution_unbound", "Resume needs an R2 execution root")
-                        previous = service.get_execution(row["execution_id"])
-                        config = previous["config"]
-                        execution_id = row["execution_id"]
+                    if previous is None:
+                        raise FrameworkError("legacy_execution_unbound", "Resume needs an R2 execution root")
+                    execution_id = previous["execution_id"]
+                    config = previous["config"]
                     if previous["status"] in {"paused", "waiting"} and config.get("engine") != "tree":
                         import uuid
                         service.control(execution_id, "resume", expected_control_revision=previous["control_revision"],

@@ -8,10 +8,11 @@ import pytest
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.execution.context import execution_scope, inherited_execution_context
 from edara.framework.execution.service import RuntimeService
-from edara.framework.policy import research_tree as tree, tree_store
+from edara.framework.experiments import responsibility
+from edara.framework.policy import tree_store
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.policy.plan_revision import LOCKED_FIELDS
 from edara.framework.policy.reopening import RESEARCH_PROTOCOL, UPSTREAM_PROTOCOL, candidates, upstream_reopen
-from edara.framework.policy.science import PolicyScienceService
 from edara.framework.policy.tree_engine import (
     TreePipelineEngine,
     build_world_state_summary,
@@ -22,16 +23,57 @@ from edara.framework.research.fake import FakeStageClient
 from edara.framework.research.models import ExecutionContext, ReviewRequest, VersionRequest
 from edara.framework.research.policy import LIGHT_POLICY, active_policy
 from edara.framework.research.reviews import Reviewer, run_bundle
+from edara.framework.storage.legacy_ro_adapter import LegacyReadOnlyAdapter
+from edara.framework.ui.policy_api import _v2_tree_read_view
 from tests.framework.experiment_fixture import make_version
-from tests.framework.test_research_dfs import idea, method
-from tests.framework.test_research_versions import approve, research
+from tests.framework.test_research_versions import approve, idea_request, research
 
 PLAN_CONFIG = {
     'mode': 'fake',
     'policy_protocol': 'research/offers-v2',
     'authorization_scope': 'research_plan',
-    'research_tree': {'protocol': 'priority-dfs/v1', 'completion_target': 'plan_reviewed'},
+    'research_tree': {'protocol': 'tree-pipeline/v2', 'completion_target': 'plan_reviewed'},
 }
+
+
+def _idea(service, contract, key='idea'):
+    return service.create_version(
+        idea_request(
+            contract,
+            artifact='idea-' + key,
+            key='create-' + key,
+            payload={
+                'title': 'Idea ' + key,
+                'gap_id': 'g',
+                'mechanism': f'Mechanism for {key}.',
+                'prediction': f'Prediction for {key}.',
+                'falsifier': f'Falsifier for {key}.',
+                'evidence_ids': ['e1', 'e2'],
+                'rq_ids': ['rq-1'],
+            },
+        )
+    )
+
+
+def _method(service, contract, idea_ver, key='method'):
+    return service.create_version(
+        VersionRequest(
+            artifact_id='method-' + key,
+            kind='method',
+            expected_head=None,
+            topic_contract_version=contract['version_id'],
+            dependency_version_ids=(idea_ver['version_id'],),
+            idempotency_key='create-' + key,
+            reason='Design this exact qualified Idea',
+            execution_context={'source': 'test', 'actor': 'designer'},
+            payload={
+                'title': 'Method ' + key,
+                'steps': [f'Compare under {key}'],
+                'validation': [f'Measure under {key}'],
+                'required_evidence': ['e1'],
+            },
+        )
+    )
 
 
 def _adopt(service, key='restore-canonical-rubric', *, protocol=rubrics.LEGACY_PROTOCOL):
@@ -100,32 +142,23 @@ class _PlanAuthor(FakeStageClient):
 @contextmanager
 def authorized(research, *, required=False):
     db, service, contract = research
+    RuntimeService(db.conn).initialize()
+    tree_store.ensure_tree_schema(db.conn)
     service.apply_review_policy(
         service.review_policy_preview(LIGHT_POLICY),
         idempotency_key='bootstrap-light',
         execution_context={'source': 'test', 'actor': 'bootstrap'},
     )
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    science.ensure_mandate(contract['version_id'], require_supplementary_search=required)
+    mandate = _ensure_mandate(db.conn, contract['version_id'], require_supplementary_search=required)
     with execution_scope(db, kind='policy', config=PLAN_CONFIG, budget_microusd=1_000_000) as execution:
-        mandate = science.configure_research_tree(PLAN_CONFIG, execution['execution_id'])
-        yield db, service, contract, science, mandate, execution
+        yield db, service, contract, execution['execution_id'], mandate, execution
 
 
-def chain(db, service, contract, science):
-    preferred = idea(service, contract, 'preferred')
-    sibling = idea(service, contract, 'untouched')
-    tree.sync(db.conn)
-    tree.activate(
-        db.conn,
-        preferred['version_id'],
-        reason='Prioritize one scientific route',
-        priority=[preferred['version_id'], sibling['version_id']],
-        idempotency_key='focus',
-    )
+def chain(db, service, contract, eid):
+    preferred = _idea(service, contract, 'preferred')
+    sibling = _idea(service, contract, 'untouched')
     approve(db, service, preferred)
-    chosen = method(service, contract, preferred, 'method')
+    chosen = _method(service, contract, preferred, 'method')
     approve(db, service, chosen)
     proposal = make_version(
         service,
@@ -143,17 +176,44 @@ def chain(db, service, contract, science):
         [chosen['version_id']],
     )
     approve(db, service, proposal)
-    science.advance_research_tree()
+    mandate = responsibility.read_mandate(db.conn)
+    with db.transaction() as conn:
+        mandate = responsibility.save_mandate(
+            conn,
+            {
+                'active': True,
+                'authorization_scope': 'research_plan',
+                'target_stage': 'experiment_plan',
+                'plan_proposal_version_id': proposal['version_id'],
+                'allowed_actions': list(dict.fromkeys([*mandate.get('allowed_actions', ()), 'author_artifact', 'review_version'])),
+                'allowed_artifact_kinds': list(dict.fromkeys([*mandate.get('allowed_artifact_kinds', ()), 'experiment_plan'])),
+                'require_supplementary_search': mandate.get('require_supplementary_search', False),
+                'topic_contract_version': contract['version_id'],
+            },
+            mandate['mandate_version'],
+        )
     payload = _PlanAuthor(db).response(
         {
             'upstream': [proposal],
-            'mandate_version': science.mandate()['mandate_version'],
+            'mandate_version': mandate['mandate_version'],
             'author_contract_version': 'experiment-plan-design/v4',
             'experimental_materials': {'target_rq_ids': ['rq-1']},
         }
     )
     plan = make_version(service, contract, 'experiment_plan', payload, [proposal['version_id']])
-    science.advance_research_tree()
+    br = tree_store.insert_branch(
+        db.conn, branch_id='br-pref', execution_id=eid, artifact_id=preferred['artifact_id'],
+        origin_version_id=preferred['version_id'], kind='idea', fork_reason='initial',
+    )
+    summary = build_world_state_summary(topic_contract_version=contract['version_id'])
+    dep = compute_stage_dependency_digest(contract['version_id'], 'sha-up')
+    for idx, (st, ver) in enumerate([('stage_3', preferred), ('stage_4', chosen), ('stage_5', proposal), ('stage_5b', plan)]):
+        ckpt = tree_store.insert_checkpoint(
+            db.conn, checkpoint_id=f'ckpt-up-{idx}', execution_id=eid, branch_id=br['branch_id'],
+            stage=st, stage_status='active', version_id=ver['version_id'],
+            evidence_bundle_sha256='sha-up', stage_dependency_digest=dep, world_state_summary=summary,
+        )
+    RuntimeService(db.conn).update_tree_cursor(eid, active_branch_id=br['branch_id'], active_checkpoint_id=ckpt['checkpoint_id'], tree_status='active')
     return plan, sibling
 
 
@@ -194,12 +254,15 @@ class UpstreamRouteReviewer(FakeStageClient):
 
 
 def routed_plan_review(db, service, plan):
-    reviewers = [Reviewer(
-        'fixture-upstream-route',
-        'fixture',
-        'upstream-route-config',
-        UpstreamRouteReviewer(db),
-    )]
+    reviewers = [
+        Reviewer(
+            f'fixture-upstream-route-{i}',
+            f'fam-{i}',
+            f'upstream-route-config-{i}',
+            UpstreamRouteReviewer(db),
+        )
+        for i in range(3)
+    ]
     policy = service.review_policy(
         plan['version_id'], reviewers=[reviewer.descriptor() for reviewer in reviewers])
     bundle = service.prepare_review(ReviewRequest(
@@ -214,15 +277,15 @@ def routed_plan_review(db, service, plan):
     return service.eligibility(plan['version_id'])
 
 
-def rejected_chain(db, service, contract, science):
+def rejected_chain(db, service, contract, eid):
     _adopt(service, protocol='stage-rubrics/v7')
-    plan, _ = chain(db, service, contract, science)
+    plan, _ = chain(db, service, contract, eid)
     routed_plan_review(db, service, plan)
-    mandate = science.mandate()
-    request = science.request_user_input({'status': 'needs_user_decision',
+    mandate = responsibility.read_mandate(db.conn)
+    request = responsibility.write_research_request(db.conn, {'status': 'needs_user_decision',
         'question': 'Adopt the candidate-driven evidence policy?', 'reason': 'Explicit fixture policy authorization.',
         'expected_mandate_version': mandate['mandate_version'], 'idempotency_key': 'candidate-policy-question'})
-    science.respond(request['request_id'], expected_mandate_version=mandate['mandate_version'],
+    responsibility.write_research_response(db.conn, request['request_id'], expected_mandate_version=mandate['mandate_version'],
         idempotency_key='candidate-policy-answer', answer={'mandate_changes': {
             'evidence_search_policy': 'idea-first-evidence/v3', 'require_supplementary_search': True}})
     proposal = service.get_version(plan['payload']['proposal_version_id'])
@@ -230,8 +293,8 @@ def rejected_chain(db, service, contract, science):
     view = {
         'upstream_reopen_protocol': UPSTREAM_PROTOCOL,
         'qualified_reopen_protocol': RESEARCH_PROTOCOL,
-        'mandate': science.mandate(),
-        'research_tree': tree.view(db.conn),
+        'mandate': responsibility.read_mandate(db.conn),
+        'research_tree': _v2_tree_read_view(db.conn),
         'research': service.snapshot(),
         'plan_reopen_candidates': reopen_list,
     }
@@ -343,13 +406,16 @@ def test_user_scope_route_blocks_plan_repair_upstream_and_delivery(research):
     with authorized(research) as (db, service, contract, science, _, execution):
         _adopt(service, protocol='stage-rubrics/v7')
         plan, _ = chain(db, service, contract, science)
-        reviewer = Reviewer(
-            'fixture-user-scope',
-            'fixture',
-            'user-scope-config',
-            UserScopeReviewer(db),
-        )
-        policy = service.review_policy(plan['version_id'], reviewers=[reviewer.descriptor()])
+        reviewers = [
+            Reviewer(
+                f'fixture-user-scope-{i}',
+                f'fam-{i}',
+                f'user-scope-config-{i}',
+                UserScopeReviewer(db),
+            )
+            for i in range(3)
+        ]
+        policy = service.review_policy(plan['version_id'], reviewers=[r.descriptor() for r in reviewers])
         bundle = service.prepare_review(ReviewRequest(
             version_id=plan['version_id'],
             expected_head=plan['version_id'],
@@ -358,8 +424,7 @@ def test_user_scope_route_blocks_plan_repair_upstream_and_delivery(research):
             mode='fake',
             execution_context=ExecutionContext(source='test', actor='operator'),
         ), policy)
-        run_bundle(db, bundle['bundle_id'], [reviewer])
-        science.advance_research_tree()
+        run_bundle(db, bundle['bundle_id'], reviewers)
         routing = repair_routing.current_summary(db.conn, plan, execution_id=execution['execution_id'])
         assert routing['priority_action'] == 'user_scope'
         assert candidates(db.conn, plan['payload']['proposal_version_id']) == []
@@ -378,27 +443,6 @@ def test_user_scope_route_blocks_plan_repair_upstream_and_delivery(research):
             version=plan,
         )
         assert routed is not None and routed['action'] == 'user_scope'
-
-
-def test_revised_upstream_requires_new_review_and_keeps_old_plan_ineligible(research):
-    with authorized(research) as (db, service, contract, science, _, _):
-        plan, _ = chain(db, service, contract, science)
-        approve(db, service, plan, overrides={'experimental_design': 'partial'})
-        proposal = service.get_version(plan['payload']['proposal_version_id'])
-        revised = service.create_version(VersionRequest(artifact_id=proposal['artifact_id'], kind='proposal',
-            expected_head=proposal['version_id'], topic_contract_version=contract['version_id'],
-            dependency_version_ids=tuple(d['version_id'] for d in proposal['dependencies']),
-            payload={**proposal['payload'], 'validation': ['A revised explicit scoring definition.']},
-            idempotency_key='review-required-upstream-revision', reason='Resolve the independent downstream finding.',
-            execution_context=ExecutionContext(source='test', actor='author')))
-        assert service.eligibility(revised['version_id'])['qualification'] != 'eligible'
-        science.advance_research_tree()
-        assert not science.mandate().get('plan_proposal_version_id')
-        tree.check_action(db.conn, {'action': 'review_version', 'target_version': revised['version_id']})
-        approve(db, service, revised)
-        science.advance_research_tree()
-        assert science.mandate()['plan_proposal_version_id'] == revised['version_id']
-        assert service.eligibility(plan['version_id'])['qualification'] != 'eligible'
 
 
 @pytest.mark.parametrize('defect', ['old_projection', 'plan_only_mandate', 'no_tree', 'inactive_target', 'no_new_source', 'unqualified_target'])

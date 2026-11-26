@@ -22,7 +22,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from ..domain.contracts import FrameworkError
 from ..domain.live import ModelProfile
 from ..providers.capacity import MAXIMUM_POLICIES
-from .db import Database
+from .db import Database, has_table
 
 
 def _sha(value: str | bytes) -> str:
@@ -65,6 +65,81 @@ class ModelReply:
     call_id: str | None = None
 
 
+def _operation_kind(conn: sqlite3.Connection, operation_id: str) -> str | None:
+    if has_table(conn, "execution_operations"):
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(execution_operations)")}
+        if "kind" in cols:
+            row = conn.execute(
+                "SELECT kind FROM execution_operations WHERE operation_id=?",
+                (operation_id,),
+            ).fetchone()
+            if row and row[0]:
+                return row[0]
+    if has_table(conn, "calls"):
+        row = conn.execute("SELECT kind FROM calls WHERE call_id=?", (operation_id,)).fetchone()
+        if row:
+            return row[0]
+    if has_table(conn, "execution_operations"):
+        row = conn.execute(
+            "SELECT request_json, job_id FROM execution_operations WHERE operation_id=?",
+            (operation_id,),
+        ).fetchone()
+        if row:
+            try:
+                req = json.loads(row[0] or "{}")
+                role = (req.get("output_contract") or {}).get("role")
+                if role:
+                    return role
+            except (ValueError, TypeError):
+                pass
+            if has_table(conn, "jobs") and row[1]:
+                jrow = conn.execute("SELECT kind FROM jobs WHERE job_id=?", (row[1],)).fetchone()
+                if jrow:
+                    return jrow[0]
+    return None
+
+
+def _bound_operations(conn: sqlite3.Connection, kind: str, job_id: str) -> list[dict]:
+    if not has_table(conn, "execution_operations"):
+        return []
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(execution_operations)")}
+    if has_table(conn, "execution_continuations"):
+        cont_sql = "EXISTS (SELECT 1 FROM execution_continuations x WHERE x.operation_id=o.operation_id AND x.job_id=?)"
+        cont_args: tuple = (job_id,)
+    elif has_table(conn, "execution_commands"):
+        cont_sql = (
+            "EXISTS (SELECT 1 FROM execution_commands x "
+            "WHERE x.kind='operation_continuation' "
+            "AND json_extract(x.result_json,'$.operation_id')=o.operation_id "
+            "AND json_extract(x.result_json,'$.job_id')=?)"
+        )
+        cont_args = (job_id,)
+    else:
+        cont_sql = "0"
+        cont_args = ()
+    if "kind" in cols:
+        cursor = conn.execute(
+            f"SELECT o.operation_id FROM execution_operations o "
+            f"WHERE o.kind=? AND (o.job_id=? OR {cont_sql})",
+            (kind, job_id, *cont_args),
+        )
+        found = [{"operation_id": r[0]} for r in cursor.fetchall()]
+        if found:
+            return found
+    if has_table(conn, "calls"):
+        cursor = conn.execute(
+            f"SELECT o.operation_id FROM execution_operations o JOIN calls c ON c.call_id=o.operation_id "
+            f"WHERE c.kind=? AND (o.job_id=? OR {cont_sql})",
+            (kind, job_id, *cont_args),
+        )
+        return [{"operation_id": r[0]} for r in cursor.fetchall()]
+    cursor = conn.execute(
+        f"SELECT o.operation_id FROM execution_operations o WHERE (o.job_id=? OR {cont_sql})",
+        (job_id, *cont_args),
+    )
+    return [{"operation_id": r[0]} for r in cursor.fetchall() if _operation_kind(conn, r[0]) == kind]
+
+
 class FakeModelClient:
     """Scripted atomizer/linker outputs, recorded as zero-cost fake calls."""
 
@@ -84,13 +159,59 @@ class FakeModelClient:
             raise FrameworkError("unsupported_model_task", "Fake client only supports atomize/link")
         call_id = "call-" + _sha(f"{job_id}:{kind}:{user}")[:20]
         response = json.dumps(value, ensure_ascii=False, sort_keys=True)
-        self.db.execute(
-            "INSERT OR IGNORE INTO calls(call_id,job_id,kind,provider,model,request_sha256,response_sha256,"
-            "phase,attempt,cost_microusd,held_microusd,request_json,response_json,created_at,updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (call_id, job_id, kind, "fake", "fixture", _sha(system + "\n" + user), _sha(response),
-             "fake", 1, 0, 0, json.dumps({"system": system, "user": user}, ensure_ascii=False),
-             response, _now(), _now()))
+        req_json = json.dumps({"system": system, "user": user}, ensure_ascii=False)
+        req_sha = _sha(system + "\n" + user)
+        resp_sha = _sha(response)
+        stamp = _now()
+        if has_table(self.db.conn, "calls"):
+            self.db.execute(
+                "INSERT OR IGNORE INTO calls(call_id,job_id,kind,provider,model,request_sha256,response_sha256,"
+                "phase,attempt,cost_microusd,held_microusd,request_json,response_json,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (call_id, job_id, kind, "fake", "fixture", req_sha, resp_sha,
+                 "fake", 1, 0, 0, req_json, response, stamp, stamp))
+        payload = {
+            "call_id": call_id,
+            "job_id": job_id,
+            "kind": kind,
+            "provider": "fake",
+            "model": "fixture",
+            "phase": "fake",
+            "attempt": 1,
+            "cost_microusd": 0,
+            "held_microusd": 0,
+            "request_sha256": req_sha,
+            "response_sha256": resp_sha,
+            "request_json": req_json,
+            "response_json": response,
+        }
+        payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        if has_table(self.db.conn, "events"):
+            existing_event = self.db.fetchone(
+                "SELECT 1 FROM events WHERE kind='fake_call' AND reference=?",
+                (call_id,),
+            )
+            if not existing_event:
+                paper_id = "fake"
+                if has_table(self.db.conn, "jobs"):
+                    jrow = self.db.fetchone("SELECT paper_id FROM jobs WHERE job_id=?", (job_id,))
+                    if jrow and jrow[0]:
+                        paper_id = jrow[0]
+                self.db.execute(
+                    "INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",
+                    (paper_id, "fake_call", call_id, payload_json, stamp),
+                )
+        if has_table(self.db.conn, "execution_state") and has_table(self.db.conn, "execution_commands"):
+            exec_id = None
+            if has_table(self.db.conn, "jobs"):
+                jrow = self.db.fetchone("SELECT execution_id FROM jobs WHERE job_id=?", (job_id,))
+                if jrow:
+                    exec_id = jrow[0]
+            self.db.execute(
+                "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (f"fake-call:{call_id}", req_sha, "fake_call", exec_id, payload_json, stamp),
+            )
         self.db.conn.commit()
         self.last_call_id = call_id
         return value
@@ -166,8 +287,9 @@ class LiveModelClient:
             raise FrameworkError("operation_missing", "No saved operation can be resumed")
         request = original["request"]
         complete = self.complete_text if request.get('response_mode') == 'text/v1' else self.complete_json
+        kind = _operation_kind(self.db.conn, operation_id)
         return complete(request["system"], request["user"], job_id=job_id,
-                                  kind=self.db.fetchone("SELECT kind FROM calls WHERE call_id=?", (operation_id,))["kind"],
+                                  kind=kind,
                                   operation_id=operation_id)
 
     async def aresume_operation(self, operation_id: str, *, job_id: str) -> dict:
@@ -177,7 +299,7 @@ class LiveModelClient:
         if original is None:
             raise FrameworkError("operation_missing", "No saved operation can be resumed")
         request = original["request"]
-        kind = self.db.fetchone("SELECT kind FROM calls WHERE call_id=?", (operation_id,))["kind"]
+        kind = _operation_kind(self.db.conn, operation_id)
         if request.get("response_mode") == "text/v1":
             return await self._acomplete(request["system"], request["user"], job_id=job_id, kind=kind,
                                          operation_id=operation_id, response_mode="text/v1")
@@ -341,9 +463,7 @@ class LiveModelClient:
         if operation_id and existing is None:
             raise FrameworkError("operation_missing", "An explicit continuation requires its original R2 operation")
         if not operation_id and has_table(self.db.conn, "execution_operations"):
-            bound = rows(self.db.conn, "SELECT o.operation_id FROM execution_operations o JOIN calls c ON c.call_id=o.operation_id "
-                         "WHERE c.kind=? AND (o.job_id=? OR EXISTS (SELECT 1 FROM execution_continuations x "
-                         "WHERE x.operation_id=o.operation_id AND x.job_id=?))", (kind, job_id, job_id))
+            bound = _bound_operations(self.db.conn, kind, job_id)
             if len(bound) > 1:
                 raise FrameworkError("operation_identity_conflict", "This job/kind has multiple saved operations")
             if bound:
@@ -351,7 +471,7 @@ class LiveModelClient:
         if existing and (existing["request"].get("system") != system or existing["request"].get("user") != user
                          or existing['request'].get('response_mode') != response_mode
                          or ModelProfile.model_validate(existing["profile"]).model_dump(mode="json") != self.profile.model_dump(mode="json")
-                         or self.db.fetchone("SELECT kind FROM calls WHERE call_id=?", (existing["operation_id"],))["kind"] != kind):
+                         or _operation_kind(self.db.conn, existing["operation_id"]) != kind):
             raise FrameworkError("operation_identity_conflict", "Logical messages or model profile differ from the saved operation")
         if (existing is None or operations.retry_state(existing['operation_id'])['status'] in
                 {'ready', 'retry_ready', 'retry_waiting'}) and not os.environ.get(self.profile.credential_env):

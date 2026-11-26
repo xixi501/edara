@@ -174,14 +174,14 @@ def test_current_prepared_path_header_is_distinct_from_recommendation(page, work
 
 def test_inline_answer_restored_after_changed_snapshot_submits_the_retained_value(page, workbench):
     from edara.framework.p1a.db import Database
-    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.experiments.responsibility import read_mandate, write_research_request
 
     db = Database(workbench.alpha['path'] / 'research.db')
     try:
-        science = PolicyScienceService(db.conn)
-        saved = science.request_user_input({'status':'needs_user_decision','question':'Which bounded comparison should be prioritized?',
-            'reason':'Keep an explicit fixture research decision','expected_mandate_version':science.mandate()['mandate_version'],
-            'idempotency_key':'loading-answer-fixture','options':['Keep the original comparison']})
+        with db.transaction() as conn:
+            saved = write_research_request(conn, {'status':'needs_user_decision','question':'Which bounded comparison should be prioritized?',
+                'reason':'Keep an explicit fixture research decision','expected_mandate_version':read_mandate(db.conn)['mandate_version'],
+                'idempotency_key':'loading-answer-fixture','options':['Keep the original comparison']})
     finally:
         db.close()
     page.goto(workbench.route('overview'))

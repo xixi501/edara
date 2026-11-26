@@ -21,53 +21,126 @@ from ..storage.readonly import readonly_connection
 from . import research_rounds
 
 
-def _decoded(record):
-    return {key[:-5] if key.endswith('_json') else key:
-            json.loads(value) if key.endswith('_json') and value is not None else value
-            for key, value in record.items()}
+def _read_mandate(conn):
+    if not has_table(conn, 'research_commands'):
+        return None
+    items = []
+    for saved in rows(conn, "SELECT result_json, created_at FROM research_commands WHERE kind='research_mandate' ORDER BY rowid"):
+        item = json.loads(saved['result_json'])
+        mid = item.get('mandate_version') or item.get('version_id')
+        if mid:
+            items.append({**item, 'mandate_version': mid, 'version_id': mid, 'created_at': item.get('created_at') or saved['created_at']})
+    if research_rounds.active_id(conn) is not None:
+        scope = research_rounds.scope_id(conn)
+        items = [v for v in items if v.get('round_id') == scope]
+    return {**items[-1], 'version_id': items[-1]['mandate_version']} if items else None
+
+
+def _final_review_required(conn):
+    if not has_table(conn, 'execution_state'):
+        return False
+    scope = research_rounds.scope_id(conn)
+    clause = "WHERE json_extract(config_json,'$.round_id') IS ?" if scope is not None or research_rounds.active_id(conn) is not None else ""
+    args = (scope,) if clause else ()
+    for item in rows(conn, f"SELECT config_json FROM execution_state {clause} ORDER BY rowid DESC LIMIT 1", args):
+        try:
+            return bool(json.loads(item['config_json']).get('final_plan_review_required'))
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def _plan_completeness(conn, version_id):
+    from ..experiments.models import ExperimentPlan
+    from ..research.candidate_comparison import project_status
+    from ..research.design_oversight import is_exploratory, novelty_review, protocol
+    from ..research.reviews import evaluate_bundle
+
+    kinds = ('idea', 'method', 'proposal', 'experiment_plan')
+    service, chain, pending = ResearchService(conn), {}, [version_id]
+    while pending:
+        identity = pending.pop()
+        version = service.get_version(identity)
+        if not version or service._version_issues(version):
+            return {'complete': False, 'reason': 'missing_or_stale_version', 'version_id': identity}
+        if version['kind'] in chain:
+            if chain[version['kind']]['version_id'] != identity:
+                return {'complete': False, 'reason': 'incompatible_scientific_chain'}
+            continue
+        chain[version['kind']] = version
+        pending.extend(d['version_id'] for d in version['dependencies'])
+    if set(chain) != set(kinds):
+        return {'complete': False, 'reason': 'incomplete_author_chain'}
+    plan = ExperimentPlan.model_validate(chain['experiment_plan']['payload']).model_dump(mode='json')
+    required = ('objective', 'hypothesis', 'conditions', 'protocol', 'analysis', 'decision_rules', 'resource_requirements')
+    if any(not plan.get(k) for k in required) or not chain['proposal']['payload'].get('method'):
+        return {'complete': False, 'reason': 'missing_plan_section'}
+    qualifications = {k: service.eligibility(v['version_id']) for k, v in chain.items()}
+    exploratory = is_exploratory(protocol(conn))
+    plan_qualification = qualifications['experiment_plan']
+    if (exploratory or _final_review_required(conn)) and not plan_qualification.get('review_completed'):
+        return {'complete': False, 'reason': 'final_plan_review_required'}
+    novelty = plan_qualification.get('novelty_status', 'unconfirmed')
+    if exploratory and 'novelty_status' not in plan_qualification:
+        novelty = novelty_review(evaluate_bundle(conn, plan_qualification.get('review_bundle_id')))
+    if exploratory and (novelty == 'duplicate' or qualifications['method'].get('novelty_status') == 'duplicate'):
+        return {'complete': False, 'reason': 'duplicate_contribution'}
+    if exploratory:
+        status = project_status(conn, service, _read_mandate(conn), service.snapshot()['artifacts'])
+        if not status or chain['idea']['version_id'] not in status['eligible_version_ids']:
+            return {'complete': False, 'reason': 'candidate_comparison_selection_required'}
+    return {
+        'complete': True,
+        'version_id': version_id,
+        'chain': {k: v['version_id'] for k, v in chain.items()},
+        **({'novelty_status': novelty, 'innovation_supported': novelty == 'contrast_supported'} if exploratory else {}),
+        'scientific_qualification': qualifications['experiment_plan']['qualification'],
+        'review_completed': bool(qualifications['experiment_plan'].get('review_completed')),
+        'unresolved': [
+            {
+                'kind': k,
+                'version_id': chain[k]['version_id'],
+                'qualification': q,
+                'requirements': chain[k]['requirements'],
+                'limitations': chain[k]['payload'].get('limitations', []),
+            }
+            for k, q in qualifications.items()
+        ],
+        'execution_authorized': False,
+        'empirically_validated': False,
+    }
 
 
 @scoped_read
 def snapshot(conn, *, policy_run_id=None):
     """Read one consistent snapshot; a damaged projection retains its raw record."""
-    run = None
-    if has_table(conn, 'policy_runs'):
+    owner = None
+    if has_table(conn, 'execution_state'):
         if policy_run_id:
-            run = row(conn, 'SELECT * FROM policy_runs WHERE policy_run_id=?', (policy_run_id,))
+            matches = rows(conn, "SELECT s.execution_id,s.config_json,s.config_sha256,"
+                           "COALESCE(json_extract(j.payload,'$.policy_run_id'),s.execution_id) AS policy_run_id "
+                           "FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id "
+                           "WHERE json_extract(j.payload,'$.kind')='policy' "
+                           "AND (json_extract(j.payload,'$.policy_run_id')=? OR s.execution_id=?) "
+                           "ORDER BY j.rowid DESC LIMIT 1", (policy_run_id, policy_run_id))
         else:
-            run = row(conn, 'SELECT * FROM policy_runs WHERE '
-                      "json_extract(config_json,'$.round_id') IS ? ORDER BY rowid DESC LIMIT 1",
-                      (research_rounds.scope_id(conn),))
-    pending = None
-    if (run is None or not policy_run_id) and has_table(conn, 'execution_state'):
-        # A Policy owner may fail before _record_run. Resolve only its exact
-        # command or the current round's newest owner; never fabricate a row.
-        selector = ("json_extract(j.payload,'$.policy_run_id')=?" if policy_run_id else
-                    "json_extract(s.config_json,'$.round_id') IS ? ORDER BY j.rowid DESC LIMIT 1")
-        matches = rows(conn, "SELECT s.execution_id,s.config_json,"
-                       "json_extract(j.payload,'$.policy_run_id') AS policy_run_id FROM execution_state s "
-                       "JOIN jobs j ON j.job_id=s.execution_id "
-                       "WHERE json_extract(j.payload,'$.kind')='policy' "
-                       "AND " + selector, (policy_run_id if policy_run_id else research_rounds.scope_id(conn),))
+            matches = rows(conn, "SELECT s.execution_id,s.config_json,s.config_sha256,"
+                           "COALESCE(json_extract(j.payload,'$.policy_run_id'),s.execution_id) AS policy_run_id "
+                           "FROM execution_state s JOIN jobs j ON j.job_id=s.execution_id "
+                           "WHERE json_extract(j.payload,'$.kind')='policy' "
+                           "AND json_extract(s.config_json,'$.round_id') IS ? ORDER BY j.rowid DESC LIMIT 1",
+                           (research_rounds.scope_id(conn),))
         owner = matches[0] if len(matches) == 1 else None
-        if owner and not policy_run_id and (not run or run['execution_id'] != owner['execution_id']):
-            run = row(conn, 'SELECT * FROM policy_runs WHERE execution_id=? ORDER BY rowid DESC LIMIT 1',
-                      (owner['execution_id'],)) if has_table(conn, 'policy_runs') else None
-        pending = owner if owner and run is None else None
-    if policy_run_id and run is None and pending is None:
+    if policy_run_id and owner is None:
         raise FrameworkError('policy_run_missing', 'The requested Policy run does not exist or has no unique execution owner')
-    scoped_record = run or pending
-    scope = (json.loads(scoped_record['config_json']).get('round_id') if scoped_record
+    scope = (json.loads(owner['config_json']).get('round_id') if owner
              else research_rounds.scope_id(conn))
     with research_rounds.historical_scope(conn, scope):
-        return _snapshot(conn, run, scope, pending=pending, requested_policy_run_id=policy_run_id)
+        return _snapshot(conn, owner, scope, requested_policy_run_id=policy_run_id)
 
 
-def _snapshot(conn, run, scope, *, pending=None, requested_policy_run_id=None):
+def _snapshot(conn, owner, scope, *, requested_policy_run_id=None):
     diagnostics = []
-    if pending:
-        diagnostics.append({'section':'policy_run', 'code':'policy_run_not_started',
-                            'message':'The exact execution exists but failed or is waiting before its Policy row was recorded.'})
 
     def read(label, function, fallback=None):
         # Preserve the stored science when a derived eligibility/definition view
@@ -101,28 +174,33 @@ def _snapshot(conn, run, scope, *, pending=None, requested_policy_run_id=None):
                     reviews.append(read('review:' + stored['bundle_id'],
                         lambda: get_bundle(conn, stored['bundle_id']), {'stored_record': stored}))
 
-    history = {}
-    for name in ('problems', 'requests', 'responses', 'conclusions'):
-        table = 'policy_science_' + name
-        history[name] = []
-        if has_table(conn, table):
-            for stored in rows(conn, f'SELECT * FROM {table} ORDER BY rowid'):
-                value = read(table + ':' + str(stored.get(name[:-1] + '_id', '')), lambda: _decoded(stored))
-                if value and value.get('data', {}).get('round_id') == scope:
-                    history[name].append(value)
+    history = {name: [] for name in ('problems', 'requests', 'responses', 'conclusions')}
+    cmd_map = {'research_problem': 'problems', 'research_request': 'requests',
+               'research_response': 'responses', 'research_conclusion': 'conclusions'}
+    if has_table(conn, 'research_commands'):
+        for stored in rows(conn, 'SELECT kind,result_json,created_at FROM research_commands ORDER BY rowid'):
+            bucket = cmd_map.get(stored['kind'])
+            if not bucket:
+                continue
+            value = read('research_commands:' + stored['kind'], lambda s=stored: json.loads(s['result_json']))
+            if value and value.get('round_id') == scope:
+                history[bucket].append({'data': value, 'created_at': stored['created_at']})
 
-    execution_id = (run or pending or {}).get('execution_id')
+    execution_id = (owner or {}).get('execution_id')
     execution = read('execution', lambda: runtime.get_execution(execution_id)) if execution_id else None
+    policy = ({'policy_run_id': owner.get('policy_run_id'), 'execution_id': execution_id,
+               'status': execution.get('status'), 'error': execution.get('error'),
+               'started_at': execution.get('started_at'), 'ended_at': execution.get('finished_at'),
+               'config_sha256': owner.get('config_sha256'),
+               'mode': (execution.get('config') or {}).get('mode')}
+              if owner and execution else None)
     if execution:
         # Source configuration is identified by the frozen Policy hash; do not
         # turn a user-facing delivery into an export of provider configuration.
         execution = {key: value for key, value in execution.items() if key not in {'config', 'command'}}
-    policy = ({key: run.get(key) for key in ('policy_run_id', 'execution_id', 'status', 'error',
-               'started_at', 'ended_at', 'config_sha256', 'mode', 'policy_model', 'audit_model')} if run else None)
     qualified = [v['version_id'] for v in artifacts if v['kind'] == 'experiment_plan'
                  and (v.get('eligibility') or {}).get('qualification') == 'eligible']
-    from .research_tree import completeness
-    complete = [read('plan-completeness:'+v['version_id'], lambda v=v: completeness(conn, v['version_id']), {'complete':False})
+    complete = [read('plan-completeness:'+v['version_id'], lambda v=v: _plan_completeness(conn, v['version_id']), {'complete':False})
                 for v in artifacts if v['kind']=='experiment_plan' and v.get('is_head')]
     complete = [v for v in complete if v['complete']]
     limited_novelty = {v['version_id'] for v in complete if v.get('innovation_supported') is False}
@@ -138,23 +216,18 @@ def _snapshot(conn, run, scope, *, pending=None, requested_policy_run_id=None):
               'boundary': 'Saved progress only. Runtime completion, scientific qualification and experimental '
                           'validation are separate. Historical problems are not automatically marked resolved; '
                           'consult exact-version reviews and current eligibility. This export authorizes no action.'}
-    if pending:
-        result['requested_policy_run_id'] = requested_policy_run_id or pending['policy_run_id']
-    from .science import PolicyScienceService
     from ..research import candidate_comparison as comparison
-    mandate = read('mandate', lambda: PolicyScienceService(conn).mandate())
+    mandate = read('mandate', lambda: _read_mandate(conn))
     if comparison.config_from_mandate(mandate):
         status = read('candidate_comparison', lambda: comparison.project_status(conn, service, mandate,
             [v for v in artifacts if v.get('is_head')]))
         records = []
-        if has_table(conn, 'research_candidate_comparisons'):
-            artifact_ids = {v['version_id'] for v in artifacts}
-            for stored in rows(conn, 'SELECT comparison_id,receipt_json FROM research_candidate_comparisons ORDER BY rowid'):
-                receipt = json.loads(stored['receipt_json'])
-                if set(receipt['candidate_version_ids']) <= artifact_ids:
-                    records.append(read('comparison:'+stored['comparison_id'], lambda: {
-                        **comparison.get(conn, stored['comparison_id']),
-                        'verification': comparison.recompute(conn, stored['comparison_id'])}))
+        artifact_ids = {v['version_id'] for v in artifacts}
+        for stored in comparison._all_comparisons(conn):
+            if set(stored.get('receipt', {}).get('candidate_version_ids', ())) <= artifact_ids:
+                cid = stored['comparison_id']
+                records.append(read('comparison:' + cid, lambda cid=cid, stored=stored: {
+                    **stored, 'verification': comparison.recompute(conn, cid)}))
         selected = read('selected_candidate', service.current_selection)
         selected_id = (selected or {}).get('version_id')
         novelty = 'unconfirmed'

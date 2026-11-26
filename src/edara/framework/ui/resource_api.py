@@ -9,11 +9,11 @@ from pydantic import Field
 from ..domain.contracts import Contract, FrameworkError
 from ..execution.context import execution_scope
 from ..execution.service import RuntimeService
-from ..execution.store import row, digest
+from ..execution.store import digest, has_table, row
 from ..experiments.bindings import ResourceBindingService, effective_config
 from ..experiments.catalog import inventory, match_requirements
-from ..policy.science import PolicyScienceService
-from .research_api import _http_error
+from ..storage.legacy_ro_adapter import LegacyReadOnlyAdapter
+from .research_api import _http_error, read_requests_32t, require_writable_app_or_workspace, respond_to_request_32t
 
 
 class ResourceSupply(Contract):
@@ -35,7 +35,7 @@ class ImportFrozenModel(Contract):
     idempotency_key: str = Field(min_length=1, max_length=200)
 
 
-def register_resource_routes(app, get_workspace, profile_store=None, resume_worker=None):
+def register_resource_routes(app, get_workspace, profile_store=None, resume_worker=None, read_only: bool | None = None):
     """The host supplies the existing worker resumer; storage alone never wakes it."""
     store = profile_store or app.state.profile_store
 
@@ -92,6 +92,7 @@ def register_resource_routes(app, get_workspace, profile_store=None, resume_work
     def import_model(run_id: str, request: ImportFrozenModel):
         from .profiles import MODEL_ROLES, REVIEW_ROLE
         workspace = get_workspace(run_id)
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
         conn = workspace.connect()
         try:
             conn.execute("PRAGMA query_only=ON")
@@ -120,24 +121,14 @@ def register_resource_routes(app, get_workspace, profile_store=None, resume_work
     @app.post("/api/runs/{run_id}/research-requests/{request_id}/resources")
     def supply_resources(run_id: str, request_id: str, request: ResourceSupply):
         from ..p1a.db import Database
-        from ..storage.readonly import is_readonly_workspace
         workspace = get_workspace(run_id)
-        checker = getattr(workspace, "is_readonly", None)
-        is_ro = (
-            checker()
-            if callable(checker)
-            else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(workspace.path))
-        )
-        if is_ro:
-            raise HTTPException(409, detail="Workspace is read-only")
+        require_writable_app_or_workspace(app_readonly=read_only, workspace=workspace)
         if not workspace.db_path.exists():
             raise HTTPException(404, "workspace research.db missing")
         db = Database(workspace.db_path)
         try:
             runtime = RuntimeService(db.conn)
             runtime.initialize()
-            science = PolicyScienceService(db.conn)
-            science.initialize()
             command = {"kind": "research_response", "action": "resource_supply", "request_id": request_id, **request.model_dump(mode="json")}
             local = runtime.submit(command, idempotency_key="resource-response:" + request.idempotency_key,
                 source="human", actor=request.actor, config={"mode": "local"}, budget_microusd=0)
@@ -150,10 +141,16 @@ def register_resource_routes(app, get_workspace, profile_store=None, resume_work
                     resources=resources, execution_profile_version=request.execution_profile_version,
                     idempotency_key="resource-binding:" + request.idempotency_key)
                 if result["can_continue"]:
-                    science.respond(request_id, expected_mandate_version=request.expected_mandate_version,
-                        idempotency_key="resource-answer:" + request.idempotency_key, actor=request.actor,
+                    respond_to_request_32t(
+                        db.conn,
+                        request_id,
+                        expected_mandate_version=request.expected_mandate_version,
+                        idempotency_key="resource-answer:" + request.idempotency_key,
+                        actor=request.actor,
+                        execution_id=local["execution_id"],
                         answer={"resolution": "resources_provided", "resource_binding_id": result["binding"]["binding_id"],
-                                "resource_binding_revision": result["binding"]["revision"]})
+                                "resource_binding_revision": result["binding"]["revision"]},
+                    )
                 return result
 
             if local["status"] == "completed":
@@ -165,8 +162,10 @@ def register_resource_routes(app, get_workspace, profile_store=None, resume_work
             if result["can_continue"] or result.get("validation_required"):
                 target = runtime.get_execution(request.execution_id)
                 current = ResourceBindingService(db.conn).current(request.execution_id)
-                pending = row(db.conn, "SELECT data_json FROM policy_science_requests WHERE request_id=?", (request_id,))
-                needs = json.loads(pending["data_json"])["requirements"]
+                pending_req = next((q for q in read_requests_32t(db.conn) if q["request_id"] == request_id), None)
+                if pending_req is None:
+                    pending_req = LegacyReadOnlyAdapter(db.conn).legacy_request_by_id(request_id)
+                needs = (pending_req or {}).get("requirements") or ((pending_req or {}).get("payload") or {}).get("requirements") or []
                 fresh = match_requirements(needs, inventory(db.conn, config=effective_config(db.conn, execution_id=request.execution_id)))
                 if not current or current["revision"] != result["binding"]["revision"] or (result["can_continue"] and not fresh["satisfied"]):
                     return {**result, "can_continue": False, "remaining": fresh["remaining"], "status": "needs_resources"}

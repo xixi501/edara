@@ -10,8 +10,9 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from edara.framework.experiments.responsibility import read_mandate
 from edara.framework.p1a.db import Database
-from edara.framework.policy.science import PolicyScienceService
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.research.service import ResearchService
 from edara.framework.ui.profiles import ProfileStore
 from edara.framework.ui.server import Workspace, create_app
@@ -211,9 +212,7 @@ def test_registered_resource_preparation_uses_frozen_grant_and_public_view_hides
 
 def test_explicit_experiment_authorization_changes_mandate_without_granting_money(research, tmp_path):
     db, scientific, contract = research
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    mandate = science.ensure_mandate(contract["version_id"])
+    mandate = _ensure_mandate(db.conn, contract["version_id"])
     app = create_app([db.path.parent], data_root=tmp_path / "config")
     run = Workspace(db.path.parent).run_id
     with TestClient(app) as client:
@@ -224,7 +223,7 @@ def test_explicit_experiment_authorization_changes_mandate_without_granting_mone
         execution = _wait(client, run, response.json()["execution_id"])
         assert execution["status"] == "completed", execution
         assert execution["result"]["budget_granted"] is False
-        assert "experiment_plan" in science.mandate()["allowed_artifact_kinds"]
+        assert "experiment_plan" in read_mandate(db.conn)["allowed_artifact_kinds"]
         budget = client.get(f"/api/runs/{run}/budget").json()
         assert budget["settled_cost_microusd"] == budget["outstanding_hold_microusd"] == 0
         assert not budget["initialized"]

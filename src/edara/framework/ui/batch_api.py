@@ -150,6 +150,8 @@ def register_batch_routes(
 
     @app.post('/api/batches/preview')
     def preview_batch(request: BatchCreateRequest):
+        from .research_api import require_writable_app_or_workspace
+        require_writable_app_or_workspace(app_readonly=read_only)
         try:
             manifest, defaults = prepare_manifest(request)
             normalized = service()._normalize(manifest)
@@ -168,8 +170,16 @@ def register_batch_routes(
 
     @app.post('/api/batches', status_code=202)
     def create_batch(request: BatchCreateRequest):
+        from .research_api import require_writable_app_or_workspace
+        require_writable_app_or_workspace(app_readonly=read_only)
         try:
             manifest, _ = prepare_manifest(request)
+            for item in manifest.get('entries') or []:
+                ws_path = Path(item['workspace'])
+                require_writable_app_or_workspace(
+                    app_readonly=(readonly_checker(ws_path) if readonly_checker is not None else None),
+                    workspace=ws_path,
+                )
             batches = service()
             result = batches.create(manifest, idempotency_key=request.idempotency_key)
             batches.tick(request.batch_id)

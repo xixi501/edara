@@ -137,20 +137,6 @@ def fixture_unknown_output(packet):
                       for left, right in itertools.combinations(sorted(aliases), 2)],
     }
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS research_candidate_comparisons (
- comparison_id TEXT PRIMARY KEY,
- binding_sha256 TEXT NOT NULL UNIQUE,
- binding_json TEXT NOT NULL,
- packet_json TEXT NOT NULL,
- result_json TEXT NOT NULL,
- receipt_json TEXT NOT NULL,
- job_id TEXT NOT NULL UNIQUE,
- created_at TEXT NOT NULL
-);
-"""
-
-
 def config_from_mandate(mandate: dict | None) -> CandidateComparisonConfig | None:
     value = (mandate or {}).get("idea_portfolio")
     if isinstance(value, dict) and value.get("protocol") == PROTOCOL:
@@ -159,14 +145,8 @@ def config_from_mandate(mandate: dict | None) -> CandidateComparisonConfig | Non
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
-    for operation in ("UPDATE", "DELETE"):
-        conn.execute(
-            f"CREATE TRIGGER IF NOT EXISTS immutable_candidate_comparison_{operation.lower()} "
-            f"BEFORE {operation} ON research_candidate_comparisons BEGIN "
-            "SELECT RAISE(ABORT,'immutable candidate comparison'); END"
-        )
-    conn.commit()
+    from .store import ensure_schema as ensure_r1_schema
+    ensure_r1_schema(conn)
 
 
 def _candidate_versions(research, artifacts):
@@ -198,31 +178,57 @@ def _candidate_snapshot(research, candidates, config):
     return rows
 
 
+def _all_comparisons(conn):
+    items = []
+    seen = set()
+    if has_table(conn, "research_commands"):
+        for cmd in conn.execute(
+            "SELECT result_json FROM research_commands WHERE kind='candidate_comparison' ORDER BY rowid DESC"
+        ):
+            data = json.loads(cmd["result_json"])
+            cid = data.get("comparison_id")
+            if cid and cid not in seen:
+                seen.add(cid)
+                items.append({
+                    "comparison_id": cid,
+                    "binding": data["binding"],
+                    "packet": data["packet"],
+                    "result": data["result"],
+                    "receipt": data["receipt"],
+                })
+    if has_table(conn, "research_candidate_comparisons"):
+        for row in conn.execute("SELECT * FROM research_candidate_comparisons ORDER BY rowid DESC"):
+            unpacked = _unpack(row)
+            if unpacked["comparison_id"] not in seen:
+                seen.add(unpacked["comparison_id"])
+                items.append(unpacked)
+    return items
+
+
 def _latest_current(conn, research, rows):
-    if not rows or not has_table(conn, "research_candidate_comparisons"):
+    if not rows:
         return None
     current_ids = [item["version_id"] for item in rows]
     current_hashes = {item["version_id"]: item["content_hash"] for item in rows}
-    for row in conn.execute("SELECT * FROM research_candidate_comparisons ORDER BY rowid DESC"):
-        receipt = json.loads(row["receipt_json"])
+    topic_ver = (research.current_contract() or {}).get("version_id")
+    for saved in _all_comparisons(conn):
+        receipt = saved["receipt"]
         if (receipt.get("candidate_version_ids") != current_ids
                 or receipt.get("candidate_hashes") != current_hashes):
             continue
-        if receipt.get("topic_contract_version") != (research.current_contract() or {}).get("version_id"):
+        if receipt.get("topic_contract_version") != topic_ver:
             continue
-        return _unpack(row)
+        return saved
     return None
 
 
 def latest_for_candidates(conn, candidate_ids):
-    if not candidate_ids or not has_table(conn, "research_candidate_comparisons"):
+    if not candidate_ids:
         return None
     requested = list(candidate_ids)
-    row = conn.execute("SELECT * FROM research_candidate_comparisons ORDER BY rowid DESC").fetchall()
-    for item in row:
-        receipt = json.loads(item["receipt_json"])
-        if receipt.get("candidate_version_ids") == requested:
-            return _unpack(item)
+    for saved in _all_comparisons(conn):
+        if saved["receipt"].get("candidate_version_ids") == requested:
+            return saved
     return None
 
 
@@ -244,18 +250,17 @@ def _failed_comparison(conn, candidate_ids, topic_contract_version):
 
 
 def _initial_duplicate_receipt(conn, research, rows):
-    if not rows or not has_table(conn, "research_candidate_comparisons"):
+    if not rows:
         return None
     current = {item["version_id"]: item["content_hash"] for item in rows}
     topic = (research.current_contract() or {}).get("version_id")
-    for row in conn.execute("SELECT * FROM research_candidate_comparisons ORDER BY rowid DESC"):
-        receipt = json.loads(row["receipt_json"])
+    for saved in _all_comparisons(conn):
+        receipt = saved["receipt"]
         ids = receipt.get("candidate_version_ids", [])
         if len(ids) != 2 or not set(ids) <= set(current) or receipt.get("topic_contract_version") != topic:
             continue
         if receipt.get("candidate_hashes") != {identity: current[identity] for identity in ids}:
             continue
-        saved = _unpack(row)
         priorities = saved["result"].get("priority", [])
         if len(priorities) == 2 and all(item.get("novelty_status") == "duplicate" for item in priorities):
             return saved
@@ -269,18 +274,104 @@ def _unpack(row):
 
 
 def get(conn, comparison_id):
-    if not has_table(conn, "research_candidate_comparisons"):
-        return None
-    row = conn.execute("SELECT * FROM research_candidate_comparisons WHERE comparison_id=?", (comparison_id,)).fetchone()
-    return _unpack(row) if row else None
+    if has_table(conn, "research_commands"):
+        for cmd in conn.execute(
+            "SELECT result_json FROM research_commands WHERE kind='candidate_comparison' "
+            "AND json_extract(result_json,'$.comparison_id')=? ORDER BY rowid DESC LIMIT 1",
+            (comparison_id,),
+        ):
+            data = json.loads(cmd["result_json"])
+            return {
+                "comparison_id": data["comparison_id"],
+                "binding": data["binding"],
+                "packet": data["packet"],
+                "result": data["result"],
+                "receipt": data["receipt"],
+            }
+    if has_table(conn, "research_candidate_comparisons"):
+        row = conn.execute("SELECT * FROM research_candidate_comparisons WHERE comparison_id=?", (comparison_id,)).fetchone()
+        return _unpack(row) if row else None
+    return None
 
 
 def recorded_calls(conn, job_id):
     """Include the original comparison and its auditable correction children."""
-    return [dict(row) for row in conn.execute(
-        'WITH RECURSIVE owned(job_id) AS (SELECT ? UNION '
-        'SELECT j.job_id FROM jobs j JOIN owned o ON j.parent_job_id=o.job_id) '
-        'SELECT c.* FROM calls c JOIN owned o ON c.job_id=o.job_id ORDER BY c.rowid', (job_id,))]
+    if not has_table(conn, "jobs"):
+        return []
+    owned_ids = [
+        r[0]
+        for r in conn.execute(
+            "WITH RECURSIVE owned(job_id) AS (SELECT ? UNION "
+            "SELECT j.job_id FROM jobs j JOIN owned o ON j.parent_job_id=o.job_id) "
+            "SELECT job_id FROM owned",
+            (job_id,),
+        )
+    ]
+    if not owned_ids:
+        return []
+    marks = ",".join("?" for _ in owned_ids)
+    found = []
+    seen = set()
+    if has_table(conn, "execution_operations"):
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(execution_operations)")}
+        for op in conn.execute(
+            f"SELECT * FROM execution_operations WHERE job_id IN ({marks}) ORDER BY rowid",
+            tuple(owned_ids),
+        ):
+            op_dict = dict(op)
+            op_id = op_dict["operation_id"]
+            if op_id in seen:
+                continue
+            seen.add(op_id)
+            provider = op_dict.get("provider") or "live"
+            kind = op_dict.get("kind") or ""
+            model = op_dict.get("model") or ""
+            if not model:
+                try:
+                    model = json.loads(op_dict["profile_json"]).get("model", "")
+                except (ValueError, TypeError):
+                    model = ""
+            agg = (
+                conn.execute(
+                    "SELECT COALESCE(SUM(cost_microusd),0), COALESCE(SUM(held_microusd),0) "
+                    "FROM execution_attempts WHERE operation_id=?",
+                    (op_id,),
+                ).fetchone()
+                if has_table(conn, "execution_attempts")
+                else (0, 0)
+            )
+            found.append({
+                "call_id": op_id,
+                "job_id": op_dict["job_id"],
+                "kind": kind,
+                "provider": provider,
+                "model": model,
+                "cost_microusd": int(agg[0] or 0),
+                "held_microusd": int(agg[1] or 0),
+                "request_json": op_dict["request_json"],
+                "created_at": op_dict["created_at"],
+            })
+    if has_table(conn, "events"):
+        owned_set = set(owned_ids)
+        for ev in conn.execute("SELECT payload,created_at FROM events WHERE kind='fake_call' ORDER BY rowid"):
+            try:
+                p = json.loads(ev["payload"] or "{}")
+            except (ValueError, TypeError):
+                continue
+            cid = p.get("call_id")
+            if p.get("job_id") in owned_set and cid and cid not in seen:
+                seen.add(cid)
+                found.append({**p, "created_at": p.get("created_at") or ev["created_at"]})
+    if has_table(conn, "calls"):
+        for row in conn.execute(
+            f"SELECT * FROM calls WHERE job_id IN ({marks}) ORDER BY rowid",
+            tuple(owned_ids),
+        ):
+            d = dict(row)
+            if d["call_id"] not in seen:
+                seen.add(d["call_id"])
+                found.append(d)
+    return found
 
 
 def project_status(conn, research, mandate: dict | None, artifacts: list[dict]) -> dict | None:
@@ -727,10 +818,23 @@ def create_or_reuse(conn, *, research, packet, output, reviewer, job_id, call_id
                "packet_sha256": packet["packet_sha256"], "result_sha256": digest(output.model_dump(mode="json")),
                "reviewer": reviewer, "job_id": job_id, "call_ids": list(call_ids),
                "cost_microusd": int(cost_microusd), "created_at": now()}
+    record = {
+        "comparison_id": identity,
+        "binding_sha256": binding_hash,
+        "binding": binding,
+        "packet": packet,
+        "result": output.model_dump(mode="json"),
+        "receipt": receipt,
+        "job_id": job_id,
+        "created_at": receipt["created_at"],
+    }
     with transaction(conn):
-        conn.execute("INSERT INTO research_candidate_comparisons VALUES(?,?,?,?,?,?,?,?)",
-                     (identity, binding_hash, canonical(binding), canonical(packet),
-                      canonical(output.model_dump(mode="json")), canonical(receipt), job_id, receipt["created_at"]))
+        conn.execute(
+            "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (f"candidate_comparison:{binding_hash}", binding_hash, "candidate_comparison",
+             job_id, canonical(record), receipt["created_at"]),
+        )
     return get(conn, identity)
 
 

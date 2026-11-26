@@ -154,27 +154,45 @@ class AcquisitionService:
         self.root, self.effects, self.transport = self.resources.root, self.resources.effects, transport
 
     def _usage(self, execution_id):
-        records = rows(self.conn, 'SELECT o.operation_id,e.definition_json FROM execution_operations o '
-                       'JOIN execution_effects e ON e.operation_id=o.operation_id WHERE o.execution_id=?', (execution_id,))
+        from ..execution.store import has_table
+        records_by_id = {}
+        if has_table(self.conn, 'execution_operations'):
+            for r in rows(self.conn,
+                          "SELECT operation_id, prepared_json FROM execution_operations "
+                          "WHERE execution_id=? AND json_extract(profile_json,'$.effect_type') IS NOT NULL",
+                          (execution_id,)):
+                prepared = json.loads(r['prepared_json'] or '{}')
+                if 'definition' in prepared:
+                    records_by_id[r['operation_id']] = prepared['definition']
+        if has_table(self.conn, 'execution_effects'):
+            for r in rows(self.conn, 'SELECT o.operation_id,e.definition_json FROM execution_operations o '
+                          'JOIN execution_effects e ON e.operation_id=o.operation_id WHERE o.execution_id=?', (execution_id,)):
+                records_by_id.setdefault(r['operation_id'], json.loads(r['definition_json']))
         transferred, held, image_sizes, byte_objects = 0, 0, {}, {}
         for resource in self.resources.list():
             if resource.get('source',{}).get('kind')=='generated_draft' and resource['source'].get('execution_id')==execution_id:
                 byte_objects[resource['sha256']]=resource['size_bytes']
-        from ..execution.store import has_table
+        if has_table(self.conn, 'experiment_facts') and has_table(self.conn, 'jobs') and has_table(self.conn, 'experiment_resources'):
+            for item in rows(self.conn,
+                             "SELECT d.payload_json,r.payload_json resource_json FROM experiment_facts d "
+                             "JOIN jobs j ON j.job_id=d.job_id "
+                             "JOIN experiment_resources r ON r.resource_id=json_extract(d.payload_json,'$.resource_id') "
+                             "WHERE d.fact_kind='draft_files' AND j.execution_id=?",
+                             (execution_id,)):
+                resource=json.loads(item['resource_json']);byte_objects[resource['sha256']]=resource['size_bytes']
         if (has_table(self.conn,'experiment_draft_files')
                 and self.conn.execute('SELECT 1 FROM experiment_draft_files LIMIT 1').fetchone()):
             for item in rows(self.conn,"SELECT d.payload_json,r.payload_json resource_json FROM experiment_draft_files d JOIN jobs j ON j.job_id=d.job_id JOIN experiment_resources r ON r.resource_id=json_extract(d.payload_json,'$.resource_id') WHERE j.execution_id=?",(execution_id,)):
                 resource=json.loads(item['resource_json']);byte_objects[resource['sha256']]=resource['size_bytes']
-        for record in records:
-            definition = json.loads(record['definition_json'])
+        for op_id, definition in records_by_id.items():
             if definition.get('request', {}).get('protocol') == 'environment-build/v1':
-                effect = self.effects.get(record['operation_id'])
+                effect = self.effects.get(op_id)
                 result = effect.get('result') or {}
                 if result.get('image_id') and result.get('size_bytes'):
                     image_sizes[result['image_id']] = result['size_bytes']
             if definition.get('request', {}).get('protocol') != 'preparation-acquire/v1':
                 continue
-            effect = self.effects.get(record['operation_id'])
+            effect = self.effects.get(op_id)
             transferred += sum(value.get('transfer_bytes', 0) for value in effect['observations'])
             for value in effect['observations']:
                 complete = value.get('download_complete')

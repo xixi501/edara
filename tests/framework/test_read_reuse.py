@@ -9,34 +9,6 @@ from edara.framework.execution.store import digest
 from tests.framework.test_research_versions import research
 
 
-def test_tree_read_shares_one_snapshot_and_sees_the_next_head(research):
-    from edara.framework.policy import research_tree as tree
-    from tests.framework.test_research_versions import idea_request
-    db, service, contract = research
-    original = service.create_version(idea_request(contract))
-    tree.configure(db.conn, {'authorization_scope': tree.PLAN_SCOPE,
-        'research_tree': {'protocol': tree.PROTOCOL, 'completion_target': 'plan_reviewed'}})
-    tree.sync(db.conn)
-    expected = tree.view.__wrapped__(db.conn)
-    statements = []
-    db.conn.set_trace_callback(statements.append)
-    changes = db.conn.total_changes
-    try:
-        assert tree.view(db.conn) == expected
-        assert db.conn.total_changes == changes and not db.conn.in_transaction
-        assert sum(sql == 'BEGIN' for sql in statements) == 1
-        revision = service.create_version(idea_request(contract, head=original['version_id'],
-            key='new-head', payload={**original['payload'], 'prediction': 'A revised prospective prediction.'}))
-        tree.sync(db.conn)
-        current = tree.view(db.conn)
-        branch = next(b for b in current['branches'] if original['version_id'] in b['version_ids'])
-        assert branch['current_version_ids'] == [revision['version_id']]
-        assert branch['qualifications'][revision['version_id']]['qualification'] == 'undetermined'
-        assert not db.conn.in_transaction
-    finally:
-        db.conn.set_trace_callback(None)
-
-
 def test_action_material_phase_has_one_snapshot_and_refreshes_after_exit(research):
     from edara.framework.research.service import ResearchService
     db, service, _ = research
@@ -308,7 +280,8 @@ def test_receipt_layers_share_proofs_without_hiding_changes_or_consumer_binding(
                     with pytest.raises(FrameworkError, match='cannot be replaced'):
                         reader(db.conn, identity, job_id='origin',
                                legacy_contract=contract.model_copy(update={'role': 'foreign-role'}).model_dump(by_alias=True))
-                db.execute("UPDATE calls SET request_json='{}' WHERE call_id=?", (first['call_id'],))
+                db.execute("DROP TRIGGER immutable_execution_operations_update")
+                db.execute("UPDATE execution_operations SET request_json='{}' WHERE operation_id=?", (identity,))
                 with pytest.raises(FrameworkError):
                     reader(db.conn, identity, job_id='origin')
             db.conn.set_trace_callback(None)

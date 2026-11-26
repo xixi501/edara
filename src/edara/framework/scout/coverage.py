@@ -1,13 +1,13 @@
 """GLM-backed search coverage assessment with a conservative fallback."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import uuid
 from pathlib import Path
 
-from ..p1a.db import Database, now
-from ..scout.db import ensure_schema
+from ..p1a.db import Database, has_table, now
 from ..storage.readonly import open_readonly_sqlite
 from ..topic.models import CoverageAssessment, TopicBrief
 from ..policy.entrypoints import model_json, raise_if_control
@@ -42,6 +42,10 @@ class CoverageJudge:
                     from ..policy import research_rounds
                     corpus = [dict(row) for row in conn.execute("SELECT paper_id,title FROM p2_corpus ORDER BY rowid")]
                     papers = [{"title": item["title"]} for item in corpus if research_rounds.allows_paper(conn,item["paper_id"])][:50]
+                elif conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='papers'").fetchone():
+                    from ..policy import research_rounds
+                    corpus = [dict(row) for row in conn.execute("SELECT paper_id,title FROM papers ORDER BY rowid")]
+                    papers = [{"title": item["title"]} for item in corpus if research_rounds.allows_paper(conn, item["paper_id"])][:50]
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='evidence'").fetchone():
                     from ..policy import research_rounds
                     evidence = sum(research_rounds.allows_paper(conn,item[0]) for item in conn.execute("SELECT paper_id FROM evidence WHERE status='admitted'"))
@@ -75,17 +79,49 @@ class CoverageJudge:
 
     @staticmethod
     def save(db: Database, topic: str, result: CoverageAssessment, *, model: str = "coverage-judge") -> str:
-        ensure_schema(db)
         assessment_id = "cov-" + uuid.uuid4().hex[:16]
-        db.execute("INSERT INTO coverage_assessments(assessment_id,topic,content_json,model,created_at) "
-                   "VALUES(?,?,?,?,?)",
-                   (assessment_id, topic, result.model_dump_json(), model, now()))
+        stamp = now()
+        content_dict = result.model_dump(mode="json")
+        payload = {
+            "assessment_id": assessment_id,
+            "topic": topic,
+            "content": content_dict,
+            "model": model,
+            "created_at": stamp,
+        }
+        payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        if has_table(db.conn, "research_commands"):
+            req_hash = hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
+            db.execute(
+                "INSERT INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (f"coverage-assessment:{assessment_id}", req_hash, "coverage_assessment", assessment_id, payload_json, stamp),
+            )
+        if has_table(db.conn, "events"):
+            db.execute(
+                "INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",
+                ("scout", "coverage_assessment", assessment_id, payload_json, stamp),
+            )
         db.conn.commit()
         return assessment_id
 
     @staticmethod
     def latest(db: Database) -> CoverageAssessment | None:
-        if not db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='coverage_assessments'"):
-            return None
-        row = db.fetchone("SELECT content_json FROM coverage_assessments ORDER BY rowid DESC LIMIT 1")
-        return CoverageAssessment.model_validate_json(row["content_json"]) if row else None
+        if has_table(db.conn, "research_commands"):
+            cmd = db.fetchone(
+                "SELECT result_json FROM research_commands WHERE kind='coverage_assessment' ORDER BY rowid DESC LIMIT 1"
+            )
+            if cmd:
+                parsed = json.loads(cmd["result_json"])
+                return CoverageAssessment.model_validate(parsed.get("content", parsed))
+        if has_table(db.conn, "events"):
+            ev = db.fetchone(
+                "SELECT payload FROM events WHERE kind='coverage_assessment' ORDER BY rowid DESC LIMIT 1"
+            )
+            if ev:
+                parsed = json.loads(ev["payload"])
+                return CoverageAssessment.model_validate(parsed.get("content", parsed))
+        if has_table(db.conn, "coverage_assessments"):
+            row = db.fetchone("SELECT content_json FROM coverage_assessments ORDER BY rowid DESC LIMIT 1")
+            return CoverageAssessment.model_validate_json(row["content_json"]) if row else None
+        return None

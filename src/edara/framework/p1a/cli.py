@@ -11,7 +11,7 @@ from ..policy.entrypoints import execution_cli, restore_cli, cli_origin
 from ..domain.live import ModelProfile
 from .agents import write_evidence_map
 from .client import FakeModelClient, LiveModelClient, heuristic_fake_atomizer, heuristic_fake_linker
-from .db import Database
+from .db import Database, has_table
 from .runner import SliceRunner
 
 
@@ -87,8 +87,29 @@ def main(argv: list[str] | None = None) -> int:
                 _print({"status": "empty", "workspace": str(args.workspace)})
                 return 0
             paper_id = paper["paper_id"]
-            counts = {table: db.fetchone(f"SELECT COUNT(*) n FROM {table} WHERE paper_id=?", (paper_id,))["n"]
-                      for table in ("sections", "evidence", "relations", "reviews", "jobs", "calls", "decisions")}
+            counts = {
+                table: db.fetchone(f"SELECT COUNT(*) n FROM {table} WHERE paper_id=?", (paper_id,))["n"]
+                for table in ("sections", "evidence", "relations", "jobs")
+            }
+            counts["reviews"] = (
+                db.fetchone("SELECT COUNT(*) n FROM reviews WHERE paper_id=?", (paper_id,))["n"]
+                if has_table(db.conn, "reviews")
+                else db.fetchone("SELECT COUNT(*) n FROM events WHERE paper_id=? AND kind='review_recorded'", (paper_id,))["n"]
+            )
+            counts["calls"] = (
+                db.fetchone("SELECT COUNT(*) n FROM calls c JOIN jobs j ON j.job_id=c.job_id WHERE j.paper_id=?", (paper_id,))["n"]
+                if has_table(db.conn, "calls")
+                else (
+                    db.fetchone("SELECT COUNT(*) n FROM execution_operations o JOIN jobs j ON j.job_id=o.job_id WHERE j.paper_id=?", (paper_id,))["n"]
+                    if has_table(db.conn, "execution_operations")
+                    else db.fetchone("SELECT COUNT(*) n FROM events WHERE paper_id=? AND kind='fake_call'", (paper_id,))["n"]
+                )
+            )
+            counts["decisions"] = (
+                db.fetchone("SELECT COUNT(*) n FROM decisions WHERE paper_id=?", (paper_id,))["n"]
+                if has_table(db.conn, "decisions")
+                else db.fetchone("SELECT COUNT(*) n FROM events WHERE paper_id=? AND kind='policy_decision'", (paper_id,))["n"]
+            )
             _print({"status": "ok", "paper_id": paper_id, "counts": counts,
                     "map": str(args.workspace / "evidence_map.md") if (args.workspace / "evidence_map.md").exists() else None})
             db.close()

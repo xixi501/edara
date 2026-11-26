@@ -71,6 +71,59 @@ def _after(value, boundary):
         return False
 
 
+def _request_execution_id(conn, request: dict) -> str | None:
+    if request.get('execution_id'):
+        return request['execution_id']
+    if not request.get('job_id') or not has_table(conn, 'execution_state') or not has_table(conn, 'jobs'):
+        return None
+    job = row(conn, 'SELECT execution_id FROM jobs WHERE job_id=?', (request['job_id'],))
+    return (job or {}).get('execution_id')
+
+
+def _research_requests(conn, execution_id: str | None = None) -> list[dict]:
+    """Read research requests and paired responses from execution_commands/research_commands."""
+    resp_by_req: dict[str, dict] = {}
+    for tbl in ('research_commands', 'execution_commands'):
+        if has_table(conn, tbl):
+            for saved in rows(conn, f"SELECT result_json, created_at FROM {tbl} WHERE kind='research_response' ORDER BY rowid"):
+                val = json.loads(saved['result_json'])
+                rid = val.get('request_id')
+                if rid:
+                    resp_by_req[rid] = {**val, 'created_at': val.get('created_at') or saved['created_at']}
+
+    by_id: dict[str, dict] = {}
+    order: list[str] = []
+    for tbl in ('research_commands', 'execution_commands'):
+        if has_table(conn, tbl):
+            for saved in rows(conn, f"SELECT result_json, created_at FROM {tbl} WHERE kind='research_request' ORDER BY rowid"):
+                raw = json.loads(saved['result_json'])
+                payload = raw.get('payload') if isinstance(raw.get('payload'), dict) else {}
+                merged = {**payload, **{k: v for k, v in raw.items() if k != 'payload'}}
+                merged.setdefault('created_at', saved['created_at'])
+                req_id = merged.get('request_id')
+                if not req_id:
+                    continue
+                if req_id not in by_id:
+                    order.append(req_id)
+                by_id[req_id] = merged
+
+    result: list[dict] = []
+    for req_id in order:
+        value = by_id[req_id]
+        identity = _request_execution_id(conn, value)
+        if execution_id and identity != execution_id:
+            continue
+        answer = resp_by_req.get(req_id)
+        result.append({
+            **value,
+            'request_id': req_id,
+            'execution_id': identity,
+            'answered': bool(answer),
+            'response': answer,
+        })
+    return result
+
+
 def _used(conn, target_version, trigger_ref, *, exempt_jobs=()):
     if has_table(conn, 'research_tree_checkpoints') and has_table(conn, 'reopen_triggers'):
         ckpt_cols = {c[1] for c in conn.execute("PRAGMA table_info(research_tree_checkpoints)")}
@@ -84,11 +137,24 @@ def _used(conn, target_version, trigger_ref, *, exempt_jobs=()):
             )
             if used:
                 return True
-    if not has_table(conn, 'policy_science_admissions'):
-        return False
-    return any(r['job_id'] not in exempt_jobs for r in rows(conn,
-        "SELECT job_id FROM policy_science_admissions WHERE json_extract(data_json,'$.decision.target_version')=? "
-        "AND json_extract(data_json,'$.decision.parameters.reopen_basis.trigger_ref')=?", (target_version, trigger_ref)))
+    for tbl in ('execution_commands', 'research_commands'):
+        if not has_table(conn, tbl):
+            continue
+        for r in rows(conn, f"SELECT result_json FROM {tbl} WHERE kind IN ('science_admission','research_admission')"):
+            try:
+                data = json.loads(r['result_json'] or '{}')
+            except (TypeError, ValueError):
+                continue
+            decision = data.get('decision') or {}
+            params = decision.get('parameters') or {}
+            basis = params.get('reopen_basis') or {}
+            if (
+                decision.get('target_version') == target_version
+                and basis.get('trigger_ref') == trigger_ref
+                and data.get('job_id') not in exempt_jobs
+            ):
+                return True
+    return False
 
 
 def candidates(conn, target_version, execution_id=None, *, include_consumed=False):
@@ -184,19 +250,28 @@ def candidates(conn, target_version, execution_id=None, *, include_consumed=Fals
             if _evidence_fingerprint(evidence) not in used_hashes:
                 add('new_evidence',record['evidence_id'],evidence,record['created_at'])
                 if result and result[-1]['trigger_ref']==record['evidence_id']:result[-1]['summary']=evidence.get('claim')
-    if has_table(conn,'policy_science_responses') and has_table(conn,'policy_science_requests'):
-        for record in rows(conn,"SELECT a.response_id,a.data_json,a.created_at,q.data_json AS request_json FROM policy_science_responses a "
-                           "JOIN policy_science_requests q ON q.request_id=a.request_id WHERE a.created_at>?",(boundary,)):
-            response=json.loads(record['data_json']);request=json.loads(record['request_json']);answer=response.get('answer')
-            is_plan = version['kind'] == 'experiment_plan'
-            # The original request API stores its exact artifact target under
-            # plan_version_id, including non-Plan request_user_input actions.
-            if (request.get('plan_version_id')!=target_version or not isinstance(answer,dict)
-                    or answer.get('resolution')!=('revise_plan' if is_plan else 'revise_research')
-                    or response.get('actor') in {None,'system','policy'}): continue
-            if execution_id and request.get('execution_id') not in {None,execution_id}: continue
-            add('user_change',record['response_id'],{'request':request,'response':response},record['created_at'])
-            if result and result[-1]['trigger_ref']==record['response_id']:result[-1]['summary']=answer.get('reason') or answer.get('message') or request.get('question')
+    for item in _research_requests(conn, execution_id):
+        if not item.get('answered') or not isinstance(item.get('response'), dict):
+            continue
+        response = item['response']
+        created_at = response.get('created_at') or item.get('created_at') or ''
+        if not _after(created_at, boundary):
+            continue
+        request = item.get('payload') if isinstance(item.get('payload'), dict) else item
+        answer = response.get('answer')
+        is_plan = version['kind'] == 'experiment_plan'
+        if (request.get('plan_version_id') != target_version or not isinstance(answer, dict)
+                or answer.get('resolution') != ('revise_plan' if is_plan else 'revise_research')
+                or response.get('actor') in {None, 'system', 'policy', 'downstream-experiment'}):
+            continue
+        if execution_id and item.get('execution_id') not in {None, execution_id}:
+            continue
+        resp_id = response.get('response_id')
+        if not resp_id:
+            continue
+        add('user_change', resp_id, {'request': request, 'response': response}, created_at)
+        if result and result[-1]['trigger_ref'] == resp_id:
+            result[-1]['summary'] = answer.get('reason') or answer.get('message') or request.get('question')
     if version['kind'] != 'experiment_plan' and has_table(conn, 'research_review_bundles'):
         from ..research.reviews import evaluate_bundle
         from . import research_rounds
@@ -283,13 +358,15 @@ def source_for_basis(conn, basis, execution_id=None):
         from ..research.service import ResearchService
         body=ResearchService(conn)._evidence(identity)
     else:
-        if not has_table(conn, 'policy_science_responses') or not has_table(conn, 'policy_science_requests'):
+        matched = next(
+            (q for q in _research_requests(conn, execution_id)
+             if q.get('answered') and (q.get('response') or {}).get('response_id') == identity),
+            None,
+        )
+        if not matched:
             raise FrameworkError('qualified_plan_reopen_source_invalid', 'The original selected new fact is unavailable')
-        saved=row(conn,'SELECT a.data_json,q.data_json AS request_json FROM policy_science_responses a '
-                  'JOIN policy_science_requests q ON q.request_id=a.request_id WHERE a.response_id=?',(identity,))
-        if not saved:
-            raise FrameworkError('qualified_plan_reopen_source_invalid', 'The original selected new fact is unavailable')
-        body={'request':json.loads(saved['request_json']),'response':json.loads(saved['data_json'])}
+        req_obj = matched.get('payload') if isinstance(matched.get('payload'), dict) else matched
+        body = {'request': req_obj, 'response': matched['response']}
     if digest(body)!=selected['source_sha256']:raise FrameworkError('qualified_plan_reopen_source_invalid','The selected fact changed')
     return {**selected,'body':body}
 

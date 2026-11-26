@@ -14,9 +14,9 @@ import tempfile
 
 from ..domain.contracts import FrameworkError
 from ..execution.context import require_job
+from ..execution.store import canonical, digest, has_table
 from ..p1a.db import now
 from ..p1a.ingest import processing_scope, scoped_source_key
-from ..p2.db import ensure_schema as ensure_p2
 from ..scout.admission import AdmissionRunner, source_state, preflight_admission, record_source_receipt
 from ..scout.db import ensure_schema as ensure_scout
 
@@ -56,7 +56,7 @@ def staged_documents(conn) -> list[dict]:
         result = []
         mode = None
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone():
-            recorded = dict(conn.execute("SELECT key,value FROM meta WHERE key IN ('research_mode','run_mode','p2_mode','p3_mode')"))
+            recorded = dict(conn.execute("SELECT key,value FROM meta WHERE key IN ('research_mode','run_mode')"))
             mode = "live" if "live" in recorded.values() else recorded.get("run_mode")
         for item in documents:
             if not isinstance(item, dict) or not isinstance(item.get("path"), str):
@@ -199,7 +199,6 @@ def admit_upload(dispatcher, decision, db, job_id) -> dict:
     require_job(db.conn, job_id)
     snapshot = _publish_snapshot(database.parent, selected, raw)
     # Only explicit admission writes schemas. Resource observations above are pure reads.
-    ensure_p2(db)
     ensure_scout(db)
     scope = processing_scope(db.conn, writing=True)
     hit_id = upload_reference(db.conn, selected["document_sha256"])
@@ -225,9 +224,23 @@ def admit_upload(dispatcher, decision, db, job_id) -> dict:
         if paper is None:
             raise FrameworkError("paper_binding_missing", "Admission has no actual persisted paper")
         require_job(db.conn, job_id, publish=True)
+        stamp = now()
+        corpus_data = {
+            "reference_id": hit_id,
+            "paper_id": paper["paper_id"],
+            "title": paper["title"],
+            "raw_sha256": paper["raw_sha256"],
+            "source_path": str(snapshot),
+            "status": "admitted",
+            "created_at": stamp,
+        }
         with db.transaction() as conn:
-            conn.execute("INSERT INTO p2_corpus(reference_id,paper_id,title,raw_sha256,source_path,status,created_at) "
-                         "VALUES(?,?,?,?,?,'admitted',?) ON CONFLICT(reference_id) DO UPDATE SET status='admitted',source_path=excluded.source_path",
-                         (hit_id, paper["paper_id"], paper["title"], paper["raw_sha256"], str(snapshot), now()))
+            if has_table(conn, "research_commands"):
+                mat_payload = {"material_kind": "corpus", "material_id": hit_id, "data": corpus_data}
+                conn.execute(
+                    "INSERT INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) "
+                    "VALUES(?,?,?,?,?,?) ON CONFLICT(idempotency_key) DO NOTHING",
+                    (f"material:corpus:{hit_id}", digest(mat_payload), "research_material", job_id, canonical(mat_payload), stamp),
+                )
     return record_source_receipt(db, job_id, {**result, "source": "uploads", "document_sha256": selected["document_sha256"],
             "paper_sha256": paper["raw_sha256"] if paper else None, "snapshot_path": str(snapshot), "scientific_acceptance": False})

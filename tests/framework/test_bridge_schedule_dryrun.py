@@ -39,8 +39,8 @@ def test_frozen_three_subject_rounds_keep_individual_records_and_replay(db, monk
     sent = []
 
     async def send(prepared, profile):
-        identity = db.fetchone("SELECT call_id FROM calls WHERE request_sha256=?",
-                               (prepared.request_fingerprint,))["call_id"]
+        identity = db.fetchone("SELECT operation_id FROM execution_operations WHERE json_extract(prepared_json,'$.request_fingerprint')=?",
+                               (prepared.request_fingerprint,))["operation_id"]
         operation = OperationService(db.conn).get(identity)
         prompt = json.loads(operation["request"]["user"])
         node = next(n for n in nodes if n["node_id"] == prompt["slot"]["node_id"])

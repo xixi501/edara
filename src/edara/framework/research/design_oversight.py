@@ -31,17 +31,36 @@ def is_conditional(value):
     return value in CONDITIONAL_PROTOCOLS
 
 
+def _active_mandate(conn) -> dict:
+    if has_table(conn, "research_commands"):
+        from ..policy import research_rounds
+        active_round = research_rounds.active_id(conn)
+        scope = research_rounds.scope_id(conn) if active_round is not None else None
+        for cmd in conn.execute(
+            "SELECT result_json FROM research_commands WHERE kind='research_mandate' ORDER BY rowid DESC"
+        ):
+            try:
+                data = json.loads(cmd["result_json"] or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            if active_round is not None and data.get("round_id") != scope:
+                continue
+            return data
+    if has_table(conn, "policy_science_mandates"):
+        from ..experiments.responsibility import read_mandate
+        return read_mandate(conn) or {}
+    return {}
+
+
 def protocol(conn):
-    from ..policy.science import PolicyScienceService
-    if not has_table(conn, "policy_science_mandates"):
-        return None
-    mandate = PolicyScienceService(conn).mandate() or {}
+    mandate = _active_mandate(conn)
     return (mandate.get("idea_portfolio") or {}).get("oversight_protocol")
 
 
 def routing_protocol(conn):
-    from ..policy.science import PolicyScienceService
-    mandate = PolicyScienceService(conn).mandate() or {}
+    mandate = _active_mandate(conn)
     oversight = (mandate.get('idea_portfolio') or {}).get('oversight_protocol')
     if oversight in CONDITIONAL_PROTOCOLS:
         return 'design-repair-routing/v4'
@@ -72,9 +91,8 @@ def novelty_sources(packet):
 def require_contrast(research, version_id):
     if not enabled(research.conn):
         return
-    from ..policy.science import PolicyScienceService
     from .candidate_comparison import project_status
-    status = project_status(research.conn, research, PolicyScienceService(research.conn).mandate(),
+    status = project_status(research.conn, research, _active_mandate(research.conn) or None,
                             research.snapshot()["artifacts"])
     if not status or version_id not in status["eligible_version_ids"]:
         raise FrameworkError("novelty_contrast_required",
@@ -172,26 +190,35 @@ def supplementary_admitted_paper_ids(conn) -> set[str]:
 
 def _version_duplicate_found(conn, version_id: str) -> bool:
     """Check comparison receipts and completed review bundles for an explicit duplicate judgment."""
+    comparisons = []
+    if has_table(conn, "research_commands"):
+        for cmd in conn.execute(
+            "SELECT result_json FROM research_commands WHERE kind='candidate_comparison' ORDER BY rowid DESC"
+        ):
+            try:
+                data = json.loads(cmd["result_json"] or "{}")
+                comparisons.append((data.get("packet") or {}, data.get("result") or {}, data.get("receipt") or {}))
+            except (TypeError, ValueError):
+                continue
     if has_table(conn, "research_candidate_comparisons"):
         for row in conn.execute(
             "SELECT packet_json, result_json, receipt_json FROM research_candidate_comparisons ORDER BY rowid DESC"
         ):
             try:
-                receipt = json.loads(row[2] or "{}")
-                if version_id not in (receipt.get("candidate_version_ids") or ()):
-                    continue
-                packet = json.loads(row[0] or "{}")
-                result = json.loads(row[1] or "{}")
+                comparisons.append((json.loads(row[0] or "{}"), json.loads(row[1] or "{}"), json.loads(row[2] or "{}")))
             except (TypeError, ValueError):
                 continue
-            mapping = packet.get("candidate_mapping") or {}
-            alias = next((k for k, v in mapping.items() if v == version_id), None)
-            if alias and any(
-                item.get("candidate_ref") == alias and item.get("novelty_status") == "duplicate"
-                for item in (result.get("priority") or ())
-            ):
-                return True
-            break
+    for packet, result, receipt in comparisons:
+        if version_id not in (receipt.get("candidate_version_ids") or ()):
+            continue
+        mapping = packet.get("candidate_mapping") or {}
+        alias = next((k for k, v in mapping.items() if v == version_id), None)
+        if alias and any(
+            item.get("candidate_ref") == alias and item.get("novelty_status") == "duplicate"
+            for item in (result.get("priority") or ())
+        ):
+            return True
+        break
     if has_table(conn, "research_review_bundles") and has_table(conn, "research_review_attempts"):
         for row in conn.execute(
             "SELECT bundle_id FROM research_review_bundles "
@@ -311,11 +338,16 @@ def novelty_grounding_status(
     search_blocked = False
     try:
         from ..execution.service import RuntimeService
-        from ..policy.budget_stage import search_budget_blocked
         if has_table(conn, "execution_budget") or has_table(conn, "execution_state"):
             budget = RuntimeService(conn).budget()
-            if budget.get("initialized") and search_budget_blocked(budget):
-                search_blocked = True
+            if budget.get("initialized"):
+                limit = int(budget.get("limit_microusd") or 0)
+                held = min(2_500_000, max(0, limit - 4_500_000))
+                raw_avail = budget.get("available_microusd")
+                if raw_avail is None:
+                    raw_avail = budget.get("remaining_microusd")
+                if max(0, max(0, int(raw_avail or 0)) - max(0, held)) <= 0:
+                    search_blocked = True
     except Exception:
         pass
     if not search_blocked:

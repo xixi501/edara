@@ -139,7 +139,7 @@ def resolve_superseded_design(
     rt = RuntimeService(conn)
     supersession = None
     with store.transaction(conn):
-        if not store.has_table(conn, 'experiment_design_resolutions'):
+        if not store.has_table(conn, 'experiment_facts'):
             store.initialize(conn)
         if target_job and token is not None and revision is not None:
             supersession = rt.supersede_scientific_work(
@@ -254,37 +254,49 @@ def recover_candidates(service, task_id, request):
 
 def resume_resolved_design(conn, execution_id):
     """Resume the original delegation after a Designer retained the same Plan."""
-    if (not store.has_table(conn, 'experiment_design_resolutions')
-            or not store.has_table(conn, 'policy_steps')
-            or not store.has_table(conn, 'policy_runs')
-            or not store.has_table(conn, 'jobs')):
+    if not store.has_table(conn, 'jobs'):
         return
-    for resolution in store.values(conn,'design_resolutions'):
-        if resolution['disposition']!='keep_plan':continue
-        task=store.row(conn,'SELECT * FROM jobs WHERE job_id=?',(resolution['task_id'],))
-        if not task or task['execution_id']!=execution_id:continue
-        value=json.loads(task['result'] or '{}')
-        if value.get('wait_reason')!='design':continue
-        step=store.row(conn,"SELECT s.* FROM policy_steps s JOIN policy_runs r ON r.policy_run_id=s.policy_run_id WHERE r.execution_id=? "
-            "AND s.action='implement_experiment' AND s.status IN ('done','done_recovered') AND json_extract(s.result_json,'$.task_id')=? ORDER BY s.step LIMIT 1",
-            (execution_id,task['job_id']))
-        if step:
-            require_job(conn,step['action_job_id'],publish=True)
+    if (not store.has_table(conn, 'experiment_facts')
+            and not store.has_table(conn, 'execution_commands')
+            and not store.has_table(conn, 'research_commands')
+            and not store.has_table(conn, 'experiment_design_resolutions')):
+        return
+    has_exec_state = store.has_table(conn, 'execution_state')
+    has_ckpts = store.has_table(conn, 'research_tree_checkpoints')
+    for resolution in store.values(conn, 'design_resolutions'):
+        if resolution.get('disposition') != 'keep_plan':
+            continue
+        task = store.row(conn, 'SELECT * FROM jobs WHERE job_id=?', (resolution.get('task_id'),))
+        if not task or task['execution_id'] != execution_id:
+            continue
+        value = json.loads(task['result'] or '{}')
+        if value.get('wait_reason') != 'design':
+            continue
+        if has_exec_state:
+            plan_ver = resolution.get('plan_version_id')
+            if has_ckpts and plan_ver:
+                inv = store.row(
+                    conn,
+                    "SELECT 1 FROM research_tree_checkpoints WHERE execution_id=? AND version_id=? AND stage_status='invalidated' LIMIT 1",
+                    (execution_id, plan_ver),
+                )
+                if inv:
+                    continue
+            cmd_key = 'preparation-resume:' + resolution['id']
+            if store.has_table(conn, 'execution_commands') and store.row(conn, 'SELECT 1 FROM execution_commands WHERE idempotency_key=?', (cmd_key,)):
+                continue
             with store.transaction(conn):
-                new_id='pstep-'+store.digest([task['job_id'],resolution['id'],'resume'])[:16]
-                if store.row(conn,'SELECT 1 FROM policy_steps WHERE step_id=?',(new_id,)):continue
-                value=dict(step)
-                value.update(step_id=new_id,step=conn.execute('SELECT COALESCE(MAX(step),-1)+1 FROM policy_steps WHERE policy_run_id=?',(step['policy_run_id'],)).fetchone()[0],
-                    idempotency_key='preparation-resume:'+resolution['id'],status='resource_waiting',decision_job_id=None,audit_job_id=None,
-                    result_json=None,error=None,cost_microusd=0,created_at=store.now(),
-                    intent_json=store.canonical({'kind':'preparation_resume','source_step_id':step['step_id'],'resolution_id':resolution['id'],'task_id':task['job_id']}))
-                conn.execute('INSERT INTO policy_steps('+','.join(value)+') VALUES('+','.join('?' for _ in value)+')',tuple(value.values()))
-                RuntimeService(conn)._event('preparation_design_retained',task['job_id'],{'source_step':step['step_id'],'resolution':resolution['id'],'continuation_step':new_id})
-                conn.execute("UPDATE jobs SET status='blocked' WHERE job_id=?",(step['action_job_id'],))
+                if store.has_table(conn, 'execution_commands'):
+                    payload = {'kind': 'preparation_resume', 'resolution_id': resolution['id'], 'task_id': task['job_id'], 'plan_version_id': plan_ver}
+                    conn.execute(
+                        "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                        (cmd_key, store.digest(payload), 'preparation_resume', execution_id, store.canonical(payload), store.now()),
+                    )
+                RuntimeService(conn)._event('preparation_design_retained', task['job_id'], {'resolution': resolution['id'], 'plan_version_id': plan_ver})
 
 
 def verified_design_resume(conn, step, decision):
-    """Legacy policy_steps preparation resume is retired."""
+    """Legacy preparation resume hook is retired."""
     return False
 
 

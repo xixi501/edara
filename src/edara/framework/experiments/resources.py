@@ -106,11 +106,9 @@ class ResourceService:
         self.effects.initialize()
         with transaction(self.conn):
             self.conn.execute("CREATE TABLE IF NOT EXISTS experiment_resources (resource_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, created_at TEXT NOT NULL)")
-            self.conn.execute("CREATE TABLE IF NOT EXISTS experiment_resource_revocations (revocation_id TEXT PRIMARY KEY, resource_id TEXT NOT NULL, job_id TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL)")
-            for table in ("experiment_resources", "experiment_resource_revocations"):
-                for action in ("UPDATE", "DELETE"):
-                    self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_{table}_{action.lower()} BEFORE {action} ON {table} "
-                                      "BEGIN SELECT RAISE(ABORT,'immutable experiment resource'); END")
+            for action in ("UPDATE", "DELETE"):
+                self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_experiment_resources_{action.lower()} BEFORE {action} ON experiment_resources "
+                                  "BEGIN SELECT RAISE(ABORT,'immutable experiment resource'); END")
 
     def list(self):
         if not has_table(self.conn, "experiment_resources"):
@@ -127,12 +125,35 @@ class ResourceService:
         if not found:
             return None
         value = json.loads(found["payload_json"])
-        revoked = rows(self.conn, "SELECT revocation_id,reason,created_at FROM experiment_resource_revocations WHERE resource_id=? ORDER BY rowid", (resource_id,)) if has_table(self.conn, "experiment_resource_revocations") else []
+        revoked = []
+        seen_ids = set()
+        if has_table(self.conn, "experiment_facts"):
+            for r in rows(self.conn, "SELECT id, payload_json, created_at FROM experiment_facts "
+                          "WHERE fact_kind='resource_revocations' AND json_extract(payload_json,'$.resource_id')=? ORDER BY rowid", (resource_id,)):
+                payload = json.loads(r["payload_json"])
+                rev_id = payload.get("revocation_id") or r["id"]
+                if rev_id not in seen_ids:
+                    seen_ids.add(rev_id)
+                    revoked.append({"revocation_id": rev_id, "reason": payload.get("reason", ""), "created_at": r["created_at"]})
+        if has_table(self.conn, "execution_commands"):
+            for r in rows(self.conn, "SELECT idempotency_key, result_json, created_at FROM execution_commands "
+                          "WHERE kind='experiment_resource_revocation' AND json_extract(result_json,'$.resource_id')=? ORDER BY rowid", (resource_id,)):
+                payload = json.loads(r["result_json"])
+                rev_id = payload.get("revocation_id") or r["idempotency_key"]
+                if rev_id not in seen_ids:
+                    seen_ids.add(rev_id)
+                    revoked.append({"revocation_id": rev_id, "reason": payload.get("reason", ""), "created_at": r["created_at"]})
+        if has_table(self.conn, "experiment_resource_revocations"):
+            for r in rows(self.conn, "SELECT revocation_id,reason,created_at FROM experiment_resource_revocations WHERE resource_id=? ORDER BY rowid", (resource_id,)):
+                if r["revocation_id"] not in seen_ids:
+                    seen_ids.add(r["revocation_id"])
+                    revoked.append(r)
         expired = bool(value.get("expires_at") and datetime.fromisoformat(value["expires_at"].replace("Z", "+00:00")) <= datetime.now(timezone.utc))
         return {**value, "status": "revoked" if revoked else "expired" if expired else "available", "revocations": revoked}
 
     def revoke(self, resource_id, *, job_id, reason):
         from .responsibility import deny_plan_execution
+        from . import store as exp_store
         deny_plan_execution(self.conn, job_id=job_id)
         if not isinstance(reason, str) or not reason.strip():
             raise FrameworkError("resource_reason_required", "Resource revocation needs a recorded reason")
@@ -140,8 +161,23 @@ class ResourceService:
             require_job(self.conn, job_id, publish=True)
             if self.get(resource_id) is None:
                 raise FrameworkError("resource_missing", resource_id)
-            identity = "resource-revoke-" + digest([resource_id, job_id, reason])[:32]
-            self.conn.execute("INSERT OR IGNORE INTO experiment_resource_revocations VALUES(?,?,?,?,?)", (identity, resource_id, job_id, reason, now()))
+            rev_digest = digest([resource_id, job_id, reason])[:32]
+            identity = "resource-revoke-" + rev_digest
+            payload = {"revocation_id": identity, "resource_id": resource_id, "job_id": job_id, "reason": reason}
+            stamp = now()
+            has_valid_job = bool(job_id and has_table(self.conn, "jobs") and row(self.conn, "SELECT 1 FROM jobs WHERE job_id=?", (job_id,)))
+            if has_valid_job:
+                if not has_table(self.conn, "experiment_facts"):
+                    exp_store.initialize(self.conn)
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO experiment_facts(id, fact_kind, plan_version_id, job_id, payload_json, created_at) VALUES(?,?,?,?,?,?)",
+                    (identity, "resource_revocations", None, job_id, canonical(payload), stamp),
+                )
+            else:
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO execution_commands(idempotency_key, request_hash, kind, execution_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+                    (f"revocation:{resource_id}:{rev_digest}", digest(payload), "experiment_resource_revocation", None, canonical(payload), stamp),
+                )
         return self.get(resource_id)
 
     def _path(self, sha256):

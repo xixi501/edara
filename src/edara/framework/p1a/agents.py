@@ -14,8 +14,8 @@ import re
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
-from .client import ModelOutputError
-from .db import Database, now
+from .client import ModelOutputError, _operation_kind
+from .db import Database, has_table, now
 from ..provider_compat import normalise_atomizer
 from .models import (AtomizerOutput, Contract, Finding, LinkerOutput, ReviewDraft, ReviewerOutput)
 
@@ -94,22 +94,25 @@ def _target_hash(db: Database, target_kind: str, target_id: str) -> str:
 def _insert_review(db: Database, paper_id: str, draft: ReviewDraft, reviewer: str,
                    target_sha256: str | None = None):
     target_sha256 = target_sha256 or _target_hash(db, draft.target_kind, draft.target_id)
+    findings_list = [f.model_dump(mode="json") for f in draft.findings]
     review_id = "rev-" + _sha(json.dumps({
         "paper": paper_id, "kind": draft.target_kind, "target": draft.target_id, "sha": target_sha256,
-        "verdict": draft.verdict, "findings": [f.model_dump(mode="json") for f in draft.findings],
+        "verdict": draft.verdict, "findings": findings_list,
     }, sort_keys=True))[:24]
-    db.execute("INSERT OR IGNORE INTO reviews(review_id,paper_id,target_kind,target_id,target_sha256,verdict,findings,reviewer,created_at) "
-               "VALUES(?,?,?,?,?,?,?,?,?)",
-               (review_id, paper_id, draft.target_kind, draft.target_id, target_sha256, draft.verdict,
-                json.dumps([f.model_dump(mode="json") for f in draft.findings], ensure_ascii=False),
-                reviewer, now()))
+    if has_table(db.conn, "reviews"):
+        db.execute("INSERT OR IGNORE INTO reviews(review_id,paper_id,target_kind,target_id,target_sha256,verdict,findings,reviewer,created_at) "
+                   "VALUES(?,?,?,?,?,?,?,?,?)",
+                   (review_id, paper_id, draft.target_kind, draft.target_id, target_sha256, draft.verdict,
+                    json.dumps(findings_list, ensure_ascii=False),
+                    reviewer, now()))
     if draft.target_kind == "evidence":
         db.execute("UPDATE evidence SET review_status=? WHERE evidence_id=?", (draft.verdict, draft.target_id))
     elif draft.target_kind == "relation":
         db.execute("UPDATE relations SET review_status=? WHERE relation_id=?", (draft.verdict, draft.target_id))
     db.event(paper_id, "review_recorded", draft.target_id,
-             {"target_kind": draft.target_kind, "verdict": draft.verdict,
-              "findings": [f.code for f in draft.findings]})
+             {"review_id": review_id, "target_kind": draft.target_kind, "target_id": draft.target_id,
+              "target_sha256": target_sha256, "verdict": draft.verdict,
+              "reviewer": reviewer, "findings": findings_list})
 
 
 class Atomizer:
@@ -209,16 +212,24 @@ def _legacy_relation_draft(db, paper_id, packet):
     predecessor = (current or {}).get("config", {}).get("engineering_predecessor_execution_id")
     candidates = []
     operations = OperationService(db.conn)
-    for saved in rows(db.conn, "SELECT o.operation_id FROM execution_operations o JOIN calls c ON c.call_id=o.operation_id "
-            "JOIN jobs j ON j.job_id=o.job_id WHERE j.paper_id=? AND c.kind='link' ORDER BY o.created_at", (paper_id,)):
+    for saved in rows(db.conn, "SELECT o.operation_id FROM execution_operations o "
+            "JOIN jobs j ON j.job_id=o.job_id WHERE j.paper_id=? ORDER BY o.created_at", (paper_id,)):
+        if _operation_kind(db.conn, saved["operation_id"]) != "link":
+            continue
         original = operations.get(saved["operation_id"])
         contract = original["request"].get("output_contract") or {}
         if contract.get("role") != "link" or contract.get("version") != "structured-output/v1":
             continue
         if original["transport_status"] in {"dispatching", "outcome_unknown", "not_sent"} or original["billing_status"] != "settled":
             raise FrameworkError("source_relation_original_pending", "Recover the original source operation before a new relation draft")
-        failure = row(db.conn, "SELECT 1 FROM execution_processing WHERE operation_id=? AND status='invalid' "
-                      "AND processor_version='output-semantic/link/v1'", (original["operation_id"],))
+        failure = None
+        if has_table(db.conn, "execution_processing"):
+            failure = row(db.conn, "SELECT 1 FROM execution_processing WHERE operation_id=? AND status='invalid' "
+                          "AND processor_version='output-semantic/link/v1'", (original["operation_id"],))
+        if not failure and has_table(db.conn, "execution_commands"):
+            failure = row(db.conn, "SELECT 1 FROM execution_commands WHERE kind='operation_processing' "
+                          "AND json_extract(result_json,'$.operation_id')=? AND json_extract(result_json,'$.status')='invalid' "
+                          "AND json_extract(result_json,'$.processor_version')='output-semantic/link/v1'", (original["operation_id"],))
         if failure:
             candidates.append(original)
     if not candidates:
@@ -280,10 +291,13 @@ def source_relation_repair_status(conn, operation_id):
                     "untrusted_previous_draft": proof["result"], "scientific_acceptance": False}
         # A newer source consumer can resolve this technical wait without
         # rewriting the original v1 output or calling it a valid interpretation.
-        candidates = rows(conn, "SELECT o.operation_id,j.job_id,j.status,j.result FROM execution_operations o "
-            "JOIN calls c ON c.call_id=o.operation_id JOIN jobs j ON j.job_id=o.job_id "
-            "WHERE c.kind='link' AND j.paper_id=? AND instr(o.request_json,?)>0 ORDER BY o.created_at",
-            (job["paper_id"], operation_id))
+        candidates = [
+            c for c in rows(conn, "SELECT o.operation_id,j.job_id,j.status,j.result FROM execution_operations o "
+                "JOIN jobs j ON j.job_id=o.job_id "
+                "WHERE j.paper_id=? AND instr(o.request_json,?)>0 ORDER BY o.created_at",
+                (job["paper_id"], operation_id))
+            if _operation_kind(conn, c["operation_id"]) == "link"
+        ]
         for candidate in candidates:
             if candidate["status"] not in {"done", "partial"}:
                 continue
@@ -464,7 +478,28 @@ def write_evidence_map(db: Database, workspace: Path, paper_id: str) -> dict:
                             "FROM relations r JOIN evidence a ON a.evidence_id=r.atom_id "
                             "JOIN evidence s ON s.evidence_id=r.statement_id WHERE r.paper_id=? ORDER BY r.rowid",
                             (paper_id,))
-    reviews = db.fetchall("SELECT * FROM reviews WHERE paper_id=? ORDER BY rowid", (paper_id,))
+    if has_table(db.conn, "reviews"):
+        reviews = db.fetchall("SELECT * FROM reviews WHERE paper_id=? ORDER BY rowid", (paper_id,))
+    else:
+        reviews = []
+        for ev in db.fetchall("SELECT reference,payload,created_at FROM events WHERE paper_id=? AND kind='review_recorded' ORDER BY rowid", (paper_id,)):
+            payload = json.loads(ev["payload"] or "{}")
+            raw_findings = payload.get("findings") or []
+            norm_findings = [
+                f if isinstance(f, dict) else {"code": str(f), "message": str(f)}
+                for f in raw_findings
+            ]
+            reviews.append({
+                "review_id": payload.get("review_id") or ev["reference"],
+                "paper_id": paper_id,
+                "target_kind": payload.get("target_kind"),
+                "target_id": payload.get("target_id") or ev["reference"],
+                "target_sha256": payload.get("target_sha256"),
+                "verdict": payload.get("verdict"),
+                "findings": json.dumps(norm_findings, ensure_ascii=False),
+                "reviewer": payload.get("reviewer") or "rule-source-fidelity/v1",
+                "created_at": ev["created_at"],
+            })
     sections = db.fetchall("SELECT * FROM sections WHERE paper_id=? ORDER BY ordinal", (paper_id,))
     lines = [
         f"# Evidence Map: {paper['title']}",

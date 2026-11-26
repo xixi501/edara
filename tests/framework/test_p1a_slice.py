@@ -110,9 +110,14 @@ def test_evidence_map_partial_admission_and_quote_gate(tmp_path):
         assert "quote_missing" in text
         rejected = runner.db.fetchone("SELECT * FROM evidence WHERE status='rejected'")
         assert rejected is not None
-        review = runner.db.fetchone("SELECT * FROM reviews WHERE target_id=?", (rejected["evidence_id"],))
-        assert review is not None and review["verdict"] == "rejected"
-        assert "quote_missing" in review["findings"]
+        review_ev = runner.db.fetchone(
+            "SELECT payload FROM events WHERE kind='review_recorded' AND json_extract(payload,'$.target_id')=? ORDER BY rowid DESC LIMIT 1",
+            (rejected["evidence_id"],),
+        )
+        assert review_ev is not None
+        review = json.loads(review_ev["payload"])
+        assert review["verdict"] == "rejected"
+        assert "quote_missing" in json.dumps(review["findings"])
         assert runner.db.fetchone("SELECT COUNT(*) n FROM evidence WHERE status='admitted'")["n"] == 3
     finally:
         runner.close()
@@ -124,9 +129,14 @@ def test_coverage_gap_is_non_blocking(tmp_path):
         result = runner.run()
         assert result["status"] == "done"
         assert result["counts"]["admitted"] == 2
-        coverage = runner.db.fetchone("SELECT * FROM reviews WHERE target_kind='paper' AND verdict='accepted_with_limits'")
-        assert coverage is not None
-        assert "coverage_gap" in coverage["findings"]
+        cov_ev = runner.db.fetchone(
+            "SELECT payload FROM events WHERE kind='review_recorded' "
+            "AND json_extract(payload,'$.target_kind')='paper' "
+            "AND json_extract(payload,'$.verdict')='accepted_with_limits' ORDER BY rowid DESC LIMIT 1"
+        )
+        assert cov_ev is not None
+        coverage = json.loads(cov_ev["payload"])
+        assert "coverage_gap" in json.dumps(coverage["findings"])
         assert result["counts"]["reviews"] >= 3
     finally:
         runner.close()
@@ -142,7 +152,7 @@ def test_unknown_stops_without_map(tmp_path):
         execution_id = failure.value.execution_id
         assert execution_id and RuntimeService(runner.db.conn).get_execution(execution_id)["status"] == "waiting"
         assert not (tmp_path / "workspace" / "evidence_map.md").exists()
-        assert runner.db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        assert runner.db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 0
         assert runner.db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='atomize'")["n"] == 1
     finally:
         runner.close()
@@ -157,7 +167,7 @@ def test_budget_exceeded_stops(tmp_path):
         execution_id = failure.value.execution_id
         assert execution_id and RuntimeService(runner.db.conn).get_execution(execution_id)["status"] == "waiting"
         assert not (tmp_path / "workspace" / "evidence_map.md").exists()
-        assert runner.db.fetchone("SELECT COUNT(*) n FROM calls")["n"] == 0
+        assert runner.db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"] == 0
         assert runner.db.fetchone("SELECT COUNT(*) n FROM jobs WHERE kind='atomize'")["n"] == 1
     finally:
         runner.close()
@@ -224,8 +234,10 @@ def test_ambiguous_quote_is_rejected(tmp_path):
         result = runner.run()
         assert result["status"] == "incomplete"
         assert result["counts"]["rejected"] == 1
-        review = runner.db.fetchone("SELECT * FROM reviews WHERE target_kind='evidence'")
-        assert "quote_missing" in review["findings"]
+        review_ev = runner.db.fetchone(
+            "SELECT payload FROM events WHERE kind='review_recorded' AND json_extract(payload,'$.target_kind')='evidence' ORDER BY rowid DESC LIMIT 1"
+        )
+        assert "quote_missing" in json.dumps(json.loads(review_ev["payload"])["findings"])
     finally:
         runner.close()
 
@@ -252,7 +264,9 @@ def test_table_row_quote_is_rejected(tmp_path):
         result = runner.run()
         assert result["status"] == "incomplete"
         assert result["counts"]["rejected"] == 1
-        review = runner.db.fetchone("SELECT * FROM reviews WHERE target_kind='evidence'")
-        assert "quote_not_support" in review["findings"]
+        review_ev = runner.db.fetchone(
+            "SELECT payload FROM events WHERE kind='review_recorded' AND json_extract(payload,'$.target_kind')='evidence' ORDER BY rowid DESC LIMIT 1"
+        )
+        assert "quote_not_support" in json.dumps(json.loads(review_ev["payload"])["findings"])
     finally:
         runner.close()

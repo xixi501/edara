@@ -12,13 +12,14 @@ def papers(tmp_path):
     conn = sqlite3.connect(tmp_path / 'papers.db')
     conn.execute('PRAGMA journal_mode=WAL')
     conn.executescript("""
-        CREATE TABLE policy_research_rounds(round_id TEXT, data_json TEXT);
+        CREATE TABLE research_commands(idempotency_key TEXT PRIMARY KEY, request_hash TEXT, kind TEXT, job_id TEXT, result_json TEXT, created_at TEXT);
         CREATE TABLE papers(paper_id TEXT PRIMARY KEY, raw_sha256 TEXT, mode TEXT);
         CREATE TABLE execution_state(execution_id TEXT PRIMARY KEY, config_json TEXT);
         CREATE TABLE jobs(job_id TEXT PRIMARY KEY, kind TEXT, parent_job_id TEXT,
                           execution_id TEXT, status TEXT, payload TEXT, result TEXT);
         CREATE TABLE events(event_id TEXT, kind TEXT, reference TEXT, payload TEXT);
-        CREATE TABLE calls(job_id TEXT, phase TEXT);
+        CREATE TABLE execution_operations(operation_id TEXT PRIMARY KEY, job_id TEXT);
+        CREATE TABLE execution_attempts(attempt_id TEXT PRIMARY KEY, operation_id TEXT, transport_status TEXT);
         CREATE TABLE evidence(evidence_id TEXT, paper_id TEXT);
     """)
     for identity, paper in (('old', 'historical'), ('current', 'current')):
@@ -26,9 +27,14 @@ def papers(tmp_path):
         execution = 'execution-' + identity
         action = 'source-' + paper
         ingest = 'ingest-' + paper
-        conn.execute('INSERT INTO policy_research_rounds VALUES(?,?)', (identity, json.dumps({
-            'round_id': identity, 'processing_policy': rounds.FRESH_PROCESSING,
-            'materials': {'papers': [], 'documents': []}})))
+        op_id = 'op-' + paper
+        conn.execute('INSERT INTO research_commands VALUES(?,?,?,?,?,?)', (
+            'round:' + identity, 'hash-' + identity, 'research_round', 'round-fixture',
+            json.dumps({
+                'round_id': identity, 'processing_policy': rounds.FRESH_PROCESSING,
+                'materials': {'papers': [], 'documents': []}}),
+            '2026-01-01T00:00:00Z',
+        ))
         conn.execute('INSERT INTO papers VALUES(?,?,?)', (paper, raw, 'fake'))
         conn.execute('INSERT INTO execution_state VALUES(?,?)',
                      (execution, json.dumps({'round_id': identity, 'mode': 'fake'})))
@@ -46,7 +52,8 @@ def papers(tmp_path):
                      ('ingested-' + paper, 'paper_ingested', paper,
                       json.dumps({'raw_sha256': raw, 'processing_scope': identity,
                                   'execution_id': execution, 'job_id': ingest})))
-        conn.execute('INSERT INTO calls VALUES(?,?)', (action, 'consumed'))
+        conn.execute('INSERT INTO execution_operations VALUES(?,?)', (op_id, action))
+        conn.execute('INSERT INTO execution_attempts VALUES(?,?,?)', ('att-' + paper, op_id, 'consumed'))
         conn.execute('INSERT INTO evidence VALUES(?,?)', ('evidence-' + paper, paper))
     conn.commit()
     yield conn
@@ -85,7 +92,7 @@ def test_rounds_and_historical_sources_keep_their_original_scope(papers):
 def test_local_write_and_rollback_invalidate_paper_permission(papers):
     with read_scope(papers):
         assert rounds.allows_paper(papers, 'current') is True
-        papers.execute("UPDATE calls SET phase='received_raw' WHERE job_id='source-current'")
+        papers.execute("UPDATE execution_attempts SET transport_status='received_raw' WHERE operation_id='op-current'")
         assert rounds.allows_paper(papers, 'current') is False
         papers.rollback()
         papers.execute('BEGIN')
@@ -93,7 +100,7 @@ def test_local_write_and_rollback_invalidate_paper_permission(papers):
 
 
 def test_caller_owned_transaction_never_reuses_stale_permission(papers):
-    papers.execute("UPDATE calls SET phase='not_sent' WHERE job_id='source-current'")
+    papers.execute("UPDATE execution_attempts SET transport_status='not_sent' WHERE operation_id='op-current'")
     with read_scope(papers):
         assert rounds.allows_paper(papers, 'current') is False
         papers.rollback()
@@ -108,7 +115,7 @@ def test_external_write_visible_after_read_transaction_changes(papers):
     try:
         with read_scope(papers):
             assert rounds.allows_paper(papers, 'current') is True
-            other.execute("UPDATE calls SET phase='unknown' WHERE job_id='source-current'")
+            other.execute("UPDATE execution_attempts SET transport_status='unknown' WHERE operation_id='op-current'")
             other.commit()
             assert rounds.allows_paper(papers, 'current') is True
             papers.rollback()

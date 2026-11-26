@@ -5,8 +5,8 @@ from copy import deepcopy
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.research import candidate_comparison as comparison
-from edara.framework.policy.science import PolicyScienceService
 from tests.framework.test_research_versions import research, idea_request, approve  # noqa: F401
 
 
@@ -47,10 +47,8 @@ def _save(db, service, packet, raw):
 
 def _mandate(research):
     db, service, contract = research
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    mandate = science.ensure_mandate(contract["version_id"], idea_portfolio={"protocol": comparison.PROTOCOL})
-    return science, mandate
+    mandate = _ensure_mandate(db.conn, contract["version_id"], idea_portfolio={"protocol": comparison.PROTOCOL})
+    return db.conn, mandate
 
 
 def test_comparison_unknown_is_valid_without_claiming_novelty(research):
@@ -358,6 +356,10 @@ def test_comparison_packet_exposes_admitted_corpus_evidence_and_allows_corpus_ci
         db.conn.execute(
             "INSERT INTO evidence(evidence_id, paper_id, section_id, kind, claim, payload, quote, status, review_status, created_at) "
             "VALUES('ev-excluded', 'paper-excluded', 'sec-excluded', 'atom', 'Should be excluded', '{}', 'Excluded.', 'admitted', 'accepted', '2026-01-01T00:00:00Z')"
+        )
+        db.conn.execute(
+            "CREATE TABLE IF NOT EXISTS p2_excluded_papers ("
+            "paper_id TEXT PRIMARY KEY, reason TEXT NOT NULL, created_at TEXT NOT NULL)"
         )
         db.conn.execute(
             "INSERT OR REPLACE INTO p2_excluded_papers(paper_id, reason, created_at) "

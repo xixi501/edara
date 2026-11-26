@@ -33,11 +33,13 @@ def _failure(error):
     return HTTPException(status, {"code": error.code, "message": str(error)})
 
 
-def register_profile_routes(app, store):
+def register_profile_routes(app, store, *, read_only: bool | None = None):
+    from .research_api import require_writable_app_or_workspace
+
     @app.get("/api/model-profiles")
     def model_profiles():
         try:
-            return {"profiles": store.list_models(), "writable": store.writable}
+            return {"profiles": store.list_models(), "writable": False if read_only is True else store.writable}
         except FrameworkError as error:
             raise _failure(error) from error
 
@@ -57,6 +59,7 @@ def register_profile_routes(app, store):
 
     @app.post("/api/model-profiles")
     async def save_model(request: Request):
+        require_writable_app_or_workspace(app_readonly=read_only)
         body = await _body(request, ProfileWrite)
         try:
             return store.save_model(body.profile_id, body.payload, expected_version=body.expected_version, idempotency_key=body.idempotency_key)
@@ -66,7 +69,7 @@ def register_profile_routes(app, store):
     @app.get("/api/execution-profiles")
     def execution_profiles():
         try:
-            return {"profiles": store.list_executions(), "writable": store.writable}
+            return {"profiles": store.list_executions(), "writable": False if read_only is True else store.writable}
         except FrameworkError as error:
             raise _failure(error) from error
 
@@ -80,6 +83,7 @@ def register_profile_routes(app, store):
 
     @app.post("/api/execution-profiles")
     async def save_execution(request: Request):
+        require_writable_app_or_workspace(app_readonly=read_only)
         body = await _body(request, ProfileWrite)
         try:
             return store.save_execution(body.profile_id, body.payload, expected_version=body.expected_version, idempotency_key=body.idempotency_key)

@@ -27,22 +27,6 @@ class EffectRequest(Contract):
     retry_policy: dict | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS execution_effects (
- operation_id TEXT PRIMARY KEY, definition_json TEXT NOT NULL, created_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS execution_capacity_claims (
- operation_id TEXT PRIMARY KEY, capacity_key TEXT NOT NULL, capacity_limit INTEGER NOT NULL,
- created_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS execution_capacity_releases (
- operation_id TEXT PRIMARY KEY, raw_id TEXT NOT NULL, created_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS execution_effect_intents (
- operation_id TEXT NOT NULL, action TEXT NOT NULL, owner_json TEXT NOT NULL, created_at TEXT NOT NULL,
- PRIMARY KEY(operation_id,action));
-CREATE TABLE IF NOT EXISTS execution_effect_observations (
- observation_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL);
-"""
-
-
 class EffectService:
     def __init__(self, conn):
         self.conn = conn
@@ -51,30 +35,125 @@ class EffectService:
 
     def initialize(self):
         self.operations.initialize()
-        with transaction(self.conn):
-            for statement in SCHEMA.split(";"):
-                if statement.strip():
-                    self.conn.execute(statement)
-            for table in ("execution_effects", "execution_capacity_claims", "execution_capacity_releases",
-                          "execution_effect_intents", "execution_effect_observations"):
-                for action in ("UPDATE", "DELETE"):
-                    self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_{table}_{action.lower()} BEFORE {action} ON {table} "
-                                      "BEGIN SELECT RAISE(ABORT,'immutable execution fact'); END")
+
+    def _transport_receipt(self, operation_id, attempt_number, status):
+        if has_table(self.conn, "execution_commands"):
+            cmd = row(
+                self.conn,
+                "SELECT result_json FROM execution_commands WHERE idempotency_key=? AND kind='operation_transport_receipt'",
+                (f"transport-receipt:{operation_id}:{attempt_number}:{status}",),
+            )
+            if cmd:
+                return json.loads(cmd["result_json"])
+        if has_table(self.conn, "execution_transport_receipts"):
+            legacy = row(
+                self.conn,
+                "SELECT * FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=? AND status=?",
+                (operation_id, attempt_number, status),
+            )
+            if legacy:
+                return {**legacy, "evidence": json.loads(legacy["evidence_json"])}
+        return None
+
+    def _settlement(self, operation_id, attempt_number):
+        if has_table(self.conn, "execution_commands"):
+            cmd = row(
+                self.conn,
+                "SELECT result_json FROM execution_commands WHERE idempotency_key IN (?,?) AND kind='operation_settlement'",
+                (f"settlement:{operation_id}:{attempt_number}:settled", f"settlement:{operation_id}:{attempt_number}:billing_unknown"),
+            )
+            if cmd:
+                return json.loads(cmd["result_json"])
+        if has_table(self.conn, "execution_settlements"):
+            legacy = row(
+                self.conn,
+                "SELECT * FROM execution_settlements WHERE operation_id=? AND attempt_number=?",
+                (operation_id, attempt_number),
+            )
+            if legacy:
+                return {**legacy, "metering": json.loads(legacy["metering_json"])}
+        return None
+
+    def _processing(self, effect_id, raw_id):
+        if raw_id and has_table(self.conn, "execution_commands"):
+            cmd = row(
+                self.conn,
+                "SELECT result_json FROM execution_commands WHERE idempotency_key=? AND kind='operation_processing'",
+                (f"processing:{effect_id}:{raw_id}:effect/v1",),
+            )
+            if cmd:
+                return json.loads(cmd["result_json"])
+        if has_table(self.conn, "execution_processing"):
+            return row(
+                self.conn,
+                "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version='effect/v1'",
+                (effect_id,),
+            )
+        return None
 
     def get(self, effect_id):
-        if not has_table(self.conn, "execution_effects"):
-            return None
-        effect = row(self.conn, "SELECT * FROM execution_effects WHERE operation_id=?", (effect_id,))
-        if not effect:
+        if not has_table(self.conn, "execution_operations"):
             return None
         operation = self.operations.get(effect_id)
-        processing = row(self.conn, "SELECT * FROM execution_processing WHERE operation_id=? AND processor_version='effect/v1'", (effect_id,))
-        return {**operation, "effect_id": effect_id, "definition": json.loads(effect["definition_json"]),
-                "processing": processing, "processing_status": (processing or {}).get("status", "pending"),
-                "result": json.loads(processing["result_json"]) if processing else None,
-                "intents": rows(self.conn, "SELECT * FROM execution_effect_intents WHERE operation_id=? ORDER BY rowid", (effect_id,)),
-                "observations": [json.loads(r["payload_json"]) for r in rows(self.conn,
-                    "SELECT payload_json FROM execution_effect_observations WHERE operation_id=? ORDER BY rowid", (effect_id,))]}
+        if not operation:
+            return None
+        definition = (operation.get("prepared") or {}).get("definition")
+        if definition is None and has_table(self.conn, "execution_effects"):
+            effect_row = row(self.conn, "SELECT * FROM execution_effects WHERE operation_id=?", (effect_id,))
+            if effect_row:
+                definition = json.loads(effect_row["definition_json"])
+        if definition is None:
+            return None
+        raw_id = operation["raw"]["raw_id"] if operation.get("raw") else None
+        processing = self._processing(effect_id, raw_id)
+        intents = []
+        seen_actions = set()
+        if has_table(self.conn, "execution_commands"):
+            for r in rows(
+                self.conn,
+                "SELECT result_json FROM execution_commands WHERE kind='effect_intent' AND json_extract(result_json,'$.operation_id')=? ORDER BY rowid",
+                (effect_id,),
+            ):
+                item = json.loads(r["result_json"])
+                if item.get("action") not in seen_actions:
+                    seen_actions.add(item.get("action"))
+                    intents.append(item)
+        if has_table(self.conn, "execution_effect_intents"):
+            for r in rows(self.conn, "SELECT * FROM execution_effect_intents WHERE operation_id=? ORDER BY rowid", (effect_id,)):
+                if r.get("action") not in seen_actions:
+                    seen_actions.add(r.get("action"))
+                    intents.append(r)
+        observations = []
+        seen_obs = set()
+        if has_table(self.conn, "execution_commands"):
+            for r in rows(
+                self.conn,
+                "SELECT idempotency_key, result_json FROM execution_commands WHERE kind='effect_observation' AND json_extract(result_json,'$.operation_id')=? ORDER BY rowid",
+                (effect_id,),
+            ):
+                item = json.loads(r["result_json"])
+                obs_id = item.get("observation_id") or r["idempotency_key"]
+                if obs_id not in seen_obs:
+                    seen_obs.add(obs_id)
+                    observations.append(item.get("payload"))
+        if has_table(self.conn, "execution_effect_observations"):
+            for r in rows(self.conn, "SELECT observation_id, payload_json FROM execution_effect_observations WHERE operation_id=? ORDER BY rowid", (effect_id,)):
+                if r["observation_id"] not in seen_obs:
+                    seen_obs.add(r["observation_id"])
+                    observations.append(json.loads(r["payload_json"]))
+        proc_result = (processing.get("result") if processing and "result" in processing
+                       else json.loads(processing["result_json"]) if processing and processing.get("result_json")
+                       else None)
+        return {
+            **operation,
+            "effect_id": effect_id,
+            "definition": definition,
+            "processing": processing,
+            "processing_status": (processing or {}).get("status", "pending"),
+            "result": proc_result,
+            "intents": intents,
+            "observations": observations,
+        }
 
     def _effect(self, effect_id):
         effect = self.get(effect_id)
@@ -100,20 +179,40 @@ class EffectService:
                 self.operations._binding(existing, job_id, publish=True)
                 return self._effect(effect_id)
             context = require_job(self.conn, job_id)
-            if row(self.conn, "SELECT 1 FROM calls WHERE call_id=?", (effect_id,)):
+            if (has_table(self.conn, "calls") and row(self.conn, "SELECT 1 FROM calls WHERE call_id=?", (effect_id,))) or row(
+                self.conn, "SELECT 1 FROM execution_operations WHERE operation_id=?", (effect_id,)
+            ):
                 raise FrameworkError("effect_identity_conflict", "This identity already belongs to another operation")
             work_key = digest([kind, request])
             duplicate = row(self.conn, "SELECT operation_id FROM execution_operations WHERE work_key=?", ("effect:" + work_key,))
             if duplicate:
                 raise FrameworkError("effect_continuation_required", duplicate["operation_id"])
             stamp = now()
-            self.conn.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,request_sha256,phase,attempt,cost_microusd,held_microusd,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                              (effect_id, job_id, "experiment_" + kind, "local_effect", kind, digest(request), "prepared", 0, 0, 0, canonical(request), stamp, stamp))
-            self.conn.execute("INSERT INTO execution_operations VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                              (effect_id, job_id, context["execution_id"], context["action_scope_id"], "effect:" + work_key,
-                               digest(request), canonical(request), canonical({"effect_type": kind, "quote": {"cost_bound_microusd": quote_microusd}}),
-                               canonical({"effect_type": kind}), canonical({"enabled": False}), stamp))
-            self.conn.execute("INSERT INTO execution_effects VALUES(?,?,?)", (effect_id, canonical(definition), stamp))
+            if has_table(self.conn, "calls"):
+                self.conn.execute(
+                    "INSERT INTO calls(call_id,job_id,kind,provider,model,request_sha256,phase,attempt,cost_microusd,held_microusd,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (effect_id, job_id, "experiment_" + kind, "local_effect", kind, digest(request), "prepared", 0, 0, 0, canonical(request), stamp, stamp),
+                )
+            prepared_payload = {"effect_type": kind, "quote": {"cost_bound_microusd": quote_microusd}, "definition": definition}
+            op_cols = {c[1] for c in self.conn.execute("PRAGMA table_info(execution_operations)")}
+            if {"kind", "provider", "model"} <= op_cols:
+                self.conn.execute(
+                    "INSERT INTO execution_operations(operation_id,job_id,execution_id,action_scope_id,work_key,"
+                    "kind,provider,model,request_hash,request_json,prepared_json,profile_json,recovery_policy_json,created_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (effect_id, job_id, context["execution_id"], context["action_scope_id"], "effect:" + work_key,
+                     "experiment_" + kind, "local_effect", kind, digest(request), canonical(request),
+                     canonical(prepared_payload), canonical({"effect_type": kind}), canonical({"enabled": False}), stamp),
+                )
+            else:
+                self.conn.execute(
+                    "INSERT INTO execution_operations(operation_id,job_id,execution_id,action_scope_id,work_key,"
+                    "request_hash,request_json,prepared_json,profile_json,recovery_policy_json,created_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    (effect_id, job_id, context["execution_id"], context["action_scope_id"], "effect:" + work_key,
+                     digest(request), canonical(request), canonical(prepared_payload),
+                     canonical({"effect_type": kind}), canonical({"enabled": False}), stamp),
+                )
         return self._effect(effect_id)
 
     def claim(self, effect_id, *, job_id=None):
@@ -135,6 +234,32 @@ class EffectService:
                 queue.release(self.conn, effect_id, unclaimed=True)
             raise
 
+    def _occupied_capacity(self, key, exclude_op_id):
+        occupied = {}
+        released_ids = set()
+        if has_table(self.conn, "execution_commands"):
+            for r in rows(self.conn, "SELECT result_json FROM execution_commands WHERE kind='capacity_release'"):
+                released_ids.add(json.loads(r["result_json"]).get("operation_id"))
+        if has_table(self.conn, "execution_capacity_releases"):
+            for r in rows(self.conn, "SELECT operation_id FROM execution_capacity_releases"):
+                released_ids.add(r["operation_id"])
+        if has_table(self.conn, "execution_commands"):
+            for r in rows(
+                self.conn,
+                "SELECT result_json FROM execution_commands WHERE kind='capacity_claim' AND json_extract(result_json,'$.capacity_key')=?",
+                (key,),
+            ):
+                claim = json.loads(r["result_json"])
+                op_id = claim.get("operation_id")
+                if op_id and op_id != exclude_op_id and op_id not in released_ids:
+                    occupied[op_id] = claim
+        if has_table(self.conn, "execution_capacity_claims"):
+            for r in rows(self.conn, "SELECT * FROM execution_capacity_claims WHERE capacity_key=? AND operation_id<>?", (key, exclude_op_id)):
+                op_id = r["operation_id"]
+                if op_id not in released_ids and op_id not in occupied:
+                    occupied[op_id] = r
+        return list(occupied.values())
+
     def _claim_local(self, effect_id, *, job_id=None):
         if self.conn.in_transaction:
             raise FrameworkError("operation_transaction_open", "Effect claim requires its own durable transaction")
@@ -145,19 +270,20 @@ class EffectService:
                 return {"status": "received", "effect_id": effect_id, "attempt_number": effect["raw"]["attempt_number"]}
             if effect["attempts"]:
                 previous = effect["attempts"][-1]
-                proof = row(self.conn, "SELECT * FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=? AND status='effect_confirmed_failure'",
-                            (effect_id, previous["number"]))
+                proof = self._transport_receipt(effect_id, previous["number"], "effect_confirmed_failure")
                 policy = effect["definition"].get("retry_policy") or {}
+                evidence = (proof.get("evidence") if isinstance(proof.get("evidence"), dict)
+                            else json.loads(proof["evidence_json"]) if proof and proof.get("evidence_json")
+                            else {}) if proof else {}
                 if not proof or previous["transport_status"] != "response_captured":
                     raise FrameworkError("outcome_unknown", "Observe the original effect; never send it again")
-                if previous["number"] >= policy.get("max_attempts", 1) or not json.loads(proof["evidence_json"]).get("retryable"):
+                if previous["number"] >= policy.get("max_attempts", 1) or not evidence.get("retryable"):
                     raise FrameworkError("effect_retry_exhausted", "Confirmed preparation failure exhausted its frozen retry policy")
             definition = effect["definition"]
             number = len(effect["attempts"]) + 1
             key = definition["capacity_key"]
             if key:
-                occupied = rows(self.conn, "SELECT c.* FROM execution_capacity_claims c WHERE c.capacity_key=? AND c.operation_id<>? AND NOT EXISTS "
-                                "(SELECT 1 FROM execution_capacity_releases r WHERE r.operation_id=c.operation_id)", (key, effect_id))
+                occupied = self._occupied_capacity(key, effect_id)
                 limit = min([definition["capacity_limit"], *(r["capacity_limit"] for r in occupied)])
                 if len(occupied) >= limit:
                     raise FrameworkError("resource_capacity_wait", "Capacity is held by an active or unknown operation")
@@ -167,11 +293,16 @@ class EffectService:
             # Zero-cost local computation needs no monetary grant; paid effects do.
             if quote:
                 self.runtime.check_budget(context["execution_id"], context["action_scope_id"], quote)
+            stamp = now()
             self.conn.execute("INSERT INTO execution_attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                               (effect_id, number, context["execution_id"], context["action_scope_id"], job_id or effect["job_id"],
-                               canonical(context["owner_token"]), quote, 0, quote, "dispatching", "reserved", None, now()))
+                               canonical(context["owner_token"]), quote, 0, quote, "dispatching", "reserved", None, stamp))
             if key:
-                self.conn.execute("INSERT OR IGNORE INTO execution_capacity_claims VALUES(?,?,?,?)", (effect_id, key, definition["capacity_limit"], now()))
+                claim_payload = {"operation_id": effect_id, "capacity_key": key, "capacity_limit": definition["capacity_limit"], "created_at": stamp}
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                    (f"cap-claim:{effect_id}", digest(claim_payload), "capacity_claim", context["execution_id"], canonical(claim_payload), stamp),
+                )
             self.operations._project(effect_id)
         return {"status": "granted", "effect_id": effect_id, "attempt_number": number}
 
@@ -189,19 +320,48 @@ class EffectService:
                 raise FrameworkError("effect_not_dispatchable", "A claimed uncaptured preparation read is required")
             attempt = effect["attempts"][-1]
             payload = {"schema_version": "preparation-read-failure/v1", "retryable": bool(retryable), "evidence": evidence}
-            old = row(self.conn, "SELECT * FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=? AND status='effect_confirmed_failure'",
-                      (effect_id, attempt["number"]))
+            old = self._transport_receipt(effect_id, attempt["number"], "effect_confirmed_failure")
             if old:
-                if json.loads(old["evidence_json"]) != payload:
+                old_evidence = old["evidence"] if isinstance(old.get("evidence"), dict) else json.loads(old["evidence_json"])
+                if old_evidence != payload:
                     raise FrameworkError("attempt_identity_conflict", "The original failed read cannot be rewritten")
                 return old
             if attempt["transport_status"] != "dispatching":
                 raise FrameworkError("outcome_unknown", "An unresolved effect cannot be reclassified as a retryable read")
             identity = "effect-failed-" + digest([effect_id, attempt["number"], payload])[:32]
-            self.conn.execute("INSERT INTO execution_transport_receipts VALUES(?,?,?,?,?,?)",
-                (identity, effect_id, attempt["number"], "effect_confirmed_failure", canonical(payload), now()))
-            self.conn.execute("INSERT INTO execution_settlements VALUES(?,?,?,?,?,?,?)", ("settle-" + identity, effect_id,
-                attempt["number"], identity, "settled", canonical({"cost_microusd": 0, "source": "public_read_failure"}), now()))
+            stamp = now()
+            receipt_record = {
+                "receipt_id": identity,
+                "operation_id": effect_id,
+                "attempt_number": attempt["number"],
+                "status": "effect_confirmed_failure",
+                "evidence": payload,
+                "evidence_json": canonical(payload),
+                "created_at": stamp,
+            }
+            self.conn.execute(
+                "INSERT INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"transport-receipt:{effect_id}:{attempt['number']}:effect_confirmed_failure",
+                 digest([effect_id, attempt["number"], "effect_confirmed_failure"]),
+                 "operation_transport_receipt", effect["execution_id"], canonical(receipt_record), stamp),
+            )
+            metering = {"cost_microusd": 0, "source": "public_read_failure"}
+            settlement_record = {
+                "settlement_id": "settle-" + identity,
+                "operation_id": effect_id,
+                "attempt_number": attempt["number"],
+                "raw_id": identity,
+                "status": "settled",
+                "metering": metering,
+                "metering_json": canonical(metering),
+                "created_at": stamp,
+            }
+            self.conn.execute(
+                "INSERT INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"settlement:{effect_id}:{attempt['number']}:settled",
+                 digest([effect_id, attempt["number"], "settled"]),
+                 "operation_settlement", effect["execution_id"], canonical(settlement_record), stamp),
+            )
             self.conn.execute("UPDATE execution_attempts SET transport_status='response_captured',billing_status='settled',cost_microusd=0,held_microusd=0 WHERE operation_id=? AND number=?",
                               (effect_id, attempt["number"]))
             self.operations._project(effect_id)
@@ -234,15 +394,31 @@ class EffectService:
             if action != "cancel":
                 self.runtime.check_job_dependencies(context["job_id"])
                 self.runtime.assert_dispatch(context["execution_id"], context["owner_token"], context["control_revision"])
-            inserted = self.conn.execute("INSERT OR IGNORE INTO execution_effect_intents VALUES(?,?,?,?)",
-                                         (effect_id, action, canonical(context["owner_token"]), now())).rowcount
+            if has_table(self.conn, "execution_effect_intents") and row(
+                self.conn, "SELECT 1 FROM execution_effect_intents WHERE operation_id=? AND action=?", (effect_id, action)
+            ):
+                return False
+            stamp = now()
+            intent_payload = {"operation_id": effect_id, "action": action, "owner_json": canonical(context["owner_token"]), "created_at": stamp}
+            inserted = self.conn.execute(
+                "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"effect-intent:{effect_id}:{action}", digest([effect_id, action]), "effect_intent",
+                 context["execution_id"], canonical(intent_payload), stamp),
+            ).rowcount
             return bool(inserted)
 
     def observe(self, effect_id, value):
-        self._effect(effect_id)
-        identity = "effect-observation-" + digest([effect_id, value])[:32]
+        effect = self._effect(effect_id)
+        obs_digest = digest([effect_id, value])[:32]
+        identity = "effect-observation-" + obs_digest
+        stamp = now()
+        obs_payload = {"observation_id": identity, "operation_id": effect_id, "payload": value, "created_at": stamp}
         with transaction(self.conn):
-            self.conn.execute("INSERT OR IGNORE INTO execution_effect_observations VALUES(?,?,?,?)", (identity, effect_id, canonical(value), now()))
+            self.conn.execute(
+                "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"effect-obs:{effect_id}:{obs_digest}", digest([effect_id, value]), "effect_observation",
+                 effect["execution_id"], canonical(obs_payload), stamp),
+            )
         return value
 
     def fail_unknown(self, effect_id, reason):
@@ -250,10 +426,26 @@ class EffectService:
             effect = self._effect(effect_id)
             if not effect["attempts"] or effect["raw"]:
                 return effect
+            attempt_number = effect["attempts"][-1]["number"]
             identity = "effect-unknown-" + digest([effect_id, reason])[:32]
-            self.conn.execute("INSERT OR IGNORE INTO execution_transport_receipts VALUES(?,?,?,?,?,?)",
-                              (identity, effect_id, effect["attempts"][-1]["number"], "outcome_unknown", canonical({"reason": reason}), now()))
-            self.conn.execute("UPDATE execution_attempts SET transport_status='outcome_unknown' WHERE operation_id=? AND number=?", (effect_id, effect["attempts"][-1]["number"]))
+            stamp = now()
+            evidence = {"reason": reason}
+            receipt_record = {
+                "receipt_id": identity,
+                "operation_id": effect_id,
+                "attempt_number": attempt_number,
+                "status": "outcome_unknown",
+                "evidence": evidence,
+                "evidence_json": canonical(evidence),
+                "created_at": stamp,
+            }
+            self.conn.execute(
+                "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"transport-receipt:{effect_id}:{attempt_number}:outcome_unknown",
+                 digest([effect_id, attempt_number, "outcome_unknown"]),
+                 "operation_transport_receipt", effect["execution_id"], canonical(receipt_record), stamp),
+            )
+            self.conn.execute("UPDATE execution_attempts SET transport_status='outcome_unknown' WHERE operation_id=? AND number=?", (effect_id, attempt_number))
             self.operations._project(effect_id)
         return self._effect(effect_id)
 
@@ -271,33 +463,88 @@ class EffectService:
             if effect["raw"]:
                 if json.loads(effect["raw"]["raw_json"]) != value:
                     raise FrameworkError("raw_identity_conflict", "Original effect raw cannot be replaced")
-                settled = row(self.conn, "SELECT metering_json FROM execution_settlements WHERE operation_id=? AND attempt_number=?", (effect_id, effect["raw"]["attempt_number"]))
-                if settled and json.loads(settled["metering_json"])["cost_microusd"] != cost_microusd:
+                settled = self._settlement(effect_id, effect["raw"]["attempt_number"])
+                settled_cost = (settled["metering"]["cost_microusd"] if settled and isinstance(settled.get("metering"), dict)
+                                else json.loads(settled["metering_json"])["cost_microusd"] if settled and settled.get("metering_json")
+                                else None)
+                if settled and settled_cost != cost_microusd:
                     raise FrameworkError("settlement_conflict", "Original effect cost cannot be rewritten")
                 return effect
             attempt = effect["attempts"][-1]
             number = attempt["number"]
+            stamp = now()
             raw_id = "raw-" + digest([effect_id, value])[:32]
-            self.conn.execute("INSERT INTO execution_raw_responses VALUES(?,?,?,?,?,?)", (raw_id, effect_id, number, digest(value), canonical(value), now()))
+            self.conn.execute("INSERT INTO execution_raw_responses VALUES(?,?,?,?,?,?)", (raw_id, effect_id, number, digest(value), canonical(value), stamp))
             status = "billing_unknown" if cost_microusd is None else "settled"
-            settled = row(self.conn, "SELECT metering_json FROM execution_settlements WHERE operation_id=? AND attempt_number=?", (effect_id, number))
+            settled = self._settlement(effect_id, number)
             if settled:
-                if json.loads(settled["metering_json"])["cost_microusd"] != cost_microusd:
+                settled_cost = (settled["metering"]["cost_microusd"] if isinstance(settled.get("metering"), dict)
+                                else json.loads(settled["metering_json"])["cost_microusd"])
+                if settled_cost != cost_microusd:
                     raise FrameworkError("settlement_conflict", "A confirmed read failure cannot acquire a different charge")
             else:
-                self.conn.execute("INSERT INTO execution_settlements VALUES(?,?,?,?,?,?,?)",
-                                  ("settle-" + digest([effect_id, raw_id])[:32], effect_id, number, raw_id, status,
-                                   canonical({"cost_microusd": cost_microusd, "source": "frozen_effect_contract"}), now()))
+                metering = {"cost_microusd": cost_microusd, "source": "frozen_effect_contract"}
+                settlement_record = {
+                    "settlement_id": "settle-" + digest([effect_id, raw_id])[:32],
+                    "operation_id": effect_id,
+                    "attempt_number": number,
+                    "raw_id": raw_id,
+                    "status": status,
+                    "metering": metering,
+                    "metering_json": canonical(metering),
+                    "created_at": stamp,
+                }
+                self.conn.execute(
+                    "INSERT INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                    (f"settlement:{effect_id}:{number}:{status}", digest([effect_id, number, status]),
+                     "operation_settlement", attempt["execution_id"], canonical(settlement_record), stamp),
+                )
             self.conn.execute("UPDATE execution_attempts SET transport_status='response_captured',billing_status=?,cost_microusd=?,held_microusd=? WHERE operation_id=? AND number=?",
                               (status, cost_microusd or 0, attempt["quote_microusd"] if cost_microusd is None else 0, effect_id, number))
             if cost_microusd is not None and cost_microusd > effect["definition"]["quote_microusd"]:
                 for scope in ("topic", "run:" + attempt["execution_id"], attempt["action_scope_id"]):
                     self.conn.execute("UPDATE execution_scopes SET blocked=1 WHERE scope_id=?", (scope,))
-            self.conn.execute("UPDATE calls SET response_sha256=?,response_json=? WHERE call_id=?", (digest(value), canonical(value), effect_id))
-            self.conn.execute("INSERT INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)",
-                              ("processed-" + digest([effect_id, raw_id])[:32], effect_id, raw_id, "effect/v1", "valid", canonical(raw), None, None, now()))
+            if has_table(self.conn, "calls"):
+                self.conn.execute("UPDATE calls SET response_sha256=?,response_json=? WHERE call_id=?", (digest(value), canonical(value), effect_id))
+            proc_id = "processed-" + digest([effect_id, raw_id])[:32]
+            proc_record = {
+                "processing_id": proc_id,
+                "operation_id": effect_id,
+                "raw_id": raw_id,
+                "processor_version": "effect/v1",
+                "status": "valid",
+                "result": raw,
+                "result_json": canonical(raw),
+                "error_code": None,
+                "error": None,
+                "created_at": stamp,
+            }
+            self.conn.execute(
+                "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"processing:{effect_id}:{raw_id}:effect/v1", digest([effect_id, raw_id, "effect/v1"]),
+                 "operation_processing", attempt["execution_id"], canonical(proc_record), stamp),
+            )
+            receipt_record = {
+                "operation_id": effect_id,
+                "raw_id": raw_id,
+                "processing_id": proc_id,
+                "result": raw,
+                "status": status,
+                "cost_microusd": cost_microusd,
+                "created_at": stamp,
+            }
+            self.conn.execute(
+                "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"effect-receipt:{effect_id}", digest([effect_id, raw_id]),
+                 "effect_receipt", attempt["execution_id"], canonical(receipt_record), stamp),
+            )
             if effect["definition"]["capacity_key"]:
-                self.conn.execute("INSERT INTO execution_capacity_releases VALUES(?,?,?)", (effect_id, raw_id, now()))
+                rel_record = {"operation_id": effect_id, "raw_id": raw_id, "created_at": stamp}
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                    (f"cap-release:{effect_id}", digest([effect_id, raw_id]),
+                     "capacity_release", attempt["execution_id"], canonical(rel_record), stamp),
+                )
             self.operations._project(effect_id)
         result = self._effect(effect_id)
         # The registry reconciles the immutable local raw before releasing a
@@ -309,10 +556,15 @@ class EffectService:
     def receipt(self, effect_id, *, job_id=None, request=None):
         effect = self._effect(effect_id)
         self.operations._binding(effect, job_id, publish=False)
-        call = row(self.conn, "SELECT * FROM calls WHERE call_id=?", (effect_id,))
         raw = effect["raw"]
-        if not call or call["job_id"] != effect["job_id"] or call["provider"] != "local_effect" or json.loads(call["request_json"]) != effect["request"]:
-            raise FrameworkError("effect_receipt_invalid", "Effect origin/request no longer matches its call")
+        if digest(effect["request"]) != effect["request_hash"] or effect["profile"].get("effect_type") != effect["definition"]["kind"]:
+            raise FrameworkError("effect_receipt_invalid", "Effect origin/request no longer matches its operation")
+        if effect.get("provider") not in {None, "local_effect"}:
+            raise FrameworkError("effect_receipt_invalid", "Effect origin/request no longer matches its operation")
+        if has_table(self.conn, "calls"):
+            call = row(self.conn, "SELECT * FROM calls WHERE call_id=?", (effect_id,))
+            if call and (call["job_id"] != effect["job_id"] or call["provider"] != "local_effect" or json.loads(call["request_json"]) != effect["request"]):
+                raise FrameworkError("effect_receipt_invalid", "Effect origin/request no longer matches its call")
         if request is not None and any(effect["request"].get(key) != value for key, value in request.items()):
             raise FrameworkError("effect_receipt_invalid", "Effect differs from requested frozen input")
         if not raw or digest(json.loads(raw["raw_json"])) != raw["raw_hash"] or not effect["processing"] or effect["result"] != json.loads(raw["raw_json"])["body"]:

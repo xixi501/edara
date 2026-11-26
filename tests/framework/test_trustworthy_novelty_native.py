@@ -114,16 +114,15 @@ def test_offers_prioritize_open_pdf_only_under_v4_preserving_v3_replay():
 
 
 def test_research_design_v4_gates_unconfirmed_candidate_and_gracefully_degrades_without_deadlock(research):
-    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.policy.bootstrap import _ensure_mandate
     from edara.framework.execution.store import transaction
 
     db, service, contract = research
     assert is_oversight(GROUNDED) and is_exploratory(GROUNDED) and is_conditional(GROUNDED)
     assert is_conditional(CONDITIONAL)
 
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    mandate_v4 = science.ensure_mandate(
+    mandate_v4 = _ensure_mandate(
+        db.conn,
         contract["version_id"],
         idea_portfolio={"protocol": comparison.PROTOCOL, "oversight_protocol": "research-design/v4"},
     )
@@ -163,8 +162,9 @@ def test_research_design_v4_gates_unconfirmed_candidate_and_gracefully_degrades_
     with transaction(db.conn):
         db.conn.execute(
             "CREATE TABLE IF NOT EXISTS policy_steps ("
-            "step_id TEXT PRIMARY KEY, policy_run_id TEXT, action TEXT, status TEXT, "
-            "action_job_id TEXT, decision_json TEXT)"
+            "step_id TEXT PRIMARY KEY, policy_run_id TEXT, step INTEGER, idempotency_key TEXT, "
+            "attempt INTEGER, observation_sha256 TEXT, observation_json TEXT, action TEXT, "
+            "decision_json TEXT, status TEXT, action_job_id TEXT, cost_microusd INTEGER, created_at TEXT)"
         )
         for idx in (1, 2):
             for cand in ordered:
@@ -332,7 +332,7 @@ def test_design_preservation_v1_hard_specs_and_correctable_diagnostics():
 
 def test_guidance_v7_and_author_system_selection_and_supplementary_grounding(research):
     from edara.framework.execution.store import transaction
-    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.policy.bootstrap import _ensure_mandate
     from edara.framework.research.design_oversight import require_novelty_search
 
     assert validate_version(GROUNDED_VERSION) == "goal-context/v7"
@@ -345,9 +345,8 @@ def test_guidance_v7_and_author_system_selection_and_supplementary_grounding(res
     assert author_system_for_packet({"design_oversight_protocol": "research-design/v4"}) == GROUNDED_AUTHOR_SYSTEM
 
     db, service, contract = research
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    science.ensure_mandate(
+    _ensure_mandate(
+        db.conn,
         contract["version_id"],
         idea_portfolio={"protocol": comparison.PROTOCOL, "oversight_protocol": "research-design/v4"},
     )
@@ -803,7 +802,7 @@ def test_v22_blocker_fixes_gap_id_deadlock_supervision_protocol_sort_and_multi_e
 
 def test_v4_deterministic_portfolio_routing_and_v8_guidance(research):
     from edara.framework.policy.guidance import NOVELTY_VERSION
-    from edara.framework.policy.science import PolicyScienceService
+    from edara.framework.policy.bootstrap import _ensure_mandate
     from edara.framework.execution.store import transaction
 
     # 1. goal-context/v8 keeps v7 prefix and adds Track A / Track B + same-domain + concise prose guidance
@@ -814,18 +813,13 @@ def test_v4_deterministic_portfolio_routing_and_v8_guidance(research):
     assert "Track A" in p8 and "Track B" in p8 and "same-domain" in p8
 
     # 2. Deterministic v4 portfolio schedule: compare_candidates -> review_version -> select_candidate
-    from edara.framework.policy.db import ensure_schema
-
     db, service, contract = research
-    ensure_schema(db)
-    science = PolicyScienceService(db.conn)
-    science.initialize()
-    mandate = science.ensure_mandate(
+    mandate = _ensure_mandate(
+        db.conn,
         contract["version_id"],
         idea_portfolio={"protocol": comparison.PROTOCOL, "oversight_protocol": "research-design/v4"},
     )
     candidates(research)
-    science.sync_families()
 
     st_cmp = comparison.project_status(db.conn, service, mandate, service.snapshot()["artifacts"])
     obl_cmp = next_program_obligation({"idea_portfolio": st_cmp})
@@ -860,8 +854,9 @@ def test_v4_deterministic_portfolio_routing_and_v8_guidance(research):
         )
         db.conn.execute(
             "CREATE TABLE IF NOT EXISTS policy_steps ("
-            "step_id TEXT PRIMARY KEY, policy_run_id TEXT, action TEXT, status TEXT, "
-            "action_job_id TEXT, decision_json TEXT)"
+            "step_id TEXT PRIMARY KEY, policy_run_id TEXT, step INTEGER, idempotency_key TEXT, "
+            "attempt INTEGER, observation_sha256 TEXT, observation_json TEXT, action TEXT, "
+            "decision_json TEXT, status TEXT, action_job_id TEXT, cost_microusd INTEGER, created_at TEXT)"
         )
         for idx in (1, 2):
             db.conn.execute(

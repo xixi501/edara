@@ -60,6 +60,8 @@ def _arbiter(db, decision="dismissed"):
 
 
 def _count(db, table):
+    if table == "calls":
+        return db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")["n"]
     return db.fetchone(f"SELECT COUNT(*) n FROM {table}")["n"]
 
 
@@ -82,8 +84,8 @@ def test_stage_review_is_blind_journaled_and_reused(db, stage):
     assert run_bundle(db, bundle, fake_reviewers(db))["status"] == "pass"
     assert _count(db, "calls") == 3
     assert db.fetchone("SELECT finished_at FROM jobs WHERE job_id=?", (result["job_id"],))["finished_at"] == finished
-    orphan_calls = db.fetchone("SELECT COUNT(*) n FROM calls c LEFT JOIN jobs j ON j.job_id=c.job_id "
-                              "WHERE j.job_id IS NULL")["n"]
+    orphan_calls = db.fetchone("SELECT COUNT(*) n FROM events e LEFT JOIN jobs j ON j.job_id=json_extract(e.payload,'$.job_id') "
+                              "WHERE e.kind='fake_call' AND j.job_id IS NULL")["n"]
     assert orphan_calls == 0
 
 
@@ -174,7 +176,12 @@ def test_unknown_hold_never_becomes_scientific_failure_or_retries(db):
 
     def unknown(*args, **kwargs):
         complete(*args, **kwargs)
-        db.execute("UPDATE calls SET phase='unknown',held_microusd=77 WHERE job_id=?", (kwargs["job_id"],))
+        db.execute("DROP TRIGGER IF EXISTS immutable_events_update")
+        db.execute(
+            "UPDATE events SET payload=json_set(payload, '$.phase', 'unknown', '$.held_microusd', 77) "
+            "WHERE kind='fake_call' AND json_extract(payload,'$.job_id')=?",
+            (kwargs["job_id"],),
+        )
         db.conn.commit()
         raise FrameworkError("outcome_unknown", "Uncertain provider outcome")
 
@@ -185,7 +192,7 @@ def test_unknown_hold_never_becomes_scientific_failure_or_retries(db):
     assert result["blocking_reasons"] == ["review_call_unsettled"]
     assert run_bundle(db, bundle, reviewers)["status"] == "unavailable"
     assert _count(db, "calls") == 1
-    assert db.fetchone("SELECT held_microusd FROM calls")["held_microusd"] == 77
+    assert db.fetchone("SELECT json_extract(payload,'$.held_microusd') AS held FROM events WHERE kind='fake_call'")["held"] == 77
 
 
 def test_invalid_arbitration_cannot_dismiss_without_packet_evidence(db):
@@ -272,18 +279,20 @@ def test_fake_client_cannot_qualify_a_live_bundle(db):
 
 
 @pytest.mark.parametrize("mutation,code", [
-    ("UPDATE calls SET phase='unknown' WHERE call_id=?", "review_call_unsettled"),
-    ("DELETE FROM calls WHERE call_id=?", "review_call_missing"),
-    ("UPDATE calls SET job_id='unrelated' WHERE call_id=?", "review_call_identity"),
-    ("UPDATE calls SET provider='live' WHERE call_id=?", "review_call_mode"),
-    ("UPDATE calls SET request_json='{}' WHERE call_id=?", "review_request_unbound"),
+    ("UPDATE events SET payload=json_set(payload, '$.phase', 'unknown') WHERE kind='fake_call' AND reference=?", "review_call_unsettled"),
+    ("DELETE FROM events WHERE kind='fake_call' AND reference=?", "review_call_missing"),
+    ("UPDATE events SET payload=json_set(payload, '$.job_id', 'unrelated') WHERE kind='fake_call' AND reference=?", "review_call_identity"),
+    ("UPDATE events SET payload=json_set(payload, '$.provider', 'live') WHERE kind='fake_call' AND reference=?", "review_call_mode"),
+    ("UPDATE events SET payload=json_set(payload, '$.request_json', '{}') WHERE kind='fake_call' AND reference=?", "review_request_unbound"),
 ])
 def test_qualification_rechecks_call_receipts_without_resending(db, mutation, code):
     reviewers, packet, binding, policy = _inputs(db)
     policy["mode"] = "fake"
     bundle = create_bundle(db.conn, binding=binding, packet=packet, stage="idea", policy=policy)
     assert run_bundle(db, bundle, reviewers)["status"] == "pass"
-    call_id = db.fetchone("SELECT call_id FROM calls ORDER BY rowid LIMIT 1")["call_id"]
+    call_id = db.fetchone("SELECT reference AS call_id FROM events WHERE kind='fake_call' ORDER BY rowid LIMIT 1")["call_id"]
+    db.execute("DROP TRIGGER IF EXISTS immutable_events_update")
+    db.execute("DROP TRIGGER IF EXISTS immutable_events_delete")
     db.execute(mutation, (call_id,))
     db.conn.commit()
     count = _count(db, "calls")
@@ -302,10 +311,11 @@ def test_system_prompt_tampering_invalidates_receipt_without_resending(db, role)
     assert run_bundle(db, bundle, reviewers, arbiter)["status"] == "pass"
     attempt = next(item for item in get_bundle(db.conn, bundle)["attempts"] if item["role"] == role)
     call_id = attempt["call_ids"][0]
-    receipt = db.fetchone("SELECT request_json FROM calls WHERE call_id=?", (call_id,))
+    receipt = db.fetchone("SELECT json_extract(payload,'$.request_json') AS request_json FROM events WHERE kind='fake_call' AND reference=?", (call_id,))
     request = json.loads(receipt["request_json"])
     request["system"] = "Different scientific acceptance instructions"
-    db.execute("UPDATE calls SET request_json=? WHERE call_id=?", (json.dumps(request), call_id))
+    db.execute("DROP TRIGGER IF EXISTS immutable_events_update")
+    db.execute("UPDATE events SET payload=json_set(payload, '$.request_json', ?) WHERE kind='fake_call' AND reference=?", (json.dumps(request), call_id))
     db.conn.commit()
     result = evaluate_bundle(db.conn, bundle)
     assert result["status"] == "unavailable"
@@ -324,7 +334,7 @@ def test_queued_bundle_uses_frozen_prompts_and_new_prompt_creates_new_binding(db
     monkeypatch.setattr(review_engine, "REVIEW_SYSTEM", review_engine.REVIEW_SYSTEM + "\nNew policy text.")
     monkeypatch.setattr(review_engine, "ARBITER_SYSTEM", review_engine.ARBITER_SYSTEM + "\nNew arbitration text.")
     assert run_bundle(db, bundle, reviewers)["status"] == "pass"
-    for receipt in db.fetchall("SELECT request_json FROM calls"):
+    for receipt in db.fetchall("SELECT json_extract(payload,'$.request_json') AS request_json FROM events WHERE kind='fake_call'"):
         assert json.loads(receipt["request_json"])["system"] == frozen["reviewer"]["text"]
     newer = create_bundle(db.conn, binding=binding, packet=packet, stage="idea", policy=policy)
     assert newer != bundle

@@ -12,12 +12,12 @@ from pathlib import Path
 
 from ..domain.contracts import FrameworkError
 from ..execution.service import RuntimeService, TERMINAL
-from ..execution.store import has_table, row
+from ..execution.store import canonical, digest, has_table, now, row, transaction
 from ..p1a.db import Database
-from ..policy import user_wait
 from ..policy.runtime import build_tree_engine, freeze_runtime_config
-from ..policy.science import PolicyScienceService
 from ..storage.readonly import is_readonly_workspace, readonly_connection
+from .profiles import TREE_PLAN_SCOPE, TREE_SCOPE, validate_tree_config
+from .research_api import active_round_id_32t, read_mandate_32t, read_requests_32t
 
 
 def _ensure_writable_workspace(workspace: Path | str) -> None:
@@ -50,25 +50,24 @@ def research_role_requirements(scope):
 
 def validate_research_preparation(config):
     """The normal start boundary also serves explicitly bounded research trees."""
-    from ..policy.research_tree import validate_config, SCOPE, PLAN_SCOPE
-    if not config.get('research_tree') and config.get('authorization_scope') not in {SCOPE, PLAN_SCOPE}:
+    if not config.get('research_tree') and config.get('authorization_scope') not in {TREE_SCOPE, TREE_PLAN_SCOPE}:
         return
     try:
-        configured = validate_config(config)
+        configured = validate_tree_config(config)
     except FrameworkError as error:
         raise FrameworkError('research_tree_authority_required', str(error)) from error
     if not configured:
         raise FrameworkError('research_tree_authority_required', 'DFS requires an explicit scope and matching completion target')
-    if config.get('authorization_scope') == SCOPE:
+    if config.get('authorization_scope') == TREE_SCOPE:
         from ..experiments.acquisition import validate_preparation_policy
         validate_preparation_policy(config.get('preparation') or {})
     if config.get('mode', 'fake') == 'live':
         for role in research_role_requirements(config.get('authorization_scope')):
             if not config.get(role):
                 code = ('review_config_required' if role == 'review_model_configs' else
-                        'research_plan_role_missing' if config.get('authorization_scope') == PLAN_SCOPE else 'preparation_role_missing')
+                        'research_plan_role_missing' if config.get('authorization_scope') == TREE_PLAN_SCOPE else 'preparation_role_missing')
                 raise FrameworkError(code, 'Research requires the configured role: ' + role)
-        if config.get('authorization_scope') == PLAN_SCOPE and (not isinstance(config['review_model_configs'], (list, tuple)) or len(config['review_model_configs']) != 3):
+        if config.get('authorization_scope') == TREE_PLAN_SCOPE and (not isinstance(config['review_model_configs'], (list, tuple)) or len(config['review_model_configs']) != 3):
             raise FrameworkError('review_config_required', 'The Topic-to-Plan chain requires three Proposal reviewer slots')
 
 
@@ -92,17 +91,9 @@ class PolicyWorkerManager:
     def _ensure_needs_resources_request(self, workspace, execution_id: str, result: dict) -> None:
         db = Database(Path(workspace) / "research.db")
         try:
-            required_tables = (
-                "policy_science_requests",
-                "policy_science_responses",
-                "policy_science_mandates",
-                "policy_science_commands",
-                "jobs",
-                "execution_state",
-            )
-            if any(not has_table(db.conn, tbl) for tbl in required_tables):
+            if not has_table(db.conn, "jobs") or not has_table(db.conn, "execution_state") or not has_table(db.conn, "execution_commands"):
                 return
-            existing_requests = user_wait.requests(db.conn, execution_id)
+            existing_requests = read_requests_32t(db.conn, execution_id)
             open_request = next((q for q in existing_requests if not q.get("answered")), None)
             if open_request is not None:
                 result.setdefault("request_id", open_request["request_id"])
@@ -120,21 +111,37 @@ class PolicyWorkerManager:
                 )
             if bound_job is None:
                 return
-            ps = PolicyScienceService(db.conn)
-            mandate = ps.mandate()
+            mandate = read_mandate_32t(db.conn)
             expected_mandate_version = mandate.get("mandate_version") if mandate else None
             stage = str(result.get("stage") or "research")
             request_seq = len(existing_requests)
-            created = ps.request_user_input(
-                {
-                    "status": "needs_resources",
-                    "question": f"Configure required model or stage resources for {stage} ({execution_id}).",
-                    "reason": f"Resources or stage adapters are not configured for {stage}.",
-                    "expected_mandate_version": expected_mandate_version,
-                    "idempotency_key": f"worker-needs-resources:{execution_id}:{stage}:{request_seq}",
-                    "job_id": bound_job["job_id"],
-                }
-            )
+            aid = active_round_id_32t(db.conn)
+            req_body = {
+                **({"round_id": aid} if aid else {}),
+                "status": "needs_resources",
+                "question": f"Configure required model or stage resources for {stage} ({execution_id}).",
+                "reason": f"Resources or stage adapters are not configured for {stage}.",
+                "expected_mandate_version": expected_mandate_version,
+                "idempotency_key": f"worker-needs-resources:{execution_id}:{stage}:{request_seq}",
+                "job_id": bound_job["job_id"],
+            }
+            req_hash = digest(req_body)
+            identity = "question-" + req_hash
+            stamp = now()
+            created = {
+                **req_body,
+                "request_id": identity,
+                "execution_id": execution_id,
+                "request_kind": "needs_resources",
+                "payload": req_body,
+                "answered": False,
+                "created_at": stamp,
+            }
+            with transaction(db.conn):
+                db.conn.execute(
+                    "INSERT OR IGNORE INTO execution_commands(idempotency_key, request_hash, kind, execution_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+                    (f"research-req:{identity}", req_hash, "research_request", execution_id, canonical(created), stamp),
+                )
             result.setdefault("request_id", created["request_id"])
         finally:
             db.close()

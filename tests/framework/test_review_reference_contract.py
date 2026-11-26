@@ -220,11 +220,12 @@ def test_original_capacity_and_exhausted_field_repair_resume_paid_review_without
             old.setattr(output_projection, '_review_reference_contract', lambda *a: None)
             assert reviews.run_bundle(db, bundle, reviewers)['status'] == 'unavailable'
         assert len(sent) == 2
-        origin = db.fetchone("SELECT call_id FROM calls WHERE kind='research_reviewer'")['call_id']
-        protected = ('calls', 'execution_operations', 'execution_attempts', 'execution_raw_responses',
-                     'execution_settlements', 'research_review_attempts', 'research_review_bundles')
+        origin = db.fetchone("SELECT operation_id FROM execution_operations WHERE kind='research_reviewer'")['operation_id']
+        protected = ('execution_operations', 'execution_attempts', 'execution_raw_responses',
+                     'research_review_attempts', 'research_review_bundles')
         before = {t: [dict(r) for r in db.fetchall('SELECT * FROM ' + t)] for t in protected}
-        failures = [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid'")]
+        settlements_before = [dict(r) for r in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_settlement'")]
+        failures = [dict(r) for r in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_processing' AND json_extract(result_json,'$.status')='invalid'")]
         budget = RuntimeService(db.conn).budget()
         count = db.conn.total_changes
         preview = preview_recovery(db.conn, origin)
@@ -238,7 +239,8 @@ def test_original_capacity_and_exhausted_field_repair_resume_paid_review_without
         assert reviews.run_bundle(db, bundle, reviewers) == result
         assert len(sent) == 2
         assert {t: [dict(r) for r in db.fetchall('SELECT * FROM ' + t)] for t in protected} == before
-        assert [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid'")] == failures
+        assert [dict(r) for r in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_settlement'")] == settlements_before
+        assert [dict(r) for r in db.fetchall("SELECT * FROM execution_commands WHERE kind='operation_processing' AND json_extract(result_json,'$.status')='invalid'")] == failures
         assert RuntimeService(db.conn).budget() == budget
 
 

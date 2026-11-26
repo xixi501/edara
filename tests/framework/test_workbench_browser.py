@@ -28,8 +28,7 @@ from edara.framework.execution.context import execution_scope
 from edara.framework.execution.operations import OperationService
 from edara.framework.execution.service import RuntimeService
 from edara.framework.p1a.db import Database, now
-from edara.framework.p2.db import ensure_schema
-from edara.framework.policy.science import PolicyScienceService
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.research.fake import FakeStageClient, fake_reviewers
 from edara.framework.research.models import ReviewRequest
 from edara.framework.research.reviews import Reviewer, run_bundle
@@ -56,7 +55,6 @@ def _seed(root, name, title):
     (workspace / "topic.json").write_text(json.dumps({"topic": title, "mode": "scout", "documents": []}, ensure_ascii=False), encoding="utf-8")
     db = Database(workspace / "research.db")
     try:
-        ensure_schema(db)
         service = ResearchService(db.conn)
         service.initialize()
         contract = service.register_contract({"topic": title, "rq_ids": ["rq-1", "rq-2"],
@@ -70,8 +68,14 @@ def _seed(root, name, title):
                 conn.execute("INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,quote_start,quote_end,status,review_status,created_at) "
                              "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (identity, "p", "s", "statement", QUOTE, "{}", QUOTE,
                              section.index(QUOTE), section.index(QUOTE) + len(QUOTE), "admitted", "accepted", now()))
-            conn.execute("INSERT INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                         ("g", "missing_bridge", "该对照仍需检验", '["e1","e2"]', "[]", "[]", "固定材料提出可检验的问题", '["rq-1"]', now()))
+            gap_data = {"gap_id": "g", "motif": "missing_bridge", "claim": "该对照仍需检验",
+                        "evidence_ids": ["e1", "e2"], "mechanism_ids": [], "conditions": [],
+                        "reason": "固定材料提出可检验的问题", "rq_ids": ["rq-1"]}
+            from edara.framework.execution.store import canonical, digest
+            conn.execute(
+                "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                ("material:gap:g", digest(gap_data), "research_material", "test", canonical({"material_kind": "gap", "material_id": "g", "data": gap_data}), now()),
+            )
         good = service.create_version(idea_request(contract, payload={**idea_request(contract).payload,
             "title": title + " · 基准候选", "prediction": "预留资源会随声明的风险条件改变。"}))
         approve(db, service, good)
@@ -86,17 +90,28 @@ def _seed(root, name, title):
             expected_topic_contract_version=contract["version_id"], idempotency_key="blocked-review", mode="fake",
             execution_context={"source": "test", "actor": "fixture-review-operator"}), policy)
         run_bundle(db, bundle["bundle_id"], reviewers, arbiter)
-        db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES('ledger-fixture','fixture','fixture','p1a','done','{}',?)", (now(),))
-        db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,cost_microusd,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                   ("cost-fixture", "ledger-fixture", "fixture", "fake", "fixture", "fake", 250000, now(), now()))
-        db.conn.commit()
         runtime = RuntimeService(db.conn)
         runtime.initialize()
+        OperationService(db.conn).initialize()
         runtime.open_budget(1_000_000, idempotency_key="budget", actor="fixture")
-        science = PolicyScienceService(db.conn)
-        science.initialize()
-        science.ensure_mandate(contract["version_id"])
-        science.sync_families()
+        db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES('ledger-fixture','fixture','fixture','p1a','done','{}',?)", (now(),))
+        from edara.framework.execution.store import canonical, digest
+        op_payload = {"operation_id": "cost-fixture", "job_id": "ledger-fixture", "kind": "fixture", "provider": "fake", "model": "fixture"}
+        db.execute(
+            "INSERT INTO execution_operations(operation_id,job_id,execution_id,action_scope_id,work_key,request_hash,"
+            "request_json,prepared_json,profile_json,recovery_policy_json,created_at,kind,provider,model) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("cost-fixture", "ledger-fixture", "exec-fixture", "scope-1", "work-1", digest(op_payload),
+             "{}", "{}", "{}", "{}", now(), "fixture", "fake", "fixture"),
+        )
+        db.execute(
+            "INSERT INTO execution_attempts(operation_id,number,execution_id,action_scope_id,job_id,owner_json,"
+            "quote_microusd,cost_microusd,held_microusd,transport_status,billing_status,retry_at,created_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("cost-fixture", 1, "exec-fixture", "scope-1", "ledger-fixture", "{}", 250000, 250000, 0, "received_raw", "settled", None, now()),
+        )
+        db.conn.commit()
+        _ensure_mandate(db.conn, contract["version_id"])
         return {"path": workspace, "run": Workspace(workspace).run_id, "topic": title,
                 "good": good, "blocked": blocked, "contract": contract, "bundle": bundle["bundle_id"]}
     finally:

@@ -27,13 +27,13 @@ def test_seed_titles_remain_metadata_and_replay_is_free(tmp_path):
         assert documents[0]['document_sha256'] == sha and not documents[0]['parsed']
         assert conn.execute('SELECT COUNT(*) FROM papers').fetchone()[0] == 0
         assert conn.execute('SELECT COUNT(*) FROM evidence').fetchone()[0] == 0
-        money = conn.execute('SELECT COUNT(*), SUM(cost_microusd) FROM calls').fetchone()
+        money = conn.execute("SELECT COUNT(*), COALESCE(SUM(json_extract(result_json,'$.cost_microusd')), 0) FROM execution_commands WHERE kind='fake_call'").fetchone()
     frozen = (workspace / 'bootstrap-request.json').read_bytes()
     assert json.loads(frozen)['seed_document_titles'] == titles
     assert bootstrap(tmp_path / 'topics', 'Seed metadata fixture') == first
     assert len(calls) == 2 and (workspace / 'bootstrap-request.json').read_bytes() == frozen
     with sqlite3.connect(workspace / 'research.db') as conn:
-        assert conn.execute('SELECT COUNT(*), SUM(cost_microusd) FROM calls').fetchone() == money
+        assert conn.execute("SELECT COUNT(*), COALESCE(SUM(json_extract(result_json,'$.cost_microusd')), 0) FROM execution_commands WHERE kind='fake_call'").fetchone() == money
     with pytest.raises(FrameworkError, match='cannot be replaced'):
         bootstrap(tmp_path / 'topics', 'Seed metadata fixture',
             seed_document_titles={sha: 'Changed title'}, **factories(calls))

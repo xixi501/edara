@@ -123,16 +123,18 @@ def initialize(conn):
         for name, column_def in EXECUTION_STATE_MIGRATIONS:
             if name not in exec_cols:
                 conn.execute(f"ALTER TABLE execution_state ADD COLUMN {name} {column_def}")
-        columns = {item[1] for item in conn.execute("PRAGMA table_info(jobs)")}
-        for name in ("execution_id", "parent_job_id", "command_id", "action_scope_id", "origin", "input_bindings_json"):
-            if name not in columns:
-                conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT")
-        # Descendant recovery must not rescan large saved job payloads per node.
-        conn.execute("CREATE INDEX IF NOT EXISTS execution_jobs_parent ON jobs(parent_job_id)")
-        # Keep execution status reads off the overflow pages containing full
-        # model inputs/results. A plain execution_id index still fetches them.
-        conn.execute("CREATE INDEX IF NOT EXISTS execution_jobs_summary "
-                     "ON jobs(execution_id,job_id,parent_job_id,kind,phase,status,error)")
+        if has_table(conn, "jobs"):
+            columns = {item[1] for item in conn.execute("PRAGMA table_info(jobs)")}
+            for name in ("execution_id", "parent_job_id", "command_id", "action_scope_id", "origin", "input_bindings_json"):
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT")
+            # Descendant recovery must not rescan large saved job payloads per node.
+            conn.execute("CREATE INDEX IF NOT EXISTS execution_jobs_parent ON jobs(parent_job_id)")
+            # Keep execution status reads off the overflow pages containing full
+            # model inputs/results. A plain execution_id index still fetches them.
+            conn.execute("CREATE INDEX IF NOT EXISTS execution_jobs_summary "
+                         "ON jobs(execution_id,job_id,parent_job_id,kind,phase,status,error)")
+        conn.execute("CREATE INDEX IF NOT EXISTS execution_commands_kind ON execution_commands(kind,execution_id)")
         if has_table(conn, 'calls'):
             conn.execute("CREATE INDEX IF NOT EXISTS execution_calls_job ON calls(job_id)")
         for table in ("execution_commands", "execution_grants", "execution_control_events"):

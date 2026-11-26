@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 from ..domain.contracts import FrameworkError
-from .operations import OperationService
+from .operations import OperationService, get_processing, list_processing_for_operation
 from .output_contract import OutputContract, OutputIssue, decode_output, strict_equal
 from .output_wire import PROCESSING_VERSION
 from .read_scope import scoped_read, memoized_read
@@ -114,8 +114,7 @@ def _preview_recovery(conn, operation_id, *, legacy_contract=None):
                                "transport" if error.code in {"outcome_unknown", "operation_not_received"} else "receipt"),
             "original_error": {"code": error.code, "message": str(error)},
             "recovery_attempts": [], "final_reason": str(error)}}
-    saved = row(conn, "SELECT * FROM execution_processing WHERE operation_id=? AND raw_id=? AND processor_version=?",
-                (operation_id, proof["raw_id"], processor(contract, value)))
+    saved = get_processing(conn, operation_id, proof["raw_id"], processor(contract, value))
     if saved:
         _verify_saved(saved, proof, contract, value)
     return {**base, **proof, "json_processing_id": proof["processing_id"],
@@ -145,15 +144,38 @@ def _append(conn, proof, contract, *, value=None, error=None):
     encoded = canonical(_result(proof, contract, value)) if value is not None else None
     diagnostics = canonical(error.diagnostics) if error else None
     with transaction(conn):
-        existing = row(conn, "SELECT * FROM execution_processing WHERE processing_id=?", (identity,))
+        existing = get_processing(conn, proof["operation_id"], proof["raw_id"], version)
+        if existing is None and has_table(conn, "execution_processing"):
+            existing = row(conn, "SELECT * FROM execution_processing WHERE processing_id=?", (identity,))
         if existing:
             if existing["result_json"] != encoded or existing["error"] != diagnostics:
                 raise FrameworkError("output_processing_conflict", "An immutable processing result cannot be replaced")
         else:
-            conn.execute("INSERT INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)", (
-                identity, proof["operation_id"], proof["raw_id"], version,
-                "valid" if value is not None else "invalid", encoded,
-                error.code if error else None, diagnostics, now()))
+            op_row = (
+                row(conn, "SELECT execution_id, request_hash FROM execution_operations WHERE operation_id=?", (proof["operation_id"],))
+                if has_table(conn, "execution_operations") else None
+            )
+            stamp = now()
+            proc_record = {
+                "processing_id": identity,
+                "operation_id": proof["operation_id"],
+                "raw_id": proof["raw_id"],
+                "processor_version": version,
+                "status": "valid" if value is not None else "invalid",
+                "result_json": encoded,
+                "error_code": error.code if error else None,
+                "error": diagnostics,
+                "created_at": stamp,
+            }
+            conn.execute(
+                "INSERT INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (f"processing:{proof['operation_id']}:{proof['raw_id']}:{version}",
+                 (op_row or {}).get("request_hash") or proof["request_hash"],
+                 "operation_processing",
+                 (op_row or {}).get("execution_id"),
+                 canonical(proc_record), stamp),
+            )
     return identity
 
 
@@ -196,8 +218,11 @@ class CapturedOutputClient:
         from .context import require_job
         require_job(self.db.conn, job_id, publish=True)
         operation = OperationService(self.db.conn).get(self.operation_id)
-        saved = self.db.fetchone('SELECT kind FROM calls WHERE call_id=?', (self.operation_id,))
-        if (not operation or not operation.get('raw') or not saved or saved['kind'] != kind
+        saved_kind = operation.get('kind') if operation else None
+        if not saved_kind and has_table(self.db.conn, 'calls'):
+            saved = self.db.fetchone('SELECT kind FROM calls WHERE call_id=?', (self.operation_id,))
+            saved_kind = saved['kind'] if saved else None
+        if (not operation or not operation.get('raw') or not saved_kind or saved_kind != kind
                 or operation['request']['system'] != system or operation['request']['user'] != user):
             raise FrameworkError('operation_identity_conflict', 'Local consumption requires the exact captured request')
         _contract(operation, kwargs.get('output_contract'))
@@ -267,8 +292,7 @@ def _processed_receipt(conn, operation_id, *, job_id=None, request=None, legacy_
     if contract is None:
         return {**proof, "raw_result": proof["result"], "metadata": {}, "changes": []}
     value = _decode_proof(proof, contract, operation["request"])
-    saved = row(conn, "SELECT * FROM execution_processing WHERE operation_id=? AND raw_id=? AND processor_version=?",
-                (operation_id, proof["raw_id"], processor(contract, value)))
+    saved = get_processing(conn, operation_id, proof["raw_id"], processor(contract, value))
     if not saved:
         raise FrameworkError("output_not_processed", "Structured payload needs its immutable processing receipt")
     _verify_saved(saved, proof, contract, value)
@@ -288,27 +312,81 @@ def record_semantic_failure(conn, operation_id, error, validator_id):
     issue.operation_id = operation_id
     version = "output-semantic/" + validator_id
     identity = "process-" + digest([operation_id, proof["raw_id"], version])[:32]
+    stamp = now()
+    op_row = (
+        row(conn, "SELECT execution_id, request_hash FROM execution_operations WHERE operation_id=?", (operation_id,))
+        if has_table(conn, "execution_operations") else None
+    )
+    proc_record = {
+        "processing_id": identity,
+        "operation_id": operation_id,
+        "raw_id": proof["raw_id"],
+        "processor_version": version,
+        "status": "invalid",
+        "result_json": None,
+        "error_code": issue.code,
+        "error": canonical(issue.diagnostics),
+        "created_at": stamp,
+    }
     with transaction(conn):
-        conn.execute("INSERT OR IGNORE INTO execution_processing VALUES(?,?,?,?,?,?,?,?,?)",
-            (identity, operation_id, proof["raw_id"], version, "invalid", None,
-             issue.code, canonical(issue.diagnostics), now()))
+        conn.execute(
+            "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (f"processing:{operation_id}:{proof['raw_id']}:{version}",
+             (op_row or {}).get("request_hash") or proof["request_hash"],
+             "operation_processing",
+             (op_row or {}).get("execution_id"),
+             canonical(proc_record), stamp),
+        )
     return issue
 
 
 @scoped_read
 def pending_outputs(conn):
-    """All unresolved consumer contract failures projected from execution_processing."""
-    if not has_table(conn, "execution_processing") or not has_table(conn, "execution_operations"):
+    """All unresolved consumer contract failures projected from operation_processing commands."""
+    if not has_table(conn, "execution_operations"):
+        return []
+    if not has_table(conn, "execution_commands") and not has_table(conn, "execution_processing"):
         return []
     pending = []
-    failures = rows(
-        conn,
-        "SELECT DISTINCT p.operation_id, o.job_id AS origin_job_id "
-        "FROM execution_processing p "
-        "LEFT JOIN execution_operations o ON o.operation_id=p.operation_id "
-        "WHERE p.status='invalid' AND (p.processor_version LIKE 'structured-output-processing/%' "
-        "OR p.processor_version LIKE 'output-semantic/%' OR p.error_code='model_json_shape')",
-    )
+    failures = []
+    seen_failures = set()
+    if has_table(conn, "execution_commands"):
+        cmd_rows = rows(
+            conn,
+            "SELECT result_json FROM execution_commands WHERE kind='operation_processing' "
+            "AND json_extract(result_json,'$.status')='invalid'",
+        )
+        for item in cmd_rows:
+            if not item.get("result_json"):
+                continue
+            proc = json.loads(item["result_json"])
+            pv = str(proc.get("processor_version") or "")
+            if not (pv.startswith("structured-output-processing/") or pv.startswith("output-semantic/") or proc.get("error_code") == "model_json_shape"):
+                continue
+            op_id = proc.get("operation_id")
+            if not op_id:
+                continue
+            op_row = row(conn, "SELECT job_id FROM execution_operations WHERE operation_id=?", (op_id,))
+            origin_job_id = op_row["job_id"] if op_row else None
+            key = (op_id, origin_job_id)
+            if key not in seen_failures:
+                seen_failures.add(key)
+                failures.append({"operation_id": op_id, "origin_job_id": origin_job_id})
+    if has_table(conn, "execution_processing"):
+        legacy_failures = rows(
+            conn,
+            "SELECT DISTINCT p.operation_id, o.job_id AS origin_job_id "
+            "FROM execution_processing p "
+            "LEFT JOIN execution_operations o ON o.operation_id=p.operation_id "
+            "WHERE p.status='invalid' AND (p.processor_version LIKE 'structured-output-processing/%' "
+            "OR p.processor_version LIKE 'output-semantic/%' OR p.error_code='model_json_shape')",
+        )
+        for f in legacy_failures:
+            key = (f["operation_id"], f.get("origin_job_id"))
+            if key not in seen_failures:
+                seen_failures.add(key)
+                failures.append(f)
     from .correction import correction_preview
     from .output_contract import SOURCE_DRAFT_ROLES
     operations = OperationService(conn)
@@ -334,8 +412,11 @@ def pending_outputs(conn):
         if origin_job and origin_job["status"] in {"done", "completed", "cancelled", "stopped"}:
             continue
         preview = _preview_recovery(conn, operation["operation_id"])
-        semantic = row(conn, "SELECT error FROM execution_processing WHERE operation_id=? AND status='invalid' "
-            "AND processor_version LIKE 'output-semantic/%' ORDER BY rowid DESC LIMIT 1", (operation["operation_id"],))
+        semantic_rows = [
+            p for p in list_processing_for_operation(conn, operation["operation_id"])
+            if p.get("status") == "invalid" and str(p.get("processor_version") or "").startswith("output-semantic/")
+        ]
+        semantic = semantic_rows[-1] if semantic_rows else None
         status = "blocked" if semantic or preview.get("status") != "ready" else "ready"
         correction = None
         if operation.get("raw") is not None:

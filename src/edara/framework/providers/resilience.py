@@ -365,12 +365,13 @@ def failure(conn, operation, policy):
             "retryable": transient, "raw_id": captured["raw_id"],
             "retry_after": {k.lower(): v for k, v in raw.get("headers", {}).items()}.get("retry-after"),
         }
-    receipt = row(
-        conn,
-        "SELECT evidence_json FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=? AND status IN ('not_sent','outcome_unknown')",
-        (operation["operation_id"], attempt["number"]),
+    from ..execution.operations import get_transport_receipt
+    receipt = get_transport_receipt(conn, operation["operation_id"], attempt["number"], ("not_sent", "outcome_unknown"))
+    evidence = (
+        receipt.get("evidence") if isinstance(receipt, dict) and "evidence" in receipt
+        else json.loads(receipt["evidence_json"]) if receipt and receipt.get("evidence_json")
+        else {}
     )
-    evidence = json.loads(receipt["evidence_json"]) if receipt else {}
     if attempt["transport_status"] == "not_sent":
         return {"code": "not_sent", "message": evidence.get("message", "Connection failed before HTTP"),
                 "retryable": bool(evidence.get("proof"))}
@@ -421,17 +422,37 @@ def schedule(conn, operation, *, clock, rng=random.uniform):
     delay = policy["backoff_seconds"][number - 1] * rng(1 - jitter, 1 + jitter)
     due = clock + max(delay, retry_after((value["last_failure"] or {}).get("retry_after"), clock))
     evidence = {"policy": policy, "request_hash": operation["request_hash"], "failure": value["last_failure"], "retry_at": due}
+    from ..execution.operations import get_transport_receipt
     with transaction(conn):
-        existing = row(conn, "SELECT evidence_json FROM execution_transport_receipts WHERE operation_id=? AND attempt_number=? AND status='retry_scheduled'",
-                       (operation["operation_id"], number))
+        existing = get_transport_receipt(conn, operation["operation_id"], number, ("retry_scheduled",))
         if existing:
-            due = json.loads(existing["evidence_json"])["retry_at"]
+            existing_ev = existing.get("evidence") if "evidence" in existing else json.loads(existing["evidence_json"])
+            due = existing_ev["retry_at"]
         else:
-            conn.execute(
-                "INSERT INTO execution_transport_receipts VALUES(?,?,?,?,?,?)",
-                ("tr-" + digest([operation["operation_id"], number, "retry_scheduled"])[:32], operation["operation_id"],
-                 number, "retry_scheduled", canonical(evidence), now()),
-            )
+            stamp = now()
+            receipt_id = "tr-" + digest([operation["operation_id"], number, "retry_scheduled"])[:32]
+            cmd_key = f"transport-receipt:{operation['operation_id']}:{number}:retry_scheduled"
+            payload = {
+                "receipt_id": receipt_id,
+                "operation_id": operation["operation_id"],
+                "attempt_number": number,
+                "status": "retry_scheduled",
+                "evidence": evidence,
+                "evidence_json": canonical(evidence),
+                "created_at": stamp,
+            }
+            if has_table(conn, "execution_commands"):
+                conn.execute(
+                    "INSERT INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) "
+                    "VALUES(?,?,?,?,?,?)",
+                    (cmd_key, operation["request_hash"], "operation_transport_receipt",
+                     operation["execution_id"], canonical(payload), stamp),
+                )
+            elif has_table(conn, "execution_transport_receipts"):
+                conn.execute(
+                    "INSERT INTO execution_transport_receipts VALUES(?,?,?,?,?,?)",
+                    (receipt_id, operation["operation_id"], number, "retry_scheduled", canonical(evidence), stamp),
+                )
         conn.execute("UPDATE execution_attempts SET retry_at=? WHERE operation_id=? AND number=?",
                      (due, operation["operation_id"], number))
     return {**value, "retry_at": due, "status": "retry_waiting" if clock < due else "retry_ready"}
@@ -463,6 +484,8 @@ def attempt_budget(conn, operation):
 
 def dispatch_blockers(conn, execution_id):
     from ..execution.operations import OperationService
+    if not has_table(conn, "jobs") or not has_table(conn, "execution_operations"):
+        return []
     jobs = [r["job_id"] for r in rows(conn, "SELECT job_id FROM jobs WHERE execution_id=?", (execution_id,))]
     problems = OperationService.unresolved_operations(conn, job_ids=jobs)
     recoverable = set()
@@ -500,8 +523,8 @@ def transport_view(conn, operation_id):
         prepared={"request_fingerprint": operation.pop("fingerprint"), "quote": {"cost_bound_microusd": operation.pop("quote")}},
     )
     operation["attempts"] = rows(conn, "SELECT * FROM execution_attempts WHERE operation_id=? ORDER BY number", (operation_id,))
-    selected = (row(conn, "SELECT raw_id FROM execution_response_selections WHERE operation_id=?", (operation_id,))
-                if has_table(conn, "execution_response_selections") else None)
+    from ..execution.operations import get_response_selection
+    selected = get_response_selection(conn, operation_id)
     if selected is None:
         selected = row(
             conn,

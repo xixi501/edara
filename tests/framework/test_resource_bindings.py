@@ -12,7 +12,11 @@ from edara.framework.execution.service import RuntimeService
 from edara.framework.execution.store import canonical, digest
 from edara.framework.experiments.bindings import ResourceBindingService, effective_config
 from edara.framework.experiments.catalog import ResourceNeed, inventory, match_requirements
-from edara.framework.policy.science import PolicyScienceService
+from edara.framework.experiments.responsibility import (
+    read_research_response,
+    requests as resp_requests,
+    write_research_request,
+)
 from edara.framework.ui.profiles import ProfileStore
 from tests.framework.test_experiment_effects import db, job
 from tests.framework.test_p1a_live_ledger import _profile
@@ -31,24 +35,24 @@ NEED = {"need_id": "panel", "kind": "model", "reason": "Independent model identi
 
 
 def waiting(db, *, needs=None, config=None):
-    science = PolicyScienceService(db.conn)
-    science.initialize()
     config = {"mode": "fake", "authorization_scope": "preparation", "preparation": POLICY, **(config or {})}
     with execution_scope(db, kind="policy", config=config, budget_microusd=1000) as execution:
         task = job(db, "waiting-task")
         with job_scope(db, task):
             ResourceBindingService(db.conn).pin(task)
         request = {"status": "needs_resources", "question": "Provide resources", "reason": "Need the declared resources",
-                   "job_id": task, "task_id": task, "expected_mandate_version": None, "requirements": needs or [NEED]}
-        db.conn.execute("INSERT INTO policy_science_requests VALUES(?,?,?)", ("request", canonical(request), "now"))
-        db.conn.commit()
+                   "job_id": task, "task_id": task, "expected_mandate_version": None, "requirements": needs or [NEED],
+                   "idempotency_key": "request"}
+        with db.transaction() as conn:
+            write_research_request(conn, request)
         RuntimeService(db.conn).finish(execution["execution_id"], "waiting")
     return execution["execution_id"], task
 
 
 def apply(db, execution, resources, *, revision=0, control=0, key="apply"):
+    req_id = resp_requests(db.conn)[-1]["request_id"]
     with execution_scope(db, kind="research_response", source="human", config={"mode": "local"}) as command:
-        return ResourceBindingService(db.conn).apply(execution, job_id=command["execution_id"], request_id="request",
+        return ResourceBindingService(db.conn).apply(execution, job_id=command["execution_id"], request_id=req_id,
             expected_revision=revision, expected_control_revision=control, resources=resources, idempotency_key=key)
 
 
@@ -76,7 +80,8 @@ def test_partial_supply_adds_binding_without_answer_or_money_and_pins_new_jobs_o
     budget = runtime.budget("topic")
     partial = apply(db, execution, {"experiment_model_profiles": dict([first])})
     assert partial["status"] == "needs_resources" and partial["binding"]["revision"] == 1
-    assert not db.fetchone("SELECT 1 FROM policy_science_responses")
+    req_id = resp_requests(db.conn)[-1]["request_id"]
+    assert read_research_response(db.conn, req_id) is None
     assert effective_config(db.conn, job_id=old_task)["experiment_model_profiles"] == dict([first])
     ready = apply(db, execution, {"experiment_model_profiles": dict([first, second])}, revision=1, key="complete")
     assert ready["can_continue"] and ready["binding"]["revision"] == 2
@@ -89,8 +94,8 @@ def test_partial_supply_adds_binding_without_answer_or_money_and_pins_new_jobs_o
             ResourceBindingService(db.conn).pin(new)
         assert effective_config(db.conn, job_id=new)["experiment_model_profiles"] == dict([first, second])
         assert effective_config(db.conn, job_id=old_task)["experiment_model_profiles"] == dict([first])
-    with pytest.raises(Exception, match="immutable resource binding"):
-        db.conn.execute("UPDATE execution_resource_bindings SET revision=9")
+    with pytest.raises(Exception, match="immutable execution fact"):
+        db.conn.execute("UPDATE execution_commands SET result_json='{}' WHERE kind='resource_binding'")
 
 
 @pytest.mark.parametrize("change,code", [("pause", "runtime_control_changed"), ("stale", "stale_snapshot"),
@@ -132,12 +137,17 @@ def test_prepared_legacy_job_without_pin_keeps_initial_resources(db, monkeypatch
     with execution_scope(db, kind="policy", execution_id=execution):
         original = job(db, "unhooked-job")
         with job_scope(db, original):
-            db.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,request_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                       ("original", original, "fixture", "fake", "fixture", "prepared", 0, '{"original":true}', "now", "now"))
+            from edara.framework.execution.operations import OperationService
+            OperationService(db.conn).initialize()
+            db.execute(
+                "INSERT INTO execution_operations(operation_id,job_id,execution_id,action_scope_id,work_key,request_hash,"
+                "request_json,prepared_json,profile_json,recovery_policy_json,created_at,kind,provider,model) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("original", original, execution, "action:" + original, "wk-orig", "a" * 64, '{"original":true}', "{}", "{}", "{}", "now", "fixture", "fake", "fixture"),
+            )
             db.conn.commit()
             ResourceBindingService(db.conn).pin(original)
         assert effective_config(db.conn, job_id=original)["experiment_model_profiles"] == dict([model("old")])
-        assert db.fetchone("SELECT request_json FROM calls WHERE call_id='original'")["request_json"] == '{"original":true}'
+        assert db.fetchone("SELECT request_json FROM execution_operations WHERE operation_id='original'")["request_json"] == '{"original":true}'
 
 
 def test_acquired_material_is_available_to_same_preparation_but_not_another_execution(db, tmp_path):

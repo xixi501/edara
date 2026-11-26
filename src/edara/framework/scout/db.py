@@ -33,22 +33,6 @@ CREATE TABLE IF NOT EXISTS scout_hits (
     dedupe_key TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS reference_uses (
-    use_id TEXT PRIMARY KEY,
-    hit_id TEXT NOT NULL,
-    target_kind TEXT NOT NULL,
-    target_id TEXT NOT NULL,
-    role TEXT NOT NULL,
-    note TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS coverage_assessments (
-    assessment_id TEXT PRIMARY KEY,
-    topic TEXT NOT NULL,
-    content_json TEXT NOT NULL,
-    model TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
 """
 
 

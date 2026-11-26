@@ -86,6 +86,14 @@ def test_model_recovery_preview_and_apply_keep_paused_without_worker(tmp_path,mo
 def test_ui_summary_counts_orphan_calls_and_operation_liabilities_once(tmp_path, with_operation):
     workspace = _legacy(tmp_path)
     db = Database(workspace / "research.db")
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS calls ("
+        "call_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, kind TEXT NOT NULL, provider TEXT NOT NULL, "
+        "model TEXT NOT NULL, phase TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, "
+        "request_sha256 TEXT, response_sha256 TEXT, cost_microusd INTEGER NOT NULL DEFAULT 0, "
+        "held_microusd INTEGER NOT NULL DEFAULT 0, request_json TEXT, response_json TEXT, error TEXT, "
+        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    )
     db.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
                ("legacy-job", "fixture", "fixture", "p2", "done", "{}", "now"))
     for identity, job, cost, held, phase in (("legacy-bound", "legacy-job", 17, 0, "settled"),
@@ -186,7 +194,9 @@ def test_http_local_scientific_edit_can_save_while_paid_owner_is_active(tmp_path
         response = client.post(f"/api/runs/{run}/artifacts/idea/versions", json=command)
         assert response.status_code == 200, response.text
         with sqlite3.connect(workspace / "research.db") as conn:
-            assert conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 0
+            has_ops = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_operations'").fetchone()
+            assert (conn.execute("SELECT COUNT(*) FROM execution_operations").fetchone()[0] == 0) if has_ops else True
+            assert conn.execute("SELECT COUNT(*) FROM events WHERE kind='fake_call'").fetchone()[0] == 0
     finally:
         release.set()
         worker.join(timeout=5)

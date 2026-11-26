@@ -9,8 +9,9 @@ import pytest
 
 from fastapi.testclient import TestClient
 
+from edara.framework.experiments.responsibility import write_research_request
 from edara.framework.p1a.db import Database
-from edara.framework.policy.science import PolicyScienceService
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.ui.server import create_app
 from tests.framework.test_research_api import _workspace
 
@@ -39,12 +40,11 @@ def test_policy_queries_do_not_create_schema_or_mutate_legacy_workspace(tmp_path
 def test_user_answer_is_idempotent_and_never_grants_budget(tmp_path):
     workspace, command = _workspace(tmp_path)
     db = Database(workspace / "research.db")
-    service = PolicyScienceService(db.conn)
-    service.initialize()
-    mandate = service.ensure_mandate(command["topic_contract_version"])
-    question = service.request_user_input({"status": "needs_user_decision", "question": "Which design boundary applies?",
-        "reason": "The authorized alternatives require a value choice.", "expected_mandate_version": mandate["version_id"],
-        "idempotency_key": "question"})
+    mandate = _ensure_mandate(db.conn, command["topic_contract_version"])
+    with db.transaction() as conn:
+        question = write_research_request(conn, {"status": "needs_user_decision", "question": "Which design boundary applies?",
+            "reason": "The authorized alternatives require a value choice.", "expected_mandate_version": mandate["version_id"],
+            "idempotency_key": "question"})
     db.close()
     client = TestClient(create_app([workspace]))
     run = client.get("/api/runs").json()["runs"][0]["run_id"]

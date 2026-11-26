@@ -64,7 +64,7 @@ def test_fingerprint_cache_accelerates_reads_and_invalidates_on_write(tmp_path, 
         bundle = client.get(f"/api/runs/{run_id}/reader-bundle").json()
         assert bundle["schema_version"] == "edara.reader-bundle/v1"
         assert "# " in bundle["markdown_report"]
-        assert bundle["downstream_contract"]["schema_version"] == "edara.downstream-experiment-handoff/v1"
+        assert bundle["downstream_contract"]["schema_version"] == "edara.downstream-experiment-handoff/v2"
         assert len(bundle["stages"]) == 5
         assert bundle["delivery_summary"]["label"]
 

@@ -12,9 +12,8 @@ from edara.framework.execution.service import RuntimeService
 from edara.framework.execution.store import canonical, digest, transaction
 from edara.framework.experiments import responsibility
 from edara.framework.p1a.db import Database, now
-from edara.framework.p2.db import ensure_schema as ensure_p2_schema
-from edara.framework.policy import plan_revision, reopening, research_tree, tree_store
-from edara.framework.policy.science import PolicyScienceService
+from edara.framework.policy import plan_revision, reopening, tree_store
+from edara.framework.policy.bootstrap import _ensure_mandate
 from edara.framework.policy.tree_engine import (
     PROTOCOL as V2_PROTOCOL,
     TreePipelineEngine,
@@ -27,6 +26,7 @@ from edara.framework.research.models import ExecutionContext, ReviewRequest, Ver
 from edara.framework.research.policy import LIGHT_POLICY
 from edara.framework.research.reviews import Reviewer, run_bundle
 from edara.framework.research.service import ResearchService
+from edara.framework.scout.db import ensure_schema as ensure_scout_schema
 from tests.framework.test_tree_pipeline_engine import CountingAuthorClient, _sample_plan_payload
 
 
@@ -37,7 +37,7 @@ def _setup_research_db(tmp_path):
     RuntimeService(db.conn).initialize()
     svc = ResearchService(db.conn)
     svc.initialize()
-    ensure_p2_schema(db)
+    ensure_scout_schema(db)
     tree_store.ensure_tree_schema(db.conn)
     preview = svc.review_policy_preview(LIGHT_POLICY)
     svc.apply_review_policy(
@@ -68,9 +68,26 @@ def _setup_research_db(tmp_path):
             "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
             ("e-1", "p-1", "s-1", "atom", "Effect observed.", "{}", "Effect observed.", "admitted", "accepted", stamp),
         )
+        gap_data = {
+            "gap_id": "g-1",
+            "motif": "gap",
+            "claim": "Gap claim",
+            "evidence_ids": ["e-1"],
+            "mechanism_ids": [],
+            "conditions": [],
+            "reason": "Reason",
+            "rq_ids": ["rq-1"],
+        }
         db.conn.execute(
-            "INSERT INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,rq_ids,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-            ("g-1", "gap", "Gap claim", '["e-1"]', "[]", "[]", "Reason", '["rq-1"]', stamp),
+            "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+            (
+                "material:gap:g-1",
+                digest(gap_data),
+                "research_material",
+                "fixture",
+                canonical({"material_kind": "gap", "material_id": "g-1", "data": gap_data}),
+                stamp,
+            ),
         )
     return ws, db, svc, contract
 
@@ -507,12 +524,11 @@ def test_authorization_scope_fencing_and_preparation_authorized_v2(tmp_path):
                     }
                 ):
                     idea, method, proposal = _seed_reviewed_proposal(db_p, svc_p, contract_p)
-                    ps = PolicyScienceService(db_p.conn)
-                    ps.initialize()
-                    mandate = ps.ensure_mandate(contract_p["version_id"])
+                    mandate = _ensure_mandate(db_p.conn, contract_p["version_id"])
                     # Authorize experiment_plan creation under research_preparation before creating plan
                     with transaction(db_p.conn):
-                        mandate = ps._save_mandate(
+                        mandate = responsibility.save_mandate(
+                            db_p.conn,
                             {
                                 "active": True,
                                 "authorization_scope": "research_preparation",
@@ -564,7 +580,8 @@ def test_authorization_scope_fencing_and_preparation_authorized_v2(tmp_path):
 
                     # Configure preparation mandate pointing to plan['version_id']
                     with transaction(db_p.conn):
-                        ps._save_mandate(
+                        responsibility.save_mandate(
+                            db_p.conn,
                             {
                                 "active": True,
                                 "authorization_scope": "research_preparation",
@@ -802,58 +819,5 @@ def test_repair_routing_external_confirmation_and_upstream_change_in_tree_engine
             assert any(t["trigger_kind"] == "review_finding" and t["target_kind"] == "method" for t in trgs)
         finally:
             db2.close()
-    finally:
-        db.close()
-
-
-# ---------------------------------------------------------------------------
-# 5. research_tree.py Thin Facade Compatibility
-# ---------------------------------------------------------------------------
-
-
-def test_research_tree_facade_v2_compatibility(tmp_path):
-    assert research_tree.V2_PROTOCOL == "tree-pipeline/v2"
-    assert "proposal" in research_tree.ROUTE_KINDS
-    assert research_tree.ROUTE_KINDS == {"idea", "method", "proposal", "experiment_plan"}
-    assert not hasattr(research_tree, "_no_pending")
-
-    assert research_tree.validate_config(
-        {"protocol": "tree-pipeline/v2", "authorization_scope": "research_plan"}
-    ) is True
-    assert research_tree.validate_config(
-        {"authorization_scope": "research_preparation", "research_tree": {"protocol": "tree-pipeline/v2"}}
-    ) is True
-    with pytest.raises(FrameworkError) as exc_bad:
-        research_tree.validate_config(
-            {
-                "protocol": "tree-pipeline/v2",
-                "authorization_scope": "research_plan",
-                "preparation": {"unexpected": True},
-            }
-        )
-    assert exc_bad.value.code == "research_plan_authorization_invalid"
-
-    ws, db, svc, contract = _setup_research_db(tmp_path)
-    try:
-        eng = TreePipelineEngine(
-            ws,
-            db=db,
-            mode="fake",
-            config={"execution_profile": "tree_research", "authorization_scope": "research_plan"},
-        )
-        ex = eng._ensure_execution(idempotency_key="facade-exec")
-        tree_store.insert_branch(
-            db.conn,
-            branch_id="br-fac-1",
-            execution_id=ex["execution_id"],
-            artifact_id="art-fac-1",
-            kind="idea",
-            fork_reason="initial",
-        )
-        view = research_tree.v2_view(db.conn, ex["execution_id"])
-        assert view["protocol"] == "tree-pipeline/v2"
-        assert view["execution_id"] == ex["execution_id"]
-        assert view["total_branches"] == 1
-        assert len(view["branches"]) == 1
     finally:
         db.close()

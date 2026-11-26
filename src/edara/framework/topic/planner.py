@@ -4,9 +4,8 @@ from __future__ import annotations
 import json
 import uuid
 
-from ..p1a.db import Database, now
+from ..p1a.db import Database, has_table, now
 from ..scout.query import plan_queries
-from .db import ensure_schema
 from .models import QueryDirection, STARTUP_CONTRACT, STARTUP_CONTRACTS, LEGACY_STARTUP_CONTRACT, StartupBriefV2, TopicBrief
 from ..policy.entrypoints import amodel_json, model_json, raise_if_control
 
@@ -139,26 +138,61 @@ class TopicPlanner:
 
     @staticmethod
     def save(db: Database, brief, *, model: str = "topic-planner", identity: str | None = None) -> str:
-        ensure_schema(db)
+        from ..research.store import canonical, digest, ensure_schema as ensure_r1
+        ensure_r1(db.conn)
         brief_id = identity or "tbrief-" + uuid.uuid4().hex[:16]
-        previous = db.fetchone("SELECT content_json,model FROM topic_briefs WHERE topic_brief_id=?", (brief_id,))
-        if previous:
-            if type(brief).model_validate_json(previous["content_json"]) != brief or previous["model"] != model:
+        idem_key = f"topic-brief:{brief_id}"
+        previous_content = None
+        previous_model = None
+        cmd = db.fetchone(
+            "SELECT result_json FROM research_commands WHERE idempotency_key=? AND kind='topic_brief'",
+            (idem_key,),
+        )
+        if cmd:
+            parsed = json.loads(cmd["result_json"])
+            previous_content = parsed.get("content", parsed)
+            previous_model = parsed.get("model")
+        elif has_table(db.conn, "topic_briefs"):
+            legacy = db.fetchone("SELECT content_json,model FROM topic_briefs WHERE topic_brief_id=?", (brief_id,))
+            if legacy:
+                previous_content = json.loads(legacy["content_json"])
+                previous_model = legacy["model"]
+        if previous_content is not None:
+            if type(brief).model_validate(previous_content) != brief or previous_model != model:
                 from ..domain.contracts import FrameworkError
                 raise FrameworkError("topic_brief_conflict", "Saved planning identity cannot be replaced")
             return brief_id
-        db.execute("INSERT INTO topic_briefs(topic_brief_id,topic,content_json,model,created_at) VALUES(?,?,?,?,?)",
-                   (brief_id, brief.topic, brief.model_dump_json(), model, now()))
+        stamp = now()
+        payload = {
+            "topic_brief_id": brief_id,
+            "topic": brief.topic,
+            "content": brief.model_dump(mode="json"),
+            "model": model,
+            "created_at": stamp,
+        }
+        db.execute(
+            "INSERT INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (idem_key, digest(payload), "topic_brief", brief_id, canonical(payload), stamp),
+        )
         db.conn.commit()
         return brief_id
 
     @staticmethod
     def latest(db: Database):
-        if not db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='topic_briefs'"):
+        raw = None
+        if has_table(db.conn, "research_commands"):
+            cmd = db.fetchone(
+                "SELECT result_json FROM research_commands WHERE kind='topic_brief' ORDER BY rowid DESC LIMIT 1"
+            )
+            if cmd:
+                parsed = json.loads(cmd["result_json"])
+                raw = parsed.get("content", parsed)
+        if raw is None and has_table(db.conn, "topic_briefs"):
+            row = db.fetchone("SELECT content_json FROM topic_briefs ORDER BY rowid DESC LIMIT 1")
+            if row:
+                raw = json.loads(row["content_json"])
+        if raw is None:
             return None
-        row = db.fetchone("SELECT content_json FROM topic_briefs ORDER BY rowid DESC LIMIT 1")
-        if not row:
-            return None
-        raw = json.loads(row["content_json"])
         model = StartupBriefV2 if "problem_scope" in raw else TopicBrief
         return model.model_validate(raw)

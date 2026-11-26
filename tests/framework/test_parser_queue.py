@@ -114,6 +114,6 @@ def test_pause_cancels_real_queued_child_without_a_call(tmp_path):
                         parser._convert(b'%PDF fixture',parser.identity.model_dump(mode='json'),parser.root/'result.json')
                 finally:worker.join(timeout=5)
             assert not worker.is_alive() and not failures
-            assert db.fetchone('SELECT COUNT(*) AS n FROM calls')['n']==0
+            assert db.fetchone("SELECT COUNT(*) AS n FROM events WHERE kind='fake_call'")['n']==0
             assert not list(parser.root.glob('docling-*'))
     finally:db.close()

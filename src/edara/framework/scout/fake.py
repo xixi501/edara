@@ -1,7 +1,7 @@
 """Deterministic Scout fixtures."""
 from __future__ import annotations
 
-from ..p1b.models import WorkItem
+from .models import WorkItem
 
 
 def heuristic_search(query: str) -> list[WorkItem]:

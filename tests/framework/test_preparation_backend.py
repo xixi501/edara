@@ -109,7 +109,7 @@ def test_later_tool_jobs_reuse_probe_image_and_built_environment_through_origina
         reused = service.prepare_recipe(third, recipe, backend=backend)
         assert reused['id'] == environment['id']
         assert client.pulls == client.builds == 1 and client.starts == 2
-        assert db.fetchone('SELECT COUNT(*) n FROM execution_continuations')['n'] >= 3
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='operation_continuation'")['n'] >= 3
 
 
 def test_gpu_selection_and_compute_probe_are_exact_and_preparation_cannot_experiment(db, tmp_path):
@@ -240,7 +240,7 @@ def test_completed_build_after_disconnect_is_observed_by_exact_labels_not_rebuil
         assert result['installation_verified'] and client.builds == 1 and client.starts == 1
         effect = EffectService(db.conn).get(result['effect_id'])
         assert len(effect['attempts']) == 1
-        assert db.fetchone("SELECT COUNT(*) n FROM execution_transport_receipts WHERE operation_id=?", (result['effect_id'],))['n'] == 1
+        assert db.fetchone("SELECT COUNT(*) n FROM execution_commands WHERE kind='operation_transport_receipt' AND json_extract(result_json,'$.operation_id')=?", (result['effect_id'],))['n'] == 1
 
 
 def test_built_environment_cannot_claim_success_when_actual_import_smoke_fails(db, tmp_path):

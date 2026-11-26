@@ -20,20 +20,155 @@ from ..domain.contracts import Contract, FrameworkError
 from ..execution.context import execution_scope, job_scope, require_job
 from ..execution.operations import OperationService
 from ..execution.service import RuntimeService
-from ..execution.store import canonical, digest, now, row, rows, transaction
+from ..execution.store import canonical, digest, has_table, now, row, rows, transaction
+from ..experiments import store as exp_store
+from ..experiments.resources import ResourceService
 from ..p1a.client import LiveModelClient
 from ..p1a.db import Database
-from ..p2.db import ensure_schema as ensure_p2
 from ..research.service import ResearchService
+from ..scout.db import ensure_schema as ensure_scout
 from ..storage.readonly import readonly_connection
 from ..topic.models import (CONSTRAINT_POLICY, DESIGN_TARGETS, LEGACY_STARTUP_CONTRACT, STARTUP_CONTRACT, STARTUP_CONTRACTS,
                             STARTUP_STAGES, StartupBriefV2, TopicBrief, TopicConstraint)
 from ..topic.planner import TopicPlanner
 from ..topic.scope_audit import CLAIM_BOUND_PROTOCOL, PROTOCOLS as SCOPE_AUDIT_PROTOCOLS
 from ..topic.service import slug
+from . import research_rounds, tree_store
 from .entrypoints import finish_job, start_job
 from .materials import _publish_snapshot, _snapshot_bytes
-from .science import PolicyScienceService
+
+
+_DESIGN_ACTIONS = (
+    "organize_evidence", "inspect", "seek_evidence", "admit_evidence", "assess_evidence",
+    "author_artifact", "focus_candidate", "review_version", "review_portfolio",
+    "select_candidate", "conclude", "request_user_input",
+)
+_MANDATE_POLICY_FIELDS = (
+    "target_stage", "candidate_target", "candidate_max", "stagnation_limit",
+    "allowed_actions", "allowed_artifact_kinds", "scientific_caps",
+    "require_supplementary_search", "evidence_search_policy", "idea_portfolio",
+    "active", "plan_proposal_version_id", "preparation_plan_version_id",
+    "authorization_scope", "research_tree",
+)
+
+
+def _design_actions(idea_portfolio=None):
+    if hasattr(idea_portfolio, "model_dump"):
+        idea_portfolio = idea_portfolio.model_dump(mode="json")
+    if (idea_portfolio or {}).get("protocol") == "candidate-comparison/v2":
+        return tuple(a for a in _DESIGN_ACTIONS if a != "review_portfolio") + ("compare_candidates",)
+    return _DESIGN_ACTIONS
+
+
+def _read_mandate(conn) -> dict | None:
+    if not has_table(conn, "research_commands"):
+        return None
+    items = []
+    for saved in rows(conn, "SELECT result_json, created_at FROM research_commands WHERE kind='research_mandate' ORDER BY rowid"):
+        item = json.loads(saved["result_json"])
+        mid = item.get("mandate_version") or item.get("version_id")
+        if mid:
+            items.append({**item, "mandate_version": mid, "version_id": mid, "created_at": item.get("created_at") or saved["created_at"]})
+    if research_rounds.active_id(conn) is not None:
+        scope = research_rounds.scope_id(conn)
+        items = [v for v in items if v.get("round_id") == scope]
+    return {**items[-1], "version_id": items[-1]["mandate_version"]} if items else None
+
+
+def _save_mandate(conn, body: dict, previous: str | None = None, *, job_id: str | None = None) -> dict:
+    stamped = research_rounds.stamp(conn, body)
+    identity = "mandate-" + digest([previous, stamped])
+    stamp = now()
+    result = {**stamped, "mandate_version": identity, "version_id": identity, "previous_version": previous, "created_at": stamp}
+    if has_table(conn, "research_commands"):
+        conn.execute(
+            "INSERT OR IGNORE INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+            (f"mandate:{identity}", digest(stamped), "research_mandate", str(job_id or "@mandate"), canonical(result), stamp),
+        )
+    return result
+
+
+def _ensure_mandate(conn, contract_version: str, *, require_supplementary_search=None, evidence_search_policy=None, idea_portfolio=None, job_id: str | None = None) -> dict:
+    if hasattr(idea_portfolio, "model_dump"):
+        idea_portfolio = idea_portfolio.model_dump(mode="json")
+    with transaction(conn):
+        existing = _read_mandate(conn)
+        if (ResearchService(conn).current_contract() or {}).get("version_id") != contract_version:
+            raise FrameworkError("stale_snapshot", "No current R1 contract matches the mandate")
+        if existing:
+            if evidence_search_policy is not None and existing.get("evidence_search_policy") != evidence_search_policy:
+                raise FrameworkError("mandate_requirement_conflict", "Startup cannot replace the frozen search policy")
+            if require_supplementary_search is not None and existing.get("require_supplementary_search", False) != require_supplementary_search:
+                raise FrameworkError("mandate_requirement_conflict", "Startup cannot replace an existing run requirement")
+            if idea_portfolio is not None and existing.get("idea_portfolio") != idea_portfolio:
+                raise FrameworkError("mandate_requirement_conflict", "Startup cannot replace an existing Idea portfolio policy")
+            if existing["topic_contract_version"] != contract_version:
+                policy = {key: existing[key] for key in _MANDATE_POLICY_FIELDS if key in existing}
+                return _save_mandate(conn, {
+                    **policy,
+                    "topic_contract_version": contract_version,
+                    "contract_change": {
+                        "previous_contract_version": existing["topic_contract_version"],
+                        "authorized_current_contract_version": contract_version,
+                    },
+                }, existing["mandate_version"], job_id=job_id)
+            return existing
+        is_comparison = isinstance(idea_portfolio, dict) and idea_portfolio.get("protocol") == "candidate-comparison/v2"
+        policy = {
+            "target_stage": "proposal",
+            "candidate_target": 2 if is_comparison else 3 if idea_portfolio else 2,
+            "candidate_max": 3,
+            "stagnation_limit": 5,
+            "allowed_actions": list(_design_actions(idea_portfolio)),
+            "allowed_artifact_kinds": ["idea", "method", "proposal"],
+            "scientific_caps": {},
+            "require_supplementary_search": bool(require_supplementary_search),
+            **({"evidence_search_policy": evidence_search_policy} if evidence_search_policy is not None else {}),
+            **({"idea_portfolio": idea_portfolio} if idea_portfolio is not None else {}),
+            "active": True,
+            "topic_contract_version": contract_version,
+        }
+        return _save_mandate(conn, policy, None, job_id=job_id)
+
+
+def _bind_startup_contract(conn, *, round_id, contract_version, execution_id, planner_job_id, audit_job_id):
+    from ..research.service import contract_payload
+    current = research_rounds.get(conn, round_id)
+    if not current or round_id != research_rounds.active_id(conn) or research_rounds.processing_scope(conn) != round_id:
+        raise FrameworkError("research_round_inactive", "Only the active fresh round can publish its startup contract")
+    owned = require_job(conn, audit_job_id, publish=True)
+    execution = RuntimeService(conn).get_execution(execution_id)
+    if (owned["execution_id"] != execution_id or execution["command"].get("kind") != "topic_bootstrap"
+            or execution["config"].get("round_id") != round_id or execution["command"].get("request", {}).get("round_id") != round_id):
+        raise FrameworkError("research_round_startup_invalid", "The contract requires its actual round-owned startup command")
+    planned, _ = startup_role_result(conn, execution, planner_job_id, "planner")
+    reviewed, audit_request = startup_role_result(conn, execution, audit_job_id, "audit")
+    audit = StartupAudit.model_validate(reviewed)
+    if audit.verdict != "approve":
+        raise FrameworkError("research_round_startup_rejected", "Independent startup approval is required")
+    proposed = json.loads(audit_request["user"])
+    req = execution["command"]["request"]
+    brief = TopicPlanner(None, min_papers=req["min_papers"], max_papers=req["max_papers"]).parse(planned).model_copy(update={"topic": req["topic"]})
+    contract = ResearchService(conn)._contract(contract_version)
+    if (proposed.get("brief") != brief.model_dump(mode="json")
+            or contract_payload(proposed["plan"]) != contract["payload"]
+            or proposed.get("user_topic") != req["topic"]):
+        raise FrameworkError("research_round_startup_mismatch", "The approved contract must come from the original new planner and audit")
+    value = {"round_id": round_id, "contract_version": contract_version, "contract_sha256": contract["content_hash"],
+             "execution_id": execution_id, "planner_job_id": planner_job_id, "audit_job_id": audit_job_id,
+             "planner_result_sha256": digest(planned), "audit_result_sha256": digest(reviewed), "created_at": now()}
+    with transaction(conn):
+        previous = research_rounds.contract_binding(conn, round_id)
+        if previous:
+            if {k: v for k, v in previous.items() if k != "created_at"} != {k: v for k, v in value.items() if k != "created_at"}:
+                raise FrameworkError("research_round_startup_conflict", "A round has one exact startup contract binding")
+            return previous
+        if has_table(conn, "research_commands"):
+            conn.execute(
+                "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                (f"round-contract:{round_id}", digest(value), "research_round_contract", audit_job_id, canonical(value), value["created_at"]),
+            )
+    return value
 
 
 STARTUP_AUDIT_SYSTEM = """You are an independent startup auditor. Check whether the proposed research contract faithfully
@@ -309,6 +444,44 @@ def _live_role_receipt(conn, operation_id, expected, profile, *, job_id=None):
     return consumed_output_receipt(conn, operation_id, job_id=job_id)
 
 
+def _startup_calls(conn, job_id, kind=None):
+    found = {}
+    order = []
+
+    def _add(item):
+        cid = item["call_id"]
+        if cid not in found:
+            order.append(cid)
+        found[cid] = item
+
+    if has_table(conn, "execution_operations"):
+        cols = {c[1] for c in conn.execute("PRAGMA table_info(execution_operations)")}
+        if "kind" in cols:
+            sql = "SELECT operation_id AS call_id, job_id, kind, provider, model, request_json FROM execution_operations WHERE job_id=?" + (" AND kind=?" if kind else "") + " ORDER BY rowid"
+            args = (job_id, kind) if kind else (job_id,)
+            for item in rows(conn, sql, args):
+                if item["call_id"] not in found:
+                    raw = row(conn, "SELECT raw_json FROM execution_raw_responses WHERE operation_id=? ORDER BY attempt_number DESC LIMIT 1", (item["call_id"],)) if has_table(conn, "execution_raw_responses") else None
+                    _add({**item, "response_json": raw["raw_json"] if raw else None})
+    if has_table(conn, "execution_commands"):
+        for item in rows(conn, "SELECT result_json FROM execution_commands WHERE kind='fake_call' AND json_extract(result_json,'$.job_id')=? ORDER BY rowid", (job_id,)):
+            data = json.loads(item["result_json"])
+            if kind and data.get("kind") != kind:
+                continue
+            req_val = data["request"] if "request" in data else data.get("request_json")
+            resp_val = data["response"] if "response" in data else data.get("response_json")
+            _add({
+                "call_id": data["call_id"],
+                "job_id": data["job_id"],
+                "kind": data["kind"],
+                "provider": data.get("provider", "fake"),
+                "model": data.get("model", "startup-fixture"),
+                "request_json": req_val if isinstance(req_val, str) else canonical(req_val),
+                "response_json": resp_val if isinstance(resp_val, str) else canonical(resp_val),
+            })
+    return [found[cid] for cid in order]
+
+
 def _call(db, execution, client, system, user, kind, mode, fault):
     identity = "startup-job-" + digest([execution["execution_id"], kind, system, user])[:32]
     payload = {"protocol": "operation-journal-before-send/v1", "system": system, "user": user}
@@ -322,7 +495,7 @@ def _call(db, execution, client, system, user, kind, mode, fault):
         RuntimeService(db.conn).bind_job(identity, execution["execution_id"], parent_job_id=execution["execution_id"])
     with job_scope(db, identity):
         fault("after_" + kind + "_job", identity)
-        calls = rows(db.conn, "SELECT * FROM calls WHERE job_id=? AND kind=? ORDER BY rowid", (identity, kind))
+        calls = _startup_calls(db.conn, identity, kind)
         if len(calls) > 1:
             raise FrameworkError("startup_call_conflict", "One startup role must retain one logical call")
         operations = OperationService(db.conn)
@@ -340,12 +513,25 @@ def _call(db, execution, client, system, user, kind, mode, fault):
             if existing and existing["result"]:
                 raise FrameworkError("startup_receipt_missing", "A job result without its journal cannot authorize another model call")
             value = client.complete_json(system, user, job_id=identity, kind=kind)
-            if mode == "fake" and not row(db.conn, "SELECT 1 FROM calls WHERE job_id=?", (identity,)):
+            if mode == "fake" and not _startup_calls(db.conn, identity):
+                fake_id = "startup-fake-" + digest(identity)[:32]
+                fake_req = {"system": system, "user": user}
+                stamp = now()
                 with transaction(db.conn):
-                    db.conn.execute("INSERT INTO calls(call_id,job_id,kind,provider,model,phase,attempt,request_json,response_json,cost_microusd,held_microusd,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                                    ("startup-fake-" + digest(identity)[:32], identity, kind, "fake", "startup-fixture", "fake", 1,
-                                     canonical({"system": system, "user": user}), canonical(value), 0, 0, now(), now()))
-        calls = rows(db.conn, "SELECT * FROM calls WHERE job_id=? AND kind=?", (identity, kind))
+                    fake_rec = {"call_id": fake_id, "job_id": identity, "kind": kind, "provider": "fake",
+                                "model": "startup-fixture", "phase": "fake", "attempt": 1,
+                                "request": fake_req, "response": value}
+                    if has_table(db.conn, "execution_commands"):
+                        db.conn.execute(
+                            "INSERT OR IGNORE INTO execution_commands(idempotency_key,request_hash,kind,execution_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                            (f"fake-call:{fake_id}", digest(fake_req), "fake_call", execution["execution_id"], canonical(fake_rec), stamp),
+                        )
+                    if has_table(db.conn, "events"):
+                        db.conn.execute(
+                            "INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",
+                            ("topic", "model_call_completed", identity, canonical(fake_rec), stamp),
+                        )
+        calls = _startup_calls(db.conn, identity, kind)
         if len(calls) != 1:
             raise FrameworkError("startup_receipt_missing", "Startup requires one actual role call")
         if mode == "live":
@@ -367,7 +553,7 @@ def _call(db, execution, client, system, user, kind, mode, fault):
 
 def startup_role_result(conn, execution, job_id, role):
     child=row(conn,'SELECT * FROM jobs WHERE job_id=?',(job_id,))
-    calls=rows(conn,'SELECT * FROM calls WHERE job_id=?',(job_id,))
+    calls=_startup_calls(conn, job_id)
     planner_kind = 'topic_plan_v2' if execution['config'].get('startup_contract_version') == STARTUP_CONTRACT else 'topic_plan'
     expected_kind={'planner':planner_kind,'audit':'startup_audit'}[role]
     if (not child or len(calls)!=1 or child['execution_id']!=execution['execution_id']
@@ -394,7 +580,7 @@ def _saved_manifest(db, research, key, request, execution):
         raise FrameworkError("startup_receipt_mismatch", "Root result differs from its immutable receipt")
     for field, role in (("planner_job_id", "planner"), ("audit_job_id", "audit")):
         child = row(db.conn, "SELECT * FROM jobs WHERE job_id=?", (manifest[field],))
-        calls = rows(db.conn, "SELECT * FROM calls WHERE job_id=?", (manifest[field],))
+        calls = _startup_calls(db.conn, manifest[field])
         if not child or len(calls) != 1 or child["execution_id"] != execution["execution_id"] or child["result"] is None:
             raise FrameworkError("startup_receipt_missing", "Startup role lost its actual job/call")
         material = json.loads(child["payload"])
@@ -550,9 +736,11 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
     fault = fault or (lambda boundary, identity: None)
     db = Database(workspace / "research.db")
     try:
-        ensure_p2(db)
-        research, science, runtime = ResearchService(db.conn), PolicyScienceService(db.conn), RuntimeService(db.conn)
-        research.initialize(); science.initialize(); runtime.initialize()
+        research, runtime = ResearchService(db.conn), RuntimeService(db.conn)
+        research.initialize(); runtime.initialize(); OperationService(db.conn).initialize()
+        ensure_scout(db); tree_store.ensure_tree_schema(db.conn)
+        exp_store.initialize(db.conn)
+        ResourceService(db.conn, workspace / "experiment-assets").initialize()
         prior_command = row(db.conn, "SELECT execution_id FROM execution_commands WHERE idempotency_key=?", (key,))
         previous = runtime.get_execution(prior_command["execution_id"]) if prior_command else None
         if execution_id and (not previous or previous["execution_id"] != execution_id):
@@ -615,11 +803,12 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
             config['literature_preferences'] = literature_preferences
         if round_record:
             from ..research.policy import active_policy
-            from .research_tree import configuration
-            config.update(round_id=round_id,processing_policy=round_record['processing_policy'],
-                          authorization_scope='research_plan',research_tree={k:configuration(db.conn)[k] for k in ('protocol','completion_target')},
-                          retained_billing_liabilities=round_record.get('retained_billing_liabilities'))
-            config['review_policy_version']=active_policy(db.conn)
+            target = (round_record.get("request") or {}).get("completion_target", "plan_reviewed")
+            config.update(round_id=round_id, processing_policy=round_record["processing_policy"],
+                          authorization_scope="research_plan",
+                          research_tree={"protocol": "tree-pipeline/v2", "completion_target": target},
+                          retained_billing_liabilities=round_record.get("retained_billing_liabilities"))
+            config["review_policy_version"] = active_policy(db.conn)
         elif previous is None:
             from ..research.policy import LIGHT_POLICY
             config["review_policy_version"] = LIGHT_POLICY
@@ -725,7 +914,30 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                         if blocked is not error:
                             finish_job(db, planner_job, status="blocked", error=blocked)
                         raise blocked from error
-                TopicPlanner.save(db, brief, identity="tbrief-" + digest(planner_job)[:32])
+                brief_id = "tbrief-" + digest(planner_job)[:32]
+                brief_data = brief.model_dump(mode="json")
+                with transaction(db.conn):
+                    existing_brief = row(
+                        db.conn,
+                        "SELECT request_hash, result_json FROM research_commands WHERE idempotency_key=?",
+                        (f"topic-brief:{brief_id}",),
+                    )
+                    if existing_brief:
+                        prev_data = json.loads(existing_brief["result_json"])
+                        if prev_data.get("brief") != brief_data or prev_data.get("model") != "topic-planner":
+                            raise FrameworkError("topic_brief_conflict", "Saved planning identity cannot be replaced")
+                    else:
+                        db.conn.execute(
+                            "INSERT INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                            (
+                                f"topic-brief:{brief_id}",
+                                digest(brief_data),
+                                "topic_brief",
+                                planner_job,
+                                canonical({"brief_id": brief_id, "topic": brief.topic, "model": "topic-planner", "brief": brief_data}),
+                                now(),
+                            ),
+                        )
                 audit_payload = {"user_topic": topic, "user_constraints": list(user_constraints), "out_of_scope": list(out_of_scope),
                                  "plan": payload, "brief": brief.model_dump(mode="json"),
                                  **({"scope_audit_protocol": scope_audit_protocol} if scope_audit_protocol else {}),
@@ -801,15 +1013,21 @@ def bootstrap(root: str | Path, topic: str, *, files: list[Path] | None = None,
                 if audit.verdict == "approve":
                     contract = research.register_contract(payload, legacy_constraints=legacy_constraints)
                     if round_id:
-                        from .research_rounds import bind_startup_contract
-                        manifest['round_contract_binding']=bind_startup_contract(db.conn,round_id=round_id,
-                            contract_version=contract['version_id'],execution_id=execution['execution_id'],
-                            planner_job_id=planner_job,audit_job_id=audit_job)
-                    mandate = science.ensure_mandate(
+                        manifest["round_contract_binding"] = _bind_startup_contract(
+                            db.conn,
+                            round_id=round_id,
+                            contract_version=contract["version_id"],
+                            execution_id=execution["execution_id"],
+                            planner_job_id=planner_job,
+                            audit_job_id=audit_job,
+                        )
+                    mandate = _ensure_mandate(
+                        db.conn,
                         contract["version_id"],
                         require_supplementary_search=require_supplementary_search,
                         evidence_search_policy=evidence_search_policy,
                         idea_portfolio=idea_portfolio,
+                        job_id=audit_job,
                     )
                     policy_version = execution["config"].get("review_policy_version")
                     if round_id:

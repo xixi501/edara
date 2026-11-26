@@ -12,7 +12,9 @@ from fastapi.testclient import TestClient
 
 from edara.framework.p1a.db import Database
 from edara.framework.domain.contracts import FrameworkError
-from edara.framework.p2.db import ensure_schema as ensure_p2
+from edara.framework.execution.operations import OperationService
+from edara.framework.execution.service import RuntimeService
+from edara.framework.execution.store import canonical, digest
 from edara.framework.research.fake import fake_reviewers
 from edara.framework.research.service import ResearchService
 from edara.framework.ui.server import create_app
@@ -34,7 +36,10 @@ def _schema(path):
 def _workspace(tmp_path):
     workspace = _legacy(tmp_path)
     db = Database(workspace / "research.db")
-    ensure_p2(db)
+    RuntimeService(db.conn).initialize()
+    OperationService(db.conn).initialize()
+    service = ResearchService(db.conn)
+    service.initialize()
     db.execute("INSERT INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) "
                "VALUES(?,?,?,?,?,?,?,?)", ("paper", "Fixture source", "fixture", "a" * 64,
                                            "fixture", "fake", "parsed", "now"))
@@ -44,12 +49,20 @@ def _workspace(tmp_path):
                "review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                ("evidence", "paper", "section", "statement", "A controlled result.", "{}",
                 "Controlled result.", "admitted", "accepted", "now"))
-    db.execute("INSERT INTO p2_gaps(gap_id,motif,claim,evidence_ids,mechanism_ids,conditions,reason,created_at) "
-               "VALUES(?,?,?,?,?,?,?,?)", ("gap", "boundary_gap", "The boundary is unknown.",
-                                           '["evidence"]', "[]", "[]", "Test its boundary.", "now"))
+    gap_data = {
+        "gap_id": "gap",
+        "motif": "boundary_gap",
+        "claim": "The boundary is unknown.",
+        "evidence_ids": ["evidence"],
+        "mechanism_ids": [],
+        "conditions": [],
+        "reason": "Test its boundary.",
+    }
+    db.execute(
+        "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+        ("material:gap:gap", digest(gap_data), "research_material", "test", canonical({"material_kind": "gap", "material_id": "gap", "data": gap_data}), "now"),
+    )
     db.conn.commit()
-    service = ResearchService(db.conn)
-    service.initialize()
     contract = service.register_contract({"topic": "Generic boundary study", "rq_ids": ["rq-1"],
                                           "research_questions": ["When does the effect hold?"]})
     db.close()
@@ -107,7 +120,7 @@ def test_restore_preview_is_read_only_and_apply_requires_current_seal(tmp_path):
     assert client.post(prefix + "/versions/restore", json=apply).json() == restored.json()
     assert client.get(prefix + "/eligibility", params={"version_id": restored.json()["version_id"]}).json()["qualification"] == "undetermined"
     with sqlite3.connect(path) as conn:
-        assert conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM events WHERE kind='fake_call'").fetchone()[0] == 0
 
 
 @pytest.mark.parametrize("context", [
@@ -269,7 +282,7 @@ def test_review_configuration_and_live_workspace_do_not_fall_back_to_fake(tmp_pa
     assert fake.status_code == 422
     assert fake.json()["detail"]["code"] == "mode_mismatch"
     with sqlite3.connect(workspace / "research.db") as conn:
-        assert conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM events WHERE kind='fake_call'").fetchone()[0] == 0
 
 
 def test_ui_cli_preserves_review_profile_list(tmp_path, monkeypatch):

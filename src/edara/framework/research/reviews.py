@@ -60,18 +60,6 @@ CREATE TABLE IF NOT EXISTS research_review_attempts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS research_review_one_arbiter
 ON research_review_attempts(bundle_id) WHERE role='arbiter';
-CREATE TABLE IF NOT EXISTS research_review_recoveries (
-    recovery_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES research_review_attempts(attempt_id),
-    operation_id TEXT NOT NULL, raw_id TEXT NOT NULL, processing_id TEXT NOT NULL,
-    job_id TEXT NOT NULL REFERENCES jobs(job_id), result_json TEXT NOT NULL,
-    receipt_json TEXT NOT NULL, created_at TEXT NOT NULL,
-    UNIQUE(attempt_id,operation_id,raw_id,processing_id)
-);
-CREATE TABLE IF NOT EXISTS research_review_dispatches (
-    dispatch_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES research_review_attempts(attempt_id),
-    job_id TEXT NOT NULL UNIQUE REFERENCES jobs(job_id), execution_id TEXT NOT NULL,
-    binding_json TEXT NOT NULL, created_at TEXT NOT NULL
-);
 """
 
 REVIEW_SYSTEM = """You independently review one immutable research artifact at its stated stage.
@@ -211,13 +199,149 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE TRIGGER IF NOT EXISTS immutable_review_attempt_terminal "
                  "BEFORE UPDATE ON research_review_attempts WHEN OLD.status != 'reserved' BEGIN "
                  "SELECT RAISE(ABORT,'immutable completed review attempt'); END")
-    for action in ("UPDATE", "DELETE"):
-        conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_review_recovery_{action.lower()} "
-                     f"BEFORE {action} ON research_review_recoveries BEGIN "
-                     "SELECT RAISE(ABORT,'immutable review recovery'); END")
-        conn.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_review_dispatch_{action.lower()} "
-                     f"BEFORE {action} ON research_review_dispatches BEGIN "
-                     "SELECT RAISE(ABORT,'immutable review dispatch'); END")
+    if not _has_table(conn, "research_commands"):
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS research_commands ("
+            "idempotency_key TEXT PRIMARY KEY, request_hash TEXT NOT NULL, kind TEXT NOT NULL, "
+            "job_id TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        for operation in ("UPDATE", "DELETE"):
+            conn.execute(
+                f"CREATE TRIGGER IF NOT EXISTS immutable_research_commands_{operation.lower()} "
+                f"BEFORE {operation} ON research_commands BEGIN "
+                "SELECT RAISE(ABORT,'immutable research record'); END"
+            )
+
+
+def _has_table(conn, table: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (table,),
+    ).fetchone() is not None
+
+
+def _op_phase(conn, op_id: str) -> str:
+    from ..execution.operations import OperationService
+    op = OperationService(conn).get(op_id)
+    if not op or not op.get("attempts"):
+        return "prepared"
+    return {
+        "dispatching": "dispatching",
+        "not_sent": "not_sent",
+        "outcome_unknown": "unknown",
+        "response_captured": "received" if op["billing_status"] == "settled" else "received_raw",
+    }.get(op["transport_status"], "prepared")
+
+
+def _call_by_id(conn, call_id: str) -> dict | None:
+    if _has_table(conn, "execution_operations"):
+        op = _row(conn, "SELECT * FROM execution_operations WHERE operation_id=?", (call_id,))
+        if op is not None:
+            return {
+                "call_id": op["operation_id"],
+                "job_id": op["job_id"],
+                "phase": _op_phase(conn, op["operation_id"]),
+                "provider": op.get("provider") or "live",
+                "request_json": op["request_json"],
+            }
+    if _has_table(conn, "events"):
+        ev = _row(
+            conn,
+            "SELECT payload FROM events WHERE kind='fake_call' AND reference=? ORDER BY rowid DESC LIMIT 1",
+            (call_id,),
+        )
+        if ev is not None:
+            p = json.loads(ev["payload"] or "{}")
+            return {
+                "call_id": call_id,
+                "job_id": p.get("job_id"),
+                "phase": p.get("phase", "fake"),
+                "provider": p.get("provider", "fake"),
+                "request_json": p.get("request_json"),
+            }
+    if _has_table(conn, "execution_commands"):
+        cmd = _row(
+            conn,
+            "SELECT result_json FROM execution_commands WHERE kind='fake_call' AND idempotency_key=?",
+            (f"fake-call:{call_id}",),
+        )
+        if cmd is not None:
+            p = json.loads(cmd["result_json"] or "{}")
+            return {
+                "call_id": call_id,
+                "job_id": p.get("job_id"),
+                "phase": p.get("phase", "fake"),
+                "provider": p.get("provider", "fake"),
+                "request_json": p.get("request_json"),
+            }
+    if _has_table(conn, "calls"):
+        c = _row(conn, "SELECT call_id,job_id,phase,provider,request_json FROM calls WHERE call_id=?", (call_id,))
+        if c is not None:
+            return c
+    return None
+
+
+def _calls_for_jobs(conn, job_ids) -> list[dict]:
+    jobs = sorted({jid for jid in job_ids if jid})
+    if not jobs:
+        return []
+    marks = ",".join("?" for _ in jobs)
+    args = tuple(jobs)
+    found: list[dict] = []
+    seen: set[str] = set()
+    if _has_table(conn, "execution_operations"):
+        for op in _rows(conn, f"SELECT * FROM execution_operations WHERE job_id IN ({marks}) ORDER BY rowid", args):
+            cid = op["operation_id"]
+            if cid not in seen:
+                seen.add(cid)
+                found.append({
+                    "call_id": cid,
+                    "job_id": op["job_id"],
+                    "phase": _op_phase(conn, cid),
+                    "provider": op.get("provider") or "live",
+                    "request_json": op["request_json"],
+                })
+    if _has_table(conn, "events"):
+        for ev in _rows(
+            conn,
+            f"SELECT payload FROM events WHERE kind='fake_call' AND json_extract(payload,'$.job_id') IN ({marks}) ORDER BY rowid",
+            args,
+        ):
+            p = json.loads(ev["payload"] or "{}")
+            cid = p.get("call_id")
+            if cid and cid not in seen:
+                seen.add(cid)
+                found.append({
+                    "call_id": cid,
+                    "job_id": p.get("job_id"),
+                    "phase": p.get("phase", "fake"),
+                    "provider": p.get("provider", "fake"),
+                    "request_json": p.get("request_json"),
+                })
+    if _has_table(conn, "execution_commands"):
+        for cmd in _rows(
+            conn,
+            f"SELECT result_json FROM execution_commands WHERE kind='fake_call' AND json_extract(result_json,'$.job_id') IN ({marks}) ORDER BY rowid",
+            args,
+        ):
+            p = json.loads(cmd["result_json"] or "{}")
+            cid = p.get("call_id")
+            if cid and cid not in seen:
+                seen.add(cid)
+                found.append({
+                    "call_id": cid,
+                    "job_id": p.get("job_id"),
+                    "phase": p.get("phase", "fake"),
+                    "provider": p.get("provider", "fake"),
+                    "request_json": p.get("request_json"),
+                })
+    if _has_table(conn, "calls"):
+        for c in _rows(conn, f"SELECT call_id,job_id,phase,provider,request_json FROM calls WHERE job_id IN ({marks}) ORDER BY rowid", args):
+            cid = c["call_id"]
+            if cid not in seen:
+                seen.add(cid)
+                found.append(c)
+    return found
 
 
 def _row(conn, sql, args=()):
@@ -675,9 +799,28 @@ def _attempts(conn, bundle_id: str) -> list[dict]:
                "call_ids": json.loads(row["call_ids_json"])} for row in rows]
     bundle_row = _row(conn, "SELECT policy_json FROM research_review_bundles WHERE bundle_id=?", (bundle_id,))
     resilient = bool(bundle_row and json.loads(bundle_row["policy_json"] or "{}").get("panel_resilience") == PANEL_RESILIENCE_PROTOCOL)
-    exists = _row(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_review_recoveries'")
+    recoveries_by_attempt: dict[str, dict] = {}
+    if _has_table(conn, "research_commands"):
+        for cmd in _rows(conn, "SELECT result_json FROM research_commands WHERE kind='review_recovery' ORDER BY rowid DESC"):
+            rec = json.loads(cmd["result_json"] or "{}")
+            aid = rec.get("attempt_id")
+            if aid and aid not in recoveries_by_attempt:
+                recoveries_by_attempt[aid] = rec
+    has_legacy_rec = _has_table(conn, "research_review_recoveries")
     for item in result:
-        if exists:
+        rec = recoveries_by_attempt.get(item["attempt_id"])
+        if rec is not None:
+            item.update(
+                original_status=item["status"],
+                status="complete",
+                recovery_id=rec["recovery_id"],
+                recovery_job_id=rec["job_id"],
+                recovery_receipt=rec["receipt"],
+                result=rec["result"],
+                call_ids=[rec["operation_id"]],
+            )
+            continue
+        if has_legacy_rec:
             recovered = _row(conn, "SELECT * FROM research_review_recoveries WHERE attempt_id=? ORDER BY rowid DESC LIMIT 1",
                              (item["attempt_id"],))
             if recovered:
@@ -695,16 +838,31 @@ DISPATCH_PROTOCOL = "edara.operation-journal-before-send/v1"
 
 
 def _dispatches(conn, attempt_id):
-    if not _row(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_review_dispatches'"):
-        return []
-    return [{**item, "binding": json.loads(item["binding_json"])} for item in _rows(conn,
-        "SELECT * FROM research_review_dispatches WHERE attempt_id=? ORDER BY rowid", (attempt_id,))]
+    found = []
+    seen = set()
+    if _has_table(conn, "research_commands"):
+        for cmd in _rows(
+            conn,
+            "SELECT result_json FROM research_commands WHERE kind='review_dispatch' "
+            "AND json_extract(result_json,'$.attempt_id')=? ORDER BY rowid",
+            (attempt_id,),
+        ):
+            rec = json.loads(cmd["result_json"] or "{}")
+            did = rec.get("dispatch_id")
+            if did and did not in seen:
+                seen.add(did)
+                found.append(rec)
+    if _has_table(conn, "research_review_dispatches"):
+        for item in _rows(conn, "SELECT * FROM research_review_dispatches WHERE attempt_id=? ORDER BY rowid", (attempt_id,)):
+            if item["dispatch_id"] not in seen:
+                seen.add(item["dispatch_id"])
+                found.append({**item, "binding": json.loads(item["binding_json"])})
+    return found
 
 
 def _slot_calls(conn, attempt):
     jobs = {attempt["job_id"], *(item["job_id"] for item in _dispatches(conn, attempt["attempt_id"]))}
-    return _rows(conn, "SELECT call_id,job_id,request_json FROM calls WHERE job_id IN (" +
-                 ",".join("?" for _ in jobs) + ")", tuple(sorted(jobs)))
+    return _calls_for_jobs(conn, jobs)
 
 
 def _record_dispatch(conn, attempt_id, job_id, context, request, profile, proof):
@@ -713,9 +871,22 @@ def _record_dispatch(conn, attempt_id, job_id, context, request, profile, proof)
     binding = {"protocol": DISPATCH_PROTOCOL, "request": request, "profile": profile,
                "recovery_policy": execution["config"]["recovery_policy"],
                "owner_token": context["owner_token"], "control_revision": context["control_revision"], "proof": proof}
-    identity = "rrd-" + _sha([attempt_id, job_id])[:32]
-    conn.execute("INSERT INTO research_review_dispatches VALUES(?,?,?,?,?,?)",
-                 (identity, attempt_id, job_id, context["execution_id"], _json(binding), now()))
+    digest_val = _sha([attempt_id, job_id])
+    identity = "rrd-" + digest_val[:32]
+    stamp = now()
+    record = {
+        "dispatch_id": identity,
+        "attempt_id": attempt_id,
+        "job_id": job_id,
+        "execution_id": context["execution_id"],
+        "binding": binding,
+        "created_at": stamp,
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) "
+        "VALUES(?,?,?,?,?,?)",
+        (f"review_dispatch:{digest_val}", _sha(record), "review_dispatch", job_id, _json(record), stamp),
+    )
 
 
 def _dispatch_identity(conn, attempt, call, request):
@@ -845,7 +1016,7 @@ def _receipt_problem(conn, bundle: dict, attempts: list[dict]) -> str | None:
             if call_id in seen:
                 return "review_call_not_independent"
             seen.add(call_id)
-            call = _row(conn, "SELECT job_id,phase,provider,request_json FROM calls WHERE call_id=?", (call_id,))
+            call = _call_by_id(conn, call_id)
             if call is None:
                 return "review_call_missing"
             if mode and call["provider"] != mode:
@@ -1164,7 +1335,7 @@ def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[
     except Exception as exc:
         status, code, error, calls = _classify_seat_exception(conn, job_id, exc)
     else:
-        calls = _rows(conn, "SELECT call_id,phase FROM calls WHERE job_id=?", (job_id,))
+        calls = _calls_for_jobs(conn, (job_id,))
     _record_perform_result(conn, reviewer, attempt_id, job_id, raw=raw, output=output,
                            status=status, code=code, error=error, calls=calls)
 
@@ -1212,13 +1383,13 @@ async def _aperform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes
     except Exception as exc:
         status, code, error, calls = _classify_seat_exception(conn, job_id, exc)
     else:
-        calls = _rows(conn, "SELECT call_id,phase FROM calls WHERE job_id=?", (job_id,))
+        calls = _calls_for_jobs(conn, (job_id,))
     _record_perform_result(conn, reviewer, attempt_id, job_id, raw=raw, output=output,
                            status=status, code=code, error=error, calls=calls)
 
 
 def _verify_and_validate_perform(db, conn, bundle, reviewer, *, role, criteria, system, request, job_id, raw):
-    calls = _rows(conn, "SELECT call_id,phase,provider FROM calls WHERE job_id=?", (job_id,))
+    calls = _calls_for_jobs(conn, (job_id,))
     if not calls:
         _fail("review_call_missing", "The client returned without a durable call record")
     if bundle["policy"].get("mode") and any(row["provider"] != bundle["policy"]["mode"] for row in calls):
@@ -1263,7 +1434,7 @@ def _finalize_seat_attempt(conn, db, client, seat: dict, *, raw=None, output=Non
                            status: str = "complete", code: str | None = None,
                            error: str | None = None, calls: list[dict] | None = None) -> None:
     if calls is None:
-        calls = _rows(conn, "SELECT call_id,phase FROM calls WHERE job_id=?", (seat["job_id"],))
+        calls = _calls_for_jobs(conn, (seat["job_id"],))
     try:
         original = getattr(client, "last_raw_result", None)
         captured = original if original is not None else raw
@@ -1290,7 +1461,7 @@ def _classify_seat_exception(conn, job_id: str, exc: Exception) -> tuple[str, st
         from ..policy.entrypoints import raise_if_control
         raise_if_control(exc)
     error = str(exc)
-    calls = _rows(conn, "SELECT call_id,phase FROM calls WHERE job_id=?", (job_id,))
+    calls = _calls_for_jobs(conn, (job_id,))
     if code in {"model_context_exceeded", "capacity_recovery_exhausted", "model_http_error"} or (
             _captured_http_error(conn, [row["call_id"] for row in calls])):
         status = "unavailable"
@@ -1535,7 +1706,7 @@ def _prepare_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], 
                         if fatal_error is not None:
                             continue
 
-                        calls = _rows(conn, "SELECT call_id,phase,provider FROM calls WHERE job_id=?", (seat["job_id"],))
+                        calls = _calls_for_jobs(conn, (seat["job_id"],))
                         if not calls:
                             _fail("review_call_missing", "The client returned without a durable call record")
                         if bundle["policy"].get("mode") and any(r["provider"] != bundle["policy"]["mode"] for r in calls):
@@ -1707,7 +1878,7 @@ def _finalize_live_seats_3phase(db, conn, operations, bundle: dict, role: str, s
         client = seat["client"]
         try:
             raw_val = client._processed(operations, seat["call_id"], job_id=seat["job_id"], kind=seat["kind"])
-            calls = _rows(conn, "SELECT call_id,phase,provider FROM calls WHERE job_id=?", (seat["job_id"],))
+            calls = _calls_for_jobs(conn, (seat["job_id"],))
             for call in calls:
                 if operations.get(call["call_id"]) is not None:
                     operations.verify_receipt(call["call_id"], seat["job_id"],
@@ -2266,13 +2437,28 @@ def _recover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, retry_not
         output = _validate_or_complete_references(db, source.client if source else None, receipt["result"], criteria,
             bundle["packet"], job_id=consumer, operation_id=call["call_id"], arbiter=attempt["role"] == "arbiter")
         receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
-        recovery_id = "rrr-" + _sha([attempt["attempt_id"], receipt["raw_id"], receipt["processing_id"]])[:32]
+        digest_val = _sha([attempt["attempt_id"], receipt["raw_id"], receipt["processing_id"]])
+        recovery_id = "rrr-" + digest_val[:32]
+        stamp = now()
+        rec_record = {
+            "recovery_id": recovery_id,
+            "attempt_id": attempt["attempt_id"],
+            "operation_id": call["call_id"],
+            "raw_id": receipt["raw_id"],
+            "processing_id": receipt["processing_id"],
+            "job_id": consumer,
+            "result": output,
+            "receipt": receipt,
+            "created_at": stamp,
+        }
         with _write_transaction(conn):
-            conn.execute("INSERT OR IGNORE INTO research_review_recoveries VALUES(?,?,?,?,?,?,?,?,?)",
-                         (recovery_id, attempt["attempt_id"], call["call_id"], receipt["raw_id"],
-                          receipt["processing_id"], consumer, _json(output), _json(receipt), now()))
+            conn.execute(
+                "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (f"review_recovery:{digest_val}", _sha(rec_record), "review_recovery", consumer, _json(rec_record), stamp),
+            )
             conn.execute("UPDATE jobs SET status='done',result=?,finished_at=? WHERE job_id=?",
-                         (_json(receipt), now(), consumer))
+                         (_json(receipt), stamp, consumer))
         recovered.append(recovery_id)
     result = {**evaluate_bundle(conn, bundle_id), "recovery_ids": recovered, "recovery_job_id": job_id}
     with conn:
@@ -2345,13 +2531,28 @@ async def _arecover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, re
         output = _validate_or_complete_references(db, source.client if source else None, receipt["result"], criteria,
             bundle["packet"], job_id=consumer, operation_id=call["call_id"], arbiter=attempt["role"] == "arbiter")
         receipt = consumed_output_receipt(conn, call["call_id"], job_id=consumer)
-        recovery_id = "rrr-" + _sha([attempt["attempt_id"], receipt["raw_id"], receipt["processing_id"]])[:32]
+        digest_val = _sha([attempt["attempt_id"], receipt["raw_id"], receipt["processing_id"]])
+        recovery_id = "rrr-" + digest_val[:32]
+        stamp = now()
+        rec_record = {
+            "recovery_id": recovery_id,
+            "attempt_id": attempt["attempt_id"],
+            "operation_id": call["call_id"],
+            "raw_id": receipt["raw_id"],
+            "processing_id": receipt["processing_id"],
+            "job_id": consumer,
+            "result": output,
+            "receipt": receipt,
+            "created_at": stamp,
+        }
         with _write_transaction(conn):
-            conn.execute("INSERT OR IGNORE INTO research_review_recoveries VALUES(?,?,?,?,?,?,?,?,?)",
-                         (recovery_id, attempt["attempt_id"], call["call_id"], receipt["raw_id"],
-                          receipt["processing_id"], consumer, _json(output), _json(receipt), now()))
+            conn.execute(
+                "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (f"review_recovery:{digest_val}", _sha(rec_record), "review_recovery", consumer, _json(rec_record), stamp),
+            )
             conn.execute("UPDATE jobs SET status='done',result=?,finished_at=? WHERE job_id=?",
-                         (_json(receipt), now(), consumer))
+                         (_json(receipt), stamp, consumer))
         recovered.append(recovery_id)
     result = {**evaluate_bundle(conn, bundle_id), "recovery_ids": recovered, "recovery_job_id": job_id}
     with conn:

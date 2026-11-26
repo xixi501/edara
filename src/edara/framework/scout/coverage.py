@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..p1a.db import Database, now
 from ..scout.db import ensure_schema
+from ..storage.readonly import open_readonly_sqlite
 from ..topic.models import CoverageAssessment, TopicBrief
 from ..policy.entrypoints import model_json, raise_if_control
 
@@ -35,8 +36,7 @@ class CoverageJudge:
         papers = []
         evidence = 0
         if path.exists():
-            conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
-            conn.row_factory = sqlite3.Row
+            conn = open_readonly_sqlite(path)
             try:
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='p2_corpus'").fetchone():
                     from ..policy import research_rounds

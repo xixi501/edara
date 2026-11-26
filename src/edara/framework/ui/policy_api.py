@@ -89,7 +89,16 @@ def register_policy_routes(app, get_workspace):
         from ..p1a.db import Database
         from ..execution.service import RuntimeService
         from ..execution.context import execution_scope
+        from ..storage.readonly import is_readonly_workspace
         workspace = get_workspace(run_id)
+        checker = getattr(workspace, "is_readonly", None)
+        is_ro = (
+            checker()
+            if callable(checker)
+            else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(workspace.path))
+        )
+        if is_ro:
+            raise HTTPException(409, detail="Workspace is read-only")
         db = Database(workspace.db_path)
         try:
             service = PolicyScienceService(db.conn)

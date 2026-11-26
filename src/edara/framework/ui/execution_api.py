@@ -14,7 +14,19 @@ from ..domain.contracts import FrameworkError
 from ..execution.service import RuntimeService
 from ..execution.operations import OperationService
 from ..execution.store import has_table
+from ..storage.readonly import is_readonly_workspace
 from .research_api import _http_error
+
+
+def _require_writable_workspace(workspace) -> None:
+    checker = getattr(workspace, "is_readonly", None)
+    is_ro = (
+        checker()
+        if callable(checker)
+        else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(workspace.path))
+    )
+    if is_ro:
+        raise HTTPException(409, detail="Workspace is read-only")
 
 
 class HumanCommand(BaseModel):
@@ -69,6 +81,15 @@ class ReconciliationWorkers:
         self._lock = threading.Lock()
 
     def start(self, workspace, execution):
+        ws_path = getattr(workspace, "path", workspace)
+        checker = getattr(workspace, "is_readonly", None)
+        is_ro = (
+            checker()
+            if callable(checker)
+            else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(ws_path))
+        )
+        if is_ro:
+            raise FrameworkError("readonly_workspace", "Workspace is read-only")
         identity = execution["execution_id"]
         with self._lock:
             current = self._threads.get(identity)
@@ -128,6 +149,7 @@ class ReconciliationWorkers:
 @contextmanager
 def execution_connection(workspace, *, write=False):
     if write:
+        _require_writable_workspace(workspace)
         if not workspace.db_path.exists():
             raise HTTPException(404, "workspace research.db missing")
         from ..p1a.db import Database
@@ -150,6 +172,7 @@ def execution_connection(workspace, *, write=False):
 
 
 def resume_worker(app, workspace, execution):
+    _require_writable_workspace(workspace)
     with execution_connection(workspace) as runtime:
         execution = http_execution_view(runtime.conn, execution)
         require_http_resume(execution)
@@ -254,6 +277,7 @@ def register_execution_routes(app, get_workspace):
         import sqlite3
         from ..experiments.responsibility import adopt
         workspace = get_workspace(run_id)
+        _require_writable_workspace(workspace)
         try:
             with closing(sqlite3.connect(workspace.db_path.as_uri()+'?mode=rw',uri=True)) as conn:
                 conn.row_factory=sqlite3.Row
@@ -273,6 +297,7 @@ def register_execution_routes(app, get_workspace):
         from contextlib import closing
         import sqlite3
         workspace = get_workspace(run_id)
+        _require_writable_workspace(workspace)
         try:
             with closing(sqlite3.connect(workspace.db_path.as_uri() + '?mode=rw', uri=True)) as conn:
                 conn.row_factory = sqlite3.Row
@@ -293,8 +318,10 @@ def register_execution_routes(app, get_workspace):
         from ..execution.model_recovery import apply
         from contextlib import closing
         import sqlite3
+        workspace = get_workspace(run_id)
+        _require_writable_workspace(workspace)
         try:
-            with closing(sqlite3.connect(get_workspace(run_id).db_path.as_uri()+'?mode=rw',uri=True)) as conn:
+            with closing(sqlite3.connect(workspace.db_path.as_uri()+'?mode=rw',uri=True)) as conn:
                 conn.row_factory=sqlite3.Row
                 return apply(conn,execution_id,**request.model_dump())
         except FrameworkError as error:
@@ -302,7 +329,7 @@ def register_execution_routes(app, get_workspace):
 
     @app.post("/api/runs/{run_id}/executions", status_code=202)
     def submit_execution(run_id: str, request: ExecutionSubmitCommand):
-        get_workspace(run_id)
+        _require_writable_workspace(get_workspace(run_id))
         try:
             return app.state.execution_submitters[request.kind](run_id, request.parameters)
         except ValidationError as error:

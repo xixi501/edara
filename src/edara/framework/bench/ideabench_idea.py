@@ -17,6 +17,7 @@ from ..domain.contracts import FrameworkError
 from ..execution.store import digest, has_table
 from ..policy import research_tree
 from ..research.service import ResearchService
+from ..storage.readonly import open_readonly_sqlite
 from ..topic.service import slug
 
 CANDIDATE_SCHEMA = 'ideabench-idea-candidate/v1'
@@ -172,9 +173,7 @@ def export_idea_case(case_path, roots, output):
         result = _missing(case, workspace, attempt, 'research_database_missing')
         publish(Path(output) / (case['case_id'] + '.json'), result)
         return result
-    conn = sqlite3.connect(db_path.as_uri() + '?mode=ro', uri=True)
-    conn.row_factory = sqlite3.Row
-    conn.execute('PRAGMA query_only=ON')
+    conn = open_readonly_sqlite(db_path)
     try:
         service = ResearchService(conn)
         candidate, source, option_ids = select_terminal_idea(conn)

@@ -96,6 +96,16 @@ def _public(value):
 @contextmanager
 def _service(workspace, *, write=False):
     from ..experiments.service import ExperimentService
+    if write:
+        from ..storage.readonly import is_readonly_workspace
+        checker = getattr(workspace, "is_readonly", None)
+        is_ro = (
+            checker()
+            if callable(checker)
+            else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(workspace.path))
+        )
+        if is_ro:
+            raise HTTPException(409, detail="Workspace is read-only")
     db = Database(workspace.db_path) if write else None
     conn = db.conn if db else workspace.connect()
     try:
@@ -164,6 +174,16 @@ class ExperimentWorkers:
         self.app, self.threads, self.lock = app, {}, threading.Lock()
 
     def start(self, workspace, execution):
+        from ..storage.readonly import is_readonly_workspace
+        ws_path = getattr(workspace, "path", workspace)
+        checker = getattr(workspace, "is_readonly", None)
+        is_ro = (
+            checker()
+            if callable(checker)
+            else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(ws_path))
+        )
+        if is_ro:
+            raise FrameworkError("readonly_workspace", "Workspace is read-only")
         identity = execution["execution_id"]
         key = (str(workspace.db_path), identity)
         with self.lock:

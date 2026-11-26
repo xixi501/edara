@@ -35,6 +35,7 @@ import urllib.request
 from ..execution.read_scope import scoped_read
 from ..execution.store import canonical, has_table, now, rows
 from ..research.service import ResearchService
+from ..storage.readonly import is_readonly_workspace
 
 DOSSIER_SCHEMA = "edara.human-dossier/v1"
 TRANSLATION_SCHEMA = "edara.human-dossier-translation/v1"
@@ -345,32 +346,136 @@ def _compute_chain_sha256(contract: dict[str, Any] | None, chain: dict[str, dict
     return hashlib.sha256(canonical(basis).encode("utf-8")).hexdigest()
 
 
-def dossier_cache_path(workspace_path: Path, chain_sha256: str) -> Path:
+def _workspace_hash(workspace_path: str | Path) -> str:
+    return hashlib.sha256(str(Path(workspace_path).resolve()).encode("utf-8")).hexdigest()[:12]
+
+
+def translation_cache_root(data_root: str | Path | None) -> Path | None:
+    if data_root is None:
+        return None
+    return Path(data_root).resolve() / ".workbench" / "translation_cache"
+
+
+def dossier_cache_dir(
+    workspace_path: Path,
+    *,
+    cache_root: Path | None = None,
+    read_only: bool = False,
+) -> Path:
+    ws = Path(workspace_path)
+    if cache_root is not None:
+        return Path(cache_root) / _workspace_hash(ws)
+    if read_only or is_readonly_workspace(ws):
+        return Path(tempfile.gettempdir()) / "edara-translation-cache" / _workspace_hash(ws)
+    return ws / "deliveries"
+
+
+def _legacy_dossier_cache_path(workspace_path: Path, chain_sha256: str) -> Path:
     return Path(workspace_path) / "deliveries" / f"human-dossier-{chain_sha256[:16]}.json"
 
 
-def load_cached_translation(workspace_path: Path | None, chain_sha256: str) -> dict[str, Any] | None:
+def dossier_cache_path(
+    workspace_path: Path,
+    chain_sha256: str,
+    *,
+    cache_root: Path | None = None,
+    read_only: bool = False,
+) -> Path:
+    return (
+        dossier_cache_dir(workspace_path, cache_root=cache_root, read_only=read_only)
+        / f"human-dossier-{chain_sha256[:16]}.json"
+    )
+
+
+def _iter_cache_candidates(
+    workspace_path: Path,
+    chain_sha256: str,
+    *,
+    cache_root: Path | None = None,
+    read_only: bool = False,
+) -> list[Path]:
+    ws = Path(workspace_path)
+    candidates: list[Path] = []
+    if cache_root is not None:
+        candidates.append(dossier_cache_path(ws, chain_sha256, cache_root=cache_root, read_only=read_only))
+    if read_only or is_readonly_workspace(ws):
+        temp_path = dossier_cache_path(ws, chain_sha256, cache_root=None, read_only=True)
+        if temp_path not in candidates:
+            candidates.append(temp_path)
+    legacy = _legacy_dossier_cache_path(ws, chain_sha256)
+    if legacy not in candidates:
+        candidates.append(legacy)
+    return candidates
+
+
+def _load_cached_translation_with_path(
+    workspace_path: Path | None,
+    chain_sha256: str,
+    *,
+    cache_root: Path | None = None,
+    read_only: bool = False,
+) -> tuple[dict[str, Any], Path] | None:
     if workspace_path is None:
         return None
-    path = dossier_cache_path(workspace_path, chain_sha256)
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if (
-            isinstance(data, dict)
-            and data.get("schema_version") == TRANSLATION_SCHEMA
-            and data.get("chain_sha256") == chain_sha256
-            and isinstance(data.get("translations"), dict)
-        ):
-            return data
-    except Exception:
-        return None
+    for path in _iter_cache_candidates(
+        workspace_path,
+        chain_sha256,
+        cache_root=cache_root,
+        read_only=read_only,
+    ):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if (
+                isinstance(data, dict)
+                and data.get("schema_version") == TRANSLATION_SCHEMA
+                and data.get("chain_sha256") == chain_sha256
+                and isinstance(data.get("translations"), dict)
+            ):
+                return data, path
+        except Exception:
+            continue
     return None
 
 
-def save_cached_translation(workspace_path: Path, payload: dict[str, Any]) -> Path:
-    path = dossier_cache_path(workspace_path, payload["chain_sha256"])
+def load_cached_translation(
+    workspace_path: Path | None,
+    chain_sha256: str,
+    *,
+    cache_root: Path | None = None,
+    read_only: bool = False,
+) -> dict[str, Any] | None:
+    found = _load_cached_translation_with_path(
+        workspace_path,
+        chain_sha256,
+        cache_root=cache_root,
+        read_only=read_only,
+    )
+    return found[0] if found is not None else None
+
+
+def save_cached_translation(
+    workspace_path: Path,
+    payload: dict[str, Any],
+    *,
+    cache_root: Path | None = None,
+    read_only: bool = False,
+) -> Path:
+    ws = Path(workspace_path)
+    effective_ro = bool(read_only or is_readonly_workspace(ws))
+    path = dossier_cache_path(
+        ws,
+        payload["chain_sha256"],
+        cache_root=cache_root,
+        read_only=effective_ro,
+    )
+    deliveries_dir = (ws / "deliveries").resolve()
+    resolved_target = path.resolve()
+    if (effective_ro or cache_root is not None) and (
+        resolved_target == deliveries_dir or deliveries_dir in resolved_target.parents
+    ):
+        raise PermissionError(f"Refusing to write translation cache into workspace deliveries: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".human-dossier-", suffix=".tmp", dir=str(path.parent))
     try:
@@ -512,6 +617,8 @@ def assemble_canonical_dossier(
     run_id: str,
     state_snap: dict[str, Any],
     workspace_path: Path | None = None,
+    cache_root: Path | None = None,
+    read_only: bool = False,
 ) -> dict[str, Any]:
     """Deterministically assemble the 8-section canonical research dossier (zero LLM calls)."""
     service = ResearchService(conn)
@@ -934,7 +1041,14 @@ def assemble_canonical_dossier(
     )
 
     # Merge cached 1:1 translation sidecar if available (strictly read-only!)
-    cached = load_cached_translation(workspace_path, chain_sha256)
+    found_cache = _load_cached_translation_with_path(
+        workspace_path,
+        chain_sha256,
+        cache_root=cache_root,
+        read_only=read_only,
+    )
+    cached = found_cache[0] if found_cache is not None else None
+    loaded_cache_path = found_cache[1] if found_cache is not None else None
     translations_map: dict[str, str] = (cached or {}).get("translations") or {}
     if translations_map:
         cleaned_translations: dict[str, str] = {}
@@ -952,7 +1066,7 @@ def assemble_canonical_dossier(
             "available": True,
             "model": cached.get("model"),
             "translated_at": cached.get("translated_at"),
-            "cache_file": str(dossier_cache_path(workspace_path, chain_sha256)) if workspace_path else None,
+            "cache_file": str(loaded_cache_path) if loaded_cache_path else None,
         }
     else:
         alignment_audit = {
@@ -1079,6 +1193,8 @@ def translate_dossier_blocks(
     workspace_path: Path | None = None,
     batch_size: int = 12,
     caller=None,
+    cache_root: Path | None = None,
+    read_only: bool = False,
 ) -> dict[str, Any]:
     """Translate canonical blocks 1:1 into Chinese, verify zero-drift alignment, retry drifted blocks once, and cache."""
     call_fn = caller or _call_openai_json
@@ -1150,7 +1266,12 @@ def translate_dossier_blocks(
     }
     cache_file = None
     if workspace_path is not None:
-        saved = save_cached_translation(workspace_path, cache_payload)
+        saved = save_cached_translation(
+            workspace_path,
+            cache_payload,
+            cache_root=cache_root,
+            read_only=read_only,
+        )
         cache_file = str(saved)
     dossier["translation"] = {
         "available": True,

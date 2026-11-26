@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 from fastapi import HTTPException
@@ -38,7 +39,14 @@ class BatchControlRequest(BaseModel):
     reason: str = Field(min_length=3)
 
 
-def register_batch_routes(app, get_workspace, policy_start_inputs):
+def register_batch_routes(
+    app,
+    get_workspace,
+    policy_start_inputs,
+    *,
+    read_only: bool | None = None,
+    readonly_checker=None,
+):
     app.state.batch_service = None
     def service(*, required=True):
         if app.state.data_root is None:
@@ -47,10 +55,16 @@ def register_batch_routes(app, get_workspace, policy_start_inputs):
             return None
         from ..execution.batch import BatchService
         if app.state.batch_service is None:
-            app.state.batch_service = BatchService(app.state.data_root/'batch-registry.db', worker_manager=app.state.policy_workers)
+            app.state.batch_service = BatchService(
+                app.state.data_root/'batch-registry.db',
+                worker_manager=app.state.policy_workers,
+                readonly_checker=readonly_checker,
+            )
         return app.state.batch_service
 
     def recover_batch_queue():
+        if read_only is True:
+            return
         root = app.state.data_root
         if root is not None and (root/'batch-registry.db').is_file():
             service().start()
@@ -99,12 +113,30 @@ def register_batch_routes(app, get_workspace, policy_start_inputs):
             raise _http_error(error) from error
 
     def prepare_manifest(request):
+        from ..storage.readonly import is_readonly_workspace
         entries = []
         for item in request.entries:
+            ws = get_workspace(item.run_id)
+            ws_checker = getattr(ws, "is_readonly", None)
+            ws_ro = (
+                ws_checker()
+                if callable(ws_checker)
+                else bool(getattr(ws, "read_only", False) or is_readonly_workspace(ws.path))
+            )
+            if ws_ro:
+                raise HTTPException(409, detail="Workspace is read-only")
             workspace, config = policy_start_inputs(item.run_id, {'mode': item.mode, 'execute': True,
                 'budget_microusd': item.allocation_microusd, 'allow_new_version': True,
                 'execution_profile_version': item.execution_profile_version,
                 'idempotency_key': 'batch:'+request.batch_id+':'+item.entry_id})
+            checker = getattr(workspace, "is_readonly", None)
+            is_ro = (
+                checker()
+                if callable(checker)
+                else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(workspace.path))
+            )
+            if is_ro:
+                raise HTTPException(409, detail="Workspace is read-only")
             from ..policy.runtime import freeze_runtime_config
             config = freeze_runtime_config(config)
             entries.append({'entry_id': item.entry_id, 'workspace': str(workspace.path.resolve()),
@@ -149,7 +181,28 @@ def register_batch_routes(app, get_workspace, policy_start_inputs):
     @app.post('/api/batches/{batch_id}/entries/{entry_id}/control')
     def control_entry(batch_id: str, entry_id: str, request: BatchControlRequest):
         try:
+            if read_only is True:
+                raise HTTPException(409, detail='Workspace is read-only')
             batches = service()
+            entry_ws = batches.entry_workspace(batch_id, entry_id)
+            if entry_ws is not None:
+                from ..storage.readonly import is_readonly_workspace
+                from .server import _run_id
+                ws_path = Path(entry_ws)
+                ws_ro = bool(
+                    is_readonly_workspace(ws_path)
+                    or (readonly_checker is not None and readonly_checker(ws_path))
+                )
+                if not ws_ro:
+                    run_id = _run_id(ws_path)
+                    try:
+                        ws = get_workspace(run_id)
+                        checker = getattr(ws, 'is_readonly', None)
+                        ws_ro = checker() if callable(checker) else bool(getattr(ws, 'read_only', False))
+                    except HTTPException:
+                        pass
+                if ws_ro:
+                    raise HTTPException(409, detail='Workspace is read-only')
             result = batches.control(batch_id, entry_id, **request.model_dump())
             batches.tick(batch_id)
             batches.start()

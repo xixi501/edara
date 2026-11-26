@@ -10,10 +10,12 @@ import os
 from pathlib import Path
 import sqlite3
 import threading
+from collections.abc import Callable
 from contextlib import contextmanager
 
 from .read_scope import read_scope
 from ..domain.contracts import FrameworkError
+from ..storage.readonly import is_readonly_workspace, open_readonly_sqlite
 from .service import LOCAL_KINDS, RuntimeControlError, RuntimeService, TERMINAL
 from .store import canonical, digest, has_table, now, row, rows, transaction
 
@@ -46,13 +48,16 @@ def _path(value):
 
 
 @contextmanager
-def _connect(path, *, write=False):
+def _connect(path, *, write=False, readonly_static: bool = False):
     path = _path(path)
-    conn = sqlite3.connect(str(path) if write else path.as_uri() + '?mode=ro', uri=not write, timeout=10)
-    conn.row_factory = sqlite3.Row
+    if write:
+        if readonly_static:
+            raise FrameworkError('readonly_workspace', 'Workspace is read-only')
+        conn = sqlite3.connect(str(path), timeout=10)
+        conn.row_factory = sqlite3.Row
+    else:
+        conn = open_readonly_sqlite(path, timeout=10.0, readonly_static=readonly_static)
     try:
-        if not write:
-            conn.execute('PRAGMA query_only=ON')
         yield conn
     finally:
         conn.close()
@@ -207,16 +212,23 @@ def guard_execution(conn, execution):
 
 
 class BatchService:
-    def __init__(self, registry_path, worker_manager=None):
+    def __init__(self, registry_path, worker_manager=None, readonly_checker: Callable[[Path | str], bool] | None = None):
         self.path = _path(registry_path)
         if worker_manager is None:
             from ..ui.policy_worker import PolicyWorkerManager
             worker_manager = PolicyWorkerManager()
         self.workers = worker_manager
+        self.readonly_checker = readonly_checker
         self._stop = threading.Event()
         self._lifecycle_lock = threading.Lock()
         self._thread = None
         self.last_error = None
+
+    def _is_readonly(self, workspace: Path | str) -> bool:
+        return bool(
+            is_readonly_workspace(workspace)
+            or (self.readonly_checker is not None and bool(self.readonly_checker(workspace)))
+        )
 
     def _initialize(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -253,7 +265,7 @@ class BatchService:
             if not config.get('research_tree'):
                 raise FrameworkError('batch_preparation_required', 'Every batch entry must declare an authorized DFS completion target')
             validate_research_preparation(config)
-            with _connect(workspace / 'research.db') as topic:
+            with _connect(workspace / 'research.db', readonly_static=self._is_readonly(workspace)) as topic:
                 if has_table(topic, 'policy_research_tree_config'):
                     saved_tree = row(topic, 'SELECT data_json FROM policy_research_tree_config WHERE singleton=1')
                     if saved_tree:
@@ -284,7 +296,9 @@ class BatchService:
                 'manifest_sha256': digest(manifest)}
 
     def _verify_topic(self, manifest, entry):
-        with _connect(Path(entry['workspace']) / 'research.db') as conn:
+        if self._is_readonly(entry['workspace']):
+            raise FrameworkError('readonly_workspace', 'Workspace is read-only')
+        with _connect(Path(entry['workspace']) / 'research.db', readonly_static=self._is_readonly(entry['workspace'])) as conn:
             binding = topic_binding(conn)
             if binding and binding != self._binding(manifest, entry):
                 raise FrameworkError('batch_topic_reserved', 'A Topic cannot acquire another batch identity or shared registry')
@@ -367,7 +381,7 @@ class BatchService:
                   'scientific_qualification': None, 'final_conclusion_id': None, 'completion_execution_id': None,
                   'completion_origin': None, 'goal_verified': False, 'delivery_verified':False, 'plan_reviewed_verified':False, 'timing': None}
         # One coherent projection, no cache survives this connection or tick.
-        with _connect(Path(entry['workspace']) / 'research.db') as conn, read_scope(conn):
+        with _connect(Path(entry['workspace']) / 'research.db', readonly_static=self._is_readonly(entry['workspace'])) as conn, read_scope(conn):
             runtime = RuntimeService(conn)
             from ..research.service import ResearchService
             research = ResearchService(conn)
@@ -499,6 +513,15 @@ class BatchService:
             result['goal_verified'] = False
         return result
 
+    def entry_workspace(self, batch_id: str, entry_id: str) -> str | None:
+        if not self.path.is_file():
+            return None
+        with _connect(self.path) as conn:
+            if not has_table(conn, 'batch_entries'):
+                return None
+            saved = row(conn, 'SELECT workspace FROM batch_entries WHERE batch_id=? AND entry_id=?', (batch_id, entry_id))
+            return saved['workspace'] if saved else None
+
     def snapshot(self, batch_id):
         if not self.path.is_file():
             raise FrameworkError('batch_missing', batch_id)
@@ -555,6 +578,11 @@ class BatchService:
                 from .shared_capacity import resume_ready
                 from ..policy.user_wait import resume_answered
                 for entry in projected:
+                    if self._is_readonly(entry['workspace']):
+                        if entry['status'] not in TERMINAL:
+                            entry['status'] = 'waiting'
+                            entry['_readonly_waiting'] = True
+                        continue
                     execution = entry['_execution']
                     if entry.get('shared_account_blocks'):
                         if entry['desired_control'] == 'run' and entry['status'] not in TERMINAL:
@@ -596,8 +624,12 @@ class BatchService:
                         entry.update(self._topic(manifest, {**entry, 'status': 'queued'}))
                 with _connect(self.path, write=True) as conn, transaction(conn):
                     for entry in projected:
-                        conn.execute('UPDATE batch_entries SET execution_id=?,policy_run_id=?,status=? WHERE batch_id=? AND entry_id=?',
-                            (entry['execution_id'], entry['policy_run_id'], entry['status'], entry['batch_id'], entry['entry_id']))
+                        if entry.get('_readonly_waiting'):
+                            conn.execute("UPDATE batch_entries SET execution_id=?,policy_run_id=?,status='waiting',error='Workspace is read-only' WHERE batch_id=? AND entry_id=?",
+                                (entry['execution_id'], entry['policy_run_id'], entry['batch_id'], entry['entry_id']))
+                        else:
+                            conn.execute('UPDATE batch_entries SET execution_id=?,policy_run_id=?,status=? WHERE batch_id=? AND entry_id=?',
+                                (entry['execution_id'], entry['policy_run_id'], entry['status'], entry['batch_id'], entry['entry_id']))
                     held = sum(entry['status'] in {'starting', 'running', 'draining'} for entry in projected)
                     admission_limit = manifest.get('max_admitted_topics')
                     admitted = set()
@@ -618,6 +650,8 @@ class BatchService:
                                     (entry['batch_id'],entry['entry_id'],'admission_released',canonical({'status':entry['status']}),now()))
                     launches = []
                     for entry in projected:
+                        if self._is_readonly(entry['workspace']):
+                            continue
                         current = row(conn, 'SELECT * FROM batch_entries WHERE batch_id=? AND entry_id=?', (entry['batch_id'], entry['entry_id']))
                         execution = entry['_execution']
                         if current['desired_control'] != 'run' or entry['status'] not in {'queued', 'starting', 'running'}:
@@ -683,6 +717,8 @@ class BatchService:
             entry = row(conn, 'SELECT * FROM batch_entries WHERE batch_id=? AND entry_id=?', (batch_id, entry_id))
             if not entry:
                 raise FrameworkError('batch_entry_missing', entry_id)
+            if self._is_readonly(entry['workspace']):
+                raise FrameworkError('readonly_workspace', 'Workspace is read-only')
             projected = self._topic(manifest, entry)
             execution = projected['_execution']
             from ..policy.research_tree import TERMINAL_TARGETS
@@ -728,7 +764,7 @@ class BatchService:
                 entry = row(registry, 'SELECT * FROM batch_entries WHERE batch_id=? AND entry_id=?', (batch_id, entry_id))
                 if not entry:
                     raise FrameworkError('batch_entry_missing', entry_id)
-                with _connect(Path(entry['workspace'])/'research.db') as conn:
+                with _connect(Path(entry['workspace'])/'research.db', readonly_static=self._is_readonly(entry['workspace'])) as conn:
                     runtime = RuntimeService(conn)
                     successor = runtime.get_execution(successor_id)
                     if not successor or successor['status'] != 'paused' or successor['desired_control'] != 'pause':

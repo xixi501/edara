@@ -15,6 +15,7 @@ import uuid
 
 from ..domain.contracts import FrameworkError
 from ..domain.science import ParsedDocument, ParsedSpan, ParserIdentity
+from ..storage.readonly import open_readonly_sqlite
 
 DOCLING_VERSION = "2.113.0"
 
@@ -164,9 +165,7 @@ class DoclingParser:
         context = current_context_token()
         conn = None
         if context:
-            conn = sqlite3.connect(Path(context['database']).as_uri()+'?mode=ro',uri=True)
-            conn.row_factory = sqlite3.Row
-            conn.execute('PRAGMA query_only=ON')
+            conn = open_readonly_sqlite(context['database'])
         queued = time.monotonic()
         started = None
         try:

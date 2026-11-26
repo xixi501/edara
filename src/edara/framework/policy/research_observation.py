@@ -12,6 +12,7 @@ from pathlib import Path
 from ..research.service import ResearchService
 from ..research.store import digest, has_table
 from ..execution.service import RuntimeService
+from ..storage.readonly import open_readonly_sqlite
 from .science_models import ACTIONS, EXPERIMENT_ACTIONS, EXPERIMENT_KINDS
 
 
@@ -769,9 +770,9 @@ def snapshot(conn, *, recent_steps=None, budget_microusd=0, spent_microusd=None,
             conn.rollback()
 
 
-def build(workspace, **kwargs):
+def build(workspace, *, readonly_static: bool = False, **kwargs):
     path = Path(workspace) / "research.db"
-    conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+    conn = open_readonly_sqlite(path, readonly_static=readonly_static)
     try:
         return snapshot(conn, **kwargs)
     finally:

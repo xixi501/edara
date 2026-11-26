@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 
+from fastapi import HTTPException
 from pydantic import Field
 
 from ..domain.contracts import Contract, FrameworkError
@@ -119,7 +120,18 @@ def register_resource_routes(app, get_workspace, profile_store=None, resume_work
     @app.post("/api/runs/{run_id}/research-requests/{request_id}/resources")
     def supply_resources(run_id: str, request_id: str, request: ResourceSupply):
         from ..p1a.db import Database
+        from ..storage.readonly import is_readonly_workspace
         workspace = get_workspace(run_id)
+        checker = getattr(workspace, "is_readonly", None)
+        is_ro = (
+            checker()
+            if callable(checker)
+            else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(workspace.path))
+        )
+        if is_ro:
+            raise HTTPException(409, detail="Workspace is read-only")
+        if not workspace.db_path.exists():
+            raise HTTPException(404, "workspace research.db missing")
         db = Database(workspace.db_path)
         try:
             runtime = RuntimeService(db.conn)

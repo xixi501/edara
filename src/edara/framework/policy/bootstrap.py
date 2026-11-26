@@ -25,6 +25,7 @@ from ..p1a.client import LiveModelClient
 from ..p1a.db import Database
 from ..p2.db import ensure_schema as ensure_p2
 from ..research.service import ResearchService
+from ..storage.readonly import readonly_connection
 from ..topic.models import (CONSTRAINT_POLICY, DESIGN_TARGETS, LEGACY_STARTUP_CONTRACT, STARTUP_CONTRACT, STARTUP_CONTRACTS,
                             STARTUP_STAGES, StartupBriefV2, TopicBrief, TopicConstraint)
 from ..topic.planner import TopicPlanner
@@ -218,13 +219,11 @@ def _publish_request(path, value):
 
 def _round_record(workspace, round_id):
     if round_id is None:return None
-    import sqlite3
     from . import research_rounds
     if Path(round_id).name!=round_id or round_id in {'.','..'}:
         raise FrameworkError('research_round_invalid','Use an exact stored round identity')
     database=Path(workspace)/'research.db'
-    with sqlite3.connect(database.as_uri()+'?mode=ro',uri=True) as conn:
-        conn.row_factory=sqlite3.Row;conn.execute('PRAGMA query_only=ON')
+    with readonly_connection(database) as conn:
         record=research_rounds.get(conn,round_id)
         if research_rounds.active_id(conn)!=round_id or not record or record.get('processing_policy')!=research_rounds.FRESH_PROCESSING:
             raise FrameworkError('research_round_inactive','Fresh startup must bind the active raw-input-only round')

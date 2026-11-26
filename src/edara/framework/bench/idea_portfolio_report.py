@@ -13,6 +13,7 @@ from ..research.idea_portfolio import (
     validate_output,
 )
 from ..research.service import ResearchService
+from ..storage.readonly import readonly_connection
 
 
 def latest_id(conn) -> str | None:
@@ -24,9 +25,7 @@ def latest_id(conn) -> str | None:
 
 def build_report(workspace: str | Path, portfolio_id: str | None = None) -> dict:
     db_path = (Path(workspace) / "research.db").resolve()
-    with sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True) as conn:
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA query_only=ON")
+    with readonly_connection(db_path) as conn:
         identity = portfolio_id or latest_id(conn)
         if not identity:
             raise ValueError("No stored Idea portfolio exists in this workspace")

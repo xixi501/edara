@@ -40,9 +40,9 @@ def _step(conn, action, *, step=None):
 def replay_r7(db_path: Path) -> dict:
     """r7: review_portfolio must not be blocked by a non-qualified parent."""
     from edara.framework.execution.service import RuntimeService
+    from edara.framework.storage.readonly import open_readonly_sqlite
 
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
+    conn = open_readonly_sqlite(db_path)
     try:
         step = _step(conn, "review_portfolio")
         decision = _json(step["decision_json"], {})

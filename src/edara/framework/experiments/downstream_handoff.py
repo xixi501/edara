@@ -22,6 +22,7 @@ from ..p1a.db import Database
 from ..policy import reopening, research_rounds
 from ..policy.science import PolicyScienceService
 from ..research.service import ResearchService
+from ..storage.readonly import readonly_connection
 
 HANDOFF_SCHEMA = "edara.downstream-experiment-handoff/v1"
 FEEDBACK_SCHEMA = "edara.downstream-result-feedback/v1"
@@ -123,9 +124,7 @@ def export_handoff(workspace: str | Path, output: str | Path | None = None, *, t
     db_path = ws / "research.db"
     if not db_path.is_file():
         raise FrameworkError("workspace_missing", f"Missing research.db in {ws}")
-    with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as conn:
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA query_only=ON")
+    with readonly_connection(db_path) as conn:
         handoff = build_handoff(conn, run_id=ws.name, target_version_id=target_version_id)
     if output is not None:
         out_path = Path(output).resolve()

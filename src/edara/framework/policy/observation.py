@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .state import inspect
 from ..p2.supplement import _passes_gate
+from ..storage.readonly import open_readonly_sqlite, readonly_connection
 from ..topic.service import read as read_topic
 
 
@@ -54,8 +55,7 @@ def _allowed(state, allow_new_version: bool, *, uploads: int = 0, candidates: in
 
 
 def target_detail(workspace: str | Path, target: str, *, limit: int = 8) -> dict:
-    conn = sqlite3.connect(f"file:{(Path(workspace) / 'research.db').as_posix()}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
+    conn = open_readonly_sqlite(Path(workspace) / "research.db")
     try:
         from .research_observation import detail
         return detail(conn, target)
@@ -66,7 +66,7 @@ def target_detail(workspace: str | Path, target: str, *, limit: int = 8) -> dict
 def build_legacy(workspace: str | Path, *, budget_microusd: int, allow_new_version: bool,
           recent_steps: list[dict] | None = None, spent_microusd: int | None = None,
           skip_optional: bool = False) -> dict:
-    with sqlite3.connect((Path(workspace) / "research.db").resolve().as_uri()+"?mode=ro",uri=True) as scoped:
+    with readonly_connection(Path(workspace) / "research.db") as scoped:
         from .research_rounds import processing_scope
         if processing_scope(scoped):
             from ..domain.contracts import FrameworkError
@@ -75,8 +75,7 @@ def build_legacy(workspace: str | Path, *, budget_microusd: int, allow_new_versi
     topic = read_topic(workspace)
     uploads = len(topic.get("documents") or [])
     candidates = []
-    conn0 = sqlite3.connect(f"file:{(Path(workspace) / 'research.db').as_posix()}?mode=ro", uri=True)
-    conn0.row_factory = sqlite3.Row
+    conn0 = open_readonly_sqlite(Path(workspace) / "research.db")
     corpus = []
     rejected_candidates = []
     off_scope = []
@@ -114,8 +113,7 @@ def build_legacy(workspace: str | Path, *, budget_microusd: int, allow_new_versi
         conn0.close()
     brief = None
     coverage = None
-    conn1 = sqlite3.connect(f"file:{(Path(workspace) / 'research.db').as_posix()}?mode=ro", uri=True)
-    conn1.row_factory = sqlite3.Row
+    conn1 = open_readonly_sqlite(Path(workspace) / "research.db")
     try:
         if _has(conn1, "topic_briefs"):
             row = conn1.execute("SELECT content_json FROM topic_briefs ORDER BY rowid DESC LIMIT 1").fetchone()
@@ -133,7 +131,7 @@ def build_legacy(workspace: str | Path, *, budget_microusd: int, allow_new_versi
                        brief=brief, coverage=coverage, min_papers=min_papers, max_papers=max_papers,
                        has_topic=bool(topic.get("topic")), skip_optional=skip_optional)
     if spent_microusd is None:
-        conn = sqlite3.connect(f"file:{(Path(workspace) / 'research.db').as_posix()}?mode=ro", uri=True)
+        conn = open_readonly_sqlite(Path(workspace) / "research.db")
         try:
             from ..execution.service import RuntimeService
             budget = RuntimeService(conn).budget("topic")

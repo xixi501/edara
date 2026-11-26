@@ -15,6 +15,12 @@ from ..execution.service import RuntimeService, TERMINAL
 from ..p1a.db import Database
 from ..policy.loop import PolicyLoop
 from ..policy.runtime import build, freeze_runtime_config
+from ..storage.readonly import is_readonly_workspace, readonly_connection
+
+
+def _ensure_writable_workspace(workspace: Path | str) -> None:
+    if is_readonly_workspace(Path(workspace)):
+        raise FrameworkError("readonly_workspace", "Workspace is read-only")
 
 
 def merge_parser_defaults(config: dict, defaults: dict | None) -> dict:
@@ -71,8 +77,9 @@ class PolicyWorkerManager:
         self.runtime_factory = runtime_factory or build
 
     def _start_thread(self, workspace, run_id, execution_id):
+        _ensure_writable_workspace(workspace)
         from ..execution.batch import guard_execution
-        with closing(sqlite3.connect((Path(workspace).resolve() / 'research.db').as_uri() + '?mode=ro', uri=True)) as conn:
+        with readonly_connection(Path(workspace) / 'research.db') as conn:
             guard_execution(conn, RuntimeService(conn).get_execution(execution_id))
         with self._lock:
             if self.active(run_id):
@@ -122,6 +129,8 @@ class PolicyWorkerManager:
             thread.start()
 
     def start(self, workspace: Path, config: dict, *, idempotency_key: str):
+        workspace = Path(workspace)
+        _ensure_writable_workspace(workspace)
         validate_research_preparation(config)
         from ..policy.offers import PROTOCOL
         config = {"policy_protocol": PROTOCOL, **{key: value for key, value in config.items()
@@ -147,6 +156,7 @@ class PolicyWorkerManager:
                 "job_id": execution["job_id"], "status": execution["status"]}
 
     def resume_execution(self, workspace: Path, execution: dict, *, batch_dispatch=False):
+        _ensure_writable_workspace(workspace)
         command = execution["command"]
         run_id = command.get("policy_run_id") or (execution.get("resume_target") or {}).get("policy_run_id")
         if command.get("kind") != "policy" or not run_id:

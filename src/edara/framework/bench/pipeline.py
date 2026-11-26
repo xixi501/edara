@@ -22,6 +22,7 @@ from ..p4b.fake import heuristic_generate, heuristic_judge
 from .case import papers_for_row
 from ..policy.runtime import build_reviewers
 from ..research.service import ResearchService
+from ..storage.readonly import open_readonly_sqlite
 
 
 def _profile(value) -> ModelProfile:
@@ -41,9 +42,8 @@ def run_row(row_path: str | Path, workspace: str | Path, *, mode: str = "fake",
         raise FrameworkError("topic_contract_required", "Live raw-row research requires an explicit TopicContract JSON")
     existing = Path(workspace) / "research.db"
     if existing.exists():
-        import sqlite3
         from ..execution.context import current_context
-        check = sqlite3.connect(existing)
+        check = open_readonly_sqlite(existing)
         try:
             active = current_context(check)
             has_papers = check.execute("SELECT COUNT(*) FROM papers").fetchone()[0]

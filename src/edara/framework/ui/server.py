@@ -22,6 +22,7 @@ from .policy_worker import PolicyWorkerManager, merge_parser_defaults
 from .execution_api import (ControlCommand, register_execution_routes, resume_worker,
                             http_execution_view, require_http_resume)
 from ..domain.contracts import FrameworkError
+from ..storage.readonly import is_readonly_workspace, open_readonly_sqlite
 from ..topic import service as topic_service
 
 STATIC = Path(__file__).with_name("static")
@@ -98,9 +99,20 @@ def _json(value, default):
 
 
 class Workspace:
-    def __init__(self, path: Path):
+    def __init__(
+        self,
+        path: Path,
+        *,
+        translation_cache_root: Path | None = None,
+        read_only: bool | None = None,
+    ):
         self.path = path.resolve()
         self.db_path = self.path / "research.db"
+        self.translation_cache_root = (
+            Path(translation_cache_root).resolve() if translation_cache_root is not None else None
+        )
+        self._explicit_read_only = read_only
+        self.read_only = bool(read_only) if read_only is not None else is_readonly_workspace(self.path)
         self.run_id = _run_id(self.path)
         self._cache_lock = threading.RLock()
         self._summary_cache: tuple[tuple, dict] | None = None
@@ -108,6 +120,11 @@ class Workspace:
         self._reader_cache: tuple[tuple, dict] | None = None
         self._dossier_cache: dict[tuple, dict] = {}
         self._last_active_running: bool = False
+
+    def is_readonly(self) -> bool:
+        if self._explicit_read_only is False:
+            return is_readonly_workspace(self.path)
+        return bool(self.read_only or is_readonly_workspace(self.path))
 
     def db_fingerprint(self, conn: sqlite3.Connection | None = None) -> tuple:
         if not self.db_path.exists():
@@ -144,11 +161,16 @@ class Workspace:
     def connect(self) -> sqlite3.Connection:
         if not self.db_path.exists():
             raise HTTPException(404, "workspace research.db missing")
-        conn = sqlite3.connect(f"file:{self.db_path.as_posix()}?mode=ro", uri=True, timeout=5)
-        conn.row_factory = sqlite3.Row
-        return conn
+        return open_readonly_sqlite(
+            self.db_path,
+            timeout=5.0,
+            immutable=None,
+            readonly_static=self.is_readonly(),
+        )
 
     def write_connect(self) -> sqlite3.Connection:
+        if self.is_readonly():
+            raise FrameworkError("readonly_workspace", "Workspace is read-only")
         if not self.db_path.exists():
             raise HTTPException(404, "workspace research.db missing")
         conn = sqlite3.connect(self.db_path, timeout=10)
@@ -167,7 +189,12 @@ class Workspace:
             conn.close()
 
     def record_action(self, request: ActionRequest) -> dict:
-        conn = self.write_connect()
+        try:
+            conn = self.write_connect()
+        except FrameworkError as error:
+            if error.code == "readonly_workspace":
+                raise HTTPException(409, detail="Workspace is read-only") from error
+            raise
         try:
             conn.executescript(AUDIT_SQL)
             proposal = self.one(conn, "SELECT proposal_id,content_sha256 FROM p3_proposals "
@@ -264,11 +291,22 @@ class Workspace:
                               "unknown_hold_microusd", "inflight_hold_microusd", "legacy_unattributed_microusd")}}
 
     def _sidecar_dossier_meta(self) -> tuple[int, dict[str, Any]]:
-        deliveries = self.path / "deliveries"
-        if not deliveries.is_dir():
+        from .human_dossier import dossier_cache_dir
+
+        dirs: list[Path] = []
+        if self.translation_cache_root is not None:
+            dirs.append(dossier_cache_dir(self.path, cache_root=self.translation_cache_root))
+        if self.is_readonly():
+            dirs.append(dossier_cache_dir(self.path, cache_root=None, read_only=True))
+        dirs.append(self.path / "deliveries")
+        raw_candidates: list[Path] = []
+        for directory in dirs:
+            if directory.is_dir():
+                raw_candidates.extend(directory.glob("human-dossier-*.json"))
+        if not raw_candidates:
             return 0, {}
         candidates = sorted(
-            deliveries.glob("human-dossier-*.json"),
+            raw_candidates,
             key=lambda p: p.stat().st_mtime_ns if p.is_file() else 0,
             reverse=True,
         )
@@ -541,7 +579,12 @@ class Workspace:
             conn.close()
 
     def rubric_action(self, request: RubricActionRequest) -> dict:
-        conn = self.write_connect()
+        try:
+            conn = self.write_connect()
+        except FrameworkError as error:
+            if error.code == "readonly_workspace":
+                raise HTTPException(409, detail="Workspace is read-only") from error
+            raise
         try:
             conn.executescript(AUDIT_SQL)
             row = self.one(conn, "SELECT * FROM rubric_versions WHERE version=?", (request.version,))
@@ -707,6 +750,8 @@ class Workspace:
 
     def policy_control(self, policy_run_id: str, action: str, request) -> dict:
         from .execution_api import execution_connection
+        if self.is_readonly():
+            raise HTTPException(409, detail="Workspace is read-only")
         value = self.policy_execution(policy_run_id)
         if action != request.action:
             raise HTTPException(409, "Control path and action differ")
@@ -718,6 +763,8 @@ class Workspace:
 
     def policy_budget(self, policy_run_id: str, request: BudgetRequest) -> dict:
         from .execution_api import execution_connection
+        if self.is_readonly():
+            raise HTTPException(409, detail="Workspace is read-only")
         value = self.policy_execution(policy_run_id)
         with execution_connection(self, write=True) as runtime:
             return runtime.grant("run:" + value["execution_id"], request.amount_microusd,
@@ -769,7 +816,7 @@ class Workspace:
 
     def policy(self) -> dict:
         from ..policy.state import plan
-        return plan(self.path)
+        return plan(self.path, readonly_static=self.is_readonly())
 
     def references(self) -> dict:
         conn = self.connect()
@@ -812,16 +859,52 @@ def start_workspace_warmup(registry: dict[str, Workspace]) -> threading.Thread |
 def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                research_review_factory=None, data_root: Path | None = None,
                experiment_clients_factory=None, experiment_backend=None, experiment_transport=None,
-               warmup_workspaces: bool = False) -> FastAPI:
+               warmup_workspaces: bool = False, read_only: bool | None = None) -> FastAPI:
     if not workspaces and data_root is None:
         raise ValueError("Configure --data-root or mount at least one --workspace")
+    from .human_dossier import translation_cache_root
+
     data_root = Path(data_root).resolve() if data_root is not None else None
     topic_root = data_root / "topics" if data_root is not None else None
+    cache_root = translation_cache_root(data_root)
+    if cache_root is None:
+        cache_root = (Path(tempfile.gettempdir()) / "edara-workbench-cache" / "translation_cache").resolve()
     mounted = [Path(p).resolve() for p in workspaces]
     if topic_root is not None and topic_root.is_dir():
         mounted.extend(p for p in sorted(topic_root.iterdir()) if p.is_dir()
                        and (p / "topic.json").is_file() and (p / "research.db").is_file())
-    registry = {w.run_id: w for w in (Workspace(p) for p in dict.fromkeys(mounted))}
+    data_root_exists = data_root is not None and data_root.exists()
+
+    def _build_workspace(ws_path: Path) -> Workspace:
+        external_ro = bool(
+            data_root_exists
+            and not ws_path.is_relative_to(data_root)
+            and not (ws_path / ".writable").exists()
+        )
+        effective_ro = True if (read_only is True or external_ro) else read_only
+        return Workspace(
+            ws_path,
+            translation_cache_root=cache_root,
+            read_only=effective_ro,
+        )
+
+    registry = {w.run_id: w for w in (_build_workspace(p) for p in dict.fromkeys(mounted))}
+
+    def _batch_readonly_checker(ws_path: Path | str) -> bool:
+        if read_only is True:
+            return True
+        resolved = Path(ws_path).resolve()
+        ws = registry.get(_run_id(resolved))
+        if ws is not None and ws.is_readonly():
+            return True
+        if (
+            data_root_exists
+            and data_root is not None
+            and not resolved.is_relative_to(data_root)
+            and not (resolved / ".writable").exists()
+        ):
+            return True
+        return False
     app = FastAPI(title="E-DARA Research Workbench", version="0.2.0")
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     @app.middleware("http")
@@ -837,6 +920,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     from .profile_api import register_profile_routes
     app.state.profile_store = ProfileStore(data_root)
     app.state.data_root = data_root
+    app.state.translation_cache_root = cache_root
     register_profile_routes(app, app.state.profile_store)
     app.state.policy_workers = PolicyWorkerManager()
     app.state.policy_defaults = policy_defaults or {}
@@ -896,7 +980,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                                               evidence_search_policy=evidence_search_policy)
             except Exception as error:
                 raise HTTPException(400, str(error)) from error
-        workspace = Workspace(Path(result["workspace"]))
+        workspace = Workspace(Path(result["workspace"]), translation_cache_root=cache_root)
         from ..p1a.db import Database
         db = Database(workspace.db_path)
         try:
@@ -967,6 +1051,8 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     def policy_start_inputs(run_id: str, request: PolicyStartRequest):
         workspace = get(run_id)
+        if workspace.is_readonly():
+            raise HTTPException(409, detail="Workspace is read-only")
         try:
             from .research_api import _read_service
             with _read_service(workspace) as research:
@@ -1039,6 +1125,8 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.post("/api/runs/{run_id}/policy-runs/start", status_code=202)
     def start_policy_run(run_id: str, request: PolicyStartRequest):
+        if get(run_id).is_readonly():
+            raise HTTPException(409, detail="Workspace is read-only")
         workspace, config = policy_start_inputs(run_id, request)
         try:
             return app.state.policy_workers.start(workspace.path, config, idempotency_key=request.idempotency_key)
@@ -1112,7 +1200,13 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     from .resource_api import register_resource_routes
     register_resource_routes(app, get, profile_store=app.state.profile_store, resume_worker=resume_worker)
     from .batch_api import register_batch_routes
-    register_batch_routes(app, get, lambda run, params: policy_start_inputs(run, PolicyStartRequest.model_validate(params)))
+    register_batch_routes(
+        app,
+        get,
+        lambda run, params: policy_start_inputs(run, PolicyStartRequest.model_validate(params)),
+        read_only=read_only,
+        readonly_checker=_batch_readonly_checker,
+    )
     from .reader_and_quickstart import register_reader_and_quickstart_routes
     register_reader_and_quickstart_routes(app, registry, get)
 

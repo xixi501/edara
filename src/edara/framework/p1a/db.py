@@ -14,6 +14,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..domain.contracts import FrameworkError
+from ..storage.readonly import open_readonly_sqlite
+
 _INIT_LOCK = threading.Lock()
 _INITIALIZED_DBS: set[tuple[str, int]] = set()
 
@@ -155,8 +158,21 @@ def now() -> str:
 
 
 class Database:
-    def __init__(self, path: str | Path, *, initialize: bool = True):
+    def __init__(self, path: str | Path, *, initialize: bool = True, readonly: bool = False, immutable: bool | None = None):
         self.path = Path(path)
+        self.readonly = bool(readonly)
+        if self.readonly:
+            if initialize:
+                raise FrameworkError("readonly_database_init", "Read-only Database cannot run initialize=True")
+            self.conn = open_readonly_sqlite(
+                self.path,
+                timeout=30.0,
+                immutable=immutable,
+                check_same_thread=True,
+            )
+            self.conn.execute("PRAGMA foreign_keys=ON")
+            self.conn.execute("PRAGMA busy_timeout=30000")
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(self.path), timeout=30, check_same_thread=True)
         self.conn.row_factory = sqlite3.Row
@@ -179,7 +195,12 @@ class Database:
                     with _INIT_LOCK:
                         _INITIALIZED_DBS.add((str(resolved), st2.st_ino))
 
+    def _require_writable(self, action: str) -> None:
+        if self.readonly:
+            raise FrameworkError("readonly_database", f"Cannot {action} on a read-only Database")
+
     def _migrate(self):
+        self._require_writable("migrate schema")
         for table, columns in MIGRATIONS.items():
             existing = {row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")}
             for name, definition in columns.items():
@@ -188,6 +209,7 @@ class Database:
 
     @contextmanager
     def transaction(self):
+        self._require_writable("start write transaction")
         try:
             self.conn.execute("BEGIN IMMEDIATE")
             yield self.conn
@@ -210,11 +232,13 @@ class Database:
         return row["value"] if row else default
 
     def meta_set(self, key: str, value: str):
+        self._require_writable("set metadata")
         self.conn.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                           (key, value))
         self.conn.commit()
 
     def event(self, paper_id: str, kind: str, reference: str | None = None, payload=None):
+        self._require_writable("record event")
         self.conn.execute("INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",
                           (paper_id, kind, reference, json.dumps(payload or {}, ensure_ascii=False, sort_keys=True), now()))
         self.conn.commit()

@@ -28,6 +28,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--supplement-admission-model-config", type=Path)
     p.add_argument("--min-papers", type=int, default=3)
     p.add_argument("--max-papers", type=int, default=12)
+    p.add_argument("--readonly", "--read-only", dest="readonly", action="store_true",
+                   help="Mount all workspaces strictly read-only")
     return p
 
 
@@ -51,7 +53,14 @@ def main(argv=None) -> int:
         defaults.update({"supplement_source": args.supplement_source,
                          "supplement_admission_mode": args.supplement_admission_mode,
                          "min_papers": args.min_papers, "max_papers": args.max_papers})
-    app = create_app(args.workspace or [], policy_defaults=defaults, data_root=args.data_root, warmup_workspaces=True)
+    app_kwargs = {
+        "policy_defaults": defaults,
+        "data_root": args.data_root,
+        "warmup_workspaces": True,
+    }
+    if args.readonly:
+        app_kwargs["read_only"] = True
+    app = create_app(args.workspace or [], **app_kwargs)
     print(f"E-DARA UI: http://{args.host}:{args.port}", flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0

@@ -17,6 +17,7 @@ from ..execution.service import RuntimeService
 from ..execution.store import digest, has_table, row, rows
 from ..research.reviews import get_bundle
 from ..research.service import ResearchService
+from ..storage.readonly import readonly_connection
 from . import research_rounds
 
 
@@ -171,9 +172,7 @@ def _snapshot(conn, run, scope, *, pending=None, requested_policy_run_id=None):
 
 def load(workspace, *, policy_run_id=None):
     path = (Path(workspace) / 'research.db').resolve()
-    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as conn:
-        conn.row_factory = sqlite3.Row
-        conn.execute('PRAGMA query_only=ON')
+    with readonly_connection(path) as conn:
         return snapshot(conn, policy_run_id=policy_run_id)
 
 

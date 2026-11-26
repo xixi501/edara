@@ -26,6 +26,7 @@ from ..execution.service import RuntimeService, TERMINAL
 from ..execution.shared_capacity import defaults_for_configs
 from ..execution.store import digest, has_table
 from ..policy import delivery
+from ..storage.readonly import readonly_connection
 from ..ui.policy_worker import validate_research_preparation
 from ..topic.service import slug
 
@@ -51,9 +52,7 @@ def observe(workspace):
     path = Path(workspace).resolve() / 'research.db'
     if not path.is_file():
         return {'workspace': str(workspace), 'database_exists': False}
-    with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=10)) as conn:
-        conn.row_factory = sqlite3.Row
-        conn.execute('PRAGMA query_only=ON')
+    with readonly_connection(path, timeout=10.0) as conn:
         conn.execute('BEGIN')
         value = {'workspace':str(workspace), 'database_exists':True,
                  'budget':RuntimeService(conn).budget(), 'counts':{}, 'latest':{}}
@@ -177,8 +176,7 @@ def capacity_wait(entry, registry_path):
     """Only native shared-capacity waits may be automatically requeued."""
     if (entry.get('budget') or {}).get('unknown_hold_microusd'):
         return False
-    with closing(sqlite3.connect(Path(registry_path).resolve().as_uri()+'?mode=ro',uri=True)) as conn:
-        conn.execute('PRAGMA query_only=ON')
+    with readonly_connection(registry_path) as conn:
         return bool(has_table(conn,'sc_tickets') and conn.execute(
             "SELECT 1 FROM sc_tickets WHERE execution_id=? AND phase='waiting' LIMIT 1",
             (entry.get('execution_id'),)).fetchone())

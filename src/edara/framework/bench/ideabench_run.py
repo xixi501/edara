@@ -27,6 +27,7 @@ from ..research import rubrics
 from ..research.policy import PLAN_POLICY
 from ..research.service import ResearchService
 from ..scout.boundary import FILE as BOUNDARY_FILE
+from ..storage.readonly import open_readonly_sqlite
 from ..topic.service import slug
 
 CAP = 7_000_000
@@ -255,9 +256,7 @@ def export_case(case_path, root, output):
         result.update(attempt_sha256=digest(attempt), source_revision=attempt.get('source_revision'))
     path = workspace / 'research.db'
     if path.is_file():
-        conn = sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)
-        conn.row_factory = sqlite3.Row
-        conn.execute('PRAGMA query_only=ON')
+        conn = open_readonly_sqlite(path)
         try:
             research = ResearchService(conn)
             result['budget'] = RuntimeService(conn).budget()

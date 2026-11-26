@@ -6,6 +6,8 @@ import sqlite3
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from ..storage.readonly import open_readonly_sqlite
+
 
 @dataclass(frozen=True)
 class MissionState:
@@ -34,12 +36,11 @@ def _has(conn, table: str) -> bool:
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
 
 
-def inspect(workspace: str | Path) -> MissionState:
+def inspect(workspace: str | Path, *, readonly_static: bool = False) -> MissionState:
     db = Path(workspace) / "research.db"
     if not db.exists():
         raise FileNotFoundError(str(db))
-    conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
+    conn = open_readonly_sqlite(db, readonly_static=readonly_static)
     try:
         papers = conn.execute("SELECT COUNT(*) FROM p2_corpus").fetchone()[0] if _has(conn, "p2_corpus") else 0
         if _has(conn, "p2_corpus"):
@@ -151,9 +152,9 @@ def decide(state: MissionState) -> dict:
     return {"action": "stop", "reason": "P2, P3 and P4b are present and consistent", "new_version": False}
 
 
-def plan(workspace: str | Path) -> dict:
+def plan(workspace: str | Path, *, readonly_static: bool = False) -> dict:
     from .research_observation import build
-    observation = build(workspace)
+    observation = build(workspace, readonly_static=readonly_static)
     return {"schema_version": "policy-research/v1", "state": observation["research"],
             "observation": observation, "decision": None,
             "legal_actions": observation["legal_actions"], "status": "awaiting_policy_decision"}

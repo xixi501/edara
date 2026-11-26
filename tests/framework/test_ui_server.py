@@ -332,3 +332,472 @@ def test_ui_budget_and_skip_optional(tmp_path):
     assert client.post(f"/api/runs/{run_id}/policy-runs/policy-budget-ui/budget",
                        json={"amount_microusd": 1000, "actor": "test", "reason": "continue", "idempotency_key": "grant"}).status_code == 422
     assert client.post(f"/api/runs/{run_id}/policy-runs/policy-budget-ui/skip-optional").status_code == 422
+
+
+def test_ui_write_connect_and_actions_blocked_on_readonly_workspaces(tmp_path):
+    import os
+    from edara.framework.domain.contracts import FrameworkError
+    from edara.framework.ui.server import Workspace
+
+    for mode in ("marker", "chmod"):
+        sub = tmp_path / mode
+        sub.mkdir()
+        ws = _workspace(sub)
+        db_path = ws / "research.db"
+        before_sha = hashlib.sha256(db_path.read_bytes()).hexdigest()
+        if mode == "marker":
+            (ws / ".readonly").write_text("", encoding="utf-8")
+        else:
+            os.chmod(db_path, 0o444)
+            os.chmod(ws, 0o555)
+        try:
+            ws_obj = Workspace(ws)
+            with pytest.raises(FrameworkError) as err:
+                ws_obj.write_connect()
+            assert err.value.code == "readonly_workspace"
+
+            client = TestClient(create_app([ws]))
+            run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+            proposal = client.get(f"/api/runs/{run_id}/proposal").json()
+
+            act_resp = client.post(
+                f"/api/runs/{run_id}/actions",
+                json={
+                    "action": "approve_proposal",
+                    "actor": "reviewer-1",
+                    "reason": "must be blocked on readonly workspace",
+                    "target_kind": "proposal",
+                    "target_sha": proposal["hash"],
+                },
+            )
+            assert act_resp.status_code == 409
+            assert act_resp.json()["detail"] == "Workspace is read-only"
+
+            rubric_resp = client.post(
+                f"/api/runs/{run_id}/rubric-actions",
+                json={
+                    "action": "reject_candidate",
+                    "version": "v1",
+                    "actor": "reviewer-1",
+                    "reason": "must also be blocked on readonly workspace",
+                },
+            )
+            assert rubric_resp.status_code == 409
+            assert rubric_resp.json()["detail"] == "Workspace is read-only"
+
+            assert hashlib.sha256(db_path.read_bytes()).hexdigest() == before_sha
+        finally:
+            if mode == "chmod":
+                os.chmod(ws, 0o755)
+                os.chmod(db_path, 0o644)
+
+
+def test_ui_external_workspace_cache_and_readonly_isolation(tmp_path, monkeypatch):
+    import tempfile
+    import edara.framework.ui.human_dossier as hd_mod
+    from edara.framework.ui.server import Workspace
+
+    # 1. With data_root=None, even a writable 0o755 workspace writes translations to temp cache, not deliveries/.
+    ext_dir = tmp_path / "external_no_marker"
+    ext_dir.mkdir()
+    ext_ws = _workspace(ext_dir)
+    deliveries = ext_ws / "deliveries"
+    monkeypatch.setattr(
+        hd_mod,
+        "default_translation_profile",
+        lambda: {"model": "fake-translator", "base_url": "http://local", "api_key": "test"},
+    )
+    monkeypatch.setattr(
+        hd_mod,
+        "_call_openai_json",
+        lambda profile, *, system_prompt, user_payload, timeout=120: {
+            "translations": {
+                item["block_id"]: "直译：" + item["en_text"]
+                for item in (user_payload.get("blocks") or user_payload.get("repair_blocks") or [])
+            }
+        },
+    )
+    app_no_root = create_app([ext_ws], data_root=None)
+    assert app_no_root.state.translation_cache_root == (
+        Path(tempfile.gettempdir()) / "edara-workbench-cache" / "translation_cache"
+    ).resolve()
+    with TestClient(app_no_root) as client:
+        run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+        tr = client.post(f"/api/runs/{run_id}/human-dossier/translate")
+        assert tr.status_code == 200, tr.text
+        cache_file = Path(tr.json()["translation"]["cache_file"])
+        assert cache_file.is_file()
+        assert app_no_root.state.translation_cache_root in cache_file.parents
+        assert not deliveries.exists() or list(deliveries.iterdir()) == []
+
+    # 2. When data_root exists, mounting an external workspace outside data_root marks it read_only=True.
+    data_root = tmp_path / "existing_data_root"
+    data_root.mkdir()
+    db_path = ext_ws / "research.db"
+    before_sha = hashlib.sha256(db_path.read_bytes()).hexdigest()
+    app_with_root = create_app([ext_ws], data_root=data_root)
+    with TestClient(app_with_root) as client:
+        run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+        resp = client.post(
+            f"/api/runs/{run_id}/actions",
+            json={
+                "action": "annotate",
+                "actor": "reviewer-1",
+                "reason": "external workspace outside existing data_root must be read-only",
+            },
+        )
+        assert resp.status_code == 409
+        assert resp.json()["detail"] == "Workspace is read-only"
+    assert hashlib.sha256(db_path.read_bytes()).hexdigest() == before_sha
+    assert Workspace(ext_ws).is_readonly() is False
+
+
+@pytest.mark.parametrize("ro_mode", ["marker", "chmod", "external_data_root", "create_app_read_only"])
+def test_ui_all_write_routes_return_409_on_readonly_workspace(tmp_path, ro_mode):
+    import os
+
+    sub = tmp_path / f"ro_{ro_mode}"
+    sub.mkdir()
+    ws = _workspace(sub)
+    db_path = ws / "research.db"
+    before_sha = hashlib.sha256(db_path.read_bytes()).hexdigest()
+
+    app_kwargs: dict = {}
+    if ro_mode == "marker":
+        (ws / ".readonly").write_text("", encoding="utf-8")
+    elif ro_mode == "chmod":
+        os.chmod(db_path, 0o444)
+        os.chmod(ws, 0o555)
+    elif ro_mode == "external_data_root":
+        data_root = tmp_path / "existing_data_root"
+        data_root.mkdir()
+        app_kwargs["data_root"] = data_root
+    elif ro_mode == "create_app_read_only":
+        app_kwargs["read_only"] = True
+
+    try:
+        with TestClient(create_app([ws], **app_kwargs)) as client:
+            run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+            proposal = client.get(f"/api/runs/{run_id}/proposal").json()
+            human_ctx = {"source": "human", "actor": "user"}
+
+            write_cases = [
+                # resource_api.py
+                (
+                    f"/api/runs/{run_id}/research-requests/req-1/resources",
+                    {
+                        "execution_id": "exec-1",
+                        "execution_profile_version": "prof-1",
+                        "expected_revision": 0,
+                        "expected_control_revision": 0,
+                        "expected_mandate_version": None,
+                        "idempotency_key": "ro-res",
+                        "actor": "user",
+                        "reason": "blocked readonly resource supply",
+                    },
+                ),
+                # policy_api.py
+                (
+                    f"/api/runs/{run_id}/research-requests/req-1/responses",
+                    {
+                        "expected_mandate_version": None,
+                        "idempotency_key": "ro-resp",
+                        "answer": "blocked",
+                        "actor": "user",
+                    },
+                ),
+                # experiment_api.py (all 5 write routes)
+                (
+                    f"/api/runs/{run_id}/experiment-commands",
+                    {
+                        "action": "execute_experiment",
+                        "mode": "fake",
+                        "budget_microusd": 0,
+                        "idempotency_key": "ro-ec",
+                        "reason": "blocked experiment command",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/experiments",
+                    {
+                        "mode": "fake",
+                        "budget_microusd": 0,
+                        "idempotency_key": "ro-exp",
+                        "reason": "blocked experiment",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/resource-preparations",
+                    {
+                        "mode": "fake",
+                        "budget_microusd": 0,
+                        "idempotency_key": "ro-rp",
+                        "reason": "blocked resource preparation",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/writing-handoffs",
+                    {
+                        "mode": "fake",
+                        "budget_microusd": 0,
+                        "idempotency_key": "ro-wh",
+                        "reason": "blocked writing handoff",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/experiment-authorizations",
+                    {
+                        "mode": "fake",
+                        "budget_microusd": 0,
+                        "idempotency_key": "ro-ea",
+                        "reason": "blocked experiment authorization",
+                    },
+                ),
+                # execution_api.py (all 9 write routes)
+                (
+                    f"/api/runs/{run_id}/executions",
+                    {
+                        "kind": "policy",
+                        "parameters": {"mode": "fake", "budget_microusd": 1000, "idempotency_key": "ro-ex"},
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/budget/open",
+                    {"amount_microusd": 1000, "idempotency_key": "ro-bo", "actor": "user", "reason": "blocked budget open"},
+                ),
+                (
+                    f"/api/runs/{run_id}/budget/grants",
+                    {"amount_microusd": 1000, "idempotency_key": "ro-bg", "actor": "user", "reason": "blocked budget grant"},
+                ),
+                (
+                    f"/api/runs/{run_id}/executions/exec-1/controls",
+                    {
+                        "action": "pause",
+                        "expected_control_revision": 0,
+                        "idempotency_key": "ro-ct",
+                        "actor": "user",
+                        "reason": "blocked control",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/executions/exec-1/preparation-policy",
+                    {
+                        "request_id": "req-1",
+                        "expected_preview_id": "p-1",
+                        "expected_control_revision": 0,
+                        "idempotency_key": "ro-pp",
+                        "actor": "user",
+                        "reason": "blocked preparation policy",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/executions/exec-1/technical-recovery",
+                    {
+                        "expected_preview_id": "p-1",
+                        "expected_control_revision": 0,
+                        "idempotency_key": "ro-tr",
+                        "actor": "user",
+                        "reason": "blocked technical recovery",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/executions/exec-1/model-recovery",
+                    {
+                        "expected_preview_id": "p-1",
+                        "expected_control_revision": 0,
+                        "idempotency_key": "ro-mr",
+                        "actor": "user",
+                        "reason": "blocked model recovery",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/operations/op-1/reconciliations",
+                    {
+                        "expected_request_hash": "h-1",
+                        "evidence": {"kind": "saved_raw", "raw_id": "r-1"},
+                        "idempotency_key": "ro-rec",
+                        "actor": "user",
+                        "reason": "blocked reconciliation",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/operations/op-1/output-recoveries",
+                    {
+                        "expected_request_hash": "h-1",
+                        "evidence": {"kind": "saved_raw", "raw_id": "r-1"},
+                        "idempotency_key": "ro-out",
+                        "actor": "user",
+                        "reason": "blocked output recovery",
+                    },
+                ),
+                # research_api.py (all 6 write routes)
+                (
+                    f"/api/runs/{run_id}/artifacts/art-1/versions",
+                    {
+                        "artifact_id": "art-1",
+                        "kind": "idea",
+                        "payload": {},
+                        "expected_head": None,
+                        "topic_contract_version": "tc-1",
+                        "idempotency_key": "ro-ver",
+                        "reason": "blocked artifact version",
+                        "execution_context": human_ctx,
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/promotions",
+                    {
+                        "candidate_version_id": "v-1",
+                        "expected_candidate_head": "v-1",
+                        "expected_topic_contract_version": "tc-1",
+                        "expected_selection_revision": 0,
+                        "review_bundle_id": "b-1",
+                        "binding_fingerprint": "fp-1",
+                        "idempotency_key": "ro-prom",
+                        "reason": "blocked promotion",
+                        "execution_context": human_ctx,
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/reviews",
+                    {
+                        "version_id": "v-1",
+                        "expected_head": "v-1",
+                        "expected_topic_contract_version": "tc-1",
+                        "idempotency_key": "ro-rev",
+                        "mode": "fake",
+                        "budget_microusd": 0,
+                        "execution_context": human_ctx,
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/reviews/b-1/recover",
+                    {
+                        "expected_binding_fingerprint": "fp-1",
+                        "idempotency_key": "ro-rev-rec",
+                        "execution_context": human_ctx,
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/rollbacks",
+                    {"preview": {}, "idempotency_key": "ro-rb", "execution_context": human_ctx},
+                ),
+                (
+                    f"/api/runs/{run_id}/versions/restore",
+                    {"preview": {}, "idempotency_key": "ro-rst", "execution_context": human_ctx},
+                ),
+                # workbench_api.py (both write routes)
+                (
+                    f"/api/runs/{run_id}/rounds/start",
+                    {"preview": {}, "idempotency_key": "ro-round", "execution_context": human_ctx},
+                ),
+                (
+                    f"/api/runs/{run_id}/topic-contract/versions",
+                    {
+                        "payload": {
+                            "topic": "Blocked contract edit",
+                            "questions": [{"rq_id": "rq1", "question": "Blocked?"}],
+                            "scope_rq_ids": ["rq1"],
+                            "required_rq_ids_by_stage": {"idea": ["rq1"], "method": ["rq1"], "proposal": ["rq1"]},
+                        },
+                        "expected_version": None,
+                        "idempotency_key": "ro-tc",
+                        "reason": "blocked contract update",
+                        "execution_context": human_ctx,
+                    },
+                ),
+                # reader_and_quickstart.py
+                (
+                    f"/api/runs/{run_id}/downstream-feedback",
+                    {
+                        "feedback": {"target_version_id": "v-1"},
+                        "idempotency_key": "ro-fb",
+                        "actor": "downstream-experiment",
+                    },
+                ),
+                # server.py (all 5 write routes)
+                (
+                    f"/api/runs/{run_id}/actions",
+                    {
+                        "action": "approve_proposal",
+                        "actor": "reviewer-1",
+                        "reason": "blocked action",
+                        "target_kind": "proposal",
+                        "target_sha": proposal["hash"],
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/rubric-actions",
+                    {
+                        "action": "reject_candidate",
+                        "version": "v1",
+                        "actor": "reviewer-1",
+                        "reason": "blocked rubric action",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/policy-runs/start",
+                    {
+                        "mode": "fake",
+                        "execute": True,
+                        "budget_microusd": 1000,
+                        "idempotency_key": "ro-pol",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/policy-runs/pol-1/budget",
+                    {
+                        "amount_microusd": 1000,
+                        "actor": "user",
+                        "reason": "blocked policy budget",
+                        "idempotency_key": "ro-pol-bud",
+                    },
+                ),
+                (
+                    f"/api/runs/{run_id}/policy-runs/pol-1/pause",
+                    {
+                        "action": "pause",
+                        "expected_control_revision": 0,
+                        "idempotency_key": "ro-pol-ctrl",
+                        "actor": "user",
+                        "reason": "blocked policy control",
+                    },
+                ),
+            ]
+
+            for url, payload in write_cases:
+                resp = client.post(url, json=payload)
+                assert resp.status_code == 409, f"{ro_mode} {url} returned {resp.status_code}: {resp.text}"
+                assert resp.json()["detail"] == "Workspace is read-only", f"{ro_mode} {url}: {resp.json()}"
+
+            # Also verify GET /api/runs/{run_id}/policy succeeds cleanly in read-only mode
+            policy_resp = client.get(f"/api/runs/{run_id}/policy")
+            assert policy_resp.status_code == 200
+
+        assert hashlib.sha256(db_path.read_bytes()).hexdigest() == before_sha
+    finally:
+        if ro_mode == "chmod":
+            os.chmod(ws, 0o755)
+            os.chmod(db_path, 0o644)
+
+
+def test_ui_cli_readonly_flag_passes_read_only_true(tmp_path, monkeypatch):
+    uvicorn = pytest.importorskip("uvicorn")
+    from edara.framework.ui import cli, server
+
+    captured = {}
+
+    def fake_create_app(workspaces, **kwargs):
+        captured["workspaces"] = workspaces
+        captured["kwargs"] = kwargs
+        return object()
+
+    monkeypatch.setattr(server, "create_app", fake_create_app)
+    monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: None)
+
+    assert cli.main(["--workspace", str(tmp_path), "--readonly"]) == 0
+    assert captured["kwargs"].get("read_only") is True
+
+    captured.clear()
+    assert cli.main(["--workspace", str(tmp_path)]) == 0
+    assert "read_only" not in captured["kwargs"]

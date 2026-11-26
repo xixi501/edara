@@ -22,6 +22,7 @@ from ..domain.contracts import FrameworkError
 from ..execution.read_scope import scoped_read
 from ..execution.store import digest, has_table, row, rows
 from ..research.service import ResearchService
+from ..storage.readonly import is_readonly_workspace
 from .policy_worker import merge_parser_defaults
 from .research_api import _http_error, _read_service, read_round_selector
 
@@ -673,18 +674,38 @@ def build_reader_bundle(conn, *, run_id: str, state_snap: dict[str, Any]) -> dic
     }
 
 
-def _sidecar_mtime_ns(workspace_path: Path) -> int:
-    deliveries = workspace_path / "deliveries"
-    if not deliveries.is_dir():
-        return 0
+def _workspace_is_readonly(workspace) -> bool:
+    checker = getattr(workspace, "is_readonly", None)
+    if callable(checker):
+        return bool(checker())
+    return bool(getattr(workspace, "read_only", False) or is_readonly_workspace(workspace.path))
+
+
+def _sidecar_mtime_ns(
+    workspace_path: Path,
+    *,
+    cache_root: Path | None = None,
+    read_only: bool = False,
+) -> int:
+    from .human_dossier import dossier_cache_dir
+
+    dirs: list[Path] = []
+    if cache_root is not None:
+        dirs.append(dossier_cache_dir(workspace_path, cache_root=cache_root))
+    if read_only or is_readonly_workspace(workspace_path):
+        dirs.append(dossier_cache_dir(workspace_path, cache_root=None, read_only=True))
+    dirs.append(workspace_path / "deliveries")
     latest = 0
-    for p in deliveries.glob("human-dossier-*.json"):
-        try:
-            st = p.stat().st_mtime_ns
-            if st > latest:
-                latest = st
-        except OSError:
+    for directory in dirs:
+        if not directory.is_dir():
             continue
+        for p in directory.glob("human-dossier-*.json"):
+            try:
+                st = p.stat().st_mtime_ns
+                if st > latest:
+                    latest = st
+            except OSError:
+                continue
     return latest
 
 
@@ -720,17 +741,25 @@ def get_cached_reader_bundle(workspace, run_id: str, selected_round: str | None 
             lock.release()
 
 
-def get_cached_human_dossier(workspace, run_id: str, selected_round: str | None = None) -> dict[str, Any]:
+def get_cached_human_dossier(
+    workspace,
+    run_id: str,
+    selected_round: str | None = None,
+    *,
+    cache_root: Path | None = None,
+) -> dict[str, Any]:
     """Thread-safe human-dossier assembler reusing shared snapshot cache + in-memory dossier cache."""
     from .human_dossier import assemble_canonical_dossier
     from .workbench_api import get_cached_workbench_snapshot
 
+    effective_cache_root = cache_root if cache_root is not None else getattr(workspace, "translation_cache_root", None)
+    read_only = _workspace_is_readonly(workspace)
     lock = getattr(workspace, "_cache_lock", None)
     if lock is not None:
         lock.acquire()
     try:
         fp = workspace.db_fingerprint()
-        sidecar_mtime = _sidecar_mtime_ns(workspace.path)
+        sidecar_mtime = _sidecar_mtime_ns(workspace.path, cache_root=effective_cache_root, read_only=read_only)
         execs = workspace._cached_active_running()
         ttl_bucket = int(time.monotonic() / 0.8) if execs else 0
         cache_key = (fp, selected_round, sidecar_mtime, ttl_bucket)
@@ -745,12 +774,19 @@ def get_cached_human_dossier(workspace, run_id: str, selected_round: str | None 
         )
         with _read_service(workspace) as service:
             fp = workspace.db_fingerprint(service.conn)
-            cache_key = (fp, selected_round, _sidecar_mtime_ns(workspace.path), ttl_bucket)
+            cache_key = (
+                fp,
+                selected_round,
+                _sidecar_mtime_ns(workspace.path, cache_root=effective_cache_root, read_only=read_only),
+                ttl_bucket,
+            )
             dossier = assemble_canonical_dossier(
                 service.conn,
                 run_id=run_id,
                 state_snap=snap,
                 workspace_path=workspace.path,
+                cache_root=effective_cache_root,
+                read_only=read_only,
             )
             if dossier_cache is not None:
                 if len(dossier_cache) > 8:
@@ -763,9 +799,12 @@ def get_cached_human_dossier(workspace, run_id: str, selected_round: str | None 
 
 
 def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_workspace):
+    from .human_dossier import translation_cache_root
+
     store = app.state.profile_store
     data_root: Path | None = app.state.data_root
     topic_root = data_root / "topics" if data_root is not None else None
+    cache_root = getattr(app.state, "translation_cache_root", None) or translation_cache_root(data_root)
 
     @app.get("/api/runs/{run_id}/reader-bundle")
     def reader_bundle(run_id: str):
@@ -786,7 +825,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
 
         workspace = get_workspace(run_id)
         selected_round = read_round_selector.get()
-        dossier = get_cached_human_dossier(workspace, run_id, selected_round=selected_round)
+        dossier = get_cached_human_dossier(workspace, run_id, selected_round=selected_round, cache_root=cache_root)
         if format == "markdown":
             return PlainTextResponse(
                 render_dossier_markdown(dossier, lang=lang),
@@ -806,7 +845,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         workspace = get_workspace(run_id)
         force = bool(req.force) if req else False
         selected_round = read_round_selector.get()
-        dossier = get_cached_human_dossier(workspace, run_id, selected_round=selected_round)
+        dossier = get_cached_human_dossier(workspace, run_id, selected_round=selected_round, cache_root=cache_root)
         if not force and (dossier.get("translation") or {}).get("available") and (dossier.get("alignment_audit") or {}).get("passed"):
             return dossier
         profile = default_translation_profile()
@@ -831,7 +870,13 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 },
             )
         try:
-            translated = translate_dossier_blocks(dossier, profile=profile, workspace_path=workspace.path)
+            translated = translate_dossier_blocks(
+                dossier,
+                profile=profile,
+                workspace_path=workspace.path,
+                cache_root=cache_root,
+                read_only=_workspace_is_readonly(workspace),
+            )
             lock = getattr(workspace, "_cache_lock", None)
             if lock is not None:
                 with lock:
@@ -902,6 +947,8 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
     @app.post("/api/runs/{run_id}/downstream-feedback")
     def downstream_feedback_post(run_id: str, req: DownstreamFeedbackHTTPRequest):
         workspace = get_workspace(run_id)
+        if _workspace_is_readonly(workspace):
+            raise HTTPException(409, detail="Workspace is read-only")
         from ..experiments.downstream_handoff import ingest_downstream_feedback
         from ..p1a.db import Database
         from ..execution.service import RuntimeService, TERMINAL

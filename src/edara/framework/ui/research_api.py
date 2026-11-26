@@ -21,7 +21,8 @@ from ..research.models import (PromotionRequest, ReviewRequest, VersionRequest,
 
 def _http_error(error: FrameworkError) -> HTTPException:
     status = 409 if error.code in {"conflict", "stale_snapshot", "idempotency_conflict", "runtime_owned",
-                                  "execution_terminal", "runtime_control_changed", "recovery_preview_conflict"} else 422
+                                  "execution_terminal", "runtime_control_changed", "recovery_preview_conflict",
+                                  "readonly_workspace"} else 422
     return HTTPException(status, {"code": error.code, "message": str(error)})
 
 
@@ -75,7 +76,16 @@ def _read_service(workspace):
 def _write_service(workspace):
     from ..p1a.db import Database
     from ..research.service import ResearchService
+    from ..storage.readonly import is_readonly_workspace
 
+    checker = getattr(workspace, "is_readonly", None)
+    is_ro = (
+        checker()
+        if callable(checker)
+        else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(workspace.path))
+    )
+    if is_ro:
+        raise HTTPException(409, detail="Workspace is read-only")
     if not workspace.db_path.exists():
         raise HTTPException(404, "workspace research.db missing")
     db = Database(workspace.db_path)
@@ -140,6 +150,16 @@ class ReviewWorkers:
 
     def start(self, workspace, bundle_id: str, request: ReviewRequest, *, factory, config,
               execution_id: str, recover: bool = False):
+        from ..storage.readonly import is_readonly_workspace
+        ws_path = getattr(workspace, "path", workspace)
+        checker = getattr(workspace, "is_readonly", None)
+        is_ro = (
+            checker()
+            if callable(checker)
+            else bool(getattr(workspace, "read_only", False) or is_readonly_workspace(ws_path))
+        )
+        if is_ro:
+            raise FrameworkError("readonly_workspace", "Workspace is read-only")
         key = (str(workspace.db_path), execution_id)
         with self._lock:
             current = self._threads.get(key)

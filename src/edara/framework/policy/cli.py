@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..domain.contracts import FrameworkError
 from ..p1a.db import Database
+from ..storage.readonly import readonly_connection
 from .control import set_status
 from .loop import PolicyLoop
 from .state import plan
@@ -195,9 +196,7 @@ def _output_recovery(args):
     if not path.is_file():
         raise FrameworkError("workspace_missing", "Output recovery requires an existing research.db")
     if args.command == "output-recovery-preview":
-        with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA query_only=ON")
+        with readonly_connection(path) as conn:
             return preview(conn)
     db = Database(path)
     try:
@@ -248,9 +247,7 @@ def _review_policy_command(args):
     if not path.is_file():
         raise FrameworkError("workspace_missing", "Policy changes require an existing research workspace")
     if args.command == "review-policy-preview":
-        with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA query_only=ON")
+        with readonly_connection(path) as conn:
             return ResearchService(conn).review_policy_preview(args.policy_version,
                 author_review_routing=args.author_review_routing, rubric_policy=args.rubric_policy)
     from ..execution.service import RuntimeService, TERMINAL
@@ -319,9 +316,7 @@ def _research_round_command(args):
     if not path.is_file():
         raise FrameworkError('workspace_missing', 'A round requires the existing Topic database')
     if args.command == 'research-round-preview':
-        with sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) as conn:
-            conn.row_factory = sqlite3.Row
-            conn.execute('PRAGMA query_only=ON')
+        with readonly_connection(path) as conn:
             return preview(conn, json.loads(args.request_file.read_text(encoding='utf-8')))
     from ..execution.service import RuntimeService, TERMINAL
     from ..execution.context import execution_scope
@@ -359,12 +354,12 @@ def main(argv=None) -> int:
             import sqlite3
             from ..experiments.responsibility import adoption_preview, adopt
             path = (args.workspace / 'research.db').resolve()
-            with sqlite3.connect(path.as_uri() + ('?mode=ro' if args.command.endswith('preview') else '?mode=rw'), uri=True) as conn:
-                conn.row_factory = sqlite3.Row
-                if args.command.endswith('preview'):
-                    conn.execute('PRAGMA query_only=ON')
+            if args.command.endswith('preview'):
+                with readonly_connection(path) as conn:
                     result = adoption_preview(conn,args.execution_id,args.request_id)
-                else:
+            else:
+                with sqlite3.connect(path.as_uri() + '?mode=rw', uri=True) as conn:
+                    conn.row_factory = sqlite3.Row
                     result = adopt(conn,args.execution_id,args.request_id,expected_preview_id=args.expected_preview_id,
                         expected_control_revision=args.expected_control_revision,idempotency_key=args.idempotency_key,reason=args.reason)
             print(json.dumps(result,ensure_ascii=False,indent=2))
@@ -379,24 +374,21 @@ def main(argv=None) -> int:
             options = {'policy': args.evidence_search_policy} if args.command.startswith('technical-') else {}
             # No constructor/schema initialization: this command requires an
             # existing execution and changes only its verified control records.
-            with sqlite3.connect(path.as_uri() + ("?mode=ro" if args.command.endswith("preview") else "?mode=rw"), uri=True) as conn:
-                conn.row_factory = sqlite3.Row
-                if args.command.endswith("preview"):
-                    conn.execute("PRAGMA query_only=ON")
+            if args.command.endswith("preview"):
+                with readonly_connection(path) as conn:
                     result = preview(conn, args.execution_id, **options)
-                else:
+            else:
+                with sqlite3.connect(path.as_uri() + "?mode=rw", uri=True) as conn:
+                    conn.row_factory = sqlite3.Row
                     result = apply(conn, args.execution_id, expected_preview_id=args.expected_preview_id,
                         expected_control_revision=args.expected_control_revision, idempotency_key=args.idempotency_key,
                         reason=args.reason, actor="user", **options)
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result.get("applicable") else 1
         if args.command in {"plan-authorization-preview", "preparation-authorization-preview"}:
-            import sqlite3
             from .science import PolicyScienceService
             path = (args.workspace / "research.db").resolve()
-            with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
-                conn.row_factory = sqlite3.Row
-                conn.execute("PRAGMA query_only=ON")
+            with readonly_connection(path) as conn:
                 if args.command == "preparation-authorization-preview":
                     result = PolicyScienceService(conn).preparation_authorization_preview(
                         expected_mandate_version=args.mandate_version, expected_plan_version=args.plan_version)
@@ -418,12 +410,9 @@ def main(argv=None) -> int:
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result["status"] in {"ready", "completed"} else 1
         if args.command == "audit-recovery-preview":
-            import sqlite3
             from .audit_recovery import preview_recovery
             path = (args.workspace / "research.db").resolve()
-            with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
-                conn.row_factory = sqlite3.Row
-                conn.execute("PRAGMA query_only=ON")
+            with readonly_connection(path) as conn:
                 result = preview_recovery(conn, args.step)
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
@@ -492,11 +481,8 @@ def main(argv=None) -> int:
                     config[name] = json.loads(path.read_text())
             execution_id = None
             if args.round_id and not args.resume:
-                import sqlite3
                 from .research_rounds import get, active_id, effective_policy
-                with sqlite3.connect((args.workspace / 'research.db').resolve().as_uri()+'?mode=ro', uri=True) as conn:
-                    conn.row_factory = sqlite3.Row
-                    conn.execute('PRAGMA query_only=ON')
+                with readonly_connection(args.workspace / 'research.db') as conn:
                     round_record = get(conn, args.round_id)
                     if not round_record or active_id(conn) != args.round_id:
                         raise FrameworkError('research_round_invalid', 'Select an existing active round')

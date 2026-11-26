@@ -16,6 +16,7 @@ import time
 from urllib.parse import urlsplit, urlunsplit
 
 from ..domain.contracts import FrameworkError
+from ..storage.readonly import open_readonly_sqlite, readonly_connection
 from .context import current_context, database_path, require_job
 from .service import RuntimeControlError, RuntimeService
 from .store import canonical, digest
@@ -279,10 +280,8 @@ class SharedCapacity:
         path = Path(ticket['database_path'])
         if not path.is_file():
             return None  # Losing a workspace never proves its operation was not sent.
-        conn = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=5)
-        conn.row_factory = sqlite3.Row
+        conn = open_readonly_sqlite(path, timeout=5.0)
         try:
-            conn.execute('PRAGMA query_only=ON')
             attempt = conn.execute('SELECT * FROM execution_attempts WHERE operation_id=? AND number=?',
                                    (ticket['operation_id'], ticket['attempt_number'])).fetchone()
             raw = conn.execute('SELECT raw_id,raw_json,created_at FROM execution_raw_responses WHERE operation_id=? AND attempt_number=?',
@@ -463,9 +462,7 @@ def wait_projection(registry_path, execution_id):
     path = Path(registry_path)
     if not path.is_file():
         return []
-    with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as conn:
-        conn.row_factory = sqlite3.Row
-        conn.execute('PRAGMA query_only=ON')
+    with readonly_connection(path) as conn:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sc_tickets'").fetchone():
             return []
         tickets = [dict(t) for t in conn.execute("SELECT * FROM sc_tickets WHERE phase IN ('waiting','active') ORDER BY sequence")]

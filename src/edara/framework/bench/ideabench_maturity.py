@@ -18,6 +18,7 @@ from ..domain.contracts import FrameworkError
 from ..execution.store import digest
 from ..policy import research_tree
 from ..research.service import ResearchService
+from ..storage.readonly import open_readonly_sqlite
 
 STAGES = ('proposal', 'plan')
 
@@ -137,9 +138,7 @@ def export_maturity_case(case_path, roots, output, *, stage):
         )
         publish(Path(output) / (case['case_id'] + '.json'), result)
         return result
-    conn = sqlite3.connect(db_path.as_uri() + '?mode=ro', uri=True)
-    conn.row_factory = sqlite3.Row
-    conn.execute('PRAGMA query_only=ON')
+    conn = open_readonly_sqlite(db_path)
     try:
         selected = _stage_head(conn, stage)
         if selected is None:

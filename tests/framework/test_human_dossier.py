@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
+
+import pytest
 
 from edara.framework.p1a.db import now
 from edara.framework.research.models import ExecutionContext, VersionRequest
@@ -9,9 +13,12 @@ from edara.framework.ui.human_dossier import (
     DOSSIER_SCHEMA,
     assemble_canonical_dossier,
     dossier_cache_path,
+    load_cached_translation,
     render_dossier_html,
     render_dossier_markdown,
+    save_cached_translation,
     translate_dossier_blocks,
+    translation_cache_root,
     verify_bilingual_alignment,
 )
 from tests.framework.test_research_versions import approve, promotion, research  # noqa: F401
@@ -392,3 +399,151 @@ def test_human_dossier_denoises_broken_headings_repeated_disclaimers_and_duplica
     )
     assert "而非有效性主张" not in second_zh
     assert second_zh.endswith("而非匹配标准。")
+
+
+def test_readonly_workspace_translation_writes_only_to_cache_root_not_deliveries(research, tmp_path):
+    db, _service, _prop, _plan = _seed_delivered_chain(research)
+    ro_ws = tmp_path / "historical_ws"
+    ro_ws.mkdir()
+    deliveries = ro_ws / "deliveries"
+    deliveries.mkdir()
+    (ro_ws / ".readonly").write_text("", encoding="utf-8")
+    os.chmod(deliveries, 0o555)
+    try:
+        data_root = tmp_path / "wb_data"
+        data_root.mkdir()
+        cache_root = translation_cache_root(data_root)
+        assert cache_root is not None
+
+        dossier = assemble_canonical_dossier(
+            db.conn,
+            run_id="run-ro",
+            state_snap={},
+            workspace_path=ro_ws,
+            cache_root=cache_root,
+            read_only=True,
+        )
+        assert dossier["translation"]["available"] is False
+
+        def fake_caller(profile, *, system_prompt, user_payload):
+            items = user_payload.get("blocks") or user_payload.get("repair_blocks") or []
+            return {"translations": {item["block_id"]: "中文直译：" + item["en_text"] for item in items}}
+
+        translated = translate_dossier_blocks(
+            dossier,
+            profile={"model": "fake-translator", "base_url": "http://local"},
+            workspace_path=ro_ws,
+            batch_size=50,
+            caller=fake_caller,
+            cache_root=cache_root,
+            read_only=True,
+        )
+        assert translated["translation"]["available"] is True
+        saved_path = dossier_cache_path(ro_ws, translated["chain_sha256"], cache_root=cache_root, read_only=True)
+        assert saved_path.is_file()
+        assert cache_root in saved_path.parents
+        assert list(deliveries.iterdir()) == []
+
+        reloaded = assemble_canonical_dossier(
+            db.conn,
+            run_id="run-ro",
+            state_snap={},
+            workspace_path=ro_ws,
+            cache_root=cache_root,
+            read_only=True,
+        )
+        assert reloaded["translation"]["available"] is True
+        assert reloaded["translation"]["cache_file"] == str(saved_path)
+        assert list(deliveries.iterdir()) == []
+
+        # Even without cache_root, read_only=True falls back to temp dir and never writes into deliveries/.
+        no_root_path = dossier_cache_path(ro_ws, translated["chain_sha256"], cache_root=None, read_only=True)
+        assert deliveries not in no_root_path.parents
+        save_cached_translation(ro_ws, {"schema_version": translated["translation"].get("schema_version") or "edara.human-dossier-translation/v1", "chain_sha256": translated["chain_sha256"], "translations": {"doc_title": "中文标题"}}, read_only=True)
+        assert no_root_path.is_file()
+        assert list(deliveries.iterdir()) == []
+    finally:
+        os.chmod(deliveries, 0o755)
+
+
+def test_load_cached_translation_falls_back_readonly_to_legacy_deliveries(tmp_path):
+    ws = tmp_path / "legacy_ws"
+    ws.mkdir()
+    chain_sha = "a" * 64
+    legacy_path = ws / "deliveries" / f"human-dossier-{chain_sha[:16]}.json"
+    legacy_path.parent.mkdir(parents=True)
+    legacy_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "edara.human-dossier-translation/v1",
+                "chain_sha256": chain_sha,
+                "translations": {"doc_title": "旧版直译"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    cache_root = tmp_path / "wb_data" / ".workbench" / "translation_cache"
+    loaded = load_cached_translation(ws, chain_sha, cache_root=cache_root, read_only=True)
+    assert loaded is not None
+    assert loaded["translations"]["doc_title"] == "旧版直译"
+    assert not cache_root.exists()
+
+
+def test_ui_translate_endpoint_writes_cache_to_data_root_not_readonly_workspace(research, tmp_path, monkeypatch):
+    fastapi = pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    import edara.framework.ui.human_dossier as hd_mod
+    from edara.framework.ui.server import create_app
+
+    _ = fastapi
+    from edara.framework.execution.service import RuntimeService
+
+    db, _service, _prop, _plan = _seed_delivered_chain(research)
+    RuntimeService(db.conn).initialize()
+    db_path = Path(db.path)
+    db.close()
+
+    ws_dir = db_path.parent
+    deliveries = ws_dir / "deliveries"
+    deliveries.mkdir(exist_ok=True)
+    (ws_dir / ".readonly").write_text("", encoding="utf-8")
+    os.chmod(deliveries, 0o555)
+    data_root = tmp_path / "wb_data"
+    data_root.mkdir()
+    try:
+        monkeypatch.setattr(
+            hd_mod,
+            "default_translation_profile",
+            lambda: {"model": "fake-translator", "base_url": "http://local", "api_key": "test"},
+        )
+        monkeypatch.setattr(
+            hd_mod,
+            "_call_openai_json",
+            lambda profile, *, system_prompt, user_payload, timeout=120: {
+                "translations": {
+                    item["block_id"]: "API直译：" + item["en_text"]
+                    for item in (user_payload.get("blocks") or user_payload.get("repair_blocks") or [])
+                }
+            },
+        )
+        app = create_app([ws_dir], data_root=data_root)
+        with TestClient(app) as client:
+            runs = client.get("/api/runs").json()["runs"]
+            run_id = runs[0]["run_id"]
+            assert runs[0]["has_zh_translation"] is False
+            resp = client.post(f"/api/runs/{run_id}/human-dossier/translate")
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+            assert body["translation"]["available"] is True
+            cache_file = hd_mod.Path(body["translation"]["cache_file"])
+            assert cache_file.is_file()
+            expected_root = data_root.resolve() / ".workbench" / "translation_cache"
+            assert expected_root in cache_file.parents
+            assert list(deliveries.iterdir()) == []
+
+            runs_after = client.get("/api/runs").json()["runs"]
+            assert runs_after[0]["has_zh_translation"] is True
+    finally:
+        os.chmod(deliveries, 0o755)
+
+

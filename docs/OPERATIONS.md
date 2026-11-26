@@ -45,7 +45,7 @@ edara-ui --workspace /path/to/topic_run_1 --workspace /path/to/topic_run_2
   - 开题：`startup-contract/v2` + `minimal-scope-audit/v2`
   - 候选探索与监督：`candidate-comparison/v2`（含 `corpus_evidence`）+ `research-design/v4`（有界反例查新与最邻近开放 PDF 自动全文准入，向下兼容 `v1..v3`）+ `design-repair-routing/v4`
   - 评审与写作防退化准则：`stage-rubrics/v10`（含 `preflight_audit`、辅助算力全量核算、交互模态兼容与指标非循环门禁，兼容 `v1..v9`）+ `design-preservation/v1` + `goal-context/v7`
-  - 模型无关传输与评审韧性：`wire-channel-downgrade/v1` + `prose-format-adaptation/v1` + `output-correction/v13` + `panel-resilience/v1`
+  - 模型无关传输与评审韧性：`wire-channel-downgrade/v1` + `prose-format-adaptation/v1` + `output-correction/v13` / `output-correction/v14` + `panel-resilience/v1`
   - 上下文与预算护栏：`policy-selection-packet/v7`（KV 前缀缓存对齐）+ `budget_microusd` 硬上限 + `budget-reserve/v1` + 可选 `control-cost/v1`
 
 ---

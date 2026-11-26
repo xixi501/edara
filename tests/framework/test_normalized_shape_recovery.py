@@ -227,3 +227,347 @@ def test_paid_null_completion_recovery_keeps_failed_slot_and_charges(db, monkeyp
     assert {t: [dict(r) for r in db.fetchall('SELECT * FROM ' + t + ' ORDER BY rowid')] for t in protected} == before
     assert [dict(r) for r in db.fetchall("SELECT * FROM execution_processing WHERE status='invalid' ORDER BY rowid")] == failures
     assert RuntimeService(db.conn).budget()['settled_cost_microusd'] == budget
+
+
+def _rubric_conditional_contract(*, supports_future=False):
+    from edara.framework.execution.output_contract import OutputContract
+    levels = (['not_met', 'major_gap', 'stage_adequate', 'well_supported', 'pending']
+              if supports_future else ['not_met', 'major_gap', 'stage_adequate', 'well_supported'])
+    applicability = {'enum': ['current', 'future']} if supports_future else {'enum': ['current']}
+    rubric_props = {
+        'applicability': applicability,
+        'level': {'enum': levels},
+        'required_by': {'anyOf': [{'enum': ['proposal_to_plan_design']}, {'type': 'null'}]},
+        'responsible_version': {'$ref': '#/$defs/enum_versions'},
+        'verification_stage': {'anyOf': [{'enum': ['design']}, {'type': 'null'}]},
+    }
+    if not supports_future:
+        all_of = [{
+            'if': {'properties': {'verdict': {'const': 'pass'}}},
+            'then': {'properties': {'rubric': {'properties': {
+                **rubric_props,
+                'level': {'enum': ['stage_adequate', 'well_supported']},
+                'required_by': {'type': 'null'},
+                'verification_stage': {'type': 'null'},
+            }}}},
+            'else': {'properties': {'required_changes': {'minItems': 1}, 'rubric': {'properties': {
+                **rubric_props,
+                'level': {'enum': ['not_met', 'major_gap']},
+                'required_by': {'const': 'proposal_to_plan_design'},
+                'verification_stage': {'const': 'design'},
+            }}}},
+        }]
+    else:
+        all_of = [
+            {'if': {'properties': {'verdict': {'const': 'pass'}}},
+             'then': {'properties': {'rubric': {'properties': {
+                 **rubric_props,
+                 'applicability': {'const': 'current'},
+                 'level': {'enum': ['stage_adequate', 'well_supported']},
+                 'required_by': {'type': 'null'},
+                 'verification_stage': {'type': 'null'},
+             }}}},
+             'else': {'properties': {'required_changes': {'minItems': 1}}}},
+            {'if': {'properties': {'verdict': {'enum': ['partial', 'insufficient', 'misaligned']},
+                                   'rubric': {'properties': {'applicability': {'const': 'current'}},
+                                              'additionalProperties': True}}},
+             'then': {'properties': {'rubric': {'properties': {
+                 **rubric_props,
+                 'level': {'enum': ['not_met', 'major_gap']},
+                 'required_by': {'const': 'proposal_to_plan_design'},
+                 'verification_stage': {'const': 'design'},
+             }}}}},
+            {'if': {'properties': {'rubric': {'properties': {'applicability': {'const': 'future'}},
+                                              'additionalProperties': True}}},
+             'then': {'properties': {'rubric': {'properties': {
+                 **rubric_props,
+                 'level': {'const': 'pending'},
+                 'required_by': {'enum': ['plan_to_execution']},
+                 'verification_stage': {'enum': ['design', 'preparation', 'execution']},
+             }}}}},
+        ]
+    item = {
+        'type': 'object',
+        'properties': {
+            'verdict': {'enum': ['pass', 'partial', 'insufficient', 'misaligned']},
+            'reason': {'type': 'string', 'minLength': 1},
+            'required_changes': {'type': 'array', 'items': {'type': 'string', 'minLength': 1}, 'minItems': 0},
+            'rubric': {
+                'type': 'object',
+                'properties': rubric_props,
+                'required': ['level', 'applicability', 'responsible_version', 'required_by', 'verification_stage'],
+                'additionalProperties': False,
+            },
+        },
+        'required': ['verdict', 'reason', 'required_changes', 'rubric'],
+        'additionalProperties': False,
+        'allOf': all_of,
+    }
+    schema = {
+        'type': 'object',
+        'properties': {'items': {'type': 'object', 'properties': {
+            'rubric:dat-01': deepcopy(item),
+            'rubric:prb-01': deepcopy(item),
+        }, 'required': ['rubric:dat-01', 'rubric:prb-01'], 'additionalProperties': False}},
+        'required': ['items'],
+        'additionalProperties': False,
+        '$defs': {'enum_versions': {'enum': ['rv-proposal-1', 'rv-method-1']}},
+    }
+    return OutputContract(role='research_reviewer', schema=schema, semantic_validator='fixture-review/v1')
+
+
+def test_v14_conditional_rubric_narrowing_missing_and_leaf_repairs_end_to_end(db, monkeypatch):
+    """Reproduces v23 Seat 2 DeepSeek: active allOf/if/then/else constraints narrow both missing
+    parent rubric schemas and invalid leaf fields under output-correction/v14, recovering in 1 slot."""
+    contract = _rubric_conditional_contract(supports_future=False)
+    missing_raw = {'items': {
+        'rubric:dat-01': {'verdict': 'partial', 'reason': 'Missing data validation detail.', 'required_changes': ['Specify holdout split.']},
+        'rubric:prb-01': {'verdict': 'pass', 'reason': 'Problem is well-scoped.', 'required_changes': []},
+    }}
+    proto, narrow = shape._choose_protocol(missing_raw, contract)
+    assert proto == shape.CONSTRAINT_PROTOCOL
+    by_field = {s['field']: s['schema'] for s in narrow}
+    assert by_field['/items/rubric:dat-01/rubric']['properties']['level'] == {'enum': ['not_met', 'major_gap']}
+    assert by_field['/items/rubric:dat-01/rubric']['properties']['required_by'] == {'const': 'proposal_to_plan_design'}
+    assert by_field['/items/rubric:dat-01/rubric']['properties']['verification_stage'] == {'const': 'design'}
+    assert by_field['/items/rubric:dat-01/rubric']['properties']['responsible_version'] == {'$ref': '#/$defs/enum_versions'}
+    assert by_field['/items/rubric:prb-01/rubric']['properties']['level'] == {'enum': ['stage_adequate', 'well_supported']}
+    assert by_field['/items/rubric:prb-01/rubric']['properties']['required_by'] == {'type': 'null'}
+    assert by_field['/items/rubric:prb-01/rubric']['properties']['verification_stage'] == {'type': 'null'}
+
+    # Leaf-level conditional violations (Attempt 2 shape in v23 Seat 2) must also narrow cleanly.
+    leaf_raw = {'items': {
+        'rubric:dat-01': {
+            'verdict': 'partial', 'reason': 'Missing data validation detail.', 'required_changes': ['Specify holdout split.'],
+            'rubric': {'applicability': 'current', 'level': 'stage_adequate', 'required_by': None,
+                       'responsible_version': 'rv-proposal-1', 'verification_stage': None},
+        },
+        'rubric:prb-01': {
+            'verdict': 'pass', 'reason': 'Problem is well-scoped.', 'required_changes': [],
+            'rubric': {'applicability': 'current', 'level': 'stage_adequate', 'required_by': None,
+                       'responsible_version': 'rv-proposal-1', 'verification_stage': None},
+        },
+    }}
+    leaf_proto, leaf_specs = shape._choose_protocol(leaf_raw, contract)
+    assert leaf_proto == shape.CONSTRAINT_PROTOCOL
+    leaf_map = {s['field']: s['schema'] for s in leaf_specs}
+    assert leaf_map == {
+        '/items/rubric:dat-01/rubric/level': {'enum': ['not_met', 'major_gap']},
+        '/items/rubric:dat-01/rubric/required_by': {'const': 'proposal_to_plan_design'},
+        '/items/rubric:dat-01/rubric/verification_stage': {'const': 'design'},
+    }
+
+    sent = []
+    async def send(prepared, profile):
+        packet = json.loads(prepared.body['messages'][-1]['content'])
+        sent.append(deepcopy(packet))
+        if packet.get('mode') != 'schema_repair':
+            return _raw(prepared, content=json.dumps(missing_raw))
+        assert packet['protocol'] == shape.CONSTRAINT_PROTOCOL
+        return _raw(prepared, content=json.dumps({'repairs': [
+            {'field': '/items/rubric:dat-01/rubric', 'operation': 'set', 'value': {
+                'applicability': 'current', 'level': 'major_gap', 'required_by': 'proposal_to_plan_design',
+                'responsible_version': 'rv-proposal-1', 'verification_stage': 'design'}},
+            {'field': '/items/rubric:prb-01/rubric', 'operation': 'set', 'value': {
+                'applicability': 'current', 'level': 'stage_adequate', 'required_by': None,
+                'responsible_version': 'rv-proposal-1', 'verification_stage': None}},
+        ]}))
+
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-v14-rubric-fixture')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    with execution_scope(db, kind='fixture', budget_microusd=200_000):
+        review_job(db, 'origin-v14-rubric')
+        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+        result = client.complete_json('Review task', '{}', job_id='origin-v14-rubric',
+                                      kind='research_reviewer', output_contract=contract)
+        assert len(sent) == 2
+        assert result['items']['rubric:dat-01']['verdict'] == 'partial'
+        assert result['items']['rubric:dat-01']['reason'] == 'Missing data validation detail.'
+        assert result['items']['rubric:dat-01']['rubric']['level'] == 'major_gap'
+        op_id = client.last_call_id
+        money = RuntimeService(db.conn).budget()
+        receipt = consumed_output_receipt(db.conn, op_id)
+        assert receipt['metadata']['schema_recovery'] == shape.CONSTRAINT_PROTOCOL
+        assert client.resume_operation(op_id, job_id='origin-v14-rubric') == result
+        assert len(sent) == 2 and RuntimeService(db.conn).budget() == money
+
+
+def test_v14_scalar_ref_contains_narrowing_recovers_in_one_slot_and_replays(db, monkeypatch):
+    """Reproduces v23 Seat 3 MiniMax: a list failing contains: {$ref: #/$defs/enum_source} narrows
+    the append slot to the exact required subset instead of the wider items enum."""
+    from edara.framework.execution.output_contract import OutputContract
+    all_ids = [f'ev-corpus-{i:02d}' for i in range(20)]
+    source_ids = ['ev-corpus-03', 'ev-corpus-07', 'ev-corpus-12']
+    schema = {
+        'type': 'object',
+        'properties': {'items': {'type': 'object', 'properties': {
+            'source:s1:counterevidence': {'$ref': '#/$defs/criterion_source'},
+        }, 'required': ['source:s1:counterevidence'], 'additionalProperties': False}},
+        'required': ['items'],
+        'additionalProperties': False,
+        '$defs': {
+            'enum_all': {'enum': all_ids},
+            'enum_source': {'enum': source_ids},
+            'criterion_source': {
+                'type': 'object',
+                'properties': {
+                    'verdict': {'enum': ['pass', 'partial']},
+                    'reason': {'type': 'string', 'minLength': 1},
+                    'evidence_ids': {'type': 'array', 'items': {'$ref': '#/$defs/enum_all'}, 'minItems': 0},
+                    'required_changes': {'type': 'array', 'items': {'type': 'string', 'minLength': 1}, 'minItems': 0},
+                },
+                'required': ['verdict', 'reason', 'evidence_ids', 'required_changes'],
+                'additionalProperties': False,
+                'allOf': [{
+                    'if': {'properties': {'verdict': {'const': 'pass'}}},
+                    'then': {'properties': {
+                        'evidence_ids': {'contains': {'$ref': '#/$defs/enum_source'}, 'minItems': 1},
+                        'required_changes': {'maxItems': 0},
+                    }},
+                }],
+            },
+        },
+    }
+    contract = OutputContract(role='research_reviewer', schema=schema, semantic_validator='fixture-review/v1')
+    raw = {'items': {'source:s1:counterevidence': {
+        'verdict': 'pass', 'reason': 'Addressed counterevidence.',
+        'evidence_ids': ['ev-corpus-00', 'ev-corpus-01'], 'required_changes': [],
+    }}}
+
+    # Legacy specification preserves full 20-ID enum for historical v10 replay; v14 narrows to 3 IDs.
+    legacy_specs = shape.specification(raw, contract, narrow_constraints=False)
+    assert legacy_specs[0]['schema'] == {'enum': all_ids}
+    proto, narrow_specs = shape._choose_protocol(raw, contract)
+    assert proto == shape.CONSTRAINT_PROTOCOL
+    assert [s['field'] for s in narrow_specs] == ['/items/source:s1:counterevidence/evidence_ids/2']
+    assert narrow_specs[0]['schema'] == {'enum': source_ids}
+
+    sent = []
+    async def send(prepared, profile):
+        packet = json.loads(prepared.body['messages'][-1]['content'])
+        sent.append(deepcopy(packet))
+        if packet.get('mode') != 'schema_repair':
+            return _raw(prepared, content=json.dumps(raw))
+        assert packet['protocol'] == shape.CONSTRAINT_PROTOCOL
+        assert packet['repair_specification'][0]['schema'] == {'enum': source_ids}
+        return _raw(prepared, content=json.dumps({'repairs': [
+            {'field': '/items/source:s1:counterevidence/evidence_ids/2', 'operation': 'set', 'value': 'ev-corpus-07'}
+        ]}))
+
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'offline-v14-contains-fixture')
+    monkeypatch.setattr('edara.framework.providers.live.send_raw', send)
+    with execution_scope(db, kind='fixture', budget_microusd=200_000):
+        review_job(db, 'origin-v14-contains')
+        client = LiveModelClient(db, _profile(), budget_microusd=200_000)
+        result = client.complete_json('Review task', '{}', job_id='origin-v14-contains',
+                                      kind='research_reviewer', output_contract=contract)
+        assert len(sent) == 2
+        assert result['items']['source:s1:counterevidence']['evidence_ids'] == ['ev-corpus-00', 'ev-corpus-01', 'ev-corpus-07']
+        assert result['items']['source:s1:counterevidence']['verdict'] == 'pass'
+        op_id = client.last_call_id
+        money = RuntimeService(db.conn).budget()
+        receipt = consumed_output_receipt(db.conn, op_id)
+        assert receipt['metadata']['schema_recovery'] == shape.CONSTRAINT_PROTOCOL
+        assert client.resume_operation(op_id, job_id='origin-v14-contains') == result
+        assert len(sent) == 2 and RuntimeService(db.conn).budget() == money
+
+
+def test_v14_guards_missing_or_invalid_discriminator_nested_future_and_object_contains():
+    """Conditional narrowing must never vacuously fire on missing/invalid discriminators, must
+    never leak array element 0 into appended elements, and must hoist repeated large v14 schemas."""
+    from edara.framework.execution.output_contract import OutputContract
+
+    # Guard A: invalid or missing verdict must not falsely lock rubric via else-branch.
+    contract_basic = _rubric_conditional_contract(supports_future=False)
+    bad_verdict = {'items': {
+        'rubric:dat-01': {'verdict': 'bogus', 'reason': 'Check.', 'required_changes': ['Fix.']},
+        'rubric:prb-01': {'verdict': 'pass', 'reason': 'Ok.', 'required_changes': [],
+                          'rubric': {'applicability': 'current', 'level': 'stage_adequate', 'required_by': None,
+                                     'responsible_version': 'rv-proposal-1', 'verification_stage': None}},
+    }}
+    proto_a, specs_a = shape._choose_protocol(bad_verdict, contract_basic)
+    assert proto_a == shape.PROTOCOL
+    rubric_a = {s['field']: s['schema'] for s in specs_a}['/items/rubric:dat-01/rubric']
+    assert len(rubric_a['properties']['level']['enum']) == 4
+
+    # Guard B: supports_future=True with missing rubric on partial must NOT vacuously fire nested
+    # applicability==current or applicability==future branches, while present applicability==current DOES narrow.
+    contract_future = _rubric_conditional_contract(supports_future=True)
+    missing_future = {'items': {
+        'rubric:dat-01': {'verdict': 'partial', 'reason': 'Gap.', 'required_changes': ['Fix.']},
+        'rubric:prb-01': {'verdict': 'pass', 'reason': 'Ok.', 'required_changes': [],
+                          'rubric': {'applicability': 'current', 'level': 'stage_adequate', 'required_by': None,
+                                     'responsible_version': 'rv-proposal-1', 'verification_stage': None}},
+    }}
+    proto_b1, specs_b1 = shape._choose_protocol(missing_future, contract_future)
+    assert proto_b1 == shape.PROTOCOL
+    assert len(specs_b1[0]['schema']['properties']['level']['enum']) == 5
+
+    present_future = deepcopy(missing_future)
+    present_future['items']['rubric:dat-01']['rubric'] = {
+        'applicability': 'current', 'level': 'pending', 'required_by': None,
+        'responsible_version': 'rv-proposal-1', 'verification_stage': None,
+    }
+    proto_b2, specs_b2 = shape._choose_protocol(present_future, contract_future)
+    assert proto_b2 == shape.CONSTRAINT_PROTOCOL
+    b2_map = {s['field']: s['schema'] for s in specs_b2}
+    assert b2_map['/items/rubric:dat-01/rubric/level'] == {'enum': ['not_met', 'major_gap']}
+    assert b2_map['/items/rubric:dat-01/rubric/required_by'] == {'const': 'proposal_to_plan_design'}
+    assert b2_map['/items/rubric:dat-01/rubric/verification_stage'] == {'const': 'design'}
+
+    # Guard C: multiple unconditional object `contains` on an array must stay distinct and never leak element 0.
+    arr_schema = {
+        'type': 'object',
+        'properties': {'rows': {
+            'type': 'array',
+            'items': {
+                'type': 'object',
+                'properties': {'candidate_ref': {'enum': ['c1', 'c2', 'c3']}, 'mode': {'enum': ['a', 'b']}},
+                'required': ['candidate_ref', 'mode'],
+                'additionalProperties': False,
+                'allOf': [{'if': {'properties': {'mode': {'const': 'a'}}},
+                           'then': {'properties': {'candidate_ref': {'const': 'c1'}}}}],
+            },
+            'allOf': [
+                {'contains': {'properties': {'candidate_ref': {'const': 'c2'}}, 'required': ['candidate_ref'], 'additionalProperties': True}},
+                {'contains': {'properties': {'candidate_ref': {'const': 'c3'}}, 'required': ['candidate_ref'], 'additionalProperties': True}},
+            ],
+        }},
+        'required': ['rows'],
+        'additionalProperties': False,
+    }
+    arr_contract = OutputContract(role='research_reviewer', schema=arr_schema, semantic_validator='fixture/v1')
+    arr_raw = {'rows': [{'candidate_ref': 'c1', 'mode': 'a'}]}
+    proto_c, specs_c = shape._choose_protocol(arr_raw, arr_contract)
+    assert proto_c == shape.PROTOCOL
+    assert [s['schema']['properties']['candidate_ref'] for s in specs_c] == [{'const': 'c2'}, {'const': 'c3'}]
+
+    # Guard D: v14 also hoists repeated large narrowed schemas into $defs when savings >= 4096.
+    big_subset = [f'ev-large-subset-{i:03d}' for i in range(120)]
+    big_all = [*big_subset, *[f'ev-extra-{i:03d}' for i in range(40)]]
+    crit = {
+        'type': 'object',
+        'properties': {
+            'verdict': {'enum': ['pass', 'partial']},
+            'evidence_ids': {'type': 'array', 'items': {'$ref': '#/$defs/all'}, 'minItems': 0},
+        },
+        'required': ['verdict', 'evidence_ids'],
+        'additionalProperties': False,
+        'allOf': [{'if': {'properties': {'verdict': {'const': 'pass'}}},
+                   'then': {'properties': {'evidence_ids': {'contains': {'$ref': '#/$defs/sub'}, 'minItems': 1}}}}],
+    }
+    big_schema = {
+        'type': 'object',
+        'properties': {'items': {'type': 'object', 'properties': {f'c{i}': {'$ref': '#/$defs/crit'} for i in range(4)},
+                                 'required': [f'c{i}' for i in range(4)], 'additionalProperties': False}},
+        'required': ['items'], 'additionalProperties': False,
+        '$defs': {'all': {'enum': big_all}, 'sub': {'enum': big_subset}, 'crit': crit},
+    }
+    big_contract = OutputContract(role='research_reviewer', schema=big_schema, semantic_validator='fixture/v1')
+    big_raw = {'items': {f'c{i}': {'verdict': 'pass', 'evidence_ids': ['ev-extra-000']} for i in range(4)}}
+    origin = {'operation_id': 'op-big', 'request': {'system': 's', 'user': '{}'}}
+    proof = {'raw_id': 'raw-1', 'result': big_raw}
+    mat = shape.repair_material(origin, big_contract, proof, big_raw, 1, protocol=shape.CONSTRAINT_PROTOCOL)
+    assert any(k.startswith('repair_value_') for k in mat['output_schema']['$defs'])
+    assert all('$ref' in s['schema'] for s in mat['repair_specification'])
+    OutputContract(role='output_correction', schema=mat['output_schema'], semantic_validator='schema-fields/v1')

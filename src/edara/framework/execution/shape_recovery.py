@@ -21,8 +21,12 @@ PROTOCOL = 'output-correction/v10'
 EMPTY_REVIEW_PROTOCOL = 'output-correction/v11'
 PROSE_ADAPTATION_PROTOCOL = 'output-correction/v12'
 COMPACT_PROTOCOL = 'output-correction/v13'
+CONSTRAINT_PROTOCOL = 'output-correction/v14'
 PROSE_ADAPTATION_POLICY = 'prose-format-adaptation/v1'
-PROTOCOLS = {LEGACY_PROTOCOL, CONTEXT_PROTOCOL, PROTOCOL, EMPTY_REVIEW_PROTOCOL, PROSE_ADAPTATION_PROTOCOL, COMPACT_PROTOCOL}
+PROTOCOLS = {
+    LEGACY_PROTOCOL, CONTEXT_PROTOCOL, PROTOCOL, EMPTY_REVIEW_PROTOCOL,
+    PROSE_ADAPTATION_PROTOCOL, COMPACT_PROTOCOL, CONSTRAINT_PROTOCOL,
+}
 NULL_RETENTION = 'schema-null-retention-recovery/v1'
 SYSTEM = '''Repair only the listed invalid or missing output fields using the original task and supplied materials.
 Return exactly the requested repairs matching output_schema. Existing valid fields and judgments are retained by the system.
@@ -112,31 +116,249 @@ def _get(value, path):
     return value
 
 
+def _thaw(node):
+    return json.loads(json.dumps(node))
+
+
 def _node(schema, path):
     root = schema
     for part in path:
         schema = _resolved(schema, root)
         schema = schema.get('items', {}) if isinstance(part, int) else schema.get('properties', {}).get(part, {})
-    return json.loads(json.dumps(_resolved(schema, root)))
+    return _thaw(_resolved(schema, root))
 
 
-def specification(value, contract, *, collection_repair=True):
+def _invalid_paths(errors):
+    paths = set()
+    for error in errors:
+        if error.validator in {'additionalProperties', 'unevaluatedProperties'}:
+            continue
+        base = tuple(error.absolute_path)
+        if error.validator == 'required' and isinstance(error.instance, dict):
+            for key in error.validator_value:
+                if key not in error.instance:
+                    paths.add((*base, key))
+        else:
+            paths.add(base)
+    return paths
+
+
+def _if_defined(if_schema, value, cur_path, root, invalid_paths):
+    """True iff every property tested by `if_schema` is present and valid in `value`."""
+    node = _resolved(if_schema, root)
+    if not isinstance(node, dict):
+        return False
+    props = node.get('properties')
+    if props:
+        if not isinstance(value, dict):
+            return False
+        for key, sub in props.items():
+            if key not in value:
+                return False
+            if not _if_defined(sub, value[key], (*cur_path, key), root, invalid_paths):
+                return False
+    else:
+        if any(cur_path[:len(inv)] == inv or inv[:len(cur_path)] == cur_path for inv in invalid_paths):
+            return False
+    for req in node.get('required', ()):
+        if not isinstance(value, dict) or req not in value:
+            return False
+        if not props or req not in props:
+            req_path = (*cur_path, req)
+            if any(req_path[:len(inv)] == inv or inv[:len(req_path)] == req_path for inv in invalid_paths):
+                return False
+    return True
+
+
+def _merge_schema_constraints(base, extra, root, *, _defs=None):
+    """Narrow `base` by an active conditional or `contains` constraint `extra`."""
+    from jsonschema import Draft202012Validator
+    if extra is True or (isinstance(extra, dict) and not extra):
+        return _thaw(base)
+    if extra is False or base is False:
+        return False
+    if strict_equal(base, extra):
+        return _thaw(base)
+    base_r = _resolved(base, root)
+    extra_r = _resolved(extra, root)
+    if extra_r is True or (isinstance(extra_r, dict) and not extra_r):
+        return _thaw(base)
+    if extra_r is False or base_r is False:
+        return False
+    if strict_equal(base_r, extra_r):
+        return _thaw(base)
+    if not isinstance(base_r, dict) or not isinstance(extra_r, dict):
+        return _thaw(extra_r)
+    defs = _defs if _defs is not None else (_thaw(root.get('$defs', {})) if isinstance(root, dict) else {})
+    if 'const' in extra_r:
+        val = extra_r['const']
+        ok = (Draft202012Validator({**_thaw(base_r), '$defs': defs}).is_valid(val)
+              and Draft202012Validator({**_thaw(extra_r), '$defs': defs}).is_valid(val))
+        return {'const': _thaw(val)} if ok else False
+    if 'const' in base_r:
+        val = base_r['const']
+        ok = Draft202012Validator({**_thaw(extra_r), '$defs': defs}).is_valid(val)
+        return {'const': _thaw(val)} if ok else False
+    if 'enum' in extra_r:
+        base_validator = Draft202012Validator({**_thaw(base_r), '$defs': defs})
+        extra_validator = Draft202012Validator({**_thaw(extra_r), '$defs': defs})
+        allowed = [_thaw(v) for v in extra_r['enum']
+                   if base_validator.is_valid(v) and extra_validator.is_valid(v)]
+        return {'enum': allowed} if allowed else False
+    if 'enum' in base_r and any(k in extra_r for k in (
+            'type', 'pattern', 'minLength', 'maxLength', 'minimum', 'maximum', 'anyOf', 'oneOf', 'not')):
+        extra_validator = Draft202012Validator({**_thaw(extra_r), '$defs': defs})
+        allowed = [_thaw(v) for v in base_r['enum'] if extra_validator.is_valid(v)]
+        return {'enum': allowed} if allowed else False
+    if extra_r.get('type') == 'null' and set(extra_r) == {'type'}:
+        ok = Draft202012Validator({**_thaw(base_r), '$defs': defs}).is_valid(None)
+        return {'type': 'null'} if ok else False
+    merged = _thaw(base_r)
+    if 'type' in extra_r:
+        e_types = [extra_r['type']] if isinstance(extra_r['type'], str) else list(extra_r['type'])
+        if 'type' in merged:
+            b_types = [merged['type']] if isinstance(merged['type'], str) else list(merged['type'])
+            common = [t for t in b_types if t in e_types]
+            if not common:
+                return False
+            merged['type'] = common[0] if len(common) == 1 else common
+        else:
+            if 'anyOf' in merged and all(t != 'object' for t in e_types):
+                kept = [b for b in merged['anyOf']
+                        if isinstance(_resolved(b, root), dict) and _resolved(b, root).get('type') in (None, *e_types)]
+                if len(kept) == 1:
+                    return _merge_schema_constraints(kept[0], extra_r, root, _defs=defs)
+            merged['type'] = extra_r['type'] if isinstance(extra_r['type'], str) else list(e_types)
+    if 'properties' in extra_r:
+        props = merged.setdefault('properties', {})
+        for key, sub_extra in extra_r['properties'].items():
+            if key in props:
+                props[key] = _merge_schema_constraints(props[key], sub_extra, root, _defs=defs)
+            else:
+                props[key] = _thaw(sub_extra)
+    if 'required' in extra_r:
+        merged['required'] = list(dict.fromkeys([*merged.get('required', ()), *extra_r['required']]))
+    if 'items' in extra_r:
+        merged['items'] = (_merge_schema_constraints(merged['items'], extra_r['items'], root, _defs=defs)
+                           if 'items' in merged else _thaw(extra_r['items']))
+    if 'contains' in extra_r:
+        if 'contains' not in merged:
+            merged['contains'] = _thaw(extra_r['contains'])
+        elif not strict_equal(merged['contains'], extra_r['contains']):
+            merged.setdefault('allOf', []).append({'contains': _thaw(extra_r['contains'])})
+    for key in ('minItems', 'minLength', 'minimum', 'exclusiveMinimum', 'minProperties'):
+        if key in extra_r:
+            merged[key] = max(merged[key], extra_r[key]) if key in merged else extra_r[key]
+    for key in ('maxItems', 'maxLength', 'maximum', 'exclusiveMaximum', 'maxProperties'):
+        if key in extra_r:
+            merged[key] = min(merged[key], extra_r[key]) if key in merged else extra_r[key]
+    if extra_r.get('additionalProperties') is False:
+        merged['additionalProperties'] = False
+    if extra_r.get('uniqueItems') is True:
+        merged['uniqueItems'] = True
+    for key in ('pattern', 'format'):
+        if key in extra_r and key not in merged:
+            merged[key] = extra_r[key]
+    return merged
+
+
+def _apply_active_conditionals(node, cur_val, cur_path, root, invalid_paths, *, _defs=None):
+    from jsonschema import Draft202012Validator
+    if not isinstance(node, dict):
+        return node
+    branches = []
+    if 'if' in node:
+        branches.append(node)
+    for item in node.get('allOf', ()):
+        resolved = _resolved(item, root)
+        if isinstance(resolved, dict):
+            branches.append(resolved)
+    if not branches:
+        return node
+    defs = _defs if _defs is not None else (_thaw(root.get('$defs', {})) if isinstance(root, dict) else {})
+    merged = _thaw(node)
+    for branch in branches:
+        if 'if' not in branch:
+            # Skip standalone array `contains` constraints here; each failing
+            # `contains` is handled individually as an append repair slot.
+            if set(branch) == {'contains'}:
+                continue
+            merged = _merge_schema_constraints(merged, branch, root, _defs=defs)
+            continue
+        if not _if_defined(branch['if'], cur_val, cur_path, root, invalid_paths):
+            continue
+        matched = Draft202012Validator({**_thaw(branch['if']), '$defs': defs}).is_valid(cur_val)
+        chosen = branch.get('then') if matched else branch.get('else')
+        if chosen is not None:
+            chosen = _apply_active_conditionals(
+                _resolved(chosen, root), cur_val, cur_path, root, invalid_paths, _defs=defs)
+            merged = _merge_schema_constraints(merged, chosen, root, _defs=defs)
+    return merged
+
+
+def _effective_node(schema, value, path, *, invalid_paths=()):
+    root = schema
+    cur_schema = _resolved(schema, root)
+    cur_val = value
+    has_val = True
+    cur_path = ()
+    for part in path:
+        if has_val and isinstance(cur_schema, dict):
+            cur_schema = _apply_active_conditionals(cur_schema, cur_val, cur_path, root, invalid_paths)
+        if not isinstance(cur_schema, dict):
+            cur_schema = {}
+            break
+        cur_schema = cur_schema.get('items', {}) if isinstance(part, int) else cur_schema.get('properties', {}).get(part, {})
+        cur_schema = _resolved(cur_schema, root)
+        cur_path = (*cur_path, part)
+        if has_val:
+            try:
+                cur_val = cur_val[part]
+            except (KeyError, IndexError, TypeError):
+                has_val = False
+    if has_val and isinstance(cur_schema, dict):
+        cur_schema = _apply_active_conditionals(cur_schema, cur_val, cur_path, root, invalid_paths)
+    return _thaw(_resolved(cur_schema, root))
+
+
+def _choose_protocol(previous, contract, *, collection_repair=True):
+    base_specs = specification(previous, contract, collection_repair=collection_repair)
+    narrow_specs = specification(previous, contract, collection_repair=collection_repair, narrow_constraints=True)
+    if not strict_equal(narrow_specs, base_specs):
+        return CONSTRAINT_PROTOCOL, narrow_specs
+    if _compact_schema_savings(base_specs) >= 4096:
+        return COMPACT_PROTOCOL, base_specs
+    return PROTOCOL, base_specs
+
+
+def specification(value, contract, *, collection_repair=True, narrow_constraints=False):
     schema = selected_schema(value, contract.output_schema)
     unknown = unknown_fields(value, schema)
     specs = {tuple(path): {'path': list(path), 'operation': 'remove'} for path, _ in unknown}
     errors = list(_errors(value, contract))
+    invalid = _invalid_paths(errors) if narrow_constraints else ()
+
+    def node_for(path):
+        return _effective_node(schema, value, path, invalid_paths=invalid) if narrow_constraints else deepcopy(_node(schema, path))
+
     completions = {}
     for error in errors:
         if error.validator == 'contains' and isinstance(error.instance, list):
             path = tuple(error.absolute_path)
-            node = deepcopy(_node(schema, [*path, 0]))
-            for key, field in error.validator_value.get('properties', {}).items():
-                node.setdefault('properties', {})[key] = deepcopy(field)
+            if narrow_constraints:
+                base_item = node_for([*path, len(error.instance)])
+                node = _merge_schema_constraints(base_item, error.validator_value, schema)
+            else:
+                node = deepcopy(_node(schema, [*path, 0]))
+                if isinstance(error.validator_value, dict):
+                    for key, field in error.validator_value.get('properties', {}).items():
+                        node.setdefault('properties', {})[key] = deepcopy(field)
             completions.setdefault(path, []).append(node)
     for error in errors:
         path = tuple(error.absolute_path)
         if error.validator == 'minItems' and isinstance(error.instance, list) and path not in completions:
-            completions[path] = [deepcopy(_node(schema, [*path, 0]))
+            item_node = node_for([*path, len(error.instance)]) if narrow_constraints else _node(schema, [*path, 0])
+            completions[path] = [deepcopy(item_node)
                                  for _ in range(error.validator_value - len(error.instance))]
     for path, nodes in completions.items():
         start = len(_get(value, path))
@@ -152,9 +374,9 @@ def specification(value, contract, *, collection_repair=True):
             for key in error.validator_value:
                 if key not in error.instance:
                     p = [*path, key]
-                    specs[tuple(p)] = {'path': p, 'operation': 'set', 'schema': deepcopy(_node(schema, p))}
+                    specs[tuple(p)] = {'path': p, 'operation': 'set', 'schema': node_for(p)}
         else:
-            specs[tuple(path)] = {'path': path, 'operation': 'set', 'schema': deepcopy(_node(schema, path))}
+            specs[tuple(path)] = {'path': path, 'operation': 'set', 'schema': node_for(path)}
     if collection_repair:
         for path, _, node in empty_collections(value, schema):
             specs[tuple(path)] = {'path': path, 'operation': 'set', 'schema': node}
@@ -477,9 +699,13 @@ def repair_material(origin, contract, proof, previous, number, *, collection_rep
     if protocol != LEGACY_PROTOCOL:
         previous, _ = normalized(previous, contract, origin['request'], protocol=protocol)
         _, projection = normalized(proof['result'], contract, origin['request'], protocol=protocol)
-    specs = specification(previous, contract, collection_repair=collection_repair)
+    specs = specification(
+        previous, contract,
+        collection_repair=collection_repair,
+        narrow_constraints=(protocol == CONSTRAINT_PROTOCOL),
+    )
     defs = None
-    if protocol == COMPACT_PROTOCOL:
+    if protocol == COMPACT_PROTOCOL or (protocol == CONSTRAINT_PROTOCOL and _compact_schema_savings(specs) >= 4096):
         specs, defs = _hoist_shared_schemas(specs, contract.output_schema.get('$defs', {}))
     return {'protocol': protocol, 'mode': 'schema_repair', 'origin_operation_id': origin['operation_id'],
         **({'collection_repair': 'empty-collections/v1'} if collection_repair and
@@ -702,11 +928,12 @@ def correct(client, operation_id, *, job_id, error):
                     protocol = json.loads(OperationService(conn).get(calls[0]['operation_id'])['request']['user'])['protocol']
             if protocol != LEGACY_PROTOCOL:
                 previous, _ = normalized(previous, contract, origin['request'], protocol=protocol)
-            specs = specification(previous, contract)
+            if not old and protocol == PROTOCOL and protocol != LEGACY_PROTOCOL:
+                protocol, specs = _choose_protocol(previous, contract)
+            else:
+                specs = specification(previous, contract, narrow_constraints=(protocol == CONSTRAINT_PROTOCOL))
             if not specs:
                 raise OutputIssue('No structural defect remains; the scientific consumer must handle this output')
-            if not old and protocol == PROTOCOL and _compact_schema_savings(specs) >= 4096:
-                protocol = COMPACT_PROTOCOL
             capacity = _capacity(conn, origin, number)
             material = repair_material(origin, contract, proof, previous, number, capacity=capacity, protocol=protocol)
             # Existing slot requests are immutable even after a process restart.
@@ -1062,10 +1289,14 @@ def preview(conn, operation_id):
     if not saved and not pending and remaining > 0:
         from .correction import _request_quote
         capacity = _capacity(conn, origin, used+1)
-        protocol = (EMPTY_REVIEW_PROTOCOL if proof.get('missing_final_content')
-                    else PROSE_ADAPTATION_PROTOCOL if proof.get('unstructured_source')
-                    else COMPACT_PROTOCOL if _compact_schema_savings(specs) >= 4096
-                    else PROTOCOL)
+        if proof.get('missing_final_content'):
+            protocol = EMPTY_REVIEW_PROTOCOL
+        elif proof.get('unstructured_source'):
+            protocol = PROSE_ADAPTATION_PROTOCOL
+        elif PROTOCOL != LEGACY_PROTOCOL:
+            protocol, _ = _choose_protocol(original, contract)
+        else:
+            protocol = PROTOCOL
         material = repair_material(origin, contract, proof, original, used+1, capacity=capacity, protocol=protocol)
         child = OutputContract(role='output_correction', schema=material['output_schema'], semantic_validator='schema-fields/v1')
         quote = _request_quote(conn, origin, proof, material, child, system_for(protocol), protocol,

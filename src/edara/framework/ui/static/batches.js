@@ -26,7 +26,7 @@ export async function batchesView(ctx){
         entry.wait_reason?notice('等待：'+(typeof entry.wait_reason==='string'?entry.wait_reason:JSON.stringify(entry.wait_reason))):null,
         h('p',{class:'muted small'},'上限 '+money(budget.limit_microusd??entry.allocation_microusd??0)+' · 已结算 '+money(budget.settled_cost_microusd||0)+
           ' · 占用 '+money(budget.outstanding_hold_microusd||0)+' · 未知占用 '+money(budget.unknown_hold_microusd||0)),
-        h('div',{class:'row'},button('进入研究树',()=>navigate('candidates',{run:entry.run_id}),{'data-testid':'batch-open-topic'}),
+        h('div',{class:'row'},button('进入研究树',()=>navigate('process',{run:entry.run_id,tab:'evidence'}),{'data-testid':'batch-open-topic'}),
           ['queued','starting','running'].includes(status)?button('暂停此课题',control('pause')):null,
           ['paused','waiting'].includes(status)?button('继续此课题',control('resume')):null,
           ['queued','starting','running','waiting','paused','failed'].includes(status)?button('停止此课题',control('stop')):null),

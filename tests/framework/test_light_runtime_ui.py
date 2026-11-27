@@ -59,6 +59,66 @@ def test_runtime_preserves_old_suite_and_selects_new_stage(research):
     assert not db.fetchone("SELECT 1 FROM events WHERE kind='fake_call'")
 
 
+def test_build_reviewers_live_enforces_cross_family_unconditionally(research, tmp_path):
+    import pytest
+    from edara.framework.domain.contracts import FrameworkError
+    from tests.framework.test_workbench_profiles import _payload
+
+    db, _, _ = research
+    author_path = tmp_path / "author.json"
+    rev_same_path = tmp_path / "rev_same.json"
+    rev_cross_path = tmp_path / "rev_cross.json"
+    arbiter_path = tmp_path / "arbiter.json"
+    author_path.write_text(json.dumps({**_payload("author"), "model_family": "fam-a"}), encoding="utf-8")
+    rev_same_path.write_text(json.dumps({**_payload("rev-same"), "model_family": "fam-a"}), encoding="utf-8")
+    rev_cross_path.write_text(json.dumps({**_payload("rev-cross"), "model_family": "fam-b"}), encoding="utf-8")
+    arbiter_path.write_text(json.dumps({**_payload("arbiter"), "model_family": "fam-c"}), encoding="utf-8")
+
+    with pytest.raises(FrameworkError) as err:
+        build_reviewers(
+            db,
+            {
+                "author_reasoning": str(author_path),
+                "review_panel": [str(rev_same_path)],
+                "arbiter": str(arbiter_path),
+                "idea_portfolio": {"oversight_protocol": "legacy-unconditional"},
+            },
+            mode="live",
+            budget_microusd=1000,
+            stage="idea",
+            policy_version=LIGHT_POLICY,
+        )
+    assert err.value.code == "review_independence"
+
+    reviewers, arbiter = build_reviewers(
+        db,
+        {
+            "author_reasoning": str(author_path),
+            "review_panel": [str(rev_same_path), str(rev_cross_path), str(rev_same_path)],
+            "arbiter": str(arbiter_path),
+            "idea_portfolio": {"oversight_protocol": "legacy-unconditional"},
+        },
+        mode="live",
+        budget_microusd=1000,
+        stage="idea",
+        policy_version=LIGHT_POLICY,
+    )
+    assert len(reviewers) == 1
+    assert reviewers[0].model_family == "fam-b"
+    assert arbiter is None
+
+    # Empty author_family still works in build_reviewers without breaking mock/partial configs
+    reviewers_no_author, _ = build_reviewers(
+        db,
+        {"review_panel": [str(rev_same_path)], "arbiter": str(arbiter_path)},
+        mode="live",
+        budget_microusd=1000,
+        stage="idea",
+        policy_version=LIGHT_POLICY,
+    )
+    assert len(reviewers_no_author) == 1
+
+
 def test_workbench_configuration_readiness_is_stage_specific(tmp_path, monkeypatch):
     monkeypatch.setenv("EDARA_PROFILE_TEST_CREDENTIAL", "offline-fixture")
     store = ProfileStore(tmp_path)

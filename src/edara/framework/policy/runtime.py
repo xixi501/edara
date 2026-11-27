@@ -223,7 +223,6 @@ def build_reviewers(db, config: dict, *, mode: str, budget_microusd: int,
     from ..research.reviews import Reviewer
     from ..research.fake import fake_reviewers, FakeStageClient
     from ..research.policy import active_policy, is_light, reviewer_count, select_reviewers
-    from ..research.design_oversight import is_conditional, protocol as oversight_protocol
 
     version = policy_version or active_policy(db.conn)
     light = is_light(version) and stage in {None, "idea", "method", "proposal"}
@@ -269,11 +268,10 @@ def build_reviewers(db, config: dict, *, mode: str, budget_microusd: int,
     loaded = [configured(path, f"research-reviewer-{index + 1}") for index, path in enumerate(paths)]
     if required:
         author_family = stage_author_family(config, stage)
-        oversight = (config.get("idea_portfolio") or {}).get("oversight_protocol") or oversight_protocol(db.conn)
         loaded = select_reviewers(
             loaded, required,
             author_family=author_family,
-            require_cross_family=bool(is_conditional(oversight) and author_family),
+            require_cross_family=True,
         )
 
     return (loaded,

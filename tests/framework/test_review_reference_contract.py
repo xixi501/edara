@@ -274,3 +274,41 @@ def test_source_check_allows_packet_context_evidence_when_required_atom_is_cited
     assert decode_output(value, contract)['payload'] == value
     assert reviews._validate_output(value, packet['required_criteria'], packet, arbiter=False) == value
 
+
+def test_topic_optional_extensions_validation_requirements_and_problem_scope_pointers_valid():
+    packet = with_review_catalog({
+        'target': {'kind': 'method', 'payload': {'title': 'Candidate Method', 'steps': ['Step 1'], 'validation': ['Metric 1']}},
+        'topic': {
+            'problem_scope': 'Core algorithmic comparison under bounded compute.',
+            'questions': [{'rq_id': 'primary', 'question': 'Core question'}],
+            'validation_requirements': [{'validation_id': 'val-1', 'text': 'Match baseline compute budget.'}],
+            'optional_extensions': ['Evaluate secondary modality if budget allows.'],
+            'user_constraints': ['Budget <= 200 GPU-hours'],
+            'constraint_records': [{'kind': 'requirement', 'text': 'Budget <= 200 GPU-hours'}],
+            'exclusion': ['No experiment execution'],
+        },
+        'evidence': [{'evidence_id': 'ev-1', 'claim': 'Bounded observation'}],
+        'required_criteria': ['grounding', 'constraints', 'rq:primary'],
+    })
+    delivered = {'packet': packet, 'stage': 'method', 'role': 'reviewer'}
+    contract = contract_for_call('research_reviewer', json.dumps(delivered))
+    value = {
+        'items': {
+            'grounding': {'verdict': 'pass', 'reason': 'Grounded in ev-1.', 'evidence_ids': ['ev-1'], 'required_changes': []},
+            'constraints': {'verdict': 'pass', 'reason': 'Respects constraints.', 'evidence_ids': ['packet:/topic/problem_scope', 'packet:/topic/validation_requirements/0', 'packet:/topic/constraint_records/0'], 'required_changes': []},
+            'rq:primary': {'verdict': 'pass', 'reason': 'Answers primary.', 'evidence_ids': ['packet:/topic/questions/0'], 'required_changes': []},
+        },
+        'carried_limits': [
+            {
+                'text': 'Address optional extension in proposal if within compute ceiling.',
+                'required_by': 'proposal_to_plan_design',
+                'evidence_refs': ['packet:/topic/optional_extensions/0'],
+            }
+        ],
+    }
+    assert decode_output(value, contract)['payload'] == value
+    assert reviews._validate_output(value, packet['required_criteria'], packet, arbiter=False) == value
+    # Empty optional_extensions (e.g. claim_bound=True) remains non-citable.
+    empty_pkt = {**packet, 'topic': {**packet['topic'], 'optional_extensions': []}}
+    assert not reviews._valid_ref('packet:/topic/optional_extensions/0', empty_pkt)
+

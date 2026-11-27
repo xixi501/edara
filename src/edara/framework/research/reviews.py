@@ -764,7 +764,12 @@ def _evidence_ids(value) -> set[str]:
 def _material_path(parts) -> bool:
     """The same allowed-scope rule for catalog traversal and reference checking."""
     return ((len(parts) >= 3 and parts[:2] == ["target", "payload"]) or
-                (len(parts) >= 3 and parts[0] == "topic" and parts[1] in {"questions", "user_constraints", "exclusion"}) or
+                (len(parts) >= 2 and parts[0] == "topic" and parts[1] == "problem_scope") or
+                (len(parts) >= 3 and parts[0] == "topic" and parts[1] in {
+                    "questions", "user_constraints", "exclusion",
+                    "validation_requirements", "optional_extensions", "constraint_records",
+                }) or
+                (len(parts) >= 2 and parts[0] in {"requirements", "carried_limits"}) or
                 (len(parts) >= 3 and parts[0] == "evidence" and parts[2] in {"claim", "quote", "payload"}) or
                 (len(parts) >= 4 and parts[0] in {"upstream", "materials"} and parts[2] == "payload"))
 
@@ -1554,6 +1559,46 @@ _SOFT_CLAUSE_SPLIT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_CONTRASTIVE_AVOIDANCE_RE = re.compile(
+    r"\b(?:rather\s+than|instead\s+of|without|avoids?|avoiding|refrains?\s+from|"
+    r"(?:does|do|did)\s+not|(?:doesn't|don't|didn't)|not|never|no)\s+"
+    r"(?:(?:making|asserting|claiming|relying\s+on|rely\s+on|introducing|using|inventing|"
+    r"fabricating|assuming|including|leaving|having|exhibiting|suffering\s+from|"
+    r"assert|claim|make|assume|invent|fabricate|introduce)\s+)?"
+    r"(?:(?:a|an|any|the)\s+)?$",
+    re.IGNORECASE,
+)
+
+_FALSIFIER_CONTEXT_RE = re.compile(
+    r"\b(?:falsif(?:ier|ication|ying)|refut(?:e|es|ed|ation)|disconfirm(?:s|ed|ation)?|"
+    r"stop(?:ping)?\s+(?:rule|rules|condition|conditions|criteria|criterion)|"
+    r"decision\s+(?:rule|rules)|trigger(?:s|ed)?\s+when)\b",
+    re.IGNORECASE,
+)
+
+_CONDITIONAL_CLAUSE_RE = re.compile(
+    r"\b(?:if|when|whenever|unless)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_unnegated_soft_defect(clause: str) -> bool:
+    for match in _SOFT_DEFECT_LACK_RE.finditer(clause):
+        before = clause[: match.start()]
+        if _CONDITIONAL_CLAUSE_RE.search(before) and _FALSIFIER_CONTEXT_RE.search(before):
+            continue
+        prefix = before[-80:]
+        avoid_match = _CONTRASTIVE_AVOIDANCE_RE.search(prefix)
+        if avoid_match:
+            matched_prefix = avoid_match.group(0).lstrip().casefold()
+            if matched_prefix.startswith(("avoid", "refrain")) and _NEGATED_RESOLUTION_PREFIX_RE.search(
+                prefix[: avoid_match.start()]
+            ):
+                return True
+            continue
+        return True
+    return False
+
 
 def _has_unnegated_match(pattern: re.Pattern[str], text: str, *, allow_negation_lookback: bool) -> bool:
     for match in pattern.finditer(text):
@@ -1605,10 +1650,7 @@ def _vote_concern_acceptance_conflict(vote: dict) -> str | None:
     if hard_match:
         return "misaligned"
     for clause in _SOFT_CLAUSE_SPLIT_RE.split(reason):
-        if (
-            _has_unnegated_match(_SOFT_DEFECT_LACK_RE, clause, allow_negation_lookback=False)
-            and not _MINOR_SUGGESTION_RE.search(clause)
-        ):
+        if _has_unnegated_soft_defect(clause) and not _MINOR_SUGGESTION_RE.search(clause):
             return "insufficient"
     return None
 

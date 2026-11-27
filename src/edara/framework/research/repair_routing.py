@@ -47,6 +47,9 @@ TOPIC_SCOPE_PREFIXES = (
     'packet:/topic/user_constraints',
     'packet:/topic/exclusion',
     'packet:/topic/scope_rq_ids',
+    'packet:/topic/validation_requirements',
+    'packet:/topic/optional_extensions',
+    'packet:/topic/problem_scope',
 )
 EXTERNAL_LIMIT_FIELDS = {
     'conditions',

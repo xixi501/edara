@@ -21,6 +21,30 @@ STOP = frozenset({"the", "and", "for", "with", "from", "that", "this", "are", "w
                   "using", "based", "via", "paper", "study", "results", "method", "approach",
                   "framework", "system", "systems", "task", "tasks", "claims", "evidence"})
 
+_META_STOP = STOP | frozenset({
+    "a", "an", "in", "on", "of", "to", "by", "at", "as", "is", "be", "or", "s",
+    "review", "survey", "methods", "overview", "comprehensive", "towards", "toward",
+    "beyond", "workshop", "understanding", "rethinking", "keep", "down", "up", "how",
+    "what", "why", "when", "does", "do", "new", "novel", "one", "concrete", "propose",
+    "next", "step", "research", "question", "questions", "problem", "topic",
+})
+
+
+def _technical_terms(text: str) -> list[str]:
+    normalized = re.sub(r"'\s+s\b", "", text)
+    normalized = re.sub(r"'s\b", "", normalized)
+    raw = re.findall(r"[A-Za-z0-9][A-Za-z0-9@.+/-]*", normalized)
+    out: list[str] = []
+    seen: set[str] = set()
+    for word in raw:
+        cleaned = word.strip(".,;:!?()[]{}\"'")
+        low = cleaned.casefold()
+        if len(low) <= 1 or low in _META_STOP or low in seen:
+            continue
+        seen.add(low)
+        out.append(cleaned)
+    return out
+
 NEEDS = ("support", "counterexample", "boundary", "extension")
 DEFAULT_LIMITS = {
     "max_rounds": 3,
@@ -308,5 +332,24 @@ def plan_queries(text: str, max_queries: int = 4) -> list[str]:
     short = short_query(text)
     if not short:
         return [text]
-    variants = [text, f"{text} survey", f"{text} benchmark", f"{text} method"]
-    return list(dict.fromkeys(value for value in variants if value))[:max_queries]
+    words = text.split()
+    is_verbose_or_subtitled = (":" in text) or (len(words) > 7)
+    if not is_verbose_or_subtitled:
+        variants = [text, f"{text} survey", f"{text} benchmark", f"{text} method"]
+        return list(dict.fromkeys(value for value in variants if value))[:max_queries]
+
+    variants: list[str] = []
+    if ":" in text:
+        after_colon = text.split(":", 1)[1].strip()
+        sub_terms = _technical_terms(after_colon)
+        if len(sub_terms) >= 3:
+            variants.append(" ".join(sub_terms[:6]))
+            if len(sub_terms) >= 4:
+                variants.append(" ".join(sub_terms[:4]))
+    core_terms = _technical_terms(text)
+    if core_terms:
+        variants.append(" ".join(core_terms[:6]))
+        if len(core_terms) >= 4:
+            variants.append(f"{' '.join(core_terms[:4])} benchmark")
+    variants.append(short)
+    return list(dict.fromkeys(value.strip() for value in variants if value and value.strip()))[:max_queries]

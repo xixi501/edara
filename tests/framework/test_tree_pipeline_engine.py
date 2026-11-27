@@ -4780,4 +4780,317 @@ def test_m4_r2_1d_healthy_primary_preserves_upscaling_and_v2_1e_parity(tmp_path,
         db.close()
 
 
+def test_stage4_authoring_grounds_due_requirements_and_bounded_local_revision(tmp_path):
+    """Stage 4 passes contract constraints + upstream carried_limits and executes bounded 1-round local revision."""
+    ws, db = _setup_workspace(tmp_path / "stage4_grounded_local_rev")
+    try:
+        svc = ResearchService(db.conn)
+        contract, ev1 = _seed_stage0_2_data(db, svc)
+        # Seed gap material + idea version + a completed Stage 3 review emitting a carried_limit due at method_to_proposal.
+        gap_data = {
+            "gap_id": "g-1",
+            "motif": "contradiction_or_open_question",
+            "claim": "Dynamic gating reduces memory overhead under matched latency.",
+            "evidence_ids": [ev1],
+            "mechanism_ids": [],
+            "conditions": [],
+            "reason": "Seed gap",
+            "rq_ids": ["rq-1"],
+        }
+        with transaction(db.conn):
+            db.conn.execute(
+                "INSERT OR IGNORE INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) "
+                "VALUES(?,?,?,?,?,?)",
+                ("material:gap:g-1", digest(gap_data), "research_material", "seed-gap", canonical({"material_kind": "gap", "material_id": "g-1", "data": gap_data}), now()),
+            )
+        exec_ctx = ExecutionContext(source="system", actor="test")
+        idea_ver = svc.create_version(
+            VersionRequest(
+                artifact_id="idea-grounded-1",
+                kind="idea",
+                expected_head=None,
+                topic_contract_version=contract["version_id"],
+                idempotency_key="idea-grounded-1-v1",
+                reason="Seed idea",
+                execution_context=exec_ctx,
+                payload={
+                    "title": "Grounded Candidate Idea",
+                    "gap_id": "g-1",
+                    "operator": "novel_mechanism",
+                    "mechanism": "Dynamic gating reduces memory overhead under matched latency.",
+                    "prediction": "Improves accuracy by >= 2% under matched memory.",
+                    "falsifier": "Falsified if accuracy gain < 2% under matched memory.",
+                    "evidence_ids": [ev1],
+                    "rq_ids": ["rq-1"],
+                },
+            )
+        )
+        seen_prompts: list[dict] = []
+
+        class RevisingMethodAuthor:
+            model_family = "author-family"
+
+            async def acomplete_json(self, system: str, user: str, *, job_id: str = "", kind: str = "", **_kw):
+                payload = json.loads(user)
+                seen_prompts.append(payload)
+                if payload.get("review_feedback"):
+                    return {
+                        "title": "Revised Grounded Method v2",
+                        "steps": [
+                            "Compute exact normalized entropy H_norm = H(p)/log(L) on calibration prefix N=256.",
+                            "Compare against matched baseline within 200 GPU-hours budget.",
+                        ],
+                        "validation": ["Paired accuracy delta >= 2% with 95% bootstrap CI."],
+                        "risks": ["Calibration prefix variance."],
+                        "required_evidence": [ev1],
+                    }
+                return {
+                    "title": "Initial Method v1",
+                    "steps": ["Evaluate dynamic gating against baseline."],
+                    "validation": ["Compare accuracy."],
+                    "risks": ["Seed variance."],
+                    "required_evidence": [ev1],
+                }
+
+        review_calls: list[str] = []
+
+        async def mock_review(_eng, ver, stage, _ctx):
+            review_calls.append(ver["version_id"])
+            if len(review_calls) == 1:
+                return {
+                    "status": "insufficient",
+                    "blocking_reasons": ["requirement:rql-demo-formula"],
+                    "open_requirements": ["rql-demo-formula"],
+                    "items": {
+                        "requirement:rql-demo-formula": {
+                            "passed": False,
+                            "votes": [
+                                {
+                                    "reviewer_id": "r1",
+                                    "verdict": "insufficient",
+                                    "reason": "Missing exact normalized entropy formula.",
+                                    "required_changes": ["Provide exact normalized entropy formula and prefix length."],
+                                }
+                            ],
+                        }
+                    },
+                    "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                    "llm_calls": 3,
+                }
+            return {
+                "status": "pass",
+                "blocking_reasons": [],
+                "open_requirements": [],
+                "items": {},
+                "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                "llm_calls": 3,
+            }
+
+        eng = TreePipelineEngine(
+            ws,
+            db=db,
+            mode="fake",
+            config={"execution_profile": "linear_fast", "authorization_scope": "research_plan"},
+            author_client=RevisingMethodAuthor(),
+            reviewers=_cross_family_reviewers(db, []),
+            stage_adapters={"review": mock_review},
+        )
+        # Inject upstream carried_limit via eligibility mock so Stage 4 sees due_requirements.
+        orig_elig = eng.research.eligibility
+
+        def fake_elig(vid: str):
+            if vid == idea_ver["version_id"]:
+                return {
+                    "qualification": "eligible",
+                    "carried_limits": [
+                        {
+                            "requirement_id": "rql-demo-formula",
+                            "required_by": "method_to_proposal",
+                            "text": "Define exact normalized entropy formula and calibration prefix length.",
+                        }
+                    ],
+                }
+            return orig_elig(vid)
+
+        eng.research.eligibility = fake_elig
+        branch = {"branch_id": "br-s4-test", "kind": "idea", "fork_reason": "initial", "lineage_id": "br-s4-test"}
+        ctx = {
+            "contract": contract,
+            "branch": branch,
+            "checkpoint": None,
+            "idea": idea_ver,
+            "admitted_evidence_ids": [ev1],
+            "execution_context": exec_ctx,
+        }
+        res = asyncio.run(eng._default_stage_4(eng, ctx))
+        assert len(seen_prompts) == 2
+        assert seen_prompts[0]["due_requirements"][0]["requirement_id"] == "rql-demo-formula"
+        assert seen_prompts[0]["admitted_evidence"][0]["evidence_id"] == ev1
+        assert seen_prompts[0]["questions"]
+        assert seen_prompts[1]["review_feedback"]["status"] == "insufficient"
+        assert seen_prompts[1]["review_feedback"]["non_pass_findings"][0]["criterion"] == "requirement:rql-demo-formula"
+        assert seen_prompts[1]["previous_draft"]["title"] == "Initial Method v1"
+        assert len(review_calls) == 2
+        assert res["review"]["status"] == "pass"
+        assert res["version"]["revision_number"] == 2
+        assert res["version"]["payload"]["title"] == "Revised Grounded Method v2"
+        # Both v1 and v2 are preserved immutably in research_versions.
+        versions = db.conn.execute(
+            "SELECT revision_number FROM research_versions WHERE kind='method' ORDER BY revision_number"
+        ).fetchall()
+        assert [r["revision_number"] for r in versions] == [1, 2]
+    finally:
+        db.close()
+
+
+def test_stage3_bounded_local_revision_resolves_needs_revision_immutably(tmp_path):
+    """Stage 3 executes 1 bounded local revision on needs_revision without repeating ideation/novelty search."""
+    ws, db = _setup_workspace(tmp_path / "stage3_local_rev")
+    try:
+        svc = ResearchService(db.conn)
+        contract, ev1 = _seed_stage0_2_data(db, svc)
+        exec_ctx = ExecutionContext(source="system", actor="test")
+        seen_kinds: list[str] = []
+
+        class RevisingIdeaAuthor:
+            model_family = "author-family"
+
+            async def acomplete_json(self, system: str, user: str, *, job_id: str = "", kind: str = "", **_kw):
+                seen_kinds.append(kind)
+                payload = json.loads(user)
+                if kind == "p2_idea_revision":
+                    assert payload["review_feedback"]["status"] == "needs_revision"
+                    return {
+                        "title": "Revised Grounded Idea v2",
+                        "gap_id": payload["idea"]["gap_id"],
+                        "operator": payload["idea"]["operator"],
+                        "mechanism": "Head-stratified routing generalizes across model families and decoding workloads.",
+                        "prediction": "Improves accuracy across two model families and both prefill/decode workloads.",
+                        "falsifier": "Falsified if accuracy gain < 2% on either model family or workload.",
+                        "evidence_ids": [ev1],
+                        "rq_ids": ["rq-1"],
+                    }
+                return {
+                    "title": "Initial Idea v1",
+                    "gap_id": "gap-init-1",
+                    "operator": "novel_mechanism",
+                    "mechanism": "Head-stratified routing cuts KV memory on single model.",
+                    "prediction": "Improves accuracy by >= 2% at 32K context.",
+                    "falsifier": "Falsified if accuracy gain < 2%.",
+                    "evidence_ids": [ev1],
+                    "rq_ids": ["rq-1"],
+                }
+
+        review_calls: list[str] = []
+
+        async def mock_review(_eng, ver, stage, _ctx):
+            review_calls.append(ver["version_id"])
+            if len(review_calls) == 1:
+                return {
+                    "status": "needs_revision",
+                    "blocking_reasons": ["rq:rq-1"],
+                    "open_requirements": [],
+                    "items": {
+                        "rq:rq-1": {
+                            "passed": False,
+                            "votes": [
+                                {
+                                    "reviewer_id": "r1",
+                                    "verdict": "partial",
+                                    "reason": "Missing generalization across model families.",
+                                    "required_changes": ["Address generalization across model families."],
+                                }
+                            ],
+                        }
+                    },
+                    "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                    "llm_calls": 3,
+                }
+            return {
+                "status": "pass",
+                "blocking_reasons": [],
+                "open_requirements": [],
+                "items": {},
+                "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                "llm_calls": 3,
+            }
+
+        eng = TreePipelineEngine(
+            ws,
+            db=db,
+            mode="fake",
+            config={
+                "execution_profile": "linear_fast",
+                "authorization_scope": "research_plan",
+                "initial_ideas": 1,
+                "enable_evolution": False,
+            },
+            author_client=RevisingIdeaAuthor(),
+            reviewers=_cross_family_reviewers(db, []),
+            stage_adapters={"review": mock_review},
+        )
+        branch = {
+            "branch_id": "br-s3-rev",
+            "artifact_id": "research-idea-s3-rev",
+            "kind": "idea",
+            "fork_reason": "initial",
+            "lineage_id": "br-s3-rev",
+        }
+        ctx = {
+            "contract": contract,
+            "branch": branch,
+            "checkpoint": None,
+            "contradictions": [],
+            "admitted_evidence_ids": [ev1],
+            "execution_context": exec_ctx,
+        }
+        res = asyncio.run(eng._default_stage_3(eng, ctx))
+        assert "p2_idea_revision" in seen_kinds
+        assert len(review_calls) == 2
+        assert res["review"]["status"] == "pass"
+        assert res["version"]["revision_number"] == 2
+        assert res["version"]["payload"]["title"] == "Revised Grounded Idea v2"
+        versions = db.conn.execute(
+            "SELECT revision_number FROM research_versions WHERE kind='idea' ORDER BY revision_number"
+        ).fetchall()
+        assert [r["revision_number"] for r in versions] == [1, 2]
+    finally:
+        db.close()
+
+
+def test_experiment_plan_without_design_contract_pops_classifications_and_renders_requirement_states():
+    """Plans without plan-design/v2 omit requirement_classifications in schema and render cleanly in UI _requirement_states."""
+    from edara.framework.execution.output_catalog import contract_for_call
+    from edara.framework.ui.current import _requirement_states
+
+    contract = contract_for_call("policy_author_experiment_plan", json.dumps({"stage": "experiment_plan"}))
+    props = contract.output_schema.get("properties") or {}
+    assert "design_contract" not in props
+    assert "requirement_interpretations" not in props
+    assert "requirement_classifications" not in props
+
+    # Even if an existing plan payload carries legacy requirement_classifications without design_contract,
+    # _requirement_states must project inherited requirements without raising requirement_classification_unbound.
+    plan = {
+        "version_id": "rv-plan-1",
+        "kind": "experiment_plan",
+        "payload": {
+            "requirement_classifications": [
+                {"requirement_id": "rql-1", "verification_stage": "design", "reason": "Legacy field"}
+            ]
+        },
+        "requirements": [
+            {"requirement_id": "rql-1", "text": "Match compute budget.", "required_by": "plan_to_execution"}
+        ],
+        "eligibility": {
+            "review_completed": True,
+            "review_bundle_id": "rrb-1",
+            "blocking_reasons": [],
+            "requirement_applicability": [{"criterion": "requirement:rql-1", "status": "satisfied"}],
+        },
+    }
+    states = _requirement_states(plan)
+    assert states["rql-1"]["design_status"] == "satisfied"
+
+
 

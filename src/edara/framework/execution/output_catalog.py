@@ -528,7 +528,13 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
                 schema = _model(*_AUTHORS["experiment_plan"])
                 schema['properties'].pop('design_contract', None)
                 schema['properties'].pop('requirement_interpretations', None)
-                for name in ('RequirementInterpretation', 'RequirementInterpretationPart'):
+                schema['properties'].pop('requirement_classifications', None)
+                for name in (
+                    'RequirementInterpretation',
+                    'RequirementInterpretationPart',
+                    'RequirementClassification',
+                    'RequirementClassificationPart',
+                ):
                     schema.get('$defs', {}).pop(name, None)
         else:
             schema = _model(*_AUTHORS[kind[len("policy_author_"):]])
@@ -585,12 +591,14 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
     elif kind == "p2_experiment_card":
         schema = _card()
     elif kind == "p2_idea_revision":
+        from ..policy.author_contract import _flatten_nullable_anyof
         schema = _model("research.models", "P2IdeaDraft")
         for key in ("gap_id", "operator"):
             if key in schema.get("required", ()):
                 schema["required"].remove(key)
             if key in packet.get("idea", {}):
                 schema["properties"][key] = {"const": packet["idea"][key]}
+        schema = _flatten_nullable_anyof(schema)
     elif kind == "implementation_verifier":
         schema = _object({"verdict": {"enum": ["accepted", "rejected", "insufficient"]},
             "reason": {"type": "string", "minLength": 1},

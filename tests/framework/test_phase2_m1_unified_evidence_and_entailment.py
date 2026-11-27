@@ -928,3 +928,108 @@ def test_unified_evidence_live_missing_runner_raises_while_per_paper_errors_isol
         mem.close()
     finally:
         db.close()
+
+
+def test_arun_bounded_yields_to_event_loop_and_admit_backfills_open_pdf(tmp_path):
+    import time
+    from edara.framework.execution.parallel import ParallelTask, arun_bounded
+    from edara.framework.policy.unified_evidence import _admit_with_backfill
+
+    db = Database(tmp_path / "arun_bounded.db")
+    try:
+        async def _run():
+            ticks = 0
+
+            async def _heartbeat():
+                nonlocal ticks
+                for _ in range(5):
+                    await asyncio.sleep(0.015)
+                    ticks += 1
+
+            def _make_worker(x: int):
+                def _work(_worker_db):
+                    time.sleep(0.08)
+                    return x * 2
+                return _work
+
+            with execution_scope(db, kind="arun-bounded-test", budget_microusd=0):
+                hb_task = asyncio.create_task(_heartbeat())
+                tasks = [ParallelTask(key=f"k-{i}", run=_make_worker(i)) for i in (1, 2, 3)]
+                out = await arun_bounded(db.conn, tasks, max_workers=3)
+                await hb_task
+            assert [out["results"][f"k-{i}"]["result"] for i in (1, 2, 3)] == [2, 4, 6]
+            assert ticks >= 3
+
+            # Backfill prioritizes open_pdf_url fallback candidates when paywalled hits fail admission.
+            paywalled = {
+                "hit_id": "sh-paywall-1",
+                "source": "crossref",
+                "external_id": "cw-1",
+                "title": "Paywalled Paper",
+                "year": "2024",
+                "abstract": "Relevant abstract",
+                "url": "https://publisher.example/paywall",
+                "open_pdf_url": "",
+                "is_open_pdf_candidate": False,
+                "citation_count": 200,
+            }
+            open_hit_1 = {
+                "hit_id": "sh-open-1",
+                "source": "arxiv",
+                "external_id": "2401.00001",
+                "title": "Open PDF Paper 1",
+                "year": "2024",
+                "abstract": "Relevant abstract",
+                "url": "https://arxiv.org/abs/2401.00001",
+                "open_pdf_url": "https://arxiv.org/pdf/2401.00001.pdf",
+                "is_open_pdf_candidate": True,
+                "citation_count": 10,
+            }
+            open_hit_2 = {
+                "hit_id": "sh-open-2",
+                "source": "arxiv",
+                "external_id": "2401.00002",
+                "title": "Open PDF Paper 2",
+                "year": "2024",
+                "abstract": "Relevant abstract",
+                "url": "https://arxiv.org/abs/2401.00002",
+                "open_pdf_url": "https://arxiv.org/pdf/2401.00002.pdf",
+                "is_open_pdf_candidate": True,
+                "citation_count": 5,
+            }
+
+            class BackfillRunner:
+                def run(self, work, **_kwargs):
+                    if not work.get("open_pdf_url"):
+                        raise FrameworkError("resource_unavailable", "HTTP 403 paywall")
+                    return {
+                        "paper_id": f"p-{work['external_id']}",
+                        "evidence": [{"evidence_id": f"ev-{work['external_id']}", "claim": work["title"], "quote": work["title"]}],
+                    }
+
+            selected, admitted, errors, _qid = await _admit_with_backfill(
+                None,
+                [paywalled, open_hit_1, open_hit_2],
+                topic_label="test",
+                query_list=["q"],
+                initial_limit=2,
+                target_min=2,
+                admission_runner=BackfillRunner(),
+                workspace=None,
+                mode="live",
+                model_config=None,
+                parser_config=None,
+                budget_microusd=0,
+                max_sections=3,
+                triage_query="test",
+                concurrent_admissions=2,
+            )
+            assert len(selected) == 3
+            assert len(admitted) == 2
+            assert {item["paper_id"] for item in admitted} == {"p-2401.00001", "p-2401.00002"}
+            assert len(errors) == 1
+            assert errors[0]["error_code"] == "resource_unavailable"
+
+        asyncio.run(_run())
+    finally:
+        db.close()

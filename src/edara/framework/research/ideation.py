@@ -33,8 +33,9 @@ CONTRACROW_SYSTEM = (
 DIVERGENT_IDEA_SYSTEM = (
     "You are an independent scientific ideation agent. Given a topic contract, a seed scientific "
     "contradiction triplet, and admitted evidence, propose ONE concrete, orthogonal P2IdeaDraft "
-    "mechanism (do not repeat other candidate angles) with falsifiable prediction and falsifier. "
-    "Return JSON matching P2IdeaDraft."
+    "mechanism (do not repeat other candidate angles) with falsifiable prediction and falsifier "
+    "that directly addresses every required research question in topic_contract.payload.questions "
+    "and respects user_constraints. Return JSON matching P2IdeaDraft."
 )
 
 ELO_PAIR_SYSTEM = (
@@ -46,8 +47,8 @@ ELO_PAIR_SYSTEM = (
 
 EVOLUTION_SYSTEM = (
     "Refine the top-ranked candidate idea in one focused evolution pass to sharpen its mechanism, "
-    "boundary conditions, and falsifier against the supplied contradictions and Elo feedback. "
-    "Return JSON matching P2IdeaDraft."
+    "coverage of all required research questions, boundary conditions, and falsifier against the "
+    "supplied contradictions and Elo feedback. Return JSON matching P2IdeaDraft."
 )
 
 

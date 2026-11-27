@@ -412,3 +412,15 @@ def test_cli_entrypoints_offline_and_module_main(tmp_path, monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "uvicorn", None)
     assert ui_cli.main([]) == 2
     assert "ui dependencies missing" in capsys.readouterr().err.lower()
+
+
+def test_plan_queries_cleans_verbose_colon_subtitled_titles():
+    verbose = "Keep the Cost Down: A Review on Methods to Optimize Memory Consumption"
+    queries = plan_queries(verbose, max_queries=4)
+    assert queries
+    # Verbose colon-subtitled title should not emit colloquial meta prefix verbatim as the primary query.
+    assert not queries[0].lower().startswith("keep the cost down")
+    assert any("memory" in q.lower() for q in queries)
+    # Short direct titles preserve exact first query.
+    short_queries = plan_queries("graph neural networks", max_queries=3)
+    assert short_queries[0] == "graph neural networks"

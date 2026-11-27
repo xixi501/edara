@@ -126,7 +126,20 @@ def _current_review_items(conn, plan):
 def _requirement_states(plan, review_items=None):
     from ..research.models import TRANSITIONS
     from ..research.obligations import plan_requirements
-    projected = plan_requirements(plan)
+    payload = plan.get('payload') or {}
+    if payload.get('design_contract') in {'plan-design/v1', 'plan-design/v2'}:
+        projected = plan_requirements(plan)
+    else:
+        projected = {
+            'design_requirements': [
+                r for r in plan.get('requirements', [])
+                if r.get('verification_stage') not in {'preparation', 'execution'}
+            ],
+            'readiness_requirements': [
+                r for r in plan.get('requirements', [])
+                if r.get('verification_stage') in {'preparation', 'execution'}
+            ],
+        }
     qualification = plan.get('eligibility', {})
     review_items = review_items or {}
     judgments = {x['criterion'].removeprefix('requirement:'): x.get('status')

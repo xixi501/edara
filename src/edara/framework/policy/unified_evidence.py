@@ -238,6 +238,91 @@ def _extract_topic_info(topic_contract: Mapping[str, Any] | str) -> tuple[str, s
     return topic, version, queries
 
 
+def _extract_contract_questions(topic_contract: Mapping[str, Any] | str) -> list[str]:
+    if isinstance(topic_contract, str):
+        return []
+    data = dict(topic_contract.model_dump(mode="json") if hasattr(topic_contract, "model_dump") else topic_contract)
+    payload = data.get("payload") if isinstance(data.get("payload"), Mapping) else data
+    raw = payload.get("questions") or payload.get("research_questions") or data.get("questions") or []
+    out: list[str] = []
+    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+        for item in raw:
+            if isinstance(item, str) and item.strip():
+                out.append(item.strip())
+            elif isinstance(item, Mapping):
+                txt = str(item.get("question") or item.get("text") or "").strip()
+                if txt:
+                    out.append(txt)
+    return out
+
+
+async def _admit_with_backfill(
+    sql_conn: sqlite3.Connection | None,
+    ranked: Sequence[dict[str, Any]],
+    *,
+    topic_label: str,
+    query_list: Sequence[str],
+    initial_limit: int,
+    target_min: int,
+    admission_runner: Any,
+    workspace: str | Path | None,
+    mode: str,
+    model_config: Any,
+    parser_config: dict | None,
+    budget_microusd: int,
+    max_sections: int,
+    triage_query: str,
+    concurrent_admissions: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], str | None]:
+    selected = list(ranked[:initial_limit])
+    query_id = _register_scout_records(sql_conn, topic_label, query_list, selected)
+    admitted_papers, admission_errors = await _admit_papers_async(
+        sql_conn,
+        selected,
+        admission_runner=admission_runner,
+        workspace=workspace,
+        mode=mode,
+        model_config=model_config,
+        parser_config=parser_config,
+        budget_microusd=budget_microusd,
+        max_sections=max_sections,
+        triage_query=triage_query,
+        concurrent_admissions=concurrent_admissions,
+    )
+    if len(admitted_papers) >= target_min or len(ranked) <= initial_limit:
+        return selected, admitted_papers, admission_errors, query_id
+
+    # Bounded backfill from remaining ranked pool, prioritizing open-PDF candidates so
+    # paywalled/403 publisher hits do not starve the evidence pool below target_min.
+    remainder = list(ranked[initial_limit:])
+    remainder.sort(key=lambda w: (0 if w.get("is_open_pdf_candidate") else 1))
+    max_backfill = max(initial_limit * 2, target_min * 2)
+    pool = remainder[:max_backfill]
+    offset = 0
+    while len(admitted_papers) < target_min and offset < len(pool):
+        needed = max(1, target_min - len(admitted_papers))
+        batch = pool[offset : offset + needed]
+        offset += len(batch)
+        _register_scout_records(sql_conn, topic_label, query_list, batch)
+        more_admitted, more_errors = await _admit_papers_async(
+            sql_conn,
+            batch,
+            admission_runner=admission_runner,
+            workspace=workspace,
+            mode=mode,
+            model_config=model_config,
+            parser_config=parser_config,
+            budget_microusd=budget_microusd,
+            max_sections=max_sections,
+            triage_query=triage_query,
+            concurrent_admissions=concurrent_admissions,
+        )
+        selected.extend(batch)
+        admitted_papers.extend(more_admitted)
+        admission_errors.extend(more_errors)
+    return selected, admitted_papers, admission_errors, query_id
+
+
 def _extract_idea_info(candidate_idea: Mapping[str, Any] | str) -> tuple[str, str, list[str]]:
     if isinstance(candidate_idea, str):
         text = candidate_idea.strip()
@@ -539,10 +624,10 @@ async def _admit_papers_async(
             )
             return _collect_admission_outcomes(selected, outcomes)
 
-        # 2) Real AdmissionRunner with file-backed DB + active execution snapshot -> bounded thread workers
+        # 2) Real AdmissionRunner with file-backed DB + active execution snapshot -> non-blocking bounded workers
         if isinstance(runner, AdmissionRunner) and conn is not None and len(selected) >= 1:
             from ..execution.context import database_path, execution_snapshot
-            from ..execution.parallel import ParallelTask, run_bounded
+            from ..execution.parallel import ParallelTask, arun_bounded
 
             db_path = database_path(conn)
             snapshot = execution_snapshot(conn)
@@ -568,7 +653,7 @@ async def _admit_papers_async(
 
                     return ParallelTask(work_item["hit_id"], _worker)
 
-                bundle = run_bounded(
+                bundle = await arun_bounded(
                     conn,
                     [make_task(w) for w in selected],
                     max_workers=max(1, min(int(concurrent_admissions), len(selected))),
@@ -754,7 +839,12 @@ async def arun_breadth_search(
 
     sql_conn = _unwrap_conn(conn)
     topic, contract_version, contract_queries = _extract_topic_info(topic_contract)
-    query_list = list(dict.fromkeys(queries or contract_queries or plan_queries(topic, max_queries=3)))
+    contract_questions = _extract_contract_questions(topic_contract)
+    default_queries = plan_queries(topic, max_queries=3)
+    if not queries and not contract_queries and contract_questions:
+        q_extra = plan_queries(contract_questions[0], max_queries=1)
+        default_queries = list(dict.fromkeys([*default_queries[:2], *q_extra, *default_queries[2:]]))[:3]
+    query_list = list(dict.fromkeys(queries or contract_queries or default_queries))
     client = search_client or build_default_multi_search_client()
 
     raw_works, search_errors = await _run_queries_async(
@@ -771,17 +861,20 @@ async def arun_breadth_search(
     else:
         kept, boundary_exclusions = deduped, []
 
-    ranked = hybrid_rerank(topic, kept, embed_fn=embed_fn)
-    selected = ranked[:max_papers]
-    _register_scout_records(sql_conn, topic, query_list, selected)
+    rerank_query = " ".join([topic, *contract_questions[:2]]).strip() if contract_questions else topic
+    ranked = hybrid_rerank(rerank_query, kept, embed_fn=embed_fn)
 
     triage_before = int(getattr(admission_runner, "triage_calls", 0)) if isinstance(getattr(admission_runner, "triage_calls", None), int) else 0
     extractor_before = int(getattr(admission_runner, "extractor_calls", 0)) if isinstance(getattr(admission_runner, "extractor_calls", None), int) else 0
     calls_before_admit = _count_calls_table(sql_conn)
 
-    admitted_papers, admission_errors = await _admit_papers_async(
+    selected, admitted_papers, admission_errors, _ = await _admit_with_backfill(
         sql_conn,
-        selected,
+        ranked,
+        topic_label=topic,
+        query_list=query_list,
+        initial_limit=max_papers,
+        target_min=min_papers,
         admission_runner=admission_runner,
         workspace=ws,
         mode=mode,
@@ -789,7 +882,7 @@ async def arun_breadth_search(
         parser_config=parser_config,
         budget_microusd=budget_microusd,
         max_sections=max_sections,
-        triage_query=topic,
+        triage_query=rerank_query,
         concurrent_admissions=concurrent_admissions,
     )
 
@@ -944,16 +1037,18 @@ async def arun_targeted_novelty_search(
         kept, boundary_exclusions = deduped, []
 
     ranked = hybrid_rerank(idea_query, kept, embed_fn=embed_fn)
-    selected = ranked[:max_papers]
-    query_id = _register_scout_records(sql_conn, idea_query, query_list, selected)
 
     triage_before = int(getattr(admission_runner, "triage_calls", 0)) if isinstance(getattr(admission_runner, "triage_calls", None), int) else 0
     extractor_before = int(getattr(admission_runner, "extractor_calls", 0)) if isinstance(getattr(admission_runner, "extractor_calls", None), int) else 0
     calls_before_admit = _count_calls_table(sql_conn)
 
-    admitted_papers, admission_errors = await _admit_papers_async(
+    selected, admitted_papers, admission_errors, query_id = await _admit_with_backfill(
         sql_conn,
-        selected,
+        ranked,
+        topic_label=idea_query,
+        query_list=query_list,
+        initial_limit=max_papers,
+        target_min=1,
         admission_runner=admission_runner,
         workspace=ws,
         mode=mode,

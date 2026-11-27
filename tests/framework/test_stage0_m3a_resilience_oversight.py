@@ -614,6 +614,14 @@ def test_bad_scientist_concern_acceptance_conflict_gate(tmp_path):
         assert _eval("The authors did not resolve the fatal flaw in the baseline.")["status"] == "blocked"
         assert _eval("The authors failed to resolve the fatal flaw in the evaluation.")["status"] == "blocked"
         assert _eval("The authors failed to completely address the critical defect.")["status"] == "blocked"
+        # Contrastive praise / explicit avoidance / conditional falsifier quotes must NOT falsely trigger BadScientist on a clean pass
+        assert _eval("The proposed mechanism combines supplied directions rather than asserting an unsupported universal advantage.")["status"] == "pass"
+        assert _eval("The proposal avoids unsubstantiated claims and frames predictions prospectively.")["status"] == "pass"
+        assert _eval("The method does not make unsupported claims beyond supplied evidence.")["status"] == "pass"
+        assert _eval("The mechanism aligns with the falsifier: if the ablation matches treatment, the constraint is unsupported.")["status"] == "pass"
+        assert _eval("Covers RQ-1 with explicit falsification criteria if retention targets are not met.")["status"] == "pass"
+        # Negated avoidance still catches real defects
+        assert _eval("The authors failed to avoid unsupported assumptions in the baseline.")["status"] == "insufficient"
 
         # Mixed partial ('needs_revision') + BadScientist conflict MUST escalate to 'blocked' / 'insufficient'
         eval_mixed_blocked = _apply_substance_before_style_gate(

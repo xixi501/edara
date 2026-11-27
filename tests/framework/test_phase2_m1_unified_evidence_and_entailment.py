@@ -740,3 +740,191 @@ def test_unified_evidence_real_admission_runner_end_to_end(tmp_path):
             assert selected_count == 3
     finally:
         runner.close()
+
+
+@pytest.mark.parametrize(
+    "exc_factory",
+    [
+        lambda: FrameworkError("model_config_required", "missing model config"),
+        lambda: FrameworkError("parser_config_required", "missing parser config"),
+        lambda: FrameworkError("credential_missing", "missing credential"),
+        lambda: FrameworkError("model_not_ready", "model not ready"),
+        lambda: FrameworkError("invalid_provider", "invalid provider"),
+        lambda: FrameworkError("budget_required", "budget required"),
+        lambda: ValueError("corrupt parser resource manifest"),
+    ],
+)
+def test_unified_evidence_propagates_fatal_admission_errors(tmp_path, exc_factory):
+    from edara.framework.policy.unified_evidence import arun_breadth_search, arun_targeted_novelty_search
+
+    class StaticSearchClient:
+        def search(self, query, max_results=10):
+            return [
+                {
+                    "source": "arxiv",
+                    "external_id": "2501.90001",
+                    "title": "Fatal Error Propagation Probe Paper",
+                    "authors": "Author",
+                    "year": "2025",
+                    "url": "https://arxiv.org/abs/2501.90001",
+                    "abstract": "Testing fatal admission error propagation.",
+                }
+            ]
+
+    class FatalRunner:
+        async def arun(self, work, **kwargs):
+            raise exc_factory()
+
+    db = Database(tmp_path / "fatal_probe.db")
+    try:
+        with pytest.raises((FrameworkError, ValueError)):
+            asyncio.run(
+                arun_breadth_search(
+                    db.conn,
+                    {"version_id": "tc-fatal", "topic": "fatal error probe"},
+                    min_papers=1,
+                    max_papers=1,
+                    search_client=StaticSearchClient(),
+                    admission_runner=FatalRunner(),
+                    mode="live",
+                )
+            )
+        with pytest.raises((FrameworkError, ValueError)):
+            asyncio.run(
+                arun_targeted_novelty_search(
+                    db.conn,
+                    {"version_id": "idea-fatal", "title": "Fatal probe idea", "lineage_id": "br-fatal"},
+                    max_papers=1,
+                    search_client=StaticSearchClient(),
+                    admission_runner=FatalRunner(),
+                    mode="live",
+                )
+            )
+    finally:
+        db.close()
+
+
+def test_unified_evidence_live_missing_runner_raises_while_per_paper_errors_isolate(tmp_path):
+    from edara.framework.policy.unified_evidence import _count_calls_table, arun_breadth_search, arun_targeted_novelty_search
+    from edara.framework.research import design_oversight
+
+    works = [
+        {
+            "source": "arxiv",
+            "external_id": "2501.80001",
+            "title": "Per-Paper Network Failure Paper",
+            "authors": "A",
+            "year": "2025",
+            "url": "https://arxiv.org/abs/2501.80001",
+            "abstract": "Per-paper failure study.",
+        },
+        {
+            "source": "arxiv",
+            "external_id": "2501.80002",
+            "title": "Healthy Sibling Paper",
+            "authors": "B",
+            "year": "2025",
+            "url": "https://arxiv.org/abs/2501.80002",
+            "abstract": "Healthy sibling study.",
+        },
+    ]
+
+    class StaticSearchClient:
+        def search(self, query, max_results=10):
+            return works
+
+    db = Database(tmp_path / "per_paper.db")
+    try:
+        # Live mode with no runner and no workspace must fail immediately.
+        with pytest.raises(FrameworkError, match="admission_runner") as caught:
+            asyncio.run(
+                arun_breadth_search(
+                    db.conn,
+                    {"version_id": "tc-no-runner", "topic": "study"},
+                    min_papers=1,
+                    max_papers=2,
+                    search_client=StaticSearchClient(),
+                    admission_runner=None,
+                    workspace=None,
+                    mode="live",
+                )
+            )
+        assert caught.value.code == "admission_runner_invalid"
+
+        class MixedRunner:
+            def __init__(self):
+                self.triage_calls = 0
+                self.extractor_calls = 0
+
+            async def arun(self, work, **kwargs):
+                if "Failure" in work["title"]:
+                    raise FrameworkError("resource_unavailable", "Simulated 404 PDF")
+                self.triage_calls += 1
+                self.extractor_calls += 1
+                return {
+                    "status": "admitted",
+                    "paper_id": "paper-healthy-1",
+                    "evidence_items": [
+                        {
+                            "evidence_id": "ev-healthy-1",
+                            "paper_id": "paper-healthy-1",
+                            "claim": "Healthy sibling claim",
+                            "quote": "Healthy sibling quote",
+                        }
+                    ],
+                }
+
+        class CountingVerifier:
+            profile = type("P", (), {"model_family": "anthropic"})()
+
+            def __init__(self):
+                self.calls = 0
+
+            def complete_json(self, system: str, user: str, *, job_id: str, kind: str) -> dict:
+                self.calls += 1
+                items = json.loads(user)["items"]
+                return {
+                    "checks": [
+                        {"evidence_id": item["evidence_id"], "verdict": "entailed", "rationale": "Supported."}
+                        for item in items
+                    ]
+                }
+
+        runner = MixedRunner()
+        verifier_client = CountingVerifier()
+        res = asyncio.run(
+            arun_targeted_novelty_search(
+                db.conn,
+                {"version_id": "ver-1", "artifact_id": "research-idea-1", "title": "Healthy study"},
+                max_papers=2,
+                search_client=StaticSearchClient(),
+                admission_runner=runner,
+                verifier_client=verifier_client,
+                extractor_family="openai",
+                mode="live",
+                lineage_id="br-1",
+                job_id="job-ns-1",
+                queries=["healthy study"],
+            )
+        )
+        assert len(res["admitted_papers"]) == 1
+        assert len(res["admission_errors"]) == 1
+        assert res["admission_errors"][0]["error_code"] == "resource_unavailable"
+        assert res["admitted_paper_ids"] == ["paper-healthy-1"]
+        assert res["supplementary_admitted_paper_ids"] == ["paper-healthy-1"]
+        assert res["lineage_id"] == "br-1"
+        assert res["llm_calls"] == 3
+        assert res["llm_calls_breakdown"] == {"triage": 1, "extractor": 1, "verifier": 1}
+
+        # Event recorded in 32-table events and counted by design_oversight.
+        assert design_oversight.novelty_search_count(db.conn, "br-1") == 1
+
+        # _count_calls_table counts execution_operations when legacy calls table is absent.
+        import sqlite3
+        mem = sqlite3.connect(":memory:")
+        mem.execute("CREATE TABLE execution_operations(operation_id TEXT PRIMARY KEY)")
+        mem.execute("INSERT INTO execution_operations VALUES ('op-1'), ('op-2')")
+        assert _count_calls_table(mem) == 2
+        mem.close()
+    finally:
+        db.close()

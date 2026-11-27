@@ -96,14 +96,24 @@ def rejection(source, boundary, *, seed_document=None, identity_only=False):
         return None
     if identity_only:
         return None
-    stamp = str(value.get("publication_date") or value.get("year") or "")
+    cutoff = date.fromisoformat(boundary["cutoff_date"])
+    stamp = str(value.get("publication_date") or value.get("year") or "").strip()
     if re.fullmatch(r"\d{4}", stamp):
-        stamp += "-12-31"  # Do not infer an earlier day from an imprecise year.
+        if int(stamp) > cutoff.year:
+            return "after_cutoff"
+        return None
+    if re.fullmatch(r"\d{4}-\d{2}", stamp):
+        year_num, month_num = int(stamp[:4]), int(stamp[5:7])
+        if not 1 <= month_num <= 12:
+            return "publication_date_unknown"
+        if (year_num, month_num) > (cutoff.year, cutoff.month):
+            return "after_cutoff"
+        return None
     try:
         published = date.fromisoformat(stamp)
     except ValueError:
         return "publication_date_unknown"
-    if published > date.fromisoformat(boundary["cutoff_date"]):
+    if published > cutoff:
         return "after_cutoff"
     return None
 

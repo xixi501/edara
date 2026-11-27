@@ -325,11 +325,15 @@ class CountingAuthorClient:
                     "risks": ["Boundary artifacts at segment transition checkpoints."],
                 },
             )
-            return dict(variants[idx % len(variants)])
+            chosen = dict(variants[idx % len(variants)])
+            chosen["required_evidence"] = list((payload.get("evidence_ids") or ())[:2])
+            return chosen
         if stage == "proposal":
             self._stage_seq += 1
             idx = self._stage_counts.get("proposal", 0)
             self._stage_counts["proposal"] = idx + 1
+            method_in = payload.get("method") or {}
+            ev_refs = list((payload.get("evidence_ids") or ())[:2])
             variants = (
                 {
                     "title": "Hysteresis Entropy Pruning Study",
@@ -356,7 +360,20 @@ class CountingAuthorClient:
                     "idea": "Compress stale segments with hierarchical Haar wavelets and mixed-precision subbands.",
                 },
             )
-            return dict(variants[idx % len(variants)])
+            chosen = dict(variants[idx % len(variants)])
+            chosen["method"] = list(method_in.get("steps") or ["Compare baseline vs treatment across controlled runs."])
+            chosen["validation"] = list(method_in.get("validation") or ["Paired delta evaluation across seeds."])
+            chosen["risks"] = list(method_in.get("risks") or [])
+            chosen["unknowns"] = []
+            chosen["rq_coverage"] = {"rq-1": "addressed"}
+            chosen["claims"] = [
+                {
+                    "section": "method",
+                    "text": chosen["idea"],
+                    "evidence_ids": ev_refs,
+                }
+            ]
+            return chosen
         if stage == "experiment_plan":
             idx = self._stage_counts.get("experiment_plan", 0)
             self._stage_counts["experiment_plan"] = idx + 1
@@ -436,6 +453,9 @@ class CountingAuthorClient:
             )
             chosen = dict(variants[idx % len(variants)])
             return {
+                **({"proposal_version_id": payload["proposal_version_id"]} if payload.get("proposal_version_id") else {}),
+                **({"mandate_version": payload["mandate_version"]} if payload.get("mandate_version") else {}),
+                "rq_ids": list(payload.get("rq_ids") or ["rq-1"]),
                 "purpose": "exploratory",
                 "independent_unit": "trial_seed",
                 "units": ["accuracy"],
@@ -443,6 +463,16 @@ class CountingAuthorClient:
                 "seeds": [0, 1, 2],
                 "dataset_split_id": "split-dev-v1",
                 "stop_conditions": ["max_epochs_reached", "budget_exhausted"],
+                "analysis": {
+                    "estimand": "paired_difference",
+                    "metrics": ["accuracy"],
+                    "independent_unit": "trial_seed",
+                    "aggregation": "mean",
+                    "missing_rule": "error",
+                    "uncertainty_method": "bootstrap",
+                    "interpretation_rules": ["Accept if lower CI bound > 0"],
+                },
+                "resource_requirements": {"model_api": [], "compute": [], "access": []},
                 **chosen,
             }
         return {}
@@ -660,9 +690,10 @@ def test_linear_fast_stage0_to_stage5_end_to_end_llm_budget(tmp_path):
 
         # Stage 1 search uses 0 LLM calls.
         assert search_client.calls >= 1
-        # Verify genuine model call invocations across all offline mock clients:
-        # Stage 0 (1) + Stage 2 (triage=1 + extractor=5 + verifier=2 + contracrow=1 = 9)
-        # + Stage 3 (4 divergent + 4..6 Elo + 1 evo + 1 reviewer) + Stage 4 (1+1) + Stage 5 (1+3)
+        # Verify genuine model call invocations across all offline mock clients under locked LEGACY_POLICY:
+        # Stage 0 (1) + Stage 2 (triage=1 + extractor=5 + verifier=1 + contracrow=1 = 8)
+        # + Stage 3 (4 divergent + 3..6 Elo + 1 evo + 2..3 targeted novelty + 3 reviewers)
+        # + Stage 4 (1+3) + Stage 5 (1+3)
         stage0_2_calls = (
             sum(1 for c in author_client.calls if c["kind"] in {"topic_plan", "contracrow_extract"})
             + admission_runner.triage_calls
@@ -673,11 +704,13 @@ def test_linear_fast_stage0_to_stage5_end_to_end_llm_budget(tmp_path):
             1 for c in author_client.calls if c["kind"] not in {"topic_plan", "contracrow_extract"}
         )
         genuine_total_calls = stage0_2_calls + stage3_5_author_calls + len(review_calls)
-        assert 24 <= genuine_total_calls <= 29, (
-            f"Expected 24-29 typical LLM calls, got {genuine_total_calls} "
+        assert 28 <= genuine_total_calls <= 36, (
+            f"Expected 28-36 typical LLM calls under LEGACY_POLICY + Stage 3 novelty search, got {genuine_total_calls} "
             f"(stage0_2={stage0_2_calls}, stage3_5_author={stage3_5_author_calls}, reviews={len(review_calls)})"
         )
-        assert engine.total_llm_calls <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS
+        assert len(review_calls) == 9
+        assert engine.total_llm_calls == genuine_total_calls
+        assert engine.total_llm_calls <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS == 64
 
         # Offline read-only verify-ledger passes on the produced DB.
         ledger = verify_ledger.verify_ledger(ws, full=True)
@@ -2463,24 +2496,37 @@ def test_live_mode_build_tree_engine_stage0_to_stage5b_arun_bundle_and_stage2_te
         res = eng.run(idempotency_key="live-mode-e2e-1")
         assert res["status"] == "plan_reviewed"
 
-        # Verify Stage 2 telemetry equals actual Stage 2 calls (triage + extractor + verifier + contracrow).
+        # Verify Stage 2 + Stage 3 admission/entailment telemetry equals actual calls (zero double-counting).
         verifier_calls = sum(1 for c in sent_calls if c["role"] == "entailment_verify")
         contracrow_calls = sum(1 for c in sent_calls if c["role"] == "contracrow_extract")
-        actual_stage_2_calls = (
-            admission_runner.triage_calls
+        ideation_calls = sum(
+            1 for c in sent_calls if c["role"] in {"divergent_ideation", "pairwise_elo", "evolution_refine"}
+        )
+        assert verifier_calls >= 2  # Stage 2 breadth + Stage 3 targeted novelty
+        assert contracrow_calls == 1
+        assert eng.llm_calls_by_stage["stage_2"] >= 7  # 1 triage + 5 extract + >=1 verify + 1 contracrow
+        assert (
+            eng.llm_calls_by_stage["stage_2"] + eng.llm_calls_by_stage["stage_3"]
+            == admission_runner.triage_calls
             + admission_runner.extractor_calls
             + verifier_calls
             + contracrow_calls
+            + ideation_calls
+            + 3  # LEGACY_POLICY 3 review seats in Stage 3
         )
-        assert verifier_calls >= 1
-        assert contracrow_calls == 1
-        assert eng.llm_calls_by_stage["stage_2"] == actual_stage_2_calls
 
-        # Verify 3-seat arun_bundle executed for Stage 5 (1 idea + 1 method + 3 proposal + 1 plan = 6).
+        # Verify Stage 3 checkpoint recorded novelty_verified=True from real novelty_grounding_status.
+        ckpts = tree_store.list_checkpoints(eng.conn, execution_id=eng.execution_id)
+        s3_ckpt = next(c for c in ckpts if c["stage"] == "stage_3")
+        assert s3_ckpt["score_metrics"].get("novelty_verified") is True
+
+        # Verify 3-seat arun_bundle executed across Stages 3/4/5/5b under locked LEGACY_POLICY (3 * 4 = 12).
         reviewer_calls = [c for c in sent_calls if c["role"] == "research_reviewer"]
-        assert len(reviewer_calls) == 6
+        assert len(reviewer_calls) == 12
         assert len({c["model_family"] for c in reviewer_calls}) == 3
-        assert eng.llm_calls_by_stage["stage_5"] == 4  # 1 proposal author + 3 concurrent review seats
+        assert eng.llm_calls_by_stage["stage_4"] == 4   # 1 method author + 3 concurrent review seats
+        assert eng.llm_calls_by_stage["stage_5"] == 4   # 1 proposal author + 3 concurrent review seats
+        assert eng.llm_calls_by_stage["stage_5b"] == 4  # 1 experiment_plan author + 3 concurrent review seats
 
         ledger = verify_ledger.verify_ledger(ws, full=True)
         assert ledger["ok"] is True, ledger["issues"]
@@ -3739,3 +3785,999 @@ def test_empty_review_dict_with_reviewers_configured_does_not_advance_stages_3_t
         assert latest is not None and latest["stage_status"] == "exhausted"
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# 12. M4 Regression Tests: D0.1/D0.2/D0.3/D0.4/D0.6 Wiring & Guardrails
+# ---------------------------------------------------------------------------
+
+
+def test_m4_prepare_db_truncation_retry_heterogeneous_profiles(tmp_path, monkeypatch):
+    """D0.3: _prepare_db_truncation_retry uses op['profile'] and clamps safely against primary fallback_profiles."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from edara.framework.execution.context import execution_scope, job_scope
+    from edara.framework.execution.correction import _prepare_db_truncation_retry
+    from edara.framework.execution.operations import OperationService
+    from edara.framework.providers.live import prepare_call
+
+    ws, db = _setup_workspace(tmp_path / "m4_trunc", adopt_light_policy=False)
+    try:
+        monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-live-fixture")
+
+        # Case A: large primary (8192) + smaller active fallback (1024, truncated at 512) -> upscales to 1024 (not 2560).
+        base_dict = _live_profile("prof-big", "deepseek")
+        primary_big = ModelProfile.model_validate(
+            {**base_dict, "max_output_tokens": 8192, "parameters": {"max_tokens": 512}}
+        )
+        fallback_small = primary_big.model_copy(
+            update={"profile_id": "prof-small", "max_output_tokens": 1024, "parameters": {"max_tokens": 512}}
+        )
+        client_a = LiveModelClient(db, primary_big, budget_microusd=100_000, fallback_profiles=[fallback_small])
+        msgs = [SystemMessage(content="sys"), HumanMessage(content="usr")]
+
+        with execution_scope(db, kind="policy", budget_microusd=100_000):
+            with transaction(db.conn):
+                db.conn.execute(
+                    "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                    ("job-trunc-orig-a", "execution", "policy_author_method", "author", "running", "{}", now()),
+                )
+            with job_scope(db, "job-trunc-orig-a"):
+                ops = OperationService(db.conn)
+                ops.initialize()
+                prep_small = prepare_call(
+                    fallback_small,
+                    msgs,
+                    [],
+                    output_limit=512,
+                )
+                ops.prepare(
+                    "op-trunc-a",
+                    job_id="job-trunc-orig-a",
+                    kind="policy_author_method",
+                    profile=fallback_small,
+                    prepared=prep_small,
+                    request={"system": "sys", "user": "usr", "prepared": prep_small.model_dump(mode="json")},
+                )
+                ops.claim("op-trunc-a")
+                ops.capture_raw(
+                    "op-trunc-a",
+                    1,
+                    RawModelResponse(
+                        status_code=200,
+                        headers={},
+                        request_fingerprint=prep_small.request_fingerprint,
+                        body_base64=base64.b64encode(
+                            json.dumps(
+                                {
+                                    "model": fallback_small.model,
+                                    "choices": [{"finish_reason": "length", "message": {"role": "assistant", "content": "{"}}],
+                                    "usage": {"prompt_tokens": 10, "completion_tokens": 512, "total_tokens": 522},
+                                }
+                            ).encode("utf-8")
+                        ).decode("ascii"),
+                    ),
+                )
+                try:
+                    ops.process_saved("op-trunc-a")
+                except FrameworkError as proc_err:
+                    assert proc_err.code == "model_output_truncated"
+                res_a = _prepare_db_truncation_retry(
+                    client_a,
+                    "op-trunc-a",
+                    "sys",
+                    "usr",
+                    job_id="job-trunc-orig-a",
+                    kind="policy_author_method",
+                    output_contract=None,
+                )
+                assert res_a is not None
+                assert res_a[5] == 1024
+
+        # Case B: maximum-capacity primary + fixed fallback -> upscaled_limit clamped to None so primary doesn't capacity_override.
+        primary_max = ModelProfile.model_validate(
+            {
+                **base_dict,
+                "profile_id": "prof-max",
+                "model": "deepseek-reasoner",
+                "capacity_policy": "max_available/v1",
+                "max_output_tokens": 8192,
+                "parameters": {},
+            }
+        )
+        client_b = LiveModelClient(db, primary_max, budget_microusd=100_000, fallback_profiles=[fallback_small])
+        with execution_scope(db, kind="policy", budget_microusd=100_000):
+            with transaction(db.conn):
+                db.conn.execute(
+                    "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                    ("job-trunc-orig-b", "execution", "policy_author_method", "author", "running", "{}", now()),
+                )
+            with job_scope(db, "job-trunc-orig-b"):
+                prep_b = prepare_call(
+                    fallback_small,
+                    [SystemMessage(content="sys-b"), HumanMessage(content="usr-b")],
+                    [],
+                    output_limit=512,
+                )
+                ops.prepare(
+                    "op-trunc-b",
+                    job_id="job-trunc-orig-b",
+                    kind="policy_author_method",
+                    profile=fallback_small,
+                    prepared=prep_b,
+                    request={"system": "sys-b", "user": "usr-b", "prepared": prep_b.model_dump(mode="json")},
+                )
+                ops.claim("op-trunc-b")
+                ops.capture_raw(
+                    "op-trunc-b",
+                    1,
+                    RawModelResponse(
+                        status_code=200,
+                        headers={},
+                        request_fingerprint=prep_b.request_fingerprint,
+                        body_base64=base64.b64encode(
+                            json.dumps(
+                                {
+                                    "model": fallback_small.model,
+                                    "choices": [{"finish_reason": "length", "message": {"role": "assistant", "content": "{"}}],
+                                    "usage": {"prompt_tokens": 10, "completion_tokens": 512, "total_tokens": 522},
+                                }
+                            ).encode("utf-8")
+                        ).decode("ascii"),
+                    ),
+                )
+                try:
+                    ops.process_saved("op-trunc-b")
+                except FrameworkError as proc_err:
+                    assert proc_err.code == "model_output_truncated"
+                res_b = _prepare_db_truncation_retry(
+                    client_b,
+                    "op-trunc-b",
+                    "sys-b",
+                    "usr-b",
+                    job_id="job-trunc-orig-b",
+                    kind="policy_author_method",
+                    output_contract=None,
+                )
+                assert res_b is not None
+                assert res_b[5] is None
+    finally:
+        db.close()
+
+
+def test_m4_build_tree_engine_rejects_same_family_verifier_and_wires_resilience(tmp_path, monkeypatch):
+    """D0.1 & D0.4: build_tree_engine forbids fast_extract self-review and wires standby/resilience/admission/fallbacks."""
+    from edara.framework.scout.admission import AdmissionRunner
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-live-fixture")
+    same_family_cfg = {
+        "mode": "live",
+        "authorization_scope": "research_plan",
+        "research_tree": {"protocol": PROTOCOL, "completion_target": "plan_reviewed"},
+        "fast_extract_model_config": _live_profile("prof-ext", "qwen"),
+        "verifier_model_config": _live_profile("prof-ver", "qwen"),
+    }
+    with pytest.raises(FrameworkError) as exc_same:
+        policy_runtime.build_tree_engine(tmp_path / "same_fam", same_family_cfg)
+    assert exc_same.value.code == "review_independence"
+
+    no_ver_cfg = {
+        "mode": "live",
+        "authorization_scope": "research_plan",
+        "research_tree": {"protocol": PROTOCOL, "completion_target": "plan_reviewed"},
+        "fast_extract_model_config": _live_profile("prof-ext", "qwen"),
+    }
+    with pytest.raises(FrameworkError) as exc_none:
+        policy_runtime.build_tree_engine(tmp_path / "no_ver", no_ver_cfg)
+    assert exc_none.value.code == "review_independence"
+
+    full_cfg = {
+        "mode": "live",
+        "authorization_scope": "research_plan",
+        "research_tree": {"protocol": PROTOCOL, "completion_target": "plan_reviewed"},
+        "budget_microusd": 100_000,
+        "author_model_config": _live_profile("prof-auth", "deepseek"),
+        "author_fallback_profiles": [_live_profile("prof-auth-fb", "deepseek-v3")],
+        "fast_extract_model_config": _live_profile("prof-ext", "qwen"),
+        "verifier_model_config": _live_profile("prof-ver", "mistral"),
+        "review_model_configs": [
+            _live_profile("prof-r1", "claude"),
+            _live_profile("prof-r2", "gemini"),
+            _live_profile("prof-r3", "gpt"),
+        ],
+        "standby_review_model_configs": [_live_profile("prof-sb1", "cohere")],
+        "review_arbiter_model_config": _live_profile("prof-arb", "llama"),
+        "parser_config": {"python": "/usr/bin/python3", "resources": "/tmp/res", "resources_sha256": "0" * 64},
+    }
+    eng = policy_runtime.build_tree_engine(tmp_path / "full_wire", full_cfg)
+    try:
+        assert isinstance(eng.admission_runner, AdmissionRunner)
+        assert eng._owned_admission_runner is eng.admission_runner
+        assert eng.model_config is not None and eng.model_config["model_family"] == "qwen"
+        assert eng.parser_config == full_cfg["parser_config"]
+        assert eng.panel_resilience == "panel-resilience/v1"
+        assert len(eng.standby_reviewers) == 1
+        assert len(eng.author_client.fallback_profiles) == 1
+        # Replacing admission_runner with a mock lacking .close() must not break eng.close().
+        eng.admission_runner = SimpleNamespace(arun=None)
+    finally:
+        eng.close()
+
+
+def test_m4_empty_reviewer_pool_rejected_and_legacy_policy_locked(tmp_path):
+    """D0.4: empty reviewer pool auto-pass is forbidden and LEGACY_POLICY is locked even on LIGHT_POLICY DBs."""
+    from edara.framework.research.policy import LEGACY_POLICY, active_policy
+
+    ws, db = _setup_workspace(tmp_path / "m4_empty_pool", adopt_light_policy=True)
+    try:
+        contract, ev1 = _seed_stage0_2_data(db, ResearchService(db.conn))
+        with transaction(db.conn):
+            _seed_gap(db.conn, "g-m4-pool", "missing_bridge", "Claim")
+        eng = TreePipelineEngine(
+            ws,
+            db=db,
+            mode="fake",
+            config={"execution_profile": "linear_fast", "authorization_scope": "research_plan"},
+            reviewers=(),
+        )
+        ex = eng._ensure_execution(idempotency_key="m4-pool-exec")
+        from edara.framework.execution.context import inherited_execution_context
+
+        owner = eng.runtime.claim_owner("m4-owner", ttl_seconds=60)
+        try:
+            eng.runtime.start(ex["execution_id"], owner)
+            with inherited_execution_context(
+                {
+                    "database": str((ws / "research.db").resolve()),
+                    "execution_id": ex["execution_id"],
+                    "owner_token": owner,
+                    "control_revision": ex["control_revision"],
+                }
+            ):
+                exec_ctx = ExecutionContext(source="system", actor="test", execution_id=ex["execution_id"])
+                ver = eng._create_prospective_version(
+                    kind="idea",
+                    artifact_id="art-m4-pool",
+                    contract_version=contract["version_id"],
+                    dependencies=(),
+                    payload={
+                        "title": "Pool Rejection Idea",
+                        "gap_id": "g-m4-pool",
+                        "mechanism": "Dynamic entropy threshold gating",
+                        "prediction": "Improves accuracy over baseline.",
+                        "falsifier": "Fails if delta <= 0.",
+                        "evidence_ids": [ev1],
+                        "rq_ids": ["rq-1"],
+                    },
+                    exec_ctx=exec_ctx,
+                    reason="test empty pool",
+                    admitted_evidence_ids=[ev1],
+                )
+                with pytest.raises(FrameworkError) as exc_pool:
+                    eng._review_version(ver, stage="stage_3", exec_ctx=exec_ctx)
+                assert exc_pool.value.code == "review_panel_required"
+                with pytest.raises(FrameworkError) as exc_apool:
+                    asyncio.run(eng._areview_version(ver, stage="stage_3", exec_ctx=exec_ctx))
+                assert exc_apool.value.code == "review_panel_required"
+
+                # Calling _ensure_mandate_for_scope locks LEGACY_POLICY instead of PLAN_POLICY/LIGHT_POLICY.
+                eng._ensure_mandate_for_scope(contract)
+                assert active_policy(db.conn) == LEGACY_POLICY
+        finally:
+            eng.runtime.release(owner)
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("blocked_stage", ["stage_3", "stage_4", "stage_5"])
+def test_m4_preflight_v2_blocks_stages_3_4_5_before_review(tmp_path, blocked_stage: str):
+    """D0.3: preflight.validate_preflight_v2 blocks Stages 3, 4, and 5 cleanly before review."""
+    ws, db = _setup_workspace(tmp_path / f"m4_pf_{blocked_stage}", adopt_light_policy=False)
+    try:
+        contract, ev1 = _seed_stage0_2_data(db, ResearchService(db.conn))
+        review_counter: list[int] = []
+
+        class _PreflightBlockClient(CountingAuthorClient):
+            def complete_json(self, system: str, user: str, *, job_id: str = "", kind: str = "") -> dict:
+                out = super().complete_json(system, user, job_id=job_id, kind=kind)
+                if blocked_stage == "stage_3" and kind == "divergent_ideation":
+                    out["prediction"] = "We have already validated the full benchmark and achieved 99%."
+                return out
+
+            def generate_json(self, payload: dict) -> dict:
+                out = super().generate_json(payload)
+                if blocked_stage == "stage_4" and payload.get("stage") == "method":
+                    out["steps"] = ["We have already validated the training pipeline on held-out test sets."]
+                elif blocked_stage == "stage_5" and payload.get("stage") == "proposal":
+                    out["idea"] = "Results already verified and pre-registered externally."
+                return out
+
+        async def s0(eng: TreePipelineEngine, _ctx: ExecutionContext):
+            return {"contract": contract, "llm_calls": 1}
+
+        async def s12(eng: TreePipelineEngine, _c: dict, _ctx: ExecutionContext):
+            return {
+                "evidence_bundle_sha256": digest(["m4-pf", blocked_stage]),
+                "admitted_evidence_ids": [ev1],
+                "contradictions": [],
+                "llm_calls": 2,
+            }
+
+        eng = TreePipelineEngine(
+            ws,
+            db=db,
+            mode="fake",
+            config={
+                "execution_profile": "linear_fast",
+                "authorization_scope": "research_plan",
+                "initial_ideas": 2,
+                "enable_evolution": False,
+                "research_tree": {
+                    "protocol": PROTOCOL,
+                    "execution_profile": "linear_fast",
+                    "completion_target": "plan_reviewed",
+                },
+            },
+            author_client=_PreflightBlockClient(model_family="author-family"),
+            reviewers=_cross_family_reviewers(db, review_counter),
+            stage_adapters={"stage_0": s0, "stage_1_2": s12},
+        )
+        res = asyncio.run(eng.arun(idempotency_key=f"m4-pf-{blocked_stage}"))
+        assert res["status"] == "exhausted"
+        assert res["reason"] == "preflight_blocked"
+        expected_reviews = {"stage_3": 0, "stage_4": 3, "stage_5": 6}[blocked_stage]
+        assert len(review_counter) == expected_reviews
+    finally:
+        db.close()
+
+
+def test_m4_downstream_handoff_reads_stage3_novelty_verified_from_leaf_ckpt(tmp_path):
+    """D0.1: build_handoff on a Stage 5b leaf checkpoint reads ancestor Stage 3 novelty_verified."""
+    from edara.framework.experiments.downstream_handoff import build_handoff
+
+    ws, db = _setup_workspace(tmp_path / "m4_handoff", adopt_light_policy=False)
+    try:
+        contract, ev1 = _seed_stage0_2_data(db, ResearchService(db.conn))
+        search_client = CountingSearchClient()
+        admission_runner = CountingAdmissionRunner(db, evidence_per_paper=1)
+        verifier_client = CountingVerifierClient()
+        author = CountingAuthorClient(model_family="author-family")
+        eng = TreePipelineEngine(
+            ws,
+            db=db,
+            mode="fake",
+            budget_microusd=100_000,
+            config={
+                "topic": "Adaptive KV budget allocation",
+                "execution_profile": "linear_fast",
+                "authorization_scope": "research_plan",
+                "min_papers": 4,
+                "max_papers": 5,
+                "initial_ideas": 2,
+                "enable_evolution": False,
+                "research_tree": {
+                    "protocol": PROTOCOL,
+                    "execution_profile": "linear_fast",
+                    "completion_target": "plan_reviewed",
+                },
+            },
+            search_client=search_client,
+            admission_runner=admission_runner,
+            verifier_client=verifier_client,
+            fast_extract_client=author,
+            author_client=author,
+            reviewers=_cross_family_reviewers(db, []),
+        )
+        res = eng.run(idempotency_key="m4-handoff-e2e")
+        assert res["status"] == "plan_reviewed"
+
+        handoff = build_handoff(db.conn, target_version_id=res["final_version_id"])
+        assert handoff["checkpoint_id"].startswith("ckpt-s5b-")
+        assert handoff["novelty_verified"] is True
+    finally:
+        db.close()
+
+
+def test_m4_invoke_author_json_diff_repair_via_acomplete_validated(tmp_path, monkeypatch):
+    """D0.3: _invoke_author_json routes LiveModelClient through acomplete_validated 1-shot diff repair."""
+    from edara.framework.execution.context import execution_scope
+    from edara.framework.research.models import MethodDraft
+
+    ws, db = _setup_workspace(tmp_path / "m4_repair", adopt_light_policy=False)
+    try:
+        monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-live-fixture")
+        profile = ModelProfile.model_validate(_live_profile("prof-auth-rep", "author-deepseek"))
+        client = LiveModelClient(db, profile, budget_microusd=100_000, phase="author")
+        seen_users: list[str] = []
+
+        async def fake_send(prepared, prof):
+            user_msg = prepared.body["messages"][-1]["content"]
+            seen_users.append(user_msg)
+            if len(seen_users) == 1:
+                # Missing required 'validation' field -> triggers 1-shot ValidationError diff repair.
+                out = {"title": "Repaired Method", "steps": ["Step 1"], "risks": []}
+            else:
+                req = json.loads(user_msg)
+                assert req["protocol"] == "output-correction/v1"
+                assert "validation" in json.dumps(req["errors"])
+                out = {
+                    "title": "Repaired Method",
+                    "steps": ["Step 1"],
+                    "validation": ["Measure paired accuracy delta."],
+                    "risks": [],
+                    "required_evidence": [],
+                }
+            body = {
+                "model": prof.model,
+                "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps(out)}}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 20, "total_tokens": 40},
+            }
+            return RawModelResponse(
+                status_code=200,
+                headers={},
+                request_fingerprint=prepared.request_fingerprint,
+                body_base64=base64.b64encode(json.dumps(body).encode("utf-8")).decode("ascii"),
+            )
+
+        monkeypatch.setattr(providers_live, "send_raw", fake_send)
+        eng = TreePipelineEngine(ws, db=db, mode="live", author_client=client)
+        with execution_scope(db, kind="policy", budget_microusd=100_000) as ex:
+            eng.execution_id = ex["execution_id"]
+            res = asyncio.run(
+                eng._invoke_author_json(
+                    client,
+                    "Return JSON only.",
+                    {"stage": "method", "topic": "Adaptive routing"},
+                    job_id="job-m4-repair-1",
+                    kind="policy_author_method",
+                    phase="method",
+                    validator=lambda v: MethodDraft.model_validate(v).model_dump(mode="json"),
+                )
+            )
+            assert len(seen_users) == 2
+            assert res["validation"] == ["Measure paired accuracy delta."]
+    finally:
+        db.close()
+
+
+def test_m4_r2_3b_active_round_review_policy_guard(tmp_path):
+    """3b: active research_round freezing PLAN_POLICY is rejected, while review_policy_version=None locks meta to LEGACY_POLICY."""
+    from edara.framework.research.policy import LEGACY_POLICY, PLAN_POLICY, active_policy
+
+    # Case A: active round with PLAN_POLICY must raise review_policy_mismatch in _ensure_legacy_review_policy and arun().
+    ws_a, db_a = _setup_workspace(tmp_path / "m4_3b_plan", adopt_light_policy=False)
+    try:
+        contract_a, _ = _seed_stage0_2_data(db_a, ResearchService(db_a.conn))
+        round_rec_a = {
+            "protocol": "research-round/v1",
+            "round_id": "round-3b-plan",
+            "topic_contract_version": contract_a["version_id"],
+            "review_policy_version": PLAN_POLICY,
+            "created_at": now(),
+        }
+        with transaction(db_a.conn):
+            db_a.conn.execute(
+                "INSERT INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                ("round:round-3b-plan", digest(round_rec_a), "research_round", "@round", canonical(round_rec_a), now()),
+            )
+        assert active_policy(db_a.conn) == PLAN_POLICY
+        eng_a = TreePipelineEngine(
+            ws_a,
+            db=db_a,
+            mode="fake",
+            config={"execution_profile": "linear_fast", "authorization_scope": "research_plan", "round_id": "round-3b-plan"},
+            reviewers=_cross_family_reviewers(db_a, []),
+        )
+        with pytest.raises(FrameworkError) as exc_ensure:
+            eng_a._ensure_legacy_review_policy()
+        assert exc_ensure.value.code == "review_policy_mismatch"
+        with pytest.raises(FrameworkError) as exc_arun:
+            asyncio.run(eng_a.arun(idempotency_key="m4-3b-arun"))
+        assert exc_arun.value.code == "review_policy_mismatch"
+        assert active_policy(db_a.conn) == PLAN_POLICY
+    finally:
+        db_a.close()
+
+    # Case B: active round with review_policy_version=None on a LIGHT_POLICY DB locks meta to LEGACY_POLICY.
+    ws_b, db_b = _setup_workspace(tmp_path / "m4_3b_none", adopt_light_policy=True)
+    try:
+        contract_b, _ = _seed_stage0_2_data(db_b, ResearchService(db_b.conn))
+        round_rec_b = {
+            "protocol": "research-round/v1",
+            "round_id": "round-3b-none",
+            "topic_contract_version": contract_b["version_id"],
+            "review_policy_version": None,
+            "created_at": now(),
+        }
+        with transaction(db_b.conn):
+            db_b.conn.execute(
+                "INSERT INTO research_commands(idempotency_key,request_hash,kind,job_id,result_json,created_at) VALUES(?,?,?,?,?,?)",
+                ("round:round-3b-none", digest(round_rec_b), "research_round", "@round", canonical(round_rec_b), now()),
+            )
+        assert active_policy(db_b.conn) == LIGHT_POLICY
+        eng_b = TreePipelineEngine(
+            ws_b,
+            db=db_b,
+            mode="fake",
+            config={"execution_profile": "linear_fast", "authorization_scope": "research_plan", "round_id": "round-3b-none"},
+            reviewers=_cross_family_reviewers(db_b, []),
+        )
+        from edara.framework.execution.context import inherited_execution_context
+
+        ex_b = eng_b._ensure_execution(idempotency_key="m4-3b-none-exec")
+        owner_b = eng_b.runtime.claim_owner("m4-3b-owner", ttl_seconds=60)
+        try:
+            eng_b.runtime.start(ex_b["execution_id"], owner_b)
+            with inherited_execution_context(
+                {
+                    "database": str((ws_b / "research.db").resolve()),
+                    "execution_id": ex_b["execution_id"],
+                    "owner_token": owner_b,
+                    "control_revision": ex_b["control_revision"],
+                }
+            ):
+                eng_b._ensure_legacy_review_policy()
+                assert active_policy(db_b.conn) == LEGACY_POLICY
+        finally:
+            eng_b.runtime.release(owner_b)
+    finally:
+        db_b.close()
+
+
+def test_m4_r2_2f_verifier_fallback_cross_family_and_persistence(tmp_path, monkeypatch):
+    """2f: global same-family fallbacks are stripped for verifier, explicit same-family verifier fallbacks fail, and failover family persists."""
+    from edara.framework.execution.context import execution_scope, job_scope
+    from edara.framework.p1a.entailment import EntailmentVerifier
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-live-fixture")
+
+    # (a) build_tree_engine strips fast_extract family from global fallback_profiles for verifier while keeping author same-family fallbacks.
+    cfg_global = {
+        "mode": "live",
+        "authorization_scope": "research_plan",
+        "research_tree": {"protocol": PROTOCOL, "completion_target": "plan_reviewed"},
+        "budget_microusd": 100_000,
+        "author_model_config": _live_profile("prof-2f-auth", "deepseek"),
+        "author_fallback_profiles": [_live_profile("prof-2f-auth-fb", "deepseek")],
+        "fast_extract_model_config": _live_profile("prof-2f-ext", "qwen"),
+        "verifier_model_config": _live_profile("prof-2f-ver", "mistral"),
+        "fallback_profiles": [
+            _live_profile("prof-2f-fb-qwen", "Qwen"),
+            _live_profile("prof-2f-fb-claude", "claude"),
+        ],
+        "review_model_configs": [
+            _live_profile("prof-2f-r1", "claude"),
+            _live_profile("prof-2f-r2", "gemini"),
+            _live_profile("prof-2f-r3", "gpt"),
+        ],
+        "review_arbiter_model_config": _live_profile("prof-2f-arb", "llama"),
+    }
+    eng = policy_runtime.build_tree_engine(tmp_path / "m4_2f_global", cfg_global)
+    try:
+        assert [p.model_family for p in eng.verifier_client.fallback_profiles] == ["claude"]
+        assert [p.model_family for p in eng.author_client.fallback_profiles] == ["deepseek", "Qwen", "claude"]
+    finally:
+        eng.close()
+
+    # (b) Explicit verifier_fallback_profiles / verify_fallback_profiles carrying extractor family must raise review_independence.
+    for fb_key in ("verifier_fallback_profiles", "verify_fallback_profiles"):
+        cfg_explicit = {
+            "mode": "live",
+            "authorization_scope": "research_plan",
+            "research_tree": {"protocol": PROTOCOL, "completion_target": "plan_reviewed"},
+            "fast_extract_model_config": _live_profile("prof-2f-ext2", "qwen"),
+            "verifier_model_config": _live_profile("prof-2f-ver2", "mistral"),
+            fb_key: [_live_profile("prof-2f-bad-fb", "QWEN")],
+        }
+        with pytest.raises(FrameworkError) as exc_exp:
+            policy_runtime.build_tree_engine(tmp_path / f"m4_2f_{fb_key}", cfg_explicit)
+        assert exc_exp.value.code == "review_independence"
+
+    cfg_empty_fam = {
+        "mode": "live",
+        "authorization_scope": "research_plan",
+        "research_tree": {"protocol": PROTOCOL, "completion_target": "plan_reviewed"},
+        "fast_extract_model_config": _live_profile("prof-2f-ext3", "qwen"),
+        "verifier_model_config": _live_profile("prof-2f-ver3", "mistral"),
+        "verifier_fallback_profiles": [_live_profile("prof-2f-empty-fb", "")],
+    }
+    with pytest.raises(FrameworkError) as exc_empty_fb:
+        policy_runtime.build_tree_engine(tmp_path / "m4_2f_empty_fb", cfg_empty_fam)
+    assert exc_empty_fb.value.code == "review_independence"
+
+    # (c) Direct EntailmentVerifier.verify_batch / averify_batch rejects same-family fallback_profiles and records failover family.
+    ws, db = _setup_workspace(tmp_path / "m4_2f_entail", adopt_light_policy=False)
+    try:
+        with transaction(db.conn):
+            db.conn.execute(
+                "INSERT INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                ("p-2f", "Paper 2f", "fixture", digest(["p-2f"]), "raw/p-2f", "live", "parsed", now()),
+            )
+            db.conn.execute(
+                "INSERT INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+                ("sec-2f", "p-2f", 1, "methods", "Verbatim quote here.", digest(["sec-2f"]), now()),
+            )
+            for ev_id in ("ev-2f-sync", "ev-2f-async"):
+                db.conn.execute(
+                    "INSERT INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (ev_id, "p-2f", "sec-2f", "atom", "Claim 2f", "{}", "Verbatim quote here.", "admitted", "pending", now()),
+                )
+
+        mistral_prof = ModelProfile.model_validate(_live_profile("prof-2f-mistral", "mistral"))
+        qwen_fb = ModelProfile.model_validate(_live_profile("prof-2f-qwen-fb", "qwen"))
+        claude_fb = ModelProfile.model_validate(_live_profile("prof-2f-claude-fb", "claude"))
+
+        bad_client = LiveModelClient(
+            db,
+            mistral_prof,
+            budget_microusd=100_000,
+            phase="verify",
+            fallback_profiles=[qwen_fb],
+        )
+        verifier = EntailmentVerifier()
+        with pytest.raises(FrameworkError) as exc_sync:
+            verifier.verify_batch(db, [{"evidence_id": "ev-2f-sync"}], verifier_client=bad_client, extractor_family="qwen")
+        assert exc_sync.value.code == "review_independence"
+        with pytest.raises(FrameworkError) as exc_async:
+            asyncio.run(
+                verifier.averify_batch(db, [{"evidence_id": "ev-2f-async"}], verifier_client=bad_client, extractor_family="qwen")
+            )
+        assert exc_async.value.code == "review_independence"
+
+        good_client = LiveModelClient(
+            db,
+            mistral_prof,
+            budget_microusd=100_000,
+            phase="verify",
+            fallback_profiles=[claude_fb],
+        )
+        called_families: list[str] = []
+
+        async def fake_send_failover(prepared, prof):
+            called_families.append(prof.model_family)
+            if prof.model_family == "mistral":
+                return RawModelResponse(
+                    status_code=503,
+                    headers={},
+                    request_fingerprint=prepared.request_fingerprint,
+                    body_base64=base64.b64encode(json.dumps({"error": "upstream_503"}).encode("utf-8")).decode("ascii"),
+                )
+            user_payload = json.loads(prepared.body["messages"][-1]["content"])
+            checks = [
+                {
+                    "evidence_id": item["evidence_id"],
+                    "verdict": "entailed",
+                    "rationale": "Quote entails claim.",
+                    "hedged_claim": None,
+                }
+                for item in user_payload["items"]
+            ]
+            body = {
+                "model": prof.model,
+                "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps({"checks": checks})}}],
+                "usage": {"prompt_tokens": 15, "completion_tokens": 20, "total_tokens": 35},
+            }
+            return RawModelResponse(
+                status_code=200,
+                headers={},
+                request_fingerprint=prepared.request_fingerprint,
+                body_base64=base64.b64encode(json.dumps(body).encode("utf-8")).decode("ascii"),
+            )
+
+        monkeypatch.setattr(providers_live, "send_raw", fake_send_failover)
+        with execution_scope(db, kind="policy", budget_microusd=100_000, config={"recovery_policy": {"model_transport": {"enabled": False}}}):
+            with transaction(db.conn):
+                for jid in ("job-2f-sync", "job-2f-async"):
+                    db.conn.execute(
+                        "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                        (jid, "execution", "entailment_verify", "verify", "running", "{}", now()),
+                    )
+            with job_scope(db, "job-2f-sync"):
+                res_sync = verifier.verify_batch(
+                    db,
+                    [{"evidence_id": "ev-2f-sync"}],
+                    verifier_client=good_client,
+                    extractor_family="qwen",
+                    job_id="job-2f-sync",
+                )
+            with job_scope(db, "job-2f-async"):
+                res_async = asyncio.run(
+                    verifier.averify_batch(
+                        db,
+                        [{"evidence_id": "ev-2f-async"}],
+                        verifier_client=good_client,
+                        extractor_family="qwen",
+                        job_id="job-2f-async",
+                    )
+                )
+
+        assert res_sync["verifier_family"] == "claude"
+        assert res_async["verifier_family"] == "claude"
+        assert "claude" in called_families
+        for ev_id in ("ev-2f-sync", "ev-2f-async"):
+            ev_row = db.conn.execute(
+                "SELECT payload FROM events WHERE kind='entailment_verified' AND reference=? ORDER BY rowid DESC LIMIT 1",
+                (ev_id,),
+            ).fetchone()
+            assert ev_row is not None
+            assert json.loads(ev_row[0])["verifier_family"] == "claude"
+            status_row = db.conn.execute(
+                "SELECT review_status FROM evidence WHERE evidence_id=?",
+                (ev_id,),
+            ).fetchone()
+            assert status_row is not None and status_row[0] == "accepted"
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("max_policy", ["max_available/v1", "max_available/v2"])
+def test_m4_r2_1d_option_b_truncation_failover_max_available_parity(tmp_path, monkeypatch, max_policy: str):
+    """1d Option B: fixed primary truncates -> Call 2 primary 503 -> max_available/v1|v2 fallback succeeds without capacity_override."""
+    from edara.framework.execution.context import execution_scope, job_scope
+    from edara.framework.execution.correction import acomplete_validated
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-live-fixture")
+    ws, db = _setup_workspace(tmp_path / f"m4_1d_{max_policy.replace('/', '_')}", adopt_light_policy=False)
+    try:
+        tag = max_policy.replace("/", "_")
+        fixed_primary = ModelProfile.model_validate(
+            {
+                **_live_profile(f"prof-1d-fixed-{tag}", "deepseek"),
+                "rate_group": f"rg-1d-fixed-{tag}",
+                "max_output_tokens": 8192,
+                "parameters": {"thinking": {"type": "disabled"}, "max_tokens": 512},
+            }
+        )
+        valid_method_json = json.dumps(
+            {
+                "title": "Method 1d",
+                "steps": ["Step 1"],
+                "validation": ["Measure delta"],
+                "risks": [],
+                "required_evidence": [],
+            }
+        )
+        max_fallback = ModelProfile.model_validate(
+            {
+                **_live_profile(f"prof-1d-max-{tag}", "deepseek"),
+                "rate_group": f"rg-1d-max-{tag}",
+                "capacity_policy": max_policy,
+                "capability_source": "https://example.invalid/capabilities",
+                "capability_checked_on": "2026-10-20",
+                "reasoning_in_output": True,
+                "max_output_tokens": 8192,
+                "parameters": {"thinking": {"type": "disabled"}},
+            }
+        )
+        client = LiveModelClient(db, fixed_primary, budget_microusd=100_000, fallback_profiles=[max_fallback])
+        recorded_calls: list[tuple[str, int | None]] = []
+
+        async def fake_send_1d(prepared, prof):
+            max_tok = prepared.body.get("max_tokens")
+            recorded_calls.append((prof.profile_id, max_tok))
+            if len(recorded_calls) == 1:
+                body = {
+                    "model": prof.model,
+                    "choices": [{"finish_reason": "length", "message": {"role": "assistant", "content": '{"title":'}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 512, "total_tokens": 522},
+                }
+                status = 200
+            elif prof.profile_id == fixed_primary.profile_id:
+                body = {"error": "primary_503"}
+                status = 503
+            else:
+                body = {
+                    "model": prof.model,
+                    "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": valid_method_json}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 8, "total_tokens": 18},
+                }
+                status = 200
+            return RawModelResponse(
+                status_code=status,
+                headers={},
+                request_fingerprint=prepared.request_fingerprint,
+                body_base64=base64.b64encode(json.dumps(body).encode("utf-8")).decode("ascii"),
+            )
+
+        monkeypatch.setattr(providers_live, "send_raw", fake_send_1d)
+        with execution_scope(db, kind="policy", budget_microusd=100_000, config={"recovery_policy": {"model_transport": {"enabled": False}}}):
+            jid = f"job-1d-{tag}"
+            with transaction(db.conn):
+                db.conn.execute(
+                    "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                    (jid, "execution", "policy_author_method", "author", "running", "{}", now()),
+                )
+            with job_scope(db, jid):
+                res = asyncio.run(
+                    acomplete_validated(
+                        client,
+                        "Return JSON",
+                        "Payload",
+                        job_id=jid,
+                        kind="policy_author_method",
+                        validator=lambda v: v,
+                        allow_truncation_retry=True,
+                    )
+                )
+        assert res["title"] == "Method 1d"
+        assert recorded_calls == [
+            (fixed_primary.profile_id, 512),
+            (fixed_primary.profile_id, 2560),
+            (max_fallback.profile_id, 8192),
+        ]
+    finally:
+        db.close()
+
+
+def test_m4_r2_1d_healthy_primary_preserves_upscaling_and_v2_1e_parity(tmp_path, monkeypatch):
+    """1d-healthy: healthy fixed primary still upscales to 2560; 1e: max_available/v2 primary CB closed + fixed truncates cleanly."""
+    from edara.framework.execution.context import execution_scope, job_scope
+    from edara.framework.execution.correction import acomplete_validated
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-live-fixture")
+    ws, db = _setup_workspace(tmp_path / "m4_1d_healthy_1e", adopt_light_policy=False)
+    try:
+        valid_method_json = json.dumps(
+            {
+                "title": "Method Healthy",
+                "steps": ["Step 1"],
+                "validation": ["Measure delta"],
+                "risks": [],
+                "required_evidence": [],
+            }
+        )
+        # 1d-healthy: fixed 8192 primary + max_available/v1 fallback; primary truncates on Call 1 and is healthy on Call 2 -> max_tokens == 2560.
+        healthy_primary = ModelProfile.model_validate(
+            {
+                **_live_profile("prof-1d-healthy-fixed", "deepseek"),
+                "rate_group": "rg-1d-healthy-fixed",
+                "max_output_tokens": 8192,
+                "parameters": {"thinking": {"type": "disabled"}, "max_tokens": 512},
+            }
+        )
+        max_v1_fb = ModelProfile.model_validate(
+            {
+                **_live_profile("prof-1d-healthy-maxv1", "deepseek"),
+                "rate_group": "rg-1d-healthy-maxv1",
+                "capacity_policy": "max_available/v1",
+                "capability_source": "https://example.invalid/capabilities",
+                "capability_checked_on": "2026-10-20",
+                "reasoning_in_output": True,
+                "max_output_tokens": 8192,
+                "parameters": {"thinking": {"type": "disabled"}},
+            }
+        )
+        client_healthy = LiveModelClient(db, healthy_primary, budget_microusd=100_000, fallback_profiles=[max_v1_fb])
+        healthy_calls: list[tuple[str, int | None]] = []
+
+        async def fake_send_healthy(prepared, prof):
+            healthy_calls.append((prof.profile_id, prepared.body.get("max_tokens")))
+            if len(healthy_calls) == 1:
+                body = {
+                    "model": prof.model,
+                    "choices": [{"finish_reason": "length", "message": {"role": "assistant", "content": '{"title":'}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 512, "total_tokens": 522},
+                }
+            else:
+                body = {
+                    "model": prof.model,
+                    "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": valid_method_json}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
+                }
+            return RawModelResponse(
+                status_code=200,
+                headers={},
+                request_fingerprint=prepared.request_fingerprint,
+                body_base64=base64.b64encode(json.dumps(body).encode("utf-8")).decode("ascii"),
+            )
+
+        monkeypatch.setattr(providers_live, "send_raw", fake_send_healthy)
+        with execution_scope(db, kind="policy", budget_microusd=100_000):
+            with transaction(db.conn):
+                db.conn.execute(
+                    "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                    ("job-1d-healthy", "execution", "policy_author_method", "author", "running", "{}", now()),
+                )
+            with job_scope(db, "job-1d-healthy"):
+                res_healthy = asyncio.run(
+                    acomplete_validated(
+                        client_healthy,
+                        "Return JSON",
+                        "Payload healthy",
+                        job_id="job-1d-healthy",
+                        kind="policy_author_method",
+                        validator=lambda v: v,
+                        allow_truncation_retry=True,
+                    )
+                )
+        assert res_healthy["title"] == "Method Healthy"
+        assert healthy_calls == [
+            (healthy_primary.profile_id, 512),
+            (healthy_primary.profile_id, 2560),
+        ]
+
+        # 1e (max_available/v2 parity): max_available/v2 primary CB closed + fixed fallback truncates -> Call 2 runs max_available/v2 cleanly.
+        max_v2_primary = ModelProfile.model_validate(
+            {
+                **_live_profile("prof-1e-v2-max", "deepseek"),
+                "rate_group": "rg-1e-v2-max",
+                "capacity_policy": "max_available/v2",
+                "capability_source": "https://example.invalid/capabilities",
+                "capability_checked_on": "2026-10-20",
+                "reasoning_in_output": True,
+                "max_output_tokens": 8192,
+                "parameters": {"thinking": {"type": "disabled"}},
+            }
+        )
+        fixed_fb_1e = ModelProfile.model_validate(
+            {
+                **_live_profile("prof-1e-v2-fixed", "deepseek"),
+                "rate_group": "rg-1e-v2-fixed",
+                "max_output_tokens": 8192,
+                "parameters": {"thinking": {"type": "disabled"}, "max_tokens": 512},
+            }
+        )
+        client_1e = LiveModelClient(db, max_v2_primary, budget_microusd=100_000, fallback_profiles=[fixed_fb_1e])
+        calls_1e: list[tuple[str, int | None]] = []
+
+        async def fake_send_1e(prepared, prof):
+            calls_1e.append((prof.profile_id, prepared.body.get("max_tokens")))
+            if len(calls_1e) == 1:
+                body = {"error": "primary_503"}
+                status = 503
+            elif len(calls_1e) == 2:
+                body = {
+                    "model": prof.model,
+                    "choices": [{"finish_reason": "length", "message": {"role": "assistant", "content": '{"title":'}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 512, "total_tokens": 522},
+                }
+                status = 200
+            else:
+                body = {
+                    "model": prof.model,
+                    "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": valid_method_json}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 8, "total_tokens": 18},
+                }
+                status = 200
+            return RawModelResponse(
+                status_code=status,
+                headers={},
+                request_fingerprint=prepared.request_fingerprint,
+                body_base64=base64.b64encode(json.dumps(body).encode("utf-8")).decode("ascii"),
+            )
+
+        monkeypatch.setattr(providers_live, "send_raw", fake_send_1e)
+        with execution_scope(db, kind="policy", budget_microusd=100_000, config={"recovery_policy": {"model_transport": {"enabled": False}}}):
+            with transaction(db.conn):
+                db.conn.execute(
+                    "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                    ("job-1e-v2", "execution", "policy_author_method", "author", "running", "{}", now()),
+                )
+            with job_scope(db, "job-1e-v2"):
+                # Direct prepare_json on max_available/v2 primary with output_limit must still reject capacity_override.
+                with pytest.raises(FrameworkError) as cap_exc:
+                    client_1e.prepare_json("sys", "usr", job_id="job-1e-v2", kind="policy_author_method", output_limit=2048)
+                assert cap_exc.value.code == "capacity_override"
+
+                res_1e = asyncio.run(
+                    acomplete_validated(
+                        client_1e,
+                        "Return JSON",
+                        "Payload 1e",
+                        job_id="job-1e-v2",
+                        kind="policy_author_method",
+                        validator=lambda v: v,
+                        allow_truncation_retry=True,
+                    )
+                )
+        assert res_1e["title"] == "Method Healthy"
+        assert calls_1e == [
+            (max_v2_primary.profile_id, 8192),
+            (fixed_fb_1e.profile_id, 512),
+            (max_v2_primary.profile_id, 8192),
+        ]
+    finally:
+        db.close()
+
+
+

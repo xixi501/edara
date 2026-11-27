@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+from collections.abc import Mapping
 from pathlib import Path
 
 from ..domain.contracts import FrameworkError
@@ -22,6 +23,7 @@ from ..research.fake import (
 from ..scout.coverage import CoverageJudge
 from ..scout.fake import heuristic_search
 from ..scout.sources import (
+    DEFAULT_SEARCH_SOURCES,
     ArxivSearchClient,
     CrossrefClient,
     FakeSearchClient,
@@ -407,7 +409,11 @@ def _p2_clients(db, config, budget):
 def _search(config, *, conn=None):
     if config.get("mode") == "fake":
         return FakeSearchClient(heuristic_search)
-    names = [name.strip() for name in str(config.get("supplement_source", "arxiv,openalex,crossref")).split(",") if name.strip()]
+    names = [
+        name.strip()
+        for name in str(config.get("supplement_source", ",".join(DEFAULT_SEARCH_SOURCES))).split(",")
+        if name.strip()
+    ]
     factories = {"arxiv": ArxivSearchClient, "semantic_scholar": SemanticScholarClient,
                  "openalex": OpenAlexClient, "crossref": CrossrefClient}
     clients = [factories[name]() for name in names if name in factories and factories[name]]
@@ -528,6 +534,8 @@ def build_tree_engine(
     stage_adapters: dict | None = None,
 ):
     """Build a TreePipelineEngine with 4-tier/v2 model roles from config."""
+    from ..research.policy import LEGACY_POLICY
+    from ..research.reviews import PANEL_RESILIENCE_PROTOCOL
     from .tree_engine import TreePipelineEngine
 
     workspace = Path(workspace)
@@ -538,19 +546,111 @@ def build_tree_engine(
     fast_extract_client = None
     verifier_client = None
     search_client = None
+    admission_runner = None
     reviewers = []
+    standby_reviewers = []
     arbiter = None
+    panel_resilience: str | None = None
+
+    fast_extract_raw = (
+        cfg.get("fast_extract")
+        or cfg.get("fast_extract_model_config")
+        or cfg.get("model_config")
+        or cfg.get("coverage_model_config")
+    )
+    model_config: dict | None = (
+        dict(fast_extract_raw)
+        if isinstance(fast_extract_raw, dict)
+        else (load_profile(fast_extract_raw).model_dump(mode="json") if fast_extract_raw else None)
+    )
+    parser_config = cfg.get("parser_config") or cfg.get("p2_parser_config")
+
+    def _fallback_entries_for(phase: str, entry, *, disallow_family: str = "") -> list:
+        explicit_candidates = []
+        if isinstance(entry, Mapping) and isinstance(entry.get("fallback_profiles"), (list, tuple)):
+            explicit_candidates.extend(entry["fallback_profiles"])
+        phase_keys = [f"{phase}_fallback_profiles"]
+        if phase == "extract":
+            phase_keys.append("fast_extract_fallback_profiles")
+        elif phase == "verify":
+            phase_keys.append("verifier_fallback_profiles")
+        for key in phase_keys:
+            vals = cfg.get(key)
+            if isinstance(vals, (list, tuple)):
+                explicit_candidates.extend(vals)
+        general_candidates = []
+        general = cfg.get("fallback_profiles")
+        if isinstance(general, (list, tuple)):
+            general_candidates.extend(general)
+        if not explicit_candidates and not general_candidates:
+            return []
+        norm_disallow = str(disallow_family or "").strip().casefold()
+        primary_dump = json.dumps(load_profile(entry).model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        seen = {primary_dump}
+        out = []
+        for fb in explicit_candidates:
+            if not fb:
+                continue
+            prof = load_profile(fb)
+            if norm_disallow:
+                fb_family = str(prof.model_family or "").strip().casefold()
+                if not fb_family or fb_family == norm_disallow:
+                    raise FrameworkError(
+                        "review_independence",
+                        f"Explicit {phase} fallback profile {prof.profile_id!r} (family={prof.model_family!r}) "
+                        f"cannot match or omit model_family when extractor family is {disallow_family!r}",
+                    )
+            dump = prof.model_dump(mode="json")
+            key = json.dumps(dump, sort_keys=True, separators=(",", ":"))
+            if key not in seen:
+                seen.add(key)
+                out.append(dump)
+        for fb in general_candidates:
+            if not fb:
+                continue
+            prof = load_profile(fb)
+            if norm_disallow:
+                fb_family = str(prof.model_family or "").strip().casefold()
+                if not fb_family or fb_family == norm_disallow:
+                    continue
+            dump = prof.model_dump(mode="json")
+            key = json.dumps(dump, sort_keys=True, separators=(",", ":"))
+            if key not in seen:
+                seen.add(key)
+                out.append(dump)
+        return out
 
     memory = None
     if mode == "live":
+        from ..scout.admission import AdmissionRunner
         from ..ui.profiles import resolve_legacy_roles
-        resolved_roles = resolve_legacy_roles(cfg)
+        role_cfg = cfg
+        if cfg.get("authorization_scope") == "research_plan":
+            _post_plan_keys = {
+                "implementation_model_config",
+                "reference_analyst_model_config",
+                "implementation_verifier_model_config",
+                "result_assessment_model_config",
+                "study_synthesis_model_config",
+            }
+            role_cfg = {k: v for k, v in cfg.items() if k not in _post_plan_keys}
+        resolved_roles = resolve_legacy_roles(role_cfg)
         memory = Database(workspace / "research.db")
         try:
             def _live_entry(entry, phase: str):
                 if not entry:
                     return None
-                return LiveModelClient(memory, load_profile(entry), budget_microusd=budget, phase=phase)
+                profile = load_profile(entry)
+                fallbacks = _fallback_entries_for(phase, entry)
+                if fallbacks:
+                    return LiveModelClient(
+                        memory,
+                        profile,
+                        budget_microusd=budget,
+                        phase=phase,
+                        fallback_profiles=fallbacks,
+                    )
+                return LiveModelClient(memory, profile, budget_microusd=budget, phase=phase)
 
             def _live_client(key: str, phase: str):
                 return _live_entry(cfg.get(key), phase)
@@ -565,7 +665,12 @@ def build_tree_engine(
                 or _live_client("fast_extract_model_config", "extract")
                 or _live_client("coverage_model_config", "extract")
             )
-            fast_family = str(getattr(getattr(fast_extract_client, "profile", None), "model_family", "") or "").casefold()
+            fast_prof = getattr(fast_extract_client, "profile", None)
+            if fast_prof is not None and hasattr(fast_prof, "model_dump"):
+                model_config = fast_prof.model_dump(mode="json")
+            elif resolved_roles.get("fast_extract"):
+                model_config = load_profile(resolved_roles["fast_extract"]).model_dump(mode="json")
+            fast_family = str(getattr(fast_prof, "model_family", "") or "").strip().casefold()
 
             def _pick_verifier():
                 candidates = [
@@ -574,19 +679,28 @@ def build_tree_engine(
                     resolved_roles.get("arbiter"),
                     *(list(resolved_roles.get("review_panel") or ())),
                 ]
-                fallback_entry = None
                 for candidate in candidates:
                     if not candidate:
                         continue
-                    if fallback_entry is None:
-                        fallback_entry = candidate
                     profile = load_profile(candidate)
-                    cand_family = str(profile.model_family or "").casefold()
+                    cand_family = str(profile.model_family or "").strip().casefold()
                     if not fast_family or (cand_family and cand_family != fast_family):
+                        fallbacks = _fallback_entries_for("verify", candidate, disallow_family=fast_family)
+                        if fallbacks:
+                            return LiveModelClient(
+                                memory,
+                                profile,
+                                budget_microusd=budget,
+                                phase="verify",
+                                fallback_profiles=fallbacks,
+                            )
                         return LiveModelClient(memory, profile, budget_microusd=budget, phase="verify")
-                if fallback_entry is not None:
-                    return _live_entry(fallback_entry, "verify")
-                return _live_entry(resolved_roles.get("fast_extract"), "verify")
+                if fast_extract_client is not None or any(candidates):
+                    raise FrameworkError(
+                        "review_independence",
+                        "No independent cross-family verifier model configured; fast_extract self-review and same-family fallback are forbidden",
+                    )
+                return None
 
             verifier_client = _pick_verifier()
             review_keys = (
@@ -598,9 +712,24 @@ def build_tree_engine(
                 "alignment_arbiter_model_config",
             )
             if any(cfg.get(k) for k in review_keys):
-                reviewers, arbiter = build_reviewers(memory, cfg, mode="live", budget_microusd=budget)
+                reviewers, arbiter = build_reviewers(
+                    memory,
+                    cfg,
+                    mode="live",
+                    budget_microusd=budget,
+                    policy_version=LEGACY_POLICY,
+                )
+            standby_reviewers = build_standby_reviewers(memory, cfg, mode="live", budget_microusd=budget)
+            panel_resilience = str(
+                cfg.get("review_panel_resilience")
+                or cfg.get("panel_resilience")
+                or PANEL_RESILIENCE_PROTOCOL
+            )
+            admission_runner = AdmissionRunner(workspace)
             search_client = _search(cfg, conn=memory.conn)
         except Exception:
+            if admission_runner is not None:
+                admission_runner.close()
             memory.close()
             raise
 
@@ -614,11 +743,17 @@ def build_tree_engine(
         fast_extract_client=fast_extract_client,
         verifier_client=verifier_client,
         search_client=search_client,
+        admission_runner=admission_runner,
+        model_config=model_config,
+        parser_config=parser_config,
         reviewers=reviewers,
+        standby_reviewers=standby_reviewers,
         arbiter=arbiter,
+        panel_resilience=panel_resilience,
         db=memory,
         stage_adapters=stage_adapters,
     )
     if memory is not None:
         engine._owns_db = True
+    engine._owned_admission_runner = admission_runner
     return engine

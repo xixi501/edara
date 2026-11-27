@@ -159,6 +159,29 @@ def validate_native_tools(tools):
                 f"tools[{index}].function.parameters must declare top-level type object")
 
 
+def upscale_output_limit(
+    profile: ModelProfile | dict,
+    current_limit: int | None = None,
+    *,
+    factor: int = 2,
+    min_step: int = 2048,
+) -> int | None:
+    """Compute a bounded upscaled output token limit for fixed-capacity profiles.
+
+    Returns ``None`` for maximum-capacity profiles (which forbid ``max_tokens``
+    overrides) or when ``current_limit`` is already at the usable ceiling.
+    """
+    profile = ModelProfile.model_validate(profile)
+    if profile.capacity_policy in MAXIMUM_POLICIES or profile.max_output_tokens is None:
+        return None
+    base = current_limit if type(current_limit) is int and current_limit > 0 else int(profile.parameters.get("max_tokens", 4096))
+    ceiling = int(profile.max_output_tokens)
+    if profile.context_window is not None:
+        ceiling = min(ceiling, max(1, int(profile.context_window) - int(profile.context_margin) - 1024))
+    upscaled = min(ceiling, max(base * factor, base + min_step))
+    return upscaled if upscaled > base else None
+
+
 def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, parameters=None, capacity_budget=None):
     """Prepare fixed legacy allocation or maximum capacity using a caller snapshot.
 

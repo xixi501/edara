@@ -97,6 +97,9 @@ def test_real_ui_worker_waits_for_an_answer_instead_of_completing_the_execution(
     state = client.get(f"/api/runs/{run}/executions/{execution_id}").json()
     assert state['execution_id'] == execution_id
     assert state['budget']['limit_microusd'] == 1000
+    worker_thread = app.state.policy_workers.jobs.get(started.json()["policy_run_id"])
+    if worker_thread is not None and worker_thread.is_alive():
+        worker_thread.join(timeout=10.0)
 
 
 def test_new_policy_api_rejects_step_controls_and_does_not_copy_old_startup_limits(tmp_path, monkeypatch):

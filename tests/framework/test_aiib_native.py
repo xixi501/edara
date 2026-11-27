@@ -78,6 +78,8 @@ def test_public_intake_retains_five_refs_without_private_answers(prepared):
         assert case['source_boundary']['cutoff_date']=='2024-05-07'
         assert rejection({'title':f"SECRET target {entry['source_index']}"},case['source_boundary'])=='forbidden_identity'
         assert rejection({'title':'Later source','publication_date':'2024-05-08'},case['source_boundary'])=='after_cutoff'
+        assert rejection({'title':'Year-only 2024 source','year':'2024'},case['source_boundary']) is None
+        assert rejection({'title':'Year-only 2025 source','year':'2025'},case['source_boundary'])=='after_cutoff'
 
 
 @pytest.mark.parametrize('mutation',['answer','seed','escape'])

@@ -28,6 +28,108 @@ from ..scout.sources import build_default_multi_search_client
 
 PROTOCOL = "unified-evidence/v1"
 
+_FATAL_ADMISSION_CODES = frozenset({
+    "invalid_mode",
+    "model_config_required",
+    "parser_config_required",
+    "parser_required",
+    "parser_invalid",
+    "parser_environment_invalid",
+    "parser_resources_invalid",
+    "parser_timeout_invalid",
+    "parser_cache_invalid",
+    "credential_missing",
+    "credential_reference_required",
+    "model_not_ready",
+    "invalid_provider",
+    "admission_runner_invalid",
+    "budget_required",
+    "budget_exceeded",
+    "budget_blocked",
+    "budget_scope_missing",
+    "capacity_override",
+    "capacity_budget_required",
+    "capacity_admission_required",
+    "workspace_mode_mismatch",
+    "source_processing_scope_invalid",
+    "source_binding_mismatch",
+    "source_blob_conflict",
+    "upload_hash_mismatch",
+    "source_boundary_invalid",
+    "source_boundary_conflict",
+    "outcome_unknown",
+    "operation_work_pending",
+    "parallel_worker_failed",
+    "parallel_task_duplicate",
+    "execution_context_missing",
+})
+
+_FATAL_ADMISSION_PREFIXES = (
+    "runtime_",
+    "execution_",
+    "operation_",
+    "effect_",
+    "legacy_unknown_",
+    "legacy_operation_",
+    "retry_",
+    "not_sent",
+    "attempt_",
+    "raw_identity_",
+    "budget_",
+    "invalid_capacity_",
+    "unsupported_capacity_",
+    "output_capability_",
+    "output_contract_",
+    "unsupported_model_",
+    "model_capacity",
+    "parser_",
+    "parallel_task_",
+)
+
+_ISOLATABLE_PARALLEL_TIMEOUT_TYPES = frozenset({
+    "ReadTimeout",
+    "ConnectTimeout",
+    "WriteTimeout",
+    "PoolTimeout",
+    "TimeoutException",
+    "TimeoutError",
+})
+
+_ISOLATABLE_PARALLEL_IO_TYPES = frozenset({
+    "HTTPError",
+    "HTTPStatusError",
+    "RequestError",
+    "TransportError",
+    "NetworkError",
+    "ProtocolError",
+    "ReadError",
+    "ConnectError",
+    "RemoteProtocolError",
+    "WriteError",
+    "CloseError",
+    "OSError",
+    "ConnectionError",
+    "ConnectionResetError",
+    "BrokenPipeError",
+})
+
+
+def _is_fatal_admission_error(exc: BaseException) -> bool:
+    """Return True when an error reflects systemic config/auth/readiness/budget/control failure."""
+    if not isinstance(exc, Exception):
+        return True
+    import httpx
+    from ..execution.service import RuntimeControlError
+    from ..p1a.client import BudgetExceeded
+    from .entrypoints import CONTROL_CODES
+
+    if isinstance(exc, (RuntimeControlError, BudgetExceeded)):
+        return True
+    if isinstance(exc, FrameworkError):
+        code = str(exc.code or "")
+        return code in _FATAL_ADMISSION_CODES or code in CONTROL_CODES or code.startswith(_FATAL_ADMISSION_PREFIXES)
+    return not isinstance(exc, (httpx.HTTPError, TimeoutError, OSError))
+
 
 def _unwrap_conn(conn_or_db: Any) -> sqlite3.Connection | None:
     if conn_or_db is None:
@@ -162,9 +264,9 @@ def _register_scout_records(
     topic: str,
     queries: Sequence[str],
     works: Sequence[dict[str, Any]],
-) -> None:
+) -> str | None:
     if conn is None or not _has_table(conn, "scout_hits") or not _has_table(conn, "scout_queries"):
-        return
+        return None
     stamp = datetime.now(timezone.utc).isoformat()
     primary_query = queries[0] if queries else topic
     query_id = "sq-" + hashlib.sha256(f"{topic}:{primary_query}".encode("utf-8")).hexdigest()[:20]
@@ -196,6 +298,7 @@ def _register_scout_records(
         )
     if started_tx:
         conn.commit()
+    return query_id
 
 
 def compute_evidence_bundle_sha256(
@@ -286,7 +389,7 @@ async def _run_queries_async(
     outcomes = await asyncio.gather(*tasks, return_exceptions=True)
     for query, outcome in zip(queries, outcomes):
         if isinstance(outcome, BaseException):
-            if not isinstance(outcome, Exception):
+            if _is_fatal_admission_error(outcome):
                 raise outcome
             errors.append({"query": query, "error_code": getattr(outcome, "code", "search_failed"), "error": str(outcome)})
             continue
@@ -398,6 +501,10 @@ async def _admit_papers_async(
     triage_query: str,
     concurrent_admissions: int,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    if admission_runner is None and workspace is None:
+        if mode == "live":
+            raise FrameworkError("admission_runner_invalid", "Live admission requires an admission_runner or workspace.")
+        return [], []
     if not selected:
         return [], []
     own_runner = None
@@ -407,6 +514,8 @@ async def _admit_papers_async(
         runner = own_runner
 
     if runner is None:
+        if mode == "live":
+            raise FrameworkError("admission_runner_invalid", "Live admission requires an admission_runner or workspace.")
         return [], []
 
     try:
@@ -431,7 +540,7 @@ async def _admit_papers_async(
             return _collect_admission_outcomes(selected, outcomes)
 
         # 2) Real AdmissionRunner with file-backed DB + active execution snapshot -> bounded thread workers
-        if isinstance(runner, AdmissionRunner) and conn is not None and len(selected) > 1:
+        if isinstance(runner, AdmissionRunner) and conn is not None and len(selected) >= 1:
             from ..execution.context import database_path, execution_snapshot
             from ..execution.parallel import ParallelTask, run_bounded
 
@@ -470,7 +579,18 @@ async def _admit_papers_async(
                     if entry["status"] == "done":
                         outcomes.append(entry["result"])
                     else:
-                        outcomes.append(FrameworkError(entry.get("code", "admission_failed"), entry.get("error", "")))
+                        err_code = entry.get("code", "admission_failed")
+                        err_msg = entry.get("error", "")
+                        err_type = str(entry.get("error_type") or "")
+                        if err_code == "parallel_worker_failed":
+                            if err_type in _ISOLATABLE_PARALLEL_TIMEOUT_TYPES:
+                                outcomes.append(TimeoutError(err_msg))
+                            elif err_type in _ISOLATABLE_PARALLEL_IO_TYPES:
+                                outcomes.append(OSError(err_msg))
+                            else:
+                                outcomes.append(FrameworkError(err_code, err_msg))
+                        else:
+                            outcomes.append(FrameworkError(err_code, err_msg))
                 return _collect_admission_outcomes(selected, outcomes)
 
         # 3) Fallback sequential execution (safe for in-memory sqlite or single-threaded mocks)
@@ -505,7 +625,7 @@ def _collect_admission_outcomes(
     errors: list[dict[str, Any]] = []
     for work, outcome in zip(selected, outcomes):
         if isinstance(outcome, BaseException):
-            if not isinstance(outcome, Exception):
+            if _is_fatal_admission_error(outcome):
                 raise outcome
             errors.append(
                 {
@@ -593,10 +713,15 @@ def _run_sync(coro):
 
 
 def _count_calls_table(conn: sqlite3.Connection | None) -> int:
-    if conn is None or not _has_table(conn, "calls"):
+    if conn is None:
         return 0
-    rec = conn.execute("SELECT COUNT(*) FROM calls").fetchone()
-    return int(rec[0] or 0) if rec else 0
+    if _has_table(conn, "execution_operations"):
+        rec = conn.execute("SELECT COUNT(*) FROM execution_operations").fetchone()
+        return int(rec[0] or 0) if rec else 0
+    if _has_table(conn, "calls"):
+        rec = conn.execute("SELECT COUNT(*) FROM calls").fetchone()
+        return int(rec[0] or 0) if rec else 0
+    return 0
 
 
 async def arun_breadth_search(
@@ -779,6 +904,10 @@ async def arun_targeted_novelty_search(
     job_id: str | None = None,
     workspace: str | Path | None = None,
     concurrent_admissions: int = 2,
+    lineage_id: str | None = None,
+    version_id: str | None = None,
+    artifact_id: str | None = None,
+    branch_id: str | None = None,
 ) -> dict[str, Any]:
     """Phase 2 of unified-evidence/v1: targeted search & admission of 1-2 nearest competitors."""
     if max_papers < 1:
@@ -786,6 +915,17 @@ async def arun_targeted_novelty_search(
 
     sql_conn = _unwrap_conn(conn)
     idea_id, idea_query, idea_queries = _extract_idea_info(candidate_idea)
+    idea_map = candidate_idea if isinstance(candidate_idea, Mapping) else {}
+    effective_version_id = version_id or (str(idea_map.get("version_id") or "") or None)
+    effective_artifact_id = artifact_id or (str(idea_map.get("artifact_id") or "") or None)
+    effective_branch_id = branch_id or (str(idea_map.get("branch_id") or "") or None)
+    effective_lineage_id = (
+        lineage_id
+        or (str(idea_map.get("lineage_id") or "") or None)
+        or effective_artifact_id
+        or effective_version_id
+        or (idea_id if idea_id and idea_id != "candidate-idea" else None)
+    )
     query_list = list(dict.fromkeys(queries or idea_queries or plan_queries(idea_query, max_queries=2)))
     client = search_client or build_default_multi_search_client()
 
@@ -805,7 +945,11 @@ async def arun_targeted_novelty_search(
 
     ranked = hybrid_rerank(idea_query, kept, embed_fn=embed_fn)
     selected = ranked[:max_papers]
-    _register_scout_records(sql_conn, idea_query, query_list, selected)
+    query_id = _register_scout_records(sql_conn, idea_query, query_list, selected)
+
+    triage_before = int(getattr(admission_runner, "triage_calls", 0)) if isinstance(getattr(admission_runner, "triage_calls", None), int) else 0
+    extractor_before = int(getattr(admission_runner, "extractor_calls", 0)) if isinstance(getattr(admission_runner, "extractor_calls", None), int) else 0
+    calls_before_admit = _count_calls_table(sql_conn)
 
     admitted_papers, admission_errors = await _admit_papers_async(
         sql_conn,
@@ -821,9 +965,26 @@ async def arun_targeted_novelty_search(
         concurrent_admissions=concurrent_admissions,
     )
 
+    calls_after_admit = _count_calls_table(sql_conn)
+    if admission_runner is not None and (
+        isinstance(getattr(admission_runner, "triage_calls", None), int)
+        or isinstance(getattr(admission_runner, "extractor_calls", None), int)
+    ):
+        triage_calls = max(0, int(getattr(admission_runner, "triage_calls", 0)) - triage_before)
+        extractor_calls = max(0, int(getattr(admission_runner, "extractor_calls", 0)) - extractor_before)
+    else:
+        admit_db_delta = max(0, calls_after_admit - calls_before_admit)
+        triage_calls = sum(int(p.get("triage_calls", 0) or 0) for p in admitted_papers)
+        extractor_calls = sum(int(p.get("extractor_calls", 0) or 0) for p in admitted_papers)
+        if triage_calls + extractor_calls == 0 and admit_db_delta > 0:
+            extractor_calls = admit_db_delta
+
     evidence_items = _collect_evidence_items(sql_conn, admitted_papers)
     entailment_result = None
+    verifier_calls = 0
     if verifier_client is not None and evidence_items:
+        ver_before = int(getattr(verifier_client, "calls", 0)) if isinstance(getattr(verifier_client, "calls", None), int) else 0
+        calls_before_verify = _count_calls_table(sql_conn)
         verifier = entailment_verifier or EntailmentVerifier()
         entailment_result = await verifier.averify_batch(
             sql_conn,
@@ -832,6 +993,11 @@ async def arun_targeted_novelty_search(
             extractor_family=extractor_family,
             job_id=job_id,
         )
+        if isinstance(getattr(verifier_client, "calls", None), int):
+            verifier_calls = max(0, int(verifier_client.calls) - ver_before)
+        else:
+            ver_db_delta = max(0, _count_calls_table(sql_conn) - calls_before_verify)
+            verifier_calls = ver_db_delta if ver_db_delta > 0 else 1
         rejected_ids = {
             c["evidence_id"]
             for c in entailment_result.get("checks", [])
@@ -846,22 +1012,106 @@ async def arun_targeted_novelty_search(
     ]
     admitted_evidence_ids = [str(e.get("evidence_id") or "") for e in evidence_items if e.get("evidence_id")]
 
+    if sql_conn is not None and _has_table(sql_conn, "papers") and _has_table(sql_conn, "evidence"):
+        from ..research.design_oversight import supplementary_admitted_paper_ids as _db_supplementary_paper_ids
+        db_supp = _db_supplementary_paper_ids(sql_conn)
+        non_empty_pids = [pid for pid in admitted_paper_ids if pid]
+        in_db_pids: set[str] = set()
+        if non_empty_pids:
+            marks = ",".join("?" for _ in non_empty_pids)
+            in_db_pids = {
+                str(r[0])
+                for r in sql_conn.execute(f"SELECT paper_id FROM papers WHERE paper_id IN ({marks})", tuple(non_empty_pids))
+            }
+        db_matched = {pid for pid in non_empty_pids if pid in in_db_pids and pid in db_supp}
+        mock_pids = [pid for pid in non_empty_pids if pid not in in_db_pids]
+        mock_matched: set[str] = set()
+        if mock_pids:
+            if entailment_result is not None:
+                accepted_ev_ids = {
+                    c["evidence_id"]
+                    for c in entailment_result.get("checks", [])
+                    if c.get("review_status") in {"accepted", "accepted_with_limits"}
+                }
+                for paper in admitted_papers:
+                    pid = str(paper.get("paper_id") or paper.get("hit_id") or paper.get("external_id") or "")
+                    if pid not in mock_pids:
+                        continue
+                    p_ev_ids = set(paper.get("evidence_ids") or ()) | {
+                        str(ev.get("evidence_id") or "")
+                        for ev in (paper.get("evidence_items") or ())
+                        if isinstance(ev, Mapping)
+                    }
+                    if p_ev_ids & accepted_ev_ids:
+                        mock_matched.add(pid)
+            else:
+                mock_matched.update(mock_pids)
+        supp_paper_ids = sorted(db_matched | mock_matched)
+    elif entailment_result is not None:
+        accepted_ev_ids = {
+            c["evidence_id"]
+            for c in entailment_result.get("checks", [])
+            if c.get("review_status") in {"accepted", "accepted_with_limits"}
+        }
+        ev_paper_ids = {
+            str(e.get("paper_id") or "")
+            for e in evidence_items
+            if e.get("evidence_id") in accepted_ev_ids and e.get("paper_id")
+        }
+        if not ev_paper_ids and accepted_ev_ids:
+            for paper in admitted_papers:
+                pid = str(paper.get("paper_id") or paper.get("hit_id") or paper.get("external_id") or "")
+                p_ev_ids = set(paper.get("evidence_ids") or ()) | {
+                    str(ev.get("evidence_id") or "")
+                    for ev in (paper.get("evidence_items") or ())
+                    if isinstance(ev, Mapping)
+                }
+                if pid and (p_ev_ids & accepted_ev_ids):
+                    ev_paper_ids.add(pid)
+        supp_paper_ids = sorted(pid for pid in admitted_paper_ids if pid and pid in ev_paper_ids)
+    else:
+        supp_paper_ids = sorted(pid for pid in admitted_paper_ids if pid)
+
+    if sql_conn is not None and effective_lineage_id:
+        from ..research import design_oversight
+        design_oversight.record_novelty_search(
+            sql_conn,
+            lineage_id=effective_lineage_id,
+            job_id=job_id,
+            branch_id=effective_branch_id,
+            artifact_id=effective_artifact_id,
+            version_id=effective_version_id,
+            candidate_idea_id=idea_id,
+            query_id=query_id,
+            queries=query_list,
+            admitted_paper_ids=admitted_paper_ids,
+            supplementary_admitted_paper_ids=supp_paper_ids,
+        )
+
     return {
         "protocol": PROTOCOL,
         "phase": "targeted_novelty",
         "candidate_idea_id": idea_id,
+        "lineage_id": effective_lineage_id,
         "query": idea_query,
         "queries": query_list,
         "max_papers": max_papers,
         "selected_papers": selected,
         "admitted_papers": admitted_papers,
         "admitted_paper_ids": admitted_paper_ids,
+        "supplementary_admitted_paper_ids": supp_paper_ids,
         "admitted_evidence_ids": admitted_evidence_ids,
         "evidence_items": evidence_items,
         "boundary_exclusions": boundary_exclusions,
         "search_errors": search_errors,
         "admission_errors": admission_errors,
         "entailment": entailment_result,
+        "llm_calls": triage_calls + extractor_calls + verifier_calls,
+        "llm_calls_breakdown": {
+            "triage": triage_calls,
+            "extractor": extractor_calls,
+            "verifier": verifier_calls,
+        },
         "audit_loops": 0,
     }
 

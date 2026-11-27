@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..domain.contracts import FrameworkError
 from ..p1a.db import Database
+from ..scout.sources import DEFAULT_SEARCH_SOURCES
 from ..storage.readonly import readonly_connection
 from .runtime import build_tree_engine
 from .verify_ledger import verify_ledger
@@ -126,7 +127,7 @@ def _parser():
     run.add_argument("--portfolio-review-model-config", type=Path)
     run.add_argument("--idea-portfolio-config", type=Path)
     run.add_argument("--p2-parser-config", type=Path)
-    run.add_argument("--supplement-source", default="openalex")
+    run.add_argument("--supplement-source", default=",".join(DEFAULT_SEARCH_SOURCES))
     run.add_argument("--supplement-admission-mode", choices=("fake", "live"), default="fake")
     run.add_argument("--supplement-admission-model-config", type=Path)
     run.add_argument("--parser-config", type=Path)
@@ -535,3 +536,7 @@ def main(argv=None) -> int:
         print(json.dumps({"error": {"code": "policy_error", "message": str(error)}}, ensure_ascii=False),
               file=sys.stderr)
         return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

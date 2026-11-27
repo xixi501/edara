@@ -2,6 +2,14 @@
 
 本文记录 E-DARA 架构成型过程中的关键里程碑与协议演进。详细的提交级历史记录可通过 `git log` 查看。
 
+## 2026-11-27：v2.1 Stage 0 实弹稳定性、预算重标定与 VCR 回放（D0.1–D0.6）
+
+- **Stage 2/3 实弹接线与 32 表新颖性闭环（D0.1）**：`policy/runtime.py:build_tree_engine` 显式构造并注入 `model_config`（`fast_extract`）、`parser_config`（Docling 配置）与 `AdmissionRunner`，贯通 `_run_stage_1_and_2` 与 `_default_stage_3:arun_targeted_novelty_search`（透传 `verifier_client`/`extractor_family`，绑定 `branch["lineage_id"]`，写入 `score_metrics["novelty_verified"]` 供 `experiments/downstream_handoff.py` 读取）；`policy/unified_evidence.py` 对 `model_config_required`/`parser_config_required` 等致命预检立即向上抛出，并修复 `len(selected) >= 1` 单篇异步准入工作线程调度；`research/design_oversight.py:novelty_search_count` 迁移至 32 表正式事实源（`scout_queries`/`jobs`/`events`）。
+- **异构学术检索与下载加固（D0.2）**：统一 `DEFAULT_SEARCH_SOURCES = ("arxiv", "openalex", "crossref", "semantic_scholar")`；`OpenAlexClient`/`CrossrefClient` 支持 `mailto` Polite Pool；`SemanticScholarClient` 补齐 `citationCount,openAccessPdf`、`/paper/batch` 与 `x-api-key` 主机隔离；`MultiSearchClient.clone()` 共享单连接 `ArxivSearchClient` `>= 3.0s` 串行锁与线程/协程安全 `disabled_sources`（`Retry-After > 600s` 熔断，短时走 `Retry-After` + Full Jitter）；`_MetadataClient._parse` 单条故障隔离；新增 `arXiv:` ID 级联路由、`download_pdf` `gzip`/`deflate` + OA 落地页提取及 `scout/boundary.py` 年份边界修复。
+- **异步有界修复与跨厂商 Schema 消毒（D0.3）**：新增 `acomplete_validated`（`execution/correction.py`，输出 `ValidationError.diagnostics`）并接入 `TreePipelineEngine._invoke_author_json`、`ideation.py`、`entailment.py`、`reviews.py`；完善 `ExperimentPlan.coherent()` 多错误聚合；移除 `_default_stage_4/5/5b` 硬编码占位默认值并在 Stage 3/4/5 前置 `validate_preflight_v2`；`execution/output_wire.py:sanitize_wire_schema` 剥离 12 个跨厂商不兼容关键词并对齐 QuickSetup `json_schema` 默认；新增 `finish_reason == "length"` 有界单次缩减上下文/升配 `max_tokens` 重跑。
+- **跨家族盲审锁定、`panel-resilience/v1` 二分与 `BadScientist` 硬闸门（D0.4）**：`TreePipelineEngine` 全阶段锁定 `LEGACY_POLICY`（3 席跨家族 + `arbiter`，拒绝 `PLAN_POLICY`/空评审池/`_pick_verifier` 自审）；移除 `dashscope_hybrid` `-ind`/`-rev2` 伪家族后缀；`reviews.py` 精确区分确定性 `401/403`/`output_contract_blocked`/确认未计费 `operation_not_processed`（允许 `standby_failover`/2-of-3 降级）与真超时 `ReadTimeout`/`ReadError`（`status="unknown"` 冻结隔离）；`_apply_substance_before_style_gate` 新增 `BadScientist` 关切-结论一致性检查。
+- **Level 1 VCR 回放与 `linear_fast` 预算重标定（D0.5–D0.6）**：新增离线 `tests/framework/test_stage0_vcr_replay.py`（基于 `httpx.MockTransport` 覆盖全部 ①–⑤ 场景及未打补丁 `build_tree_engine(mode="live")` 端到端）；将 `LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS` 上调至 `64`、`LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS` 上调至 `6`（全流程硬顶 `70`，典型 `28–36` 次调用，取代早期 `PLAN_POLICY` `24–29` / `44–48` 基线），同步闭集 13 篇文档与 `feature-registry-v1.json`。
+
 ## 2026-11-26：v2.1 架构收敛与重塑（Phases 0–4）
 
 - **Phase 0（只读防线与自包含夹具）**：新增 `storage/readonly.py`（`open_readonly_sqlite` `?mode=ro` + `PRAGMA query_only=ON`、`is_readonly_workspace` 及 `Database(..., readonly=True)` 写保护）；人类译文缓存从 `<workspace>/deliveries/` 重定向至可写 `translation_cache/`；测试夹具全面脱敏自包含。

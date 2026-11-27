@@ -551,17 +551,61 @@ def _compute_novelty_verified(
     research: ResearchService,
     chain: list[dict[str, Any]],
     ckpt: Mapping[str, Any] | None,
+    *,
+    lineage_id: str | None = None,
 ) -> bool:
     if ckpt and isinstance(ckpt.get("score_metrics"), Mapping):
         if "novelty_verified" in ckpt["score_metrics"]:
             return bool(ckpt["score_metrics"]["novelty_verified"])
     idea_ver = next((v for v in chain if v.get("kind") == "idea"), None)
+    if ckpt:
+        seen_ckpts: set[str] = set()
+        curr_pid = ckpt.get("parent_checkpoint_id")
+        while curr_pid and curr_pid not in seen_ckpts and len(seen_ckpts) < 64:
+            seen_ckpts.add(str(curr_pid))
+            anc_ckpt = tree_store.get_checkpoint(conn, str(curr_pid))
+            if not anc_ckpt:
+                break
+            anc_metrics = anc_ckpt.get("score_metrics")
+            if isinstance(anc_metrics, Mapping) and "novelty_verified" in anc_metrics:
+                return bool(anc_metrics["novelty_verified"])
+            curr_pid = anc_ckpt.get("parent_checkpoint_id")
+        if ckpt.get("branch_id"):
+            branch_ckpts = tree_store.list_checkpoints(
+                conn,
+                execution_id=ckpt.get("execution_id"),
+                branch_id=ckpt["branch_id"],
+            )
+            for b_ckpt in reversed(branch_ckpts):
+                b_metrics = b_ckpt.get("score_metrics")
+                if isinstance(b_metrics, Mapping) and "novelty_verified" in b_metrics:
+                    return bool(b_metrics["novelty_verified"])
+    if idea_ver and has_table(conn, "research_tree_checkpoints"):
+        rows_ck = conn.execute(
+            "SELECT score_metrics_json FROM research_tree_checkpoints WHERE version_id=? ORDER BY rowid DESC",
+            (idea_ver["version_id"],),
+        ).fetchall()
+        for ck_row in rows_ck:
+            try:
+                metrics = json.loads(ck_row["score_metrics_json"] or "{}")
+            except (TypeError, ValueError):
+                metrics = {}
+            if isinstance(metrics, Mapping) and "novelty_verified" in metrics:
+                return bool(metrics["novelty_verified"])
     target = idea_ver or (chain[-1] if chain else None)
     if target is None:
         return False
+    target_with_lineage = (
+        {**target, "lineage_id": lineage_id}
+        if lineage_id and not target.get("lineage_id")
+        else target
+    )
+    search_ref = lineage_id or target.get("lineage_id") or target.get("artifact_id")
     try:
-        if design_oversight.enabled(conn):
-            grounding = design_oversight.novelty_grounding_status(conn, target)
+        if design_oversight.enabled(conn) or (
+            search_ref and design_oversight.novelty_search_count(conn, search_ref) > 0
+        ):
+            grounding = design_oversight.novelty_grounding_status(conn, target_with_lineage)
             return bool(grounding.get("novelty_verified"))
     except Exception:
         pass
@@ -794,7 +838,7 @@ def build_handoff(
                 exposed_split_set.add(str(pver["payload"]["dataset_split_id"]))
 
     round_id = research_rounds.scope_id(conn)
-    novelty_verified = _compute_novelty_verified(conn, research, chain, ckpt)
+    novelty_verified = _compute_novelty_verified(conn, research, chain, ckpt, lineage_id=lineage_id)
     manifest_verification_policy = {
         "default_mode": "host_signed_manifest",
         "fallback_mode": "quarantine_unverified",

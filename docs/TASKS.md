@@ -17,6 +17,12 @@
   - `ui/profiles.py` 收敛为 `fast_extract` / `author_reasoning` / `review_panel` / `arbiter` 4 层路由（保留 `resolve_legacy_roles()`），`reader_and_quickstart.py` 对接 `TreePipelineEngine`（支持 `execution_profile`）；
   - 工作台收敛为 `reader` / `process` / `batches` / `resources` 4 主路由，落地 **Branch Lineage Graph**、**Epistemic Breakdown Bar**、`POST /api/runs/{run_id}/reopen-triggers/{trigger_id}/confirm`、闭集 13 篇文档与 Feature Registry 对齐，以及 `pyproject.toml`/`tools/` 卫生清理。
 
+- [x] **v2.1 Stage 0 — 实弹稳定性接线、预算重标定与 Level 1 VCR 回放（`D0.1`–`D0.6`）**：
+  - `build_tree_engine(mode="live")` 全链路注入 `model_config` / `parser_config` / `AdmissionRunner` / 独立跨家族 `verifier_client`，贯通 Stage 2 广度准入与 Stage 3 `arun_targeted_novelty_search`（含 `len(selected) >= 1` 线程安全修复与 `score_metrics["novelty_verified"]` 落库）、`unified_evidence.py` 致命预检直抛与 `design_oversight.py:novelty_search_count` 32 表迁移；
+  - 统一 `DEFAULT_SEARCH_SOURCES`（含 `semantic_scholar`）、`MultiSearchClient.clone()` 共享 arXiv `>= 3.0s` 单连接锁、Polite Pool `mailto`、单条解析隔离、`arXiv:` 级联与 `gzip`/OA 落地页下载；
+  - 上线 `acomplete_validated` + `ExperimentPlan.coherent()` 全量聚合 + `sanitize_wire_schema` GCD 消毒 + `finish_reason == "length"` 有界单次重试，锁定全阶段 `LEGACY_POLICY`（3 席 + `arbiter`）、`panel-resilience/v1` 确定性失败 vs `unknown` 二分隔离与 `BadScientist` 一致性硬闸门；
+  - 重标定 `linear_fast` 硬顶至 `64 + 6 = 70`（典型 `28–36` 次），新增 `tests/framework/test_stage0_vcr_replay.py` 覆盖全 ①–⑤ 场景并通过闭集文档与 Feature Registry 校验。
+
 ---
 
 ## 当前推进待办

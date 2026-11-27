@@ -43,6 +43,22 @@ DEFAULT_MODEL = {
     "retry_closed_unknown": False,
 }
 DEFAULT_REVIEW = {"enabled": True, "max_rounds": 2}
+TRUNCATION_RETRY_NOTICE = (
+    "\n[Output Budget Notice: Previous attempt hit max output tokens (finish_reason=length). "
+    "Keep prose concise and return one complete, valid JSON object.]"
+)
+_TRUNCATION_PROSE_KEYS = frozenset({
+    "quote", "abstract", "text", "body", "section_text", "rationale",
+    "background", "description", "content", "snippet", "paper_context",
+    "summary", "context",
+})
+_TRUNCATION_PROTECTED_KEYS = frozenset({
+    "output_schema", "schema", "protocol", "version", "author_contract_version",
+    "design_oversight_protocol", "preflight_protocol", "evidence_id", "version_id",
+    "paper_id", "section_id", "plan_version_id", "proposal_version_id",
+    "mandate_version", "gap_id", "claim_a_id", "claim_b_id", "required_criteria",
+    "rq_ids", "target_rq_ids", "independent_unit", "units", "conditions", "seeds",
+})
 
 
 @dataclass(frozen=True)
@@ -288,6 +304,137 @@ async def invoke_with_resilience(
 
 
 _SENTINEL = object()
+
+
+def compact_truncation_prompt(
+    system: str,
+    user: str,
+    *,
+    max_user_chars: int | None = None,
+) -> tuple[str, str, dict[str, Any]]:
+    """Append a concise budget notice to system and shrink oversized prose in user."""
+    new_system = system if TRUNCATION_RETRY_NOTICE.strip() in system else (system + TRUNCATION_RETRY_NOTICE)
+    original_len = len(user)
+    new_user = user
+
+    parsed: Any = None
+    is_json_dict = False
+    try:
+        parsed = json.loads(user)
+        is_json_dict = isinstance(parsed, dict)
+    except (TypeError, ValueError):
+        parsed = None
+
+    if is_json_dict:
+        threshold = max(512, int(max_user_chars)) if max_user_chars is not None else 12_000
+        if original_len > threshold:
+            prose_cap = max(160, min(600, threshold // 4)) if max_user_chars is not None else 600
+            generic_cap = max(240, min(800, threshold // 3)) if max_user_chars is not None else 800
+
+            def _trim_str(text: str, cap: int) -> str:
+                if len(text) <= cap:
+                    return text
+                marker = "...[trimmed]..."
+                avail = max(40, cap - len(marker))
+                head = max(24, int(avail * 0.65))
+                tail = max(0, avail - head)
+                return text[:head] + marker + (text[-tail:] if tail > 0 else "")
+
+            def _compact_node(node: Any, key_name: str | None = None) -> Any:
+                if key_name in _TRUNCATION_PROTECTED_KEYS:
+                    return node
+                if isinstance(node, dict):
+                    return {k: _compact_node(v, k) for k, v in node.items()}
+                if isinstance(node, list):
+                    return [_compact_node(item, key_name) for item in node]
+                if isinstance(node, str):
+                    if key_name in _TRUNCATION_PROSE_KEYS:
+                        return _trim_str(node, prose_cap)
+                    if len(node) > generic_cap:
+                        return _trim_str(node, generic_cap)
+                return node
+
+            candidate = json.dumps(_compact_node(parsed), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            if len(candidate) < original_len:
+                new_user = candidate
+    else:
+        target = max(256, int(max_user_chars)) if max_user_chars is not None else max(1024, int(original_len * 0.6))
+        if original_len > target:
+            marker = "\n...[truncated for output budget]...\n"
+            avail = max(64, target - len(marker))
+            head = int(avail * 0.65)
+            tail = avail - head
+            new_user = user[:head] + marker + (user[-tail:] if tail > 0 else "")
+
+    return (
+        new_system,
+        new_user,
+        {
+            "original_user_chars": original_len,
+            "compacted_user_chars": len(new_user),
+            "shrunk": len(new_user) < original_len,
+        },
+    )
+
+
+def _invoke_with_optional_limit(fn: Callable[..., Any], system: str, user: str, output_limit: int | None) -> Any:
+    if output_limit is not None:
+        try:
+            params = inspect.signature(fn).parameters
+            accepts_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+            if accepts_kw or "output_limit" in params:
+                return fn(system, user, output_limit=output_limit)
+        except (TypeError, ValueError):
+            pass
+    return fn(system, user)
+
+
+def run_truncation_retry(
+    call_fn: Callable[..., Any],
+    system: str,
+    user: str,
+    *,
+    profile: ModelProfile | dict | None = None,
+    current_limit: int | None = None,
+    max_user_chars: int | None = None,
+    max_retries: int = 1,
+) -> Any:
+    """Execute call_fn with at most 1 bounded retry on model_output_truncated."""
+    retries = min(max(0, int(max_retries)), 1)
+    try:
+        return call_fn(system, user)
+    except FrameworkError as exc:
+        if exc.code != "model_output_truncated" or retries < 1:
+            raise
+    from .live import upscale_output_limit
+    new_system, new_user, _ = compact_truncation_prompt(system, user, max_user_chars=max_user_chars)
+    upscaled = upscale_output_limit(profile, current_limit) if profile is not None else None
+    return _invoke_with_optional_limit(call_fn, new_system, new_user, upscaled)
+
+
+async def arun_truncation_retry(
+    call_fn: Callable[..., Any],
+    system: str,
+    user: str,
+    *,
+    profile: ModelProfile | dict | None = None,
+    current_limit: int | None = None,
+    max_user_chars: int | None = None,
+    max_retries: int = 1,
+) -> Any:
+    """Async bounded 1-shot retry wrapper on model_output_truncated."""
+    retries = min(max(0, int(max_retries)), 1)
+    try:
+        res = call_fn(system, user)
+        return await res if inspect.isawaitable(res) else res
+    except FrameworkError as exc:
+        if exc.code != "model_output_truncated" or retries < 1:
+            raise
+    from .live import upscale_output_limit
+    new_system, new_user, _ = compact_truncation_prompt(system, user, max_user_chars=max_user_chars)
+    upscaled = upscale_output_limit(profile, current_limit) if profile is not None else None
+    res = _invoke_with_optional_limit(call_fn, new_system, new_user, upscaled)
+    return await res if inspect.isawaitable(res) else res
 
 
 def validate_policy(policy):

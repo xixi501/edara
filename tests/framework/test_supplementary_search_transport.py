@@ -82,16 +82,18 @@ def test_valid_empty_feed_is_completed_with_receipt_and_cached_query_never_gets_
     (200, b"<html><body>rate limit</body></html>", "search_parse_failed"),
     (200, b"not xml", "search_parse_failed"), (200, ERROR, "search_provider_error"),
     (200, b'<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Missing paper identity</title></entry></feed>', "search_parse_failed")])
-def test_bad_http_or_provider_content_never_records_completed_zero_hit(tmp_path, status, body, code):
+def test_bad_http_or_provider_content_never_records_completed_zero_hit(tmp_path, monkeypatch, status, body, code):
     sent = []
     def respond(request):
         sent.append(str(request.url))
         return httpx.Response(status, content=body)
+    monkeypatch.setattr("edara.framework.scout.sources.time.sleep", lambda seconds: None)
     runner = ScoutRunner(tmp_path / "work", client(respond), mode="live")
     try:
         result = runner.run("A generic topic", ["calibration"])
         saved = search_history(runner.db.conn)
-        assert result["status"] == "partial" and len(sent) == 1
+        expected_sends = 2 if status == 503 else 1
+        assert result["status"] == "partial" and len(sent) == expected_sends
         assert len(saved) == 1 and saved[0]["status"] == "failed"
         receipt = saved[0]["result"]["transport_receipts"][0]
         assert receipt["error_code"] == code
@@ -306,3 +308,77 @@ def test_completed_metadata_source_cache_keeps_original_receipts_without_request
         assert search_history(runner.db.conn)[0] == original
     finally:
         runner.close()
+
+
+@pytest.mark.parametrize("query,expected_id", [
+    ("arXiv:2401.12345", "2401.12345"),
+    ("10.48550/arXiv.2401.12345v2", "2401.12345v2"),
+    ("https://arxiv.org/abs/2401.12345", "2401.12345"),
+])
+def test_arxiv_id_query_uses_id_list_parameter(query, expected_id):
+    sent = []
+    def respond(request):
+        sent.append(request)
+        return httpx.Response(200, content=PAPER)
+    search = client(respond)
+    works = search.search(query)
+    assert len(works) == 1 and len(sent) == 1
+    assert sent[0].url.params["id_list"] == expected_id
+    assert "search_query" not in sent[0].url.params
+    assert search.last_receipts[0]["query"] == f"id_list:{expected_id}"
+
+
+@pytest.mark.parametrize("status,headers", [
+    (503, {}),
+    (429, {"Retry-After": "1"}),
+])
+def test_arxiv_bounded_retry_succeeds_on_transient_503_and_short_429(monkeypatch, status, headers):
+    sent = []
+    def respond(request):
+        sent.append(request)
+        if len(sent) == 1:
+            return httpx.Response(status, content=b"transient", headers=headers)
+        return httpx.Response(200, content=PAPER)
+    monkeypatch.setattr("edara.framework.scout.sources.time.sleep", lambda seconds: None)
+    search = client(respond)
+    works = search.search("calibration")
+    assert len(works) == 1 and len(sent) == 2
+    assert search.last_receipts[0]["status_code"] == status
+    assert search.last_receipts[1]["status_code"] == 200
+    assert search.last_receipts[1]["parse_status"] == "valid_atom"
+
+
+def test_arxiv_clones_serialize_requests_across_concurrent_asyncio_gather():
+    import asyncio
+    import time
+    from edara.framework.scout.sources import MultiSearchClient
+
+    in_flight = 0
+    max_in_flight = 0
+    request_times: list[float] = []
+
+    async def handler(request):
+        nonlocal in_flight, max_in_flight
+        in_flight += 1
+        max_in_flight = max(max_in_flight, in_flight)
+        request_times.append(time.monotonic())
+        try:
+            await asyncio.sleep(0.01)
+            return httpx.Response(200, content=PAPER)
+        finally:
+            in_flight -= 1
+
+    base = MultiSearchClient([
+        ArxivSearchClient(transport=httpx.MockTransport(handler), min_interval_seconds=0.05)
+    ])
+    clones = [base.clone() for _ in range(8)]
+
+    async def run_all():
+        return await asyncio.gather(*(c.asearch(f"query {idx}") for idx, c in enumerate(clones)))
+
+    results = asyncio.run(run_all())
+    assert len(results) == 8 and all(len(w) == 1 for w in results)
+    assert max_in_flight == 1
+    assert len(request_times) == 8
+    gaps = [request_times[i] - request_times[i - 1] for i in range(1, len(request_times))]
+    assert all(gap >= 0.045 for gap in gaps), f"Expected serial >=0.05s spacing, got {gaps}"

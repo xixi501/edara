@@ -9,6 +9,7 @@ import hashlib
 import inspect
 import json
 import os
+import re
 import sqlite3
 from typing import Any, Sequence
 
@@ -281,6 +282,73 @@ def _call_by_id(conn, call_id: str) -> dict | None:
     return None
 
 
+def _continuation_links_for_jobs(conn, job_ids: tuple[str, ...]) -> list[tuple[str, str]]:
+    if not job_ids:
+        return []
+    marks = ",".join("?" for _ in job_ids)
+    links: list[tuple[str, str]] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    if _has_table(conn, "execution_continuations"):
+        for rec in _rows(
+            conn,
+            f"SELECT operation_id, job_id FROM execution_continuations WHERE job_id IN ({marks}) ORDER BY rowid",
+            job_ids,
+        ):
+            op_id, target_jid = rec.get("operation_id"), rec.get("job_id")
+            if op_id and target_jid and (op_id, target_jid) not in seen_pairs:
+                seen_pairs.add((op_id, target_jid))
+                links.append((op_id, target_jid))
+    if _has_table(conn, "execution_commands"):
+        for cmd in _rows(
+            conn,
+            f"SELECT result_json FROM execution_commands WHERE kind='operation_continuation' "
+            f"AND json_extract(result_json,'$.job_id') IN ({marks}) ORDER BY rowid",
+            job_ids,
+        ):
+            if not cmd.get("result_json"):
+                continue
+            try:
+                parsed = json.loads(cmd["result_json"])
+            except (TypeError, ValueError):
+                continue
+            op_id, target_jid = parsed.get("operation_id"), parsed.get("job_id")
+            if op_id and target_jid and (op_id, target_jid) not in seen_pairs:
+                seen_pairs.add((op_id, target_jid))
+                links.append((op_id, target_jid))
+    return links
+
+
+def _fallback_child_info(conn, op_job_id: str | None) -> tuple[str | None, str | None]:
+    if not op_job_id or not _has_table(conn, "jobs"):
+        return None, None
+    jrow = _row(conn, "SELECT payload FROM jobs WHERE job_id=?", (op_job_id,))
+    if not jrow or not jrow.get("payload"):
+        return None, None
+    try:
+        payload = json.loads(jrow["payload"])
+    except (TypeError, ValueError):
+        return None, None
+    if not isinstance(payload, dict):
+        return None, None
+    return payload.get("parent_job_id"), payload.get("fallback_of")
+
+
+def _op_is_unsettled(op: dict | None) -> bool:
+    if not op:
+        return False
+    attempts = op.get("attempts") or []
+    captured_nums = {r.get("attempt_number") for r in (op.get("responses") or [])}
+    if any(
+        att.get("transport_status") in {"outcome_unknown", "dispatching"}
+        and att.get("number") not in captured_nums
+        for att in attempts
+    ):
+        return True
+    if op.get("transport_status") in {"outcome_unknown", "dispatching"} and op.get("raw") is None:
+        return True
+    return False
+
+
 def _calls_for_jobs(conn, job_ids) -> list[dict]:
     jobs = sorted({jid for jid in job_ids if jid})
     if not jobs:
@@ -290,17 +358,67 @@ def _calls_for_jobs(conn, job_ids) -> list[dict]:
     found: list[dict] = []
     seen: set[str] = set()
     if _has_table(conn, "execution_operations"):
+        from ..execution.operations import OperationService
+
+        ops_service = OperationService(conn)
+        direct_by_job: dict[str, list[dict]] = {jid: [] for jid in jobs}
         for op in _rows(conn, f"SELECT * FROM execution_operations WHERE job_id IN ({marks}) ORDER BY rowid", args):
-            cid = op["operation_id"]
-            if cid not in seen:
-                seen.add(cid)
-                found.append({
-                    "call_id": cid,
-                    "job_id": op["job_id"],
-                    "phase": _op_phase(conn, cid),
-                    "provider": op.get("provider") or "live",
-                    "request_json": op["request_json"],
-                })
+            direct_by_job.setdefault(op["job_id"], []).append(op)
+
+        cont_by_job: dict[str, list[dict]] = {jid: [] for jid in jobs}
+        for op_id, target_jid in _continuation_links_for_jobs(conn, args):
+            op = _row(conn, "SELECT * FROM execution_operations WHERE operation_id=?", (op_id,))
+            if op is not None and op["job_id"] != target_jid:
+                cont_by_job.setdefault(target_jid, []).append(op)
+
+        for jid in jobs:
+            direct_ops = direct_by_job.get(jid, [])
+            cont_ops = cont_by_job.get(jid, [])
+            known_op_ids = {op["operation_id"] for op in direct_ops} | {op["operation_id"] for op in cont_ops}
+            fb_children: list[dict] = []
+            superseded_ids: set[str] = set()
+            non_fb_cont: list[dict] = []
+            for op in cont_ops:
+                parent_jid, fb_of = _fallback_child_info(conn, op.get("job_id"))
+                if parent_jid == jid and fb_of and fb_of in known_op_ids:
+                    fb_children.append(op)
+                    superseded_ids.add(fb_of)
+                else:
+                    non_fb_cont.append(op)
+
+            chosen_fb: dict | None = None
+            if fb_children:
+                loaded_fb = [(op, ops_service.get(op["operation_id"])) for op in fb_children]
+                chosen_fb = next((op for op, full in reversed(loaded_fb) if _op_is_unsettled(full)), None)
+                if chosen_fb is None:
+                    chosen_fb = next(
+                        (
+                            op for op, _ in reversed(loaded_fb)
+                            if ops_service.retry_state(op["operation_id"], schedule=True)["status"] == "response_ready"
+                        ),
+                        None,
+                    )
+                if chosen_fb is None:
+                    chosen_fb = next((op for op, full in reversed(loaded_fb) if full and full.get("raw") is not None), None)
+                if chosen_fb is None:
+                    chosen_fb = fb_children[-1]
+
+            ordered_ops = [op for op in direct_ops if op["operation_id"] not in superseded_ids]
+            ordered_ops.extend(op for op in non_fb_cont if op["operation_id"] not in superseded_ids)
+            if chosen_fb is not None:
+                ordered_ops.append(chosen_fb)
+
+            for op in ordered_ops:
+                cid = op["operation_id"]
+                if cid not in seen:
+                    seen.add(cid)
+                    found.append({
+                        "call_id": cid,
+                        "job_id": op["job_id"],
+                        "phase": _op_phase(conn, cid),
+                        "provider": op.get("provider") or "live",
+                        "request_json": op["request_json"],
+                    })
     if _has_table(conn, "events"):
         for ev in _rows(
             conn,
@@ -774,9 +892,135 @@ def _validate_output(raw: Any, criteria: Sequence[str], packet: dict, *, arbiter
     return raw
 
 
+_DETERMINISTIC_INVALID_OUTPUT_CODES = frozenset({
+    "output_contract_blocked",
+    "review_output_invalid",
+    "model_json_shape",
+    "invalid_model_output",
+    "model_output_truncated",
+    "response_model_mismatch",
+})
+
+_DETERMINISTIC_UNAVAILABLE_CODES = frozenset({
+    "model_context_exceeded",
+    "capacity_recovery_exhausted",
+    "model_http_error",
+    "provider_http_error",
+    "authentication_error",
+    "invalid_api_key",
+    "credential_missing",
+    "model_not_ready",
+    "invalid_provider",
+    "circuit_breaker_open",
+    "not_sent",
+    "not_sent_retry_exhausted",
+    "model_retry_exhausted",
+    "operation_profile_not_authorized",
+    "output_capability_invalid",
+    "capacity_override",
+})
+
+
+def _attempt_has_captured_raw(conn, operation_id: str, attempt_number: int) -> bool:
+    if not _has_table(conn, "execution_raw_responses"):
+        return False
+    cols = {item[1] for item in conn.execute("PRAGMA table_info(execution_raw_responses)")}
+    if "attempt_number" in cols:
+        return (
+            _row(
+                conn,
+                "SELECT 1 FROM execution_raw_responses WHERE operation_id=? AND attempt_number=? LIMIT 1",
+                (operation_id, attempt_number),
+            )
+            is not None
+        )
+    return (
+        _row(
+            conn,
+            "SELECT 1 FROM execution_raw_responses WHERE operation_id=? LIMIT 1",
+            (operation_id,),
+        )
+        is not None
+    )
+
+
+def _has_unsettled_transport_attempt(conn, call_ids: list[str], *, calls: list[dict] | None = None) -> bool:
+    """True when any attempt is genuinely in-flight or outcome_unknown without a captured raw response."""
+    has_attempts = _has_table(conn, "execution_attempts")
+    has_ops = _has_table(conn, "execution_operations")
+    op_ids: set[str] = set()
+    if has_ops and call_ids:
+        marks = ",".join("?" for _ in call_ids)
+        op_ids = {
+            r["operation_id"]
+            for r in _rows(conn, f"SELECT operation_id FROM execution_operations WHERE operation_id IN ({marks})", tuple(call_ids))
+        }
+    if has_attempts and call_ids:
+        for cid in call_ids:
+            for att in _rows(
+                conn,
+                "SELECT number, transport_status FROM execution_attempts WHERE operation_id=? ORDER BY number",
+                (cid,),
+            ):
+                if att.get("transport_status") in {"dispatching", "outcome_unknown"}:
+                    if not _attempt_has_captured_raw(conn, cid, int(att.get("number") or 0)):
+                        return True
+    if calls:
+        for call in calls:
+            cid = call.get("call_id")
+            if cid in op_ids and has_attempts:
+                continue
+            if call.get("phase") in {"dispatching", "unknown"}:
+                return True
+    return False
+
+
+def _has_captured_2xx_raw(conn, call_ids: list[str]) -> bool:
+    if not call_ids or not _has_table(conn, "execution_raw_responses"):
+        return False
+    if _has_unsettled_transport_attempt(conn, call_ids):
+        return False
+    for cid in call_ids:
+        raw_row = _row(conn, "SELECT raw_json FROM execution_raw_responses WHERE operation_id=? ORDER BY rowid DESC LIMIT 1", (cid,))
+        if not raw_row or not raw_row.get("raw_json"):
+            return False
+        try:
+            raw_obj = json.loads(raw_row["raw_json"])
+        except ValueError:
+            return False
+        status_code = raw_obj.get("status_code")
+        if not isinstance(status_code, int) or not (200 <= status_code < 300):
+            return False
+    return True
+
+
+def _is_confirmed_unbilled(conn, call_ids: list[str]) -> bool:
+    """True only when every operation is confirmed never-sent/unbilled with zero settled or held microusd."""
+    if not call_ids or not _has_table(conn, "execution_operations"):
+        return False
+    from ..execution.operations import OperationService
+    operations = OperationService(conn)
+    for cid in call_ids:
+        op = operations.get(cid)
+        if op is None or op.get("raw") is not None:
+            return False
+        attempts = op.get("attempts") or []
+        if any(a.get("transport_status") in {"dispatching", "outcome_unknown", "response_captured"} for a in attempts):
+            return False
+        if sum(int(a.get("cost_microusd") or 0) for a in attempts) != 0:
+            return False
+        if sum(int(a.get("held_microusd") or 0) for a in attempts) != 0:
+            return False
+        if any(a.get("billing_status") not in {"not_due", "not_reserved"} for a in attempts):
+            return False
+    return True
+
+
 def _captured_http_error(conn, call_ids: list[str]) -> bool:
-    """True when every call in the slot captured a terminal non-2xx HTTP error response with no choices."""
+    """True when every call in the slot captured a terminal non-2xx HTTP error response and has no unsettled attempt."""
     if not call_ids or not _row(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_raw_responses'"):
+        return False
+    if _has_unsettled_transport_attempt(conn, call_ids):
         return False
     for cid in call_ids:
         raw_row = _row(conn, "SELECT raw_json FROM execution_raw_responses WHERE operation_id=? ORDER BY rowid DESC LIMIT 1", (cid,))
@@ -828,9 +1072,15 @@ def _attempts(conn, bundle_id: str) -> list[dict]:
                             recovery_job_id=recovered["job_id"], recovery_receipt=json.loads(recovered["receipt_json"]),
                             result=json.loads(recovered["result_json"]), call_ids=[recovered["operation_id"]])
                 continue
-        if (resilient and item["status"] == "unknown"
-                and _captured_http_error(conn, item.get("call_ids") or [])):
-            item.update(original_status="unknown", status="unavailable")
+        if resilient and item["status"] == "unknown":
+            call_ids = item.get("call_ids") or []
+            if not _has_unsettled_transport_attempt(conn, call_ids):
+                if _captured_http_error(conn, call_ids):
+                    item.update(original_status="unknown", status="unavailable")
+                elif item.get("error_code") in _DETERMINISTIC_INVALID_OUTPUT_CODES and _has_captured_2xx_raw(conn, call_ids):
+                    item.update(original_status="unknown", status="invalid_output")
+                elif item.get("error_code") in {"operation_not_processed", "output_not_processed"} and _is_confirmed_unbilled(conn, call_ids):
+                    item.update(original_status="unknown", status="unavailable")
     return result
 
 
@@ -889,8 +1139,51 @@ def _record_dispatch(conn, attempt_id, job_id, context, request, profile, proof)
     )
 
 
+def _is_verified_fallback_call(conn, attempt: dict, call: dict, request: dict) -> bool:
+    parent_jid, fb_of = _fallback_child_info(conn, call.get("job_id"))
+    if parent_jid != attempt.get("job_id") or not fb_of:
+        return False
+    if not _has_table(conn, "execution_operations"):
+        return False
+    origin = _row(conn, "SELECT job_id FROM execution_operations WHERE operation_id=?", (fb_of,))
+    if not origin or origin.get("job_id") != attempt["job_id"]:
+        return False
+    from ..execution.operations import get_continuation
+    if get_continuation(conn, call["call_id"], attempt["job_id"]) is None:
+        return False
+    req_pair = {"system": request.get("system"), "user": request.get("user")}
+    return any(
+        item.get("job_id") == attempt["job_id"]
+        and (item.get("binding") or {}).get("request") == req_pair
+        for item in _dispatches(conn, attempt["attempt_id"])
+    )
+
+
+def _profile_matches_attempt(conn, attempt: dict, op_profile: Any, *, call: dict | None = None, request: dict | None = None) -> bool:
+    profile_hash, family = _profile_identity(op_profile)
+    if profile_hash == attempt["config_hash"] and family == attempt["model_family"]:
+        return True
+    for item in _dispatches(conn, attempt["attempt_id"]):
+        if item.get("job_id") != attempt["job_id"]:
+            continue
+        fb_profiles = (item.get("binding") or {}).get("proof", {}).get("fallback_profiles") or []
+        for fb in fb_profiles:
+            try:
+                fb_hash, fb_family = _profile_identity(fb)
+            except Exception:
+                continue
+            if fb_hash == profile_hash and fb_family == family:
+                if call is None or call.get("job_id") == attempt["job_id"]:
+                    return True
+                if request is not None and _is_verified_fallback_call(conn, attempt, call, request):
+                    return True
+    return False
+
+
 def _dispatch_identity(conn, attempt, call, request):
     if call["job_id"] == attempt["job_id"]:
+        return True
+    if _is_verified_fallback_call(conn, attempt, call, request):
         return True
     dispatch = next((item for item in _dispatches(conn, attempt["attempt_id"])
                      if item["job_id"] == call["job_id"]), None)
@@ -1037,8 +1330,7 @@ def _receipt_problem(conn, bundle: dict, attempts: list[dict]) -> str | None:
             operation = operations.get(call_id)
             if operation is not None:
                 try:
-                    profile_hash, family = _profile_identity(operation["profile"])
-                    if profile_hash != attempt["config_hash"] or family != attempt["model_family"]:
+                    if not _profile_matches_attempt(conn, attempt, operation["profile"], call=call, request=request):
                         return "review_profile_mismatch"
                     from ..execution.correction import consumed_output_receipt
                     receipt = consumed_output_receipt(conn, call_id,
@@ -1189,6 +1481,138 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
     return _apply_substance_before_style_gate(bundle, {**result, "status": status})
 
 
+_NEGATION_LOOKBACK_RE = re.compile(
+    r"(?:^|[.;:!?]\s*|\b)(?:"
+    r"(?:no|not(?!\s+(?:only|just|merely|simply)\b)|without|zero|never|neither|nor)"
+    r"(?!\s+(?:address|addressed|addressing|resolve|resolved|resolving|mitigate|mitigated|mitigating|"
+    r"fix|fixed|fixing|check|checked|checking|evaluate|evaluated|evaluating|"
+    r"verify|verified|verifying|validate|validated|validating|test|tested|testing|"
+    r"control|controlled|controlling|correct|corrected|correcting|"
+    r"eliminate|eliminated|eliminating|remove|removed|removing|"
+    r"handle|handled|handling|remedy|remedied|remedying)\b)|"
+    r"free\s+of|absence\s+of|lack\s+of|"
+    r"(?<!\bnot\s)(?<!\bnever\s)(?<!\bwithout\s)(?<!\bcannot\s)"
+    r"(?<!\bdidn't\s)(?<!\bdoesn't\s)(?<!\bdon't\s)(?<!\bshould\s)(?<!\bmust\s)"
+    r"(?<!\bfailed\sto\s)(?<!\bfails\sto\s)(?<!\bfail\sto\s)(?<!\bunable\sto\s)"
+    r"(?:resolves?|resolved|addresses?|addressed|mitigates?|mitigated)|"
+    r"(?:avoids?|avoided)(?!\s+(?:addressing|checking|evaluating|fixing|handling|resolving|mitigating|testing|discussing|mentioning|considering|explaining|correcting|investigating|verifying|validating|acknowledging|confronting|assessing|examining|measuring|controlling)\b)"
+    r")\s+(?:[a-z]+\s+){0,2}$",
+    re.IGNORECASE,
+)
+
+_NEGATED_RESOLUTION_PREFIX_RE = re.compile(
+    r"\b(?:not|never|cannot|can't|couldn't|didn't|doesn't|don't|without|fail(?:s|ed)?\s+to|unable\s+to|should|must|need(?:s)?\s+to)\s+(?:[a-z]+\s+){0,2}$",
+    re.IGNORECASE,
+)
+
+_HARD_DEFECT_NOUN_RE = re.compile(
+    r"\b(?:fatal|critical|major|severe|fundamental|serious|unresolvable|blocking|disqualifying|unsound)\s+"
+    r"(?:flaw|flaws|defect|defects|gap|gaps|error|errors|contradiction|contradictions|omission|omissions|"
+    r"mismatch|mismatches|confound|confounds|leakage|bias|failure|failures|shortcoming|shortcomings|"
+    r"weakness|weaknesses|issue|issues|concern|concerns|limitation|limitations|problem|problems)\b",
+    re.IGNORECASE,
+)
+
+_HARD_DEFECT_ACTION_RE = re.compile(
+    r"(?:\b(?:cannot|can\s+not|could\s+not|unable\s+to|impossible\s+to|fail(?:s|ed)?\s+to)\s+"
+    r"(?:(?:be\s+)?(?:verified|substantiated|supported|justified|reproduced|falsified|validated|"
+    r"established|grounded|accepted|approved|passed)|"
+    r"pass|accept|approve|substantiate|support|justify|verify|reproduce|falsify|distinguish|meet|satisfy|"
+    r"address|define|control|ground|validate|establish)\b|"
+    r"\b(?:(?:does|do|did)\s+not|(?:doesn't|don't|didn't))\s+"
+    r"(?:substantiate|support|justify|verify|reproduce|falsify|validate|establish|ground|"
+    r"pass|satisfy|meet)\b|"
+    r"\b(?:should|must)\s+(?:be\s+rejected|not\s+(?:be\s+)?(?:pass|accept|approve|accepted|approved|passed))\b|"
+    r"\b(?:fabricated|hallucinated|invented|unverified)\s+"
+    r"(?:claim|claims|citation|citations|result|results|evidence|data|metric|metrics|reference|references)\b)",
+    re.IGNORECASE,
+)
+
+_SOFT_DEFECT_LACK_RE = re.compile(
+    r"(?:\b(?:lack|lacks|lacking|absence)\s+(?:of\s+)?(?:a\s+|an\s+|any\s+|the\s+)?"
+    r"(?:evidence|grounding|control|controls|baseline|baselines|comparison|comparisons|"
+    r"falsification|definition|definitions|metric|metrics|validity|justification|support|validation|ablation|ablations)\b|"
+    r"\b(?:missing|absent|omits|omitted|without)\s+(?:a\s+|an\s+|any\s+|the\s+)?"
+    r"(?:(?:required|essential|critical|core|primary|key|valid|necessary)\s+)?"
+    r"(?:control|controls|baseline|baselines|comparison|comparisons|evidence|grounding|"
+    r"justification|support|validation|ablation|ablations)\b|"
+    r"\b(?:missing|absent|omits|omitted|without)\s+(?:a\s+|an\s+|any\s+|the\s+)?"
+    r"(?:required|essential|critical|core|primary|key|valid|necessary)\s+"
+    r"(?:metric|metrics|definition|definitions|component|components)\b|"
+    r"\bnot\s+(?:falsifiable|identifiable|grounded|reproducible|verifiable|verified|reproduced|validated|established|valid|supported|justified|met|satisfied|coherent|substantiated)\b|"
+    r"\b(?:unsubstantiated|unverified|unjustified|unsupported|ungrounded)\b)",
+    re.IGNORECASE,
+)
+
+_MINOR_SUGGESTION_RE = re.compile(
+    r"\b(?:minor|cosmetic|stylistic|editorial|optional|non-blocking|nonblocking|would\s+strengthen|nice\s+to\s+have)\b",
+    re.IGNORECASE,
+)
+
+_SOFT_CLAUSE_SPLIT_RE = re.compile(
+    r"(?:[.;!?]+|\b(?:however|but|although|though|while|whereas|yet)\b)",
+    re.IGNORECASE,
+)
+
+
+def _has_unnegated_match(pattern: re.Pattern[str], text: str, *, allow_negation_lookback: bool) -> bool:
+    for match in pattern.finditer(text):
+        if allow_negation_lookback:
+            clause_start = max(
+                text.rfind(".", 0, match.start()),
+                text.rfind(";", 0, match.start()),
+                text.rfind("!", 0, match.start()),
+                text.rfind("?", 0, match.start()),
+            )
+            prefix = text[clause_start + 1 : match.start()]
+            tail = prefix[-60:]
+            neg_match = _NEGATION_LOOKBACK_RE.search(tail)
+            if neg_match:
+                matched_text = neg_match.group(0).lstrip(".;:!? ").casefold()
+                if matched_text.startswith(("resolve", "address", "mitigate")) and _NEGATED_RESOLUTION_PREFIX_RE.search(tail[:neg_match.start()]):
+                    return True
+                continue
+        return True
+    return False
+
+
+def _vote_concern_acceptance_conflict(vote: dict) -> str | None:
+    """Detect domain-agnostic structural or semantic concern-acceptance conflicts on a 'pass' vote."""
+    if not isinstance(vote, dict) or vote.get("verdict") != "pass":
+        return None
+    if vote.get("required_changes"):
+        return "misaligned"
+    if any(vote.get(k) for k in ("blocking_concerns", "fatal_flaws", "blockers", "critical_issues")):
+        return "misaligned"
+    if vote.get("blocking") is True:
+        return "misaligned"
+    if vote.get("repair_routing"):
+        return "misaligned"
+    rubric = vote.get("rubric")
+    if isinstance(rubric, dict):
+        if rubric.get("level") in {"not_met", "major_gap", "pending"} or rubric.get("applicability") == "future":
+            return "insufficient" if rubric.get("level") == "pending" else "misaligned"
+    sub_assess = str(vote.get("substance_assessment") or "").strip().casefold()
+    if sub_assess in {"not_met", "major_gap", "fail", "failed", "blocked", "insufficient", "misaligned"}:
+        return "insufficient" if sub_assess == "insufficient" else "misaligned"
+
+    reason = str(vote.get("reason") or "").strip()
+    if not reason:
+        return None
+    hard_match = _has_unnegated_match(_HARD_DEFECT_NOUN_RE, reason, allow_negation_lookback=True) or _has_unnegated_match(
+        _HARD_DEFECT_ACTION_RE, reason, allow_negation_lookback=False
+    )
+    if hard_match:
+        return "misaligned"
+    for clause in _SOFT_CLAUSE_SPLIT_RE.split(reason):
+        if (
+            _has_unnegated_match(_SOFT_DEFECT_LACK_RE, clause, allow_negation_lookback=False)
+            and not _MINOR_SUGGESTION_RE.search(clause)
+        ):
+            return "insufficient"
+    return None
+
+
 def _apply_substance_before_style_gate(bundle: dict, evaluated: dict) -> dict:
     """Enforce deterministic Substance-before-Style gate before accepting 'pass'."""
     from ..design.rubrics import CORE_CRITERIA_BY_STAGE, substantive_blocking_criteria
@@ -1219,6 +1643,15 @@ def _apply_substance_before_style_gate(bundle: dict, evaluated: dict) -> dict:
                 if criterion not in blockers:
                     blockers.append(criterion)
                 new_verdicts.update(v.get("verdict", "partial") for v in nonpass)
+        if not dismissed:
+            for vote in votes:
+                conflict_verdict = _vote_concern_acceptance_conflict(vote)
+                if conflict_verdict:
+                    item["passed"] = False
+                    item["blocking"] = True
+                    if criterion not in blockers:
+                        blockers.append(criterion)
+                    new_verdicts.add(conflict_verdict)
         if criterion.startswith("rubric:") and not dismissed:
             for vote in votes:
                 if vote.get("verdict") == "pass":
@@ -1240,13 +1673,22 @@ def _apply_substance_before_style_gate(bundle: dict, evaluated: dict) -> dict:
                         blockers.append(criterion)
                     new_verdicts.add("insufficient")
 
-    if blockers and evaluated.get("status") == "pass":
-        status = (
+    current_status = evaluated.get("status")
+    status_rank = {"pass": 0, "needs_revision": 1, "insufficient": 2, "blocked": 3}
+    if blockers and current_status in status_rank:
+        gate_status = (
             "blocked" if "misaligned" in new_verdicts
             else "insufficient" if "insufficient" in new_verdicts
             else "needs_revision"
         )
-        return {**evaluated, "status": status, "blocking_reasons": blockers}
+        target_status = (
+            gate_status
+            if status_rank[gate_status] > status_rank[current_status]
+            else current_status
+        )
+        if target_status != current_status or blockers != evaluated.get("blocking_reasons"):
+            return {**evaluated, "status": target_status, "blocking_reasons": blockers}
+        return evaluated
     return {**evaluated, "blocking_reasons": blockers} if blockers != evaluated.get("blocking_reasons") else evaluated
 
 
@@ -1323,8 +1765,11 @@ def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[
         context = require_research_job(conn, job_id)
         from ..p1a.client import LiveModelClient
         if context and type(reviewer.client) is LiveModelClient:
+            proof: dict[str, Any] = {"kind": "reserved_before_client"}
+            if reviewer.client.fallback_profiles:
+                proof["fallback_profiles"] = [fb.model_dump(mode="json") for fb in reviewer.client.fallback_profiles]
             _record_dispatch(conn, attempt_id, job_id, context, {"system": system, "user": request},
-                             reviewer.client.profile.model_dump(mode="json"), {"kind": "reserved_before_client"})
+                             reviewer.client.profile.model_dump(mode="json"), proof)
     raw, output, status, code, error = None, None, "complete", None, None
     try:
         raw = reviewer.client.complete_json(system, request, job_id=job_id, kind="research_" + role)
@@ -1366,16 +1811,24 @@ async def _aperform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes
         context = require_research_job(conn, job_id)
         from ..p1a.client import LiveModelClient
         if context and type(reviewer.client) is LiveModelClient:
+            proof: dict[str, Any] = {"kind": "reserved_before_client"}
+            if reviewer.client.fallback_profiles:
+                proof["fallback_profiles"] = [fb.model_dump(mode="json") for fb in reviewer.client.fallback_profiles]
             _record_dispatch(conn, attempt_id, job_id, context, {"system": system, "user": request},
-                             reviewer.client.profile.model_dump(mode="json"), {"kind": "reserved_before_client"})
+                             reviewer.client.profile.model_dump(mode="json"), proof)
     raw, output, status, code, error = None, None, "complete", None, None
     try:
-        if hasattr(reviewer.client, "acomplete_json") and "complete_json" not in reviewer.client.__dict__:
-            raw = await reviewer.client.acomplete_json(system, request, job_id=job_id, kind="research_" + role)
-        else:
-            raw = reviewer.client.complete_json(system, request, job_id=job_id, kind="research_" + role)
-            if inspect.isawaitable(raw):
-                raw = await raw
+        from ..execution.correction import acomplete_validated
+        raw = await acomplete_validated(
+            reviewer.client,
+            system,
+            request,
+            job_id=job_id,
+            kind="research_" + role,
+            validator=lambda payload: payload,
+            output_contract=None,
+            allow_truncation_retry=True,
+        )
         output = _verify_and_validate_perform(
             db, conn, bundle, reviewer, role=role, criteria=criteria,
             system=system, request=request, job_id=job_id, raw=raw,
@@ -1397,9 +1850,11 @@ def _verify_and_validate_perform(db, conn, bundle, reviewer, *, role, criteria, 
     from ..execution.operations import OperationService
     operations = OperationService(conn)
     for call in calls:
-        if operations.get(call["call_id"]) is not None:
+        origin_op = operations.get(call["call_id"])
+        if origin_op is not None:
             from ..execution.correction import consumed_output_receipt
-            operations.verify_receipt(call["call_id"], job_id, {"system": system, "user": request})
+            if origin_op["request"].get("system") != system or origin_op["request"].get("user") != request:
+                _fail("review_request_unbound", "Actual request differs from expected review input")
             receipt = consumed_output_receipt(conn, call["call_id"], job_id=job_id)
             if receipt["result"] != raw:
                 _fail("review_response_unbound", "Reviewer output differs from the captured response")
@@ -1456,20 +1911,31 @@ def _finalize_seat_attempt(conn, db, client, seat: dict, *, raw=None, output=Non
 
 
 def _classify_seat_exception(conn, job_id: str, exc: Exception) -> tuple[str, str, str, list[dict]]:
+    from ..execution.output_contract import OutputIssue
     code = getattr(exc, "code", "review_client_failed")
     if code in {"retry_waiting", "resource_capacity_wait", "budget_exceeded"} or code.startswith("runtime_"):
         from ..policy.entrypoints import raise_if_control
         raise_if_control(exc)
     error = str(exc)
     calls = _calls_for_jobs(conn, (job_id,))
-    if code in {"model_context_exceeded", "capacity_recovery_exhausted", "model_http_error"} or (
-            _captured_http_error(conn, [row["call_id"] for row in calls])):
-        status = "unavailable"
-    elif any(row["phase"] in {"prepared", "dispatching", "received_raw", "unknown"} for row in calls):
-        status, code = "unknown", "review_call_unsettled"
-    else:
-        status = "invalid_output" if code == "review_output_invalid" else "unavailable"
-    return status, code, error, calls
+    call_ids = [row["call_id"] for row in calls]
+    if code == "outcome_unknown" or _has_unsettled_transport_attempt(conn, call_ids, calls=calls):
+        return "unknown", "review_call_unsettled", error, calls
+    if (isinstance(exc, OutputIssue) or code in _DETERMINISTIC_INVALID_OUTPUT_CODES) and (
+        not calls
+        or all(row.get("provider") == "fake" for row in calls)
+        or _has_captured_2xx_raw(conn, call_ids)
+    ):
+        return "invalid_output", code, error, calls
+    if (
+        _captured_http_error(conn, call_ids)
+        or code in _DETERMINISTIC_UNAVAILABLE_CODES
+        or (code in {"operation_not_processed", "output_not_processed"} and _is_confirmed_unbilled(conn, call_ids))
+        or not calls
+        or all(row["phase"] in {"prepared", "not_sent"} for row in calls)
+    ):
+        return "unavailable", code, error, calls
+    return "unknown", "review_call_unsettled", error, calls
 
 
 def _abort_unsent_claimed_seats(conn, operations, seats_to_abort: Sequence[dict[str, Any]]) -> None:
@@ -1718,9 +2184,13 @@ def _prepare_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], 
                             seat["client"].last_raw_result = receipt.get("raw_result", receipt["result"])
                             raw_val = seat["client"]._consume(receipt["result"], job_id=seat["job_id"], kind=seat["kind"])
                             for call in calls:
-                                if operations.get(call["call_id"]) is not None:
-                                    operations.verify_receipt(call["call_id"], seat["job_id"],
-                                                              {"system": seat["system"], "user": seat["request_str"]})
+                                origin_op = operations.get(call["call_id"])
+                                if origin_op is not None:
+                                    if (
+                                        origin_op["request"].get("system") != seat["system"]
+                                        or origin_op["request"].get("user") != seat["request_str"]
+                                    ):
+                                        _fail("review_request_unbound", "Actual request differs from expected review input")
                                     bound = consumed_output_receipt(conn, call["call_id"], job_id=seat["job_id"])
                                     if bound["result"] != raw_val:
                                         _fail("review_response_unbound", "Reviewer output differs from the captured response")
@@ -1867,22 +2337,98 @@ def _prepare_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], 
     return conn, operations, seats, early_control_error, _async_phases
 
 
-def _finalize_live_seats_3phase(db, conn, operations, bundle: dict, role: str, seats: list[dict[str, Any]],
-                                deferred_recovery: list[dict[str, Any]], fatal_error: BaseException | None,
-                                early_control_error: Exception | None) -> None:
-    from ..execution.correction import consumed_output_receipt
+async def _afinalize_live_seats_3phase(
+    db,
+    conn,
+    operations,
+    bundle: dict,
+    role: str,
+    seats: list[dict[str, Any]],
+    deferred_recovery: list[dict[str, Any]],
+    fatal_error: BaseException | None,
+    early_control_error: Exception | None,
+) -> None:
+    from ..execution.context import job_scope
+    from ..execution.correction import (
+        _clean_json_payload,
+        _mark_repair_job_done,
+        _prepare_db_truncation_retry,
+        _record_processing_hop,
+        _resolve_operation_id,
+        consumed_output_receipt,
+    )
     if fatal_error is not None:
         raise fatal_error
 
     for seat in deferred_recovery:
         client = seat["client"]
         try:
-            raw_val = client._processed(operations, seat["call_id"], job_id=seat["job_id"], kind=seat["kind"])
+            deferred_exc = seat.get("deferred_error")
+            raw_val = None
+            if getattr(deferred_exc, "code", None) == "model_output_truncated":
+                prepared_retry = _prepare_db_truncation_retry(
+                    client,
+                    seat["call_id"],
+                    seat["system"],
+                    seat["request_str"],
+                    job_id=seat["job_id"],
+                    kind=seat["kind"],
+                    output_contract=None,
+                )
+                if prepared_retry is not None:
+                    origin_op, trunc_job, new_system, new_user, trunc_contract, upscaled_limit = prepared_retry
+                    try:
+                        with job_scope(db, trunc_job, reference_existing=True):
+                            call_kwargs: dict[str, Any] = {"job_id": trunc_job, "kind": seat["kind"]}
+                            if trunc_contract is not None:
+                                call_kwargs["output_contract"] = trunc_contract
+                            if upscaled_limit is not None:
+                                try:
+                                    sig_params = inspect.signature(client.acomplete_json).parameters
+                                    if "output_limit" in sig_params or any(
+                                        p.kind is inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
+                                    ):
+                                        call_kwargs["output_limit"] = upscaled_limit
+                                except (TypeError, ValueError):
+                                    pass
+                            raw_val = await client.acomplete_json(new_system, new_user, **call_kwargs)
+                        trunc_op = _resolve_operation_id(
+                            client,
+                            getattr(client, "last_call_id", None),
+                            job_id=trunc_job,
+                            kind=seat["kind"],
+                            system=new_system,
+                            user=new_user,
+                        )
+                        if trunc_op and trunc_op != seat["call_id"]:
+                            op_trunc = operations.get(trunc_op)
+                            if (
+                                op_trunc
+                                and op_trunc.get("raw")
+                                and (op_trunc.get("processing") or {}).get("error_code") != "model_output_truncated"
+                            ):
+                                _record_processing_hop(
+                                    client,
+                                    seat["call_id"],
+                                    origin_op,
+                                    processor_version="truncation-retry/v1:1",
+                                    child_op=trunc_op,
+                                )
+                                _mark_repair_job_done(client, trunc_job)
+                    finally:
+                        client.last_call_id = seat["call_id"]
+            if raw_val is None:
+                raw_val = client._processed(operations, seat["call_id"], job_id=seat["job_id"], kind=seat["kind"])
+            raw_val = _clean_json_payload(raw_val)
             calls = _calls_for_jobs(conn, (seat["job_id"],))
             for call in calls:
-                if operations.get(call["call_id"]) is not None:
-                    operations.verify_receipt(call["call_id"], seat["job_id"],
-                                              {"system": seat["system"], "user": seat["request_str"]})
+                origin_op = operations.get(call["call_id"])
+                if origin_op is not None:
+                    if (
+                        origin_op["request"].get("system") != seat["system"]
+                        or origin_op["request"].get("user") != seat["request_str"]
+                    ):
+                        _fail("review_request_unbound", "Actual request differs from expected review input")
                     bound = consumed_output_receipt(conn, call["call_id"], job_id=seat["job_id"])
                     if bound["result"] != raw_val:
                         _fail("review_response_unbound", "Reviewer output differs from the captured response")
@@ -1915,13 +2461,23 @@ def _finalize_live_seats_3phase(db, conn, operations, bundle: dict, role: str, s
         raise_if_control(early_control_error)
 
 
+def _finalize_live_seats_3phase(db, conn, operations, bundle: dict, role: str, seats: list[dict[str, Any]],
+                                deferred_recovery: list[dict[str, Any]], fatal_error: BaseException | None,
+                                early_control_error: Exception | None) -> None:
+    asyncio.run(
+        _afinalize_live_seats_3phase(
+            db, conn, operations, bundle, role, seats, deferred_recovery, fatal_error, early_control_error
+        )
+    )
+
+
 async def _arun_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], *, role: str = "reviewer") -> None:
     """Async entrypoint for WAL 3-phase concurrent live seat execution on an active event loop."""
     conn, operations, seats, early_control_error, _async_phases = _prepare_live_seats_3phase(
         db, bundle, reviewers, role=role
     )
     deferred_recovery, fatal_error = await _async_phases()
-    _finalize_live_seats_3phase(
+    await _afinalize_live_seats_3phase(
         db, conn, operations, bundle, role, seats, deferred_recovery, fatal_error, early_control_error
     )
 
@@ -1939,10 +2495,14 @@ def _run_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], *, r
     conn, operations, seats, early_control_error, _async_phases = _prepare_live_seats_3phase(
         db, bundle, reviewers, role=role
     )
-    deferred_recovery, fatal_error = asyncio.run(_async_phases())
-    _finalize_live_seats_3phase(
-        db, conn, operations, bundle, role, seats, deferred_recovery, fatal_error, early_control_error
-    )
+
+    async def _run_all() -> None:
+        deferred_recovery, fatal_error = await _async_phases()
+        await _afinalize_live_seats_3phase(
+            db, conn, operations, bundle, role, seats, deferred_recovery, fatal_error, early_control_error
+        )
+
+    asyncio.run(_run_all())
 
 
 def _prepare_bundle_run(db, bundle_id: str, reviewers: Sequence[Reviewer],
@@ -2083,6 +2643,7 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
             and all(
                 type(r.client) is LiveModelClient
                 and "complete_json" not in r.client.__dict__
+                and not getattr(r.client, "fallback_profiles", ())
                 and os.environ.get(r.client.profile.credential_env)
                 for r in missing_reviewers
             )
@@ -2160,6 +2721,7 @@ async def arun_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
             and all(
                 type(r.client) is LiveModelClient
                 and "complete_json" not in r.client.__dict__
+                and not getattr(r.client, "fallback_profiles", ())
                 and os.environ.get(r.client.profile.credential_env)
                 for r in missing_reviewers
             )
@@ -2399,10 +2961,9 @@ def _recover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, retry_not
         operation = operations.get(call["call_id"])
         if operation is None:
             _fail("review_profile_unbound", "Historical calls without a frozen R2 profile cannot acquire recovery qualification")
-        profile_hash, family = _profile_identity(operation["profile"])
-        if profile_hash != attempt["config_hash"] or family != attempt["model_family"]:
-            _fail("review_profile_mismatch", "The saved operation belongs to another reviewer configuration")
         original = json.loads(call["request_json"])
+        if not _profile_matches_attempt(conn, attempt, operation["profile"], call=call, request=original):
+            _fail("review_profile_mismatch", "The saved operation belongs to another reviewer configuration")
         delivered = json.loads(original["user"])
         if (original.get("system") != _frozen_system(bundle, attempt["role"]) or
                 delivered.get("packet") != bundle["packet"] or delivered.get("stage") != bundle["stage"] or
@@ -2489,10 +3050,9 @@ async def _arecover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, re
         operation = operations.get(call["call_id"])
         if operation is None:
             _fail("review_profile_unbound", "Historical calls without a frozen R2 profile cannot acquire recovery qualification")
-        profile_hash, family = _profile_identity(operation["profile"])
-        if profile_hash != attempt["config_hash"] or family != attempt["model_family"]:
-            _fail("review_profile_mismatch", "The saved operation belongs to another reviewer configuration")
         original = json.loads(call["request_json"])
+        if not _profile_matches_attempt(conn, attempt, operation["profile"], call=call, request=original):
+            _fail("review_profile_mismatch", "The saved operation belongs to another reviewer configuration")
         delivered = json.loads(original["user"])
         if (original.get("system") != _frozen_system(bundle, attempt["role"]) or
                 delivered.get("packet") != bundle["packet"] or delivered.get("stage") != bundle["stage"] or

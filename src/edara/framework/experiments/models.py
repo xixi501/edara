@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 from pydantic import Field, ValidationError, model_validator
-from pydantic_core import InitErrorDetails
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from ..domain.contracts import Contract, FrameworkError
 from ..domain.validation import field_error, reference_error
@@ -111,33 +111,73 @@ class ExperimentPlan(Contract):
     dataset_split_id: str = Field(default="default", min_length=1)
     @model_validator(mode="after")
     def coherent(self):
-        for values in (self.rq_ids, self.units, self.conditions, self.seeds,
-                       tuple(n.node_id for n in self.protocol), tuple(r.resource_id for r in self.data)):
+        error_details: list[InitErrorDetails] = []
+        for field_name, values in (
+            ("rq_ids", self.rq_ids),
+            ("units", self.units),
+            ("conditions", self.conditions),
+            ("seeds", self.seeds),
+            ("protocol", tuple(n.node_id for n in self.protocol)),
+            ("data", tuple(r.resource_id for r in self.data)),
+        ):
             if len(set(values)) != len(values):
-                raise ValueError("Repeated identities are not independent observations")
-        ref_errors = []
+                err = field_error(
+                    "plan_unique_identities",
+                    [field_name],
+                    list(values),
+                    {"uniqueItems": True},
+                    message=f"Repeated identities in {field_name} are not independent observations",
+                )
+                error_details.append(InitErrorDetails(type=err, loc=(), input=None))
         if self.analysis.independent_unit != self.independent_unit:
-            ref_errors.append(reference_error("plan_analysis_unit", ["analysis", "independent_unit"],
-                self.analysis.independent_unit, [self.independent_unit],
-                message="Plan and analysis must use the same independent unit"))
+            err = reference_error(
+                "plan_analysis_unit",
+                ["analysis", "independent_unit"],
+                self.analysis.independent_unit,
+                [self.independent_unit],
+                message="Plan and analysis must use the same independent unit",
+            )
+            error_details.append(InitErrorDetails(type=err, loc=(), input=None))
         seen = set()
         for index, node in enumerate(self.protocol):
             if not set(node.dependencies) <= seen:
-                ref_errors.append(reference_error("plan_protocol_dependencies", ["protocol", index, "dependencies"],
-                    list(node.dependencies), sorted(seen), message="Protocol dependencies must precede the consumer"))
+                err = reference_error(
+                    "plan_protocol_dependencies",
+                    ["protocol", index, "dependencies"],
+                    list(node.dependencies),
+                    sorted(seen),
+                    message="Protocol dependencies must precede the consumer",
+                )
+                error_details.append(InitErrorDetails(type=err, loc=(), input=None))
             seen.add(node.node_id)
-        if len(ref_errors) == 1:
-            raise ref_errors[0]
-        if ref_errors:
-            raise ValidationError.from_exception_data(
-                self.__class__.__name__,
-                [InitErrorDetails(type=err, loc=(), input=None) for err in ref_errors],
+        if self.purpose == "confirmatory" and (
+            self.result_informed or self.analysis.result_informed or self.analysis.exposed_result_ids
+        ):
+            error_details.append(
+                InitErrorDetails(
+                    type=PydanticCustomError(
+                        "value_error",
+                        "Result-informed designs cannot claim precommitted confirmation",
+                        {},
+                    ),
+                    loc=("purpose",),
+                    input=None,
+                )
             )
-        if self.purpose == "confirmatory" and (self.result_informed or
-                self.analysis.result_informed or self.analysis.exposed_result_ids):
-            raise ValueError("Result-informed designs cannot claim precommitted confirmation")
         if self.purpose == "confirmatory" and self.exposed_result_ids and len(self.validation_independence.strip()) < 3:
-            raise ValueError("Prior exploratory results require an explicit independent validation basis")
+            error_details.append(
+                InitErrorDetails(
+                    type=PydanticCustomError(
+                        "value_error",
+                        "Prior exploratory results require an explicit independent validation basis",
+                        {},
+                    ),
+                    loc=("validation_independence",),
+                    input=None,
+                )
+            )
+        if error_details:
+            raise ValidationError.from_exception_data(self.__class__.__name__, error_details)
         return self
 
 

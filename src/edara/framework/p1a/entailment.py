@@ -133,7 +133,45 @@ def _enforce_cross_family(
             "review_independence",
             f"Entailment verifier family ({verifier_family}) must differ from extractor family ({ext_family}).",
         )
+    for fb in getattr(verifier_client, "fallback_profiles", ()) or ():
+        fb_family = str(
+            (fb.get("model_family") if hasattr(fb, "get") else getattr(fb, "model_family", None))
+            or ""
+        ).strip()
+        if live and not fb_family:
+            raise FrameworkError(
+                "review_independence",
+                "Live entailment verification requires non-empty model_family on all verifier fallback_profiles.",
+            )
+        if ext_family and fb_family and fb_family.casefold() == ext_family.casefold():
+            raise FrameworkError(
+                "review_independence",
+                f"Entailment verifier fallback family ({fb_family}) must differ from extractor family ({ext_family}).",
+            )
     return verifier_family, ext_family
+
+
+def _resolve_invoked_verifier_family(
+    conn: sqlite3.Connection | None,
+    verifier_client: Any,
+    default_family: str,
+) -> str:
+    call_id = getattr(verifier_client, "last_call_id", None)
+    if conn is not None and call_id and _has_table(conn, "execution_operations"):
+        row = conn.execute(
+            "SELECT profile_json FROM execution_operations WHERE operation_id=?",
+            (call_id,),
+        ).fetchone()
+        if row and row[0]:
+            try:
+                prof_data = json.loads(row[0])
+            except (TypeError, ValueError):
+                prof_data = {}
+            if isinstance(prof_data, dict):
+                actual = str(prof_data.get("model_family") or "").strip()
+                if actual:
+                    return actual
+    return default_family
 
 
 def _normalize_items(
@@ -335,7 +373,7 @@ def _invoke_verifier_sync(
     expected_ids: list[str],
     effective_job_id: str,
 ) -> EntailmentBatchOutput:
-    from ..execution.correction import complete_validated
+    from ..execution.correction import _clean_json_payload, complete_validated
 
     complete_fn = getattr(verifier_client, "complete_json", None)
     if complete_fn is None:
@@ -357,7 +395,7 @@ def _invoke_verifier_sync(
             output_contract=contract,
         )
     raw = complete_fn(ENTAILMENT_SYSTEM, prompt)
-    return _validate_batch_output(raw, expected_ids)
+    return _validate_batch_output(_clean_json_payload(raw), expected_ids)
 
 
 async def _invoke_verifier_async(
@@ -366,23 +404,48 @@ async def _invoke_verifier_async(
     expected_ids: list[str],
     effective_job_id: str,
 ) -> EntailmentBatchOutput:
-    acomplete_fn = getattr(verifier_client, "acomplete_json", None)
-    if acomplete_fn is None:
-        return _invoke_verifier_sync(verifier_client, prompt, expected_ids, effective_job_id)
+    from ..execution.correction import _clean_json_payload, acomplete_validated
 
-    sig = inspect.signature(acomplete_fn)
+    target = verifier_client
+    for _ in range(8):
+        inner = getattr(target, "_inner", None)
+        if inner is None or inner is target:
+            break
+        target = inner
+
+    has_async = hasattr(verifier_client, "acomplete_json") and "complete_json" not in getattr(verifier_client, "__dict__", {})
+    if has_async:
+        fn = getattr(target, "acomplete_json", None) or getattr(verifier_client, "acomplete_json")
+        call_fn = verifier_client.acomplete_json
+    elif hasattr(verifier_client, "complete_json"):
+        fn = getattr(target, "complete_json", None) or getattr(verifier_client, "complete_json")
+        call_fn = verifier_client.complete_json
+    else:
+        raise FrameworkError(
+            "verifier_client_invalid",
+            "Entailment verifier_client must provide complete_json() or acomplete_json().",
+        )
+
+    sig = inspect.signature(fn)
     params = sig.parameters
     accepts_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
     has_profile = getattr(verifier_client, "profile", None) is not None
-    kwargs: dict[str, Any] = {}
-    if accepts_kw or "job_id" in params:
-        kwargs["job_id"] = effective_job_id
-    if accepts_kw or "kind" in params:
-        kwargs["kind"] = "entailment_verify"
-    if has_profile and (accepts_kw or "output_contract" in params):
-        kwargs["output_contract"] = entailment_output_contract(expected_ids)
-    raw = await acomplete_fn(ENTAILMENT_SYSTEM, prompt, **kwargs)
-    return _validate_batch_output(raw, expected_ids)
+    contract = entailment_output_contract(expected_ids) if (has_profile and (accepts_kw or "output_contract" in params)) else None
+
+    if accepts_kw or ("job_id" in params and "kind" in params):
+        return await acomplete_validated(
+            verifier_client,
+            ENTAILMENT_SYSTEM,
+            prompt,
+            job_id=effective_job_id,
+            kind="entailment_verify",
+            validator=lambda raw: _validate_batch_output(raw, expected_ids),
+            output_contract=contract,
+        )
+    raw = call_fn(ENTAILMENT_SYSTEM, prompt)
+    if inspect.isawaitable(raw):
+        raw = await raw
+    return _validate_batch_output(_clean_json_payload(raw), expected_ids)
 
 
 class EntailmentVerifier:
@@ -423,15 +486,16 @@ class EntailmentVerifier:
             sort_keys=True,
         )
         output = _invoke_verifier_sync(verifier_client, prompt, expected_ids, effective_job_id)
+        actual_family = _resolve_invoked_verifier_family(sql_conn, verifier_client, verifier_family)
         items_by_id = {item["evidence_id"]: item for item in normalized}
-        persisted = _persist_checks(sql_conn, output.checks, items_by_id, verifier_family=verifier_family)
+        persisted = _persist_checks(sql_conn, output.checks, items_by_id, verifier_family=actual_family)
         return {
             "protocol": self.protocol,
             "checks": persisted,
             "accepted": sum(1 for item in persisted if item["review_status"] == "accepted"),
             "accepted_with_limits": sum(1 for item in persisted if item["review_status"] == "accepted_with_limits"),
             "rejected": sum(1 for item in persisted if item["review_status"] == "rejected"),
-            "verifier_family": verifier_family,
+            "verifier_family": actual_family,
             "extractor_family": ext_family,
         }
 
@@ -468,14 +532,15 @@ class EntailmentVerifier:
             sort_keys=True,
         )
         output = await _invoke_verifier_async(verifier_client, prompt, expected_ids, effective_job_id)
+        actual_family = _resolve_invoked_verifier_family(sql_conn, verifier_client, verifier_family)
         items_by_id = {item["evidence_id"]: item for item in normalized}
-        persisted = _persist_checks(sql_conn, output.checks, items_by_id, verifier_family=verifier_family)
+        persisted = _persist_checks(sql_conn, output.checks, items_by_id, verifier_family=actual_family)
         return {
             "protocol": self.protocol,
             "checks": persisted,
             "accepted": sum(1 for item in persisted if item["review_status"] == "accepted"),
             "accepted_with_limits": sum(1 for item in persisted if item["review_status"] == "accepted_with_limits"),
             "rejected": sum(1 for item in persisted if item["review_status"] == "rejected"),
-            "verifier_family": verifier_family,
+            "verifier_family": actual_family,
             "extractor_family": ext_family,
         }

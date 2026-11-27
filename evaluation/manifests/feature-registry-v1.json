@@ -327,7 +327,12 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_tree_pipeline_engine.py::test_execution_profile_limits_matrix_and_validation"
+          "tests/framework/test_tree_pipeline_engine.py::test_execution_profile_limits_matrix_and_validation",
+          "tests/framework/test_tree_pipeline_engine.py::test_linear_fast_stage0_to_stage5_end_to_end_llm_budget",
+          "tests/framework/test_tree_pipeline_engine.py::test_live_mode_build_tree_engine_stage0_to_stage5b_arun_bundle_and_stage2_telemetry",
+          "tests/framework/test_tree_pipeline_engine.py::test_m4_empty_reviewer_pool_rejected_and_legacy_policy_locked",
+          "tests/framework/test_tree_pipeline_engine.py::test_m4_r2_3b_active_round_review_policy_guard",
+          "tests/framework/test_stage0_vcr_replay.py::test_vcr_s3_unpatched_build_tree_engine_live_pdf_admission_and_novelty_verified"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -379,7 +384,7 @@
           "P400-X1"
         ]
       },
-      "expected_behavior": "Fork-only SQLite Checkpoint DAG with 3 execution profiles, 4D caps, and RuntimeService leases.",
+      "expected_behavior": "Fork-only SQLite Checkpoint DAG with 3 execution profiles, 4D caps, RuntimeService leases, locked LEGACY_POLICY (3 cross-family seats + arbiter) with panel-resilience/v1, Stage 2/3 live AdmissionRunner/EntailmentVerifier/novelty_verified wiring, preflight across Stages 3-5b, and linear_fast budget 64+6=70 (typical 28-36 calls).",
       "feature_id": "P400-X2",
       "implementation": {
         "boundary": "Bounded checkpoint-tree engine, tree store, and ledger verification.",
@@ -387,7 +392,8 @@
         "paths": [
           "src/edara/framework/policy/tree_engine.py",
           "src/edara/framework/policy/tree_store.py",
-          "src/edara/framework/policy/verify_ledger.py"
+          "src/edara/framework/policy/verify_ledger.py",
+          "src/edara/framework/policy/runtime.py"
         ]
       },
       "non_goals": [
@@ -409,7 +415,16 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_phase2_m1_schemas_and_epistemic.py::test_model_json_schemas_have_no_non_linear_combinators"
+          "tests/framework/test_phase2_m1_schemas_and_epistemic.py::test_model_json_schemas_have_no_non_linear_combinators",
+          "tests/framework/test_stage0_d03_core.py::test_gcd_wire_schema_strips_12_keywords_preserves_property_names_and_local_authority",
+          "tests/framework/test_stage0_d03_core.py::test_experiment_plan_coherent_aggregates_duplicates_refs_and_confirmatory_rules",
+          "tests/framework/test_stage0_m3a_resilience_oversight.py::test_design_oversight_32_table_novelty_count_and_lineage_reconciliation",
+          "tests/framework/test_stage0_m3a_resilience_oversight.py::test_panel_resilience_dichotomy_deterministic_failures_vs_true_unknown",
+          "tests/framework/test_stage0_m3a_resilience_oversight.py::test_bad_scientist_concern_acceptance_conflict_gate",
+          "tests/framework/test_stage0_vcr_replay.py::test_vcr_s1_openalex_429_long_retry_after_and_crossref_malformed_record",
+          "tests/framework/test_stage0_vcr_replay.py::test_vcr_s2_arxiv_8_query_concurrent_burst_serial_3s_spacing",
+          "tests/framework/test_stage0_vcr_replay.py::test_vcr_s4_truncation_retry_and_experiment_plan_coherent_one_shot_repair",
+          "tests/framework/test_stage0_vcr_replay.py::test_vcr_s5_bad_scientist_and_dual_track_401_vs_read_timeout_unknown"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -466,7 +481,7 @@
           "P400-X1"
         ]
       },
-      "expected_behavior": "Enforces 3-tag epistemic rules, EntailmentVerifier, ContraCrow/Elo, preflight v2, and split anti-leakage.",
+      "expected_behavior": "Enforces 3-tag epistemic rules, EntailmentVerifier, ContraCrow/Elo, preflight v2, split anti-leakage, unified DEFAULT_SEARCH_SOURCES with arXiv >=3.0s serial lock, 32-table novelty_search_count, panel-resilience/v1 deterministic-vs-unknown dichotomy, BadScientist concern-acceptance conflict gate, ExperimentPlan.coherent() multi-error aggregation, GCD sanitize_wire_schema, and bounded 1-shot truncation retry.",
       "feature_id": "P400-X3",
       "implementation": {
         "boundary": "Epistemic, entailment, ideation, preflight, and unified-evidence gates.",
@@ -476,7 +491,12 @@
           "src/edara/framework/p1a/entailment.py",
           "src/edara/framework/research/ideation.py",
           "src/edara/framework/research/preflight.py",
-          "src/edara/framework/policy/unified_evidence.py"
+          "src/edara/framework/policy/unified_evidence.py",
+          "src/edara/framework/execution/correction.py",
+          "src/edara/framework/execution/output_wire.py",
+          "src/edara/framework/research/design_oversight.py",
+          "src/edara/framework/research/reviews.py",
+          "src/edara/framework/scout/sources.py"
         ]
       },
       "non_goals": [
@@ -501,7 +521,8 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_downstream_handoff.py::test_tier_a_hmac_pubkey_ro_store_attestation_and_decimal_numeric_lock"
+          "tests/framework/test_downstream_handoff.py::test_tier_a_hmac_pubkey_ro_store_attestation_and_decimal_numeric_lock",
+          "tests/framework/test_tree_pipeline_engine.py::test_m4_downstream_handoff_reads_stage3_novelty_verified_from_leaf_ckpt"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -551,7 +572,7 @@
           "P400-X3"
         ]
       },
-      "expected_behavior": "Tier A host-signed manifests + Decimal lock trigger 8-step wakeup; Tier B stays quarantined.",
+      "expected_behavior": "Tier A host-signed manifests + Decimal lock trigger 8-step wakeup; Tier B stays quarantined; handoff resolves ancestor Stage 3 checkpoint novelty_verified status.",
       "feature_id": "P400-X4",
       "implementation": {
         "boundary": "Downstream handoff/v2, feedback/v2, Tier A/B verification, and Decimal numeric lock.",
@@ -664,7 +685,8 @@
         "fixed_tests": [
           "tests/framework/test_workbench_profiles.py::test_canonical_four_tier_execution_profiles_and_api_v2_metadata",
           "tests/framework/test_workbench_quickstart_and_reader.py::test_quick_start_topic_converges_on_tree_pipeline_v2_and_preserves_downstream_ro",
-          "tests/framework/test_human_dossier.py::test_epistemic_breakdown_counts_all_tags_and_renders_proportions"
+          "tests/framework/test_human_dossier.py::test_epistemic_breakdown_counts_all_tags_and_renders_proportions",
+          "tests/framework/test_workbench_quickstart_and_reader.py::test_quick_setup_rejects_two_family_presets_atomically_without_fake_suffixes"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -728,7 +750,7 @@
           "P400-X5"
         ]
       },
-      "expected_behavior": "4-tier profiles with legacy fallback, TreePipelineEngine quickstart, Branch Lineage Graph, and Epistemic Breakdown Bar.",
+      "expected_behavior": "4-tier profiles with legacy fallback, TreePipelineEngine quickstart, Branch Lineage Graph, Epistemic Breakdown Bar, genuine 3-family QuickSetup enforcement (no synthetic suffixes on dashscope_hybrid), json_schema default, and unified DEFAULT_SEARCH_SOURCES.",
       "feature_id": "P400-X6",
       "implementation": {
         "boundary": "Workbench 4-tier routing, tree/epistemic projections, and quickstart convergence.",

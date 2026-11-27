@@ -1,6 +1,7 @@
 """Delegated authors use the common output contract; legacy repair receipts remain readable."""
 from __future__ import annotations
 
+import inspect
 import json
 from contextlib import nullcontext
 
@@ -270,11 +271,10 @@ def validate_author_payload(kind, value, packet):
     return payload
 
 
-def author_payload(db, client, packet, *, job_id, kind):
-    """Validate one delegated draft, retaining any separately recorded correction."""
+def _prepare_author_context(db, packet, *, job_id, kind, system=None):
     from .author_contract import original_author_request
-    from ..execution.correction import complete_validated
-    default_system = author_system_for_packet(packet)
+
+    default_system = system if system is not None else author_system_for_packet(packet)
     saved = original_author_request(db.conn, job_id=job_id, kind=kind, system=default_system, packet=packet)
     if saved and kind == "experiment_plan":
         from ..execution.operations import OperationService
@@ -322,63 +322,157 @@ def author_payload(db, client, packet, *, job_id, kind):
                         classification="consumer_contract",
                         final_reason="apply_original_plan_design_recovery",
                     )
-    system = saved["system"] if saved else default_system
+    eff_system = saved["system"] if saved else default_system
     user = saved["user"] if saved else json.dumps(packet, ensure_ascii=False, sort_keys=True)
     binding_packet = json.loads(user)
     existing = db.fetchone("SELECT * FROM jobs WHERE parent_job_id=? AND kind='author_format_repair' "
                            "AND phase='technical_repair' ORDER BY rowid LIMIT 1", (job_id,))
+    return eff_system, user, binding_packet, existing
+
+
+def _legacy_repair_prepare(db, client, *, job_id, kind, binding_packet, existing):
+    call_id, _ = _original_call(db, client, job_id, kind)
+    binding = digest({"packet": binding_packet, "kind": kind, "author_job_id": job_id})
+    payload = json.loads(existing["payload"])
+    if payload.get("binding") != binding or payload.get("original_call_id") != call_id:
+        raise FrameworkError("author_repair_binding_conflict", "The original format-repair slot cannot acquire different inputs")
+    child = existing["job_id"]
+    require_job(db.conn, child)
+    if existing["status"] == "failed":
+        raise FrameworkError("author_format_invalid", "The single author format-repair slot already failed")
+    return child
+
+
+def _legacy_repair_operation(db, *, child):
+    from ..execution.operations import OperationService
+    from ..execution.store import has_table
+
+    original = None
+    if has_table(db.conn, "execution_operations"):
+        op_cols = {c[1] for c in db.conn.execute("PRAGMA table_info(execution_operations)")}
+        if "kind" in op_cols:
+            op_row = db.fetchone("SELECT operation_id AS call_id FROM execution_operations WHERE job_id=? AND kind='policy_author_format_repair'", (child,))
+            if op_row:
+                original = op_row
+    if not original:
+        raise FrameworkError("author_repair_receipt_missing", "An old repair without an original call cannot start a new scientific rewrite")
+    operation = OperationService(db.conn).get(original["call_id"])
+    if operation is None:
+        raise FrameworkError("author_repair_receipt_missing", "Historical live repair requires its original R2 receipt")
+    return original, operation
+
+
+def author_payload(db, client, packet, *, job_id, kind, system=None, output_contract=None):
+    """Validate one delegated draft, retaining any separately recorded correction."""
+    from ..execution.correction import complete_validated
+
+    eff_system, user, binding_packet, existing = _prepare_author_context(
+        db, packet, job_id=job_id, kind=kind, system=system
+    )
     try:
         if existing:
-            value = _legacy_original(db, client, existing, job_id=job_id, kind=kind, system=system, user=user)
+            value = _legacy_original(db, client, existing, job_id=job_id, kind=kind, system=eff_system, user=user)
             return validate_author_payload(kind, value, binding_packet)
-        return complete_validated(client, system, user, job_id=job_id, kind="policy_author_" + kind,
-                                  validator=lambda payload: validate_author_payload(kind, payload, binding_packet))
+        return complete_validated(
+            client,
+            eff_system,
+            user,
+            job_id=job_id,
+            kind="policy_author_" + kind,
+            validator=lambda payload: validate_author_payload(kind, payload, binding_packet),
+            output_contract=output_contract,
+        )
     except Exception as error:
         raise_if_control(error)
         from ..execution.output_contract import OutputIssue
         if not _invalid(error) and not (existing and isinstance(error, OutputIssue)):
             raise
-        call_id, captured = _original_call(db, client, job_id, kind)
+        _, captured = _original_call(db, client, job_id, kind)
         if isinstance(error, ModelOutputError) and not captured:
             raise
         if not existing:
             from ..execution.output_catalog import semantic_failure
             raise semantic_failure(db, client, error, "scientific-payload/v1") from error
 
-    binding = digest({"packet": binding_packet, "kind": kind, "author_job_id": job_id})
     scope = nullcontext() if (current_context(db.conn) or {}).get("parent_job_id") == job_id else job_scope(db, job_id)
     with scope:
-        if existing:
-            payload = json.loads(existing["payload"])
-            if payload.get("binding") != binding or payload.get("original_call_id") != call_id:
-                raise FrameworkError("author_repair_binding_conflict", "The original format-repair slot cannot acquire different inputs")
-            child = existing["job_id"]
-            require_job(db.conn, child)
-            if existing["status"] == "failed":
-                raise FrameworkError("author_format_invalid", "The single author format-repair slot already failed")
+        child = _legacy_repair_prepare(db, client, job_id=job_id, kind=kind, binding_packet=binding_packet, existing=existing)
         with job_scope(db, child):
             try:
-                from ..execution.store import has_table
-                original = None
-                if has_table(db.conn, "execution_operations"):
-                    op_cols = {c[1] for c in db.conn.execute("PRAGMA table_info(execution_operations)")}
-                    if "kind" in op_cols:
-                        op_row = db.fetchone("SELECT operation_id AS call_id FROM execution_operations WHERE job_id=? AND kind='policy_author_format_repair'", (child,))
-                        if op_row:
-                            original = op_row
-                if not original:
-                    raise FrameworkError("author_repair_receipt_missing", "An old repair without an original call cannot start a new scientific rewrite")
-                from ..execution.operations import OperationService
                 from ..execution.output import process_captured, processed_receipt
-                operation = OperationService(db.conn).get(original["call_id"])
-                if operation is None:
-                    raise FrameworkError("author_repair_receipt_missing", "Historical live repair requires its original R2 receipt")
-                elif existing["status"] == "done" and existing["result"]:
+
+                original, operation = _legacy_repair_operation(db, child=child)
+                if existing["status"] == "done" and existing["result"]:
                     repaired = processed_receipt(db.conn, original["call_id"], job_id=child)["result"]
                 elif operation.get("raw"):
                     repaired = process_captured(db.conn, original["call_id"], job_id=child)["result"]
                 else:
                     repaired = client.resume_operation(original["call_id"], job_id=child)
+                result = validate_author_payload(kind, repaired, binding_packet)
+                if existing["result"] and result != json.loads(existing["result"]):
+                    raise FrameworkError("author_repair_binding_conflict", "Historical repair result differs from its original response")
+            except Exception as error:
+                raise_if_control(error)
+                if _invalid(error):
+                    finish_job(db, child, status="failed", error=error)
+                    raise FrameworkError("author_format_invalid", "The single format repair still violates the author schema: " + str(error)) from error
+                finish_job(db, child, status="blocked", error=error)
+                raise
+            if existing["status"] == "done":
+                return result
+            finish_job(db, child, result=result)
+            return result
+
+
+async def aauthor_payload(db, client, packet, *, job_id, kind, system=None, output_contract=None):
+    """Async counterpart to author_payload using acomplete_validated and pure validate_author_payload."""
+    from ..execution.correction import acomplete_validated
+
+    eff_system, user, binding_packet, existing = _prepare_author_context(
+        db, packet, job_id=job_id, kind=kind, system=system
+    )
+    try:
+        if existing:
+            value = _legacy_original(db, client, existing, job_id=job_id, kind=kind, system=eff_system, user=user)
+            return validate_author_payload(kind, value, binding_packet)
+        return await acomplete_validated(
+            client,
+            eff_system,
+            user,
+            job_id=job_id,
+            kind="policy_author_" + kind,
+            validator=lambda payload: validate_author_payload(kind, payload, binding_packet),
+            output_contract=output_contract,
+        )
+    except Exception as error:
+        raise_if_control(error)
+        from ..execution.output_contract import OutputIssue
+        if not _invalid(error) and not (existing and isinstance(error, OutputIssue)):
+            raise
+        _, captured = _original_call(db, client, job_id, kind)
+        if isinstance(error, ModelOutputError) and not captured:
+            raise
+        if not existing:
+            from ..execution.output_catalog import semantic_failure
+            raise semantic_failure(db, client, error, "scientific-payload/v1") from error
+
+    scope = nullcontext() if (current_context(db.conn) or {}).get("parent_job_id") == job_id else job_scope(db, job_id)
+    with scope:
+        child = _legacy_repair_prepare(db, client, job_id=job_id, kind=kind, binding_packet=binding_packet, existing=existing)
+        with job_scope(db, child):
+            try:
+                from ..execution.output import process_captured, processed_receipt
+
+                original, operation = _legacy_repair_operation(db, child=child)
+                if existing["status"] == "done" and existing["result"]:
+                    repaired = processed_receipt(db.conn, original["call_id"], job_id=child)["result"]
+                elif operation.get("raw"):
+                    repaired = process_captured(db.conn, original["call_id"], job_id=child)["result"]
+                elif hasattr(client, "aresume_operation"):
+                    repaired = await client.aresume_operation(original["call_id"], job_id=child)
+                else:
+                    res = client.resume_operation(original["call_id"], job_id=child)
+                    repaired = await res if inspect.isawaitable(res) else res
                 result = validate_author_payload(kind, repaired, binding_packet)
                 if existing["result"] and result != json.loads(existing["result"]):
                     raise FrameworkError("author_repair_binding_conflict", "Historical repair result differs from its original response")

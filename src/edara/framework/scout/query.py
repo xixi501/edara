@@ -108,11 +108,17 @@ def _json(value, default=None):
     return json.loads(value) if value else default
 
 
+_MULTI_SEARCH_PROVIDERS = frozenset({
+    "edara.framework.scout.sources.MultiSearchClient",
+    "edara.framework.scout.sources.AsyncMultiSearchClient",
+})
+
+
 def _live_source(source):
     if not isinstance(source, dict):
         return False
     provider = source.get("provider")
-    if provider == "edara.framework.scout.sources.MultiSearchClient":
+    if provider in _MULTI_SEARCH_PROVIDERS:
         return bool(source.get("sources")) and all(_live_source(item) for item in source["sources"])
     return provider in {
         "edara.framework.scout.sources.ArxivSearchClient",
@@ -244,7 +250,7 @@ def verify_query_receipt(query, jobs, mode):
             ids = [hit_identity(_dedupe_key(w["source"], w["external_id"], w["title"])) for w in works]
         if result.get("hit_ids") != ids:
             raise ValueError("query_hit_binding_invalid")
-        multiple = (inputs.get("source") or {}).get("provider") == "edara.framework.scout.sources.MultiSearchClient"
+        multiple = (inputs.get("source") or {}).get("provider") in _MULTI_SEARCH_PROVIDERS
         if multiple:
             _source_results(result, inputs, works, mode, current["status"])
         elif current["status"] != "done" or result.get("errors"):

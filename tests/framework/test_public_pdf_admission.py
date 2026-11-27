@@ -363,3 +363,89 @@ def test_admission_job_keeps_challenge_receipt_without_parser_or_model(research,
         assert len(requests)==1 and db.fetchone("SELECT COUNT(*) n FROM events WHERE kind='fake_call'")['n']==before
         assert not (tmp_path/'scout_pdfs'/'protected-source.pdf').exists()
     finally:runner.close()
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "x-gzip", "deflate_zlib", "deflate_raw"])
+def test_download_pdf_decodes_streamed_gzip_and_deflate(tmp_path, monkeypatch, encoding):
+    import zlib
+    if encoding in {"gzip", "x-gzip"}:
+        comp = zlib.compressobj(wbits=16 + zlib.MAX_WBITS)
+        header_val = encoding
+    elif encoding == "deflate_zlib":
+        comp = zlib.compressobj(wbits=zlib.MAX_WBITS)
+        header_val = "deflate"
+    else:
+        comp = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+        header_val = "deflate"
+    payload = comp.compress(PDF) + comp.flush()
+
+    def send(request):
+        assert request.headers["accept-encoding"] == "identity"
+        return httpx.Response(200, headers={"content-encoding": header_val}, stream=httpx.ByteStream(payload))
+
+    fixed_http(monkeypatch, send)
+    target = tmp_path / f"{encoding}.pdf"
+    assert download_pdf("https://papers.example.org/paper.pdf", target).read_bytes() == PDF
+
+
+@pytest.mark.parametrize("encoding,raw_body,expected_code", [
+    ("br", b"brotli-bytes", "resource_encoding_unsupported"),
+    ("gzip", b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff", "resource_encoding_unsupported"),
+])
+def test_download_pdf_rejects_unsupported_or_truncated_encoding(tmp_path, monkeypatch, encoding, raw_body, expected_code):
+    fixed_http(monkeypatch, lambda request: httpx.Response(200, headers={"content-encoding": encoding}, stream=httpx.ByteStream(raw_body)))
+    with pytest.raises(FrameworkError) as failure:
+        download_pdf("https://papers.example.org/paper.pdf", tmp_path / "bad.pdf")
+    assert failure.value.code == expected_code
+
+
+def test_download_pdf_rejects_compressed_zip_bomb_within_max_bytes(tmp_path, monkeypatch):
+    import zlib
+    bomb_plain = b"%PDF-1.4\n" + (b"0" * 50000) + b"\n%%EOF\n"
+    comp = zlib.compressobj(wbits=16 + zlib.MAX_WBITS)
+    bomb_gz = comp.compress(bomb_plain) + comp.flush()
+    assert len(bomb_gz) < 1024
+    fixed_http(monkeypatch, lambda request: httpx.Response(200, headers={"content-encoding": "gzip"}, stream=httpx.ByteStream(bomb_gz)))
+    with pytest.raises(FrameworkError) as failure:
+        download_pdf("https://papers.example.org/bomb.pdf", tmp_path / "bomb.pdf", max_bytes=2048)
+    assert failure.value.code == "pdf_too_large"
+
+
+def test_download_pdf_one_byte_chunked_deflate_variants_and_zip_bomb(tmp_path, monkeypatch):
+    import zlib
+
+    class OneByteStream(httpx.SyncByteStream):
+        def __init__(self, payload: bytes):
+            self._payload = payload
+
+        def __iter__(self):
+            for idx in range(len(self._payload)):
+                yield self._payload[idx:idx + 1]
+
+    # 1. 1-byte chunked raw deflate
+    raw_comp = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    raw_deflate = raw_comp.compress(PDF) + raw_comp.flush()
+    fixed_http(monkeypatch, lambda request: httpx.Response(200, headers={"content-encoding": "deflate"}, stream=OneByteStream(raw_deflate)))
+    assert download_pdf("https://papers.example.org/raw1b.pdf", tmp_path / "raw1b.pdf").read_bytes() == PDF
+
+    # 2. 1-byte chunked zlib deflate
+    zlib_comp = zlib.compressobj(wbits=zlib.MAX_WBITS)
+    zlib_deflate = zlib_comp.compress(PDF) + zlib_comp.flush()
+    fixed_http(monkeypatch, lambda request: httpx.Response(200, headers={"content-encoding": "deflate"}, stream=OneByteStream(zlib_deflate)))
+    assert download_pdf("https://papers.example.org/zlib1b.pdf", tmp_path / "zlib1b.pdf").read_bytes() == PDF
+
+    # 3. 1-byte chunked corrupt deflate ("ignored") -> resource_encoding_unsupported
+    fixed_http(monkeypatch, lambda request: httpx.Response(200, headers={"content-encoding": "deflate"}, stream=OneByteStream(b"ignored")))
+    with pytest.raises(FrameworkError) as bad_enc:
+        download_pdf("https://papers.example.org/bad1b.pdf", tmp_path / "bad1b.pdf")
+    assert bad_enc.value.code == "resource_encoding_unsupported"
+
+    # 4. 1-byte chunked raw-deflate zip bomb -> pdf_too_large
+    bomb_plain = b"%PDF-1.4\n" + (b"0" * 50000) + b"\n%%EOF\n"
+    bomb_comp = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    bomb_raw = bomb_comp.compress(bomb_plain) + bomb_comp.flush()
+    assert len(bomb_raw) < 1024
+    fixed_http(monkeypatch, lambda request: httpx.Response(200, headers={"content-encoding": "deflate"}, stream=OneByteStream(bomb_raw)))
+    with pytest.raises(FrameworkError) as bomb_err:
+        download_pdf("https://papers.example.org/bomb1b.pdf", tmp_path / "bomb1b.pdf", max_bytes=2048)
+    assert bomb_err.value.code == "pdf_too_large"

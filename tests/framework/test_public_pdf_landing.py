@@ -80,10 +80,52 @@ def test_landing_cannot_expand_transfer_or_accept_non_pdf(tmp_path,monkeypatch,d
     assert len(requests)<=(2 if defect in {'challenge','oversized_html'} else 3)
 
 
-def test_arbitrary_html_page_without_original_doi_is_not_a_crawl_entry(tmp_path,monkeypatch):
-    _,requests,_=serve(monkeypatch,page())
-    with pytest.raises(FrameworkError):download_pdf(PAGE,tmp_path/'paper.pdf')
-    assert len(requests)==1
+def test_non_doi_oa_landing_allows_structured_same_site_and_blocks_crawler_patterns(tmp_path, monkeypatch):
+    # Superseded historical DOI-only restriction: non-DOI OA pages with unambiguous
+    # same-origin citation_pdf_url / PDF <link> resolve via oa-pdf-declaration/v1.
+    receipts = []
+    _, requests, _ = serve(monkeypatch, page())
+    path = download_pdf(PAGE, tmp_path / "oa.pdf", receipt_sink=receipts.append)
+    assert path.read_bytes() == PDF
+    assert [str(r.url) for r in requests] == [PAGE, FILE]
+    assert receipts[-1]["landing_pages"][0]["protocol"] == "oa-pdf-declaration/v1"
+
+    # Relative <link rel="alternate" type="application/pdf"> also succeeds in 2 requests.
+    rel_html = b'<html><head><link rel="alternate" type="application/pdf" href="/files/article.pdf"></head></html>'
+    _, requests, _ = serve(monkeypatch, rel_html)
+    assert download_pdf(PAGE, tmp_path / "rel.pdf").read_bytes() == PDF
+    assert len(requests) == 2
+
+    # Unstructured <a> links, unrelated cross-origin hosts, and conflicting tags fail in 1 request.
+    for bad_html in (
+        b'<html><a href="https://repository.example.org/files/article.pdf">PDF</a></html>',
+        page(pdf="https://other.example.net/evil.pdf"),
+        page(extra='<meta name="citation_pdf_url" content="https://repository.example.org/other.pdf">'),
+        page(pdf="http://repository.example.org/files/article.pdf"),
+    ):
+        _, requests, _ = serve(monkeypatch, bad_html)
+        with pytest.raises(FrameworkError):
+            download_pdf(PAGE, tmp_path / "bad.pdf")
+        assert len(requests) == 1
+
+
+def test_oa_landing_subdomain_and_public_suffix_safety(tmp_path, monkeypatch):
+    from edara.framework.scout.landing import resolve_oa_pdf
+
+    # Subdomain relationship allowed when parent is not a multi-label public suffix.
+    html_sub = b'<html><head><meta name="bepress_citation_pdf_url" content="https://cdn.repository.example.org/p.pdf"></head></html>'
+    decl = resolve_oa_pdf("https://repository.example.org/article/1", html_sub)
+    assert decl is not None and decl["pdf_url"] == "https://cdn.repository.example.org/p.pdf"
+
+    # Multi-label public suffix (ac.uk) cannot match unrelated institutions.
+    html_pub = b'<html><head><meta name="citation_pdf_url" content="https://evil.ac.uk/p.pdf"></head></html>'
+    assert resolve_oa_pdf("https://uni.ac.uk/paper", html_pub) is None
+    assert resolve_oa_pdf("https://ac.uk/paper", html_pub) is None
+
+    # Open scholarly hosts allowed across origins.
+    html_arxiv = b'<html><head><meta name="citation_pdf_url" content="https://arxiv.org/pdf/2401.12345"></head></html>'
+    decl_oa = resolve_oa_pdf(PAGE, html_arxiv, allowed_cross_hosts=("arxiv.org",))
+    assert decl_oa is not None and decl_oa["pdf_url"] == "https://arxiv.org/pdf/2401.12345"
 
 
 def test_landing_uses_existing_request_hop_bound(tmp_path,monkeypatch):

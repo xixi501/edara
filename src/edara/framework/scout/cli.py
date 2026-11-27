@@ -14,7 +14,7 @@ from ..scout.db import ensure_schema
 from ..scout.fake import heuristic_search
 from ..scout.query import plan_queries
 from ..scout.runner import ScoutRunner
-from ..scout.sources import ArxivSearchClient, FakeSearchClient
+from ..scout.sources import DEFAULT_SEARCH_SOURCES, FakeSearchClient, build_default_multi_search_client
 
 
 def _parser():
@@ -27,6 +27,7 @@ def _parser():
     run.add_argument("--max-results", type=int, default=4)
     run.add_argument("--max-queries", type=int, default=4)
     run.add_argument("--query", action="append")
+    run.add_argument("--sources", default=",".join(DEFAULT_SEARCH_SOURCES))
     admit = c.add_parser("admit")
     admit.add_argument("--workspace", type=Path, required=True)
     admit.add_argument("--hit-id", required=True)
@@ -52,7 +53,11 @@ def main(argv=None) -> int:
     try:
         args = restore_cli(parser, args, argv)
         if args.command == "run":
-            client = FakeSearchClient(heuristic_search) if args.mode == "fake" else ArxivSearchClient()
+            if args.mode == "fake":
+                client = FakeSearchClient(heuristic_search)
+            else:
+                sources = [item.strip() for item in args.sources.split(",") if item.strip()]
+                client = build_default_multi_search_client(sources=sources)
             runner = ScoutRunner(args.workspace, client, mode=args.mode,
                                  max_results=args.max_results, max_queries=args.max_queries)
             runner.db.research_execution_context = cli_origin(args, "edara-scout")

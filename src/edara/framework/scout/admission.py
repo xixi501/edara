@@ -7,6 +7,7 @@ import os
 import re
 import time
 import urllib.parse
+import zlib
 
 import httpx
 from pathlib import Path
@@ -20,7 +21,7 @@ from ..p1a.db import Database
 from ..p1a.runner import SliceRunner
 from ..p1a.ingest import processing_scope
 from .db import ensure_schema
-from .landing import MAX_HTML_BYTES, PROTOCOL as PDF_DISCOVERY_PROTOCOL, resolve_doi_pdf
+from .landing import DOI_HOSTS, MAX_HTML_BYTES, PROTOCOL as PDF_DISCOVERY_PROTOCOL, resolve_doi_pdf, resolve_oa_pdf
 
 
 def _sha(raw: bytes) -> str:
@@ -157,6 +158,7 @@ def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, r
     redirects = []
     landing_pages = []
     transferred = 0
+    wire_transferred = 0
 
     def failed(error):
         value = dict(receipt or public_http_receipt(url,current,None,{}))
@@ -206,22 +208,101 @@ def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, r
                         continue
                     if response.status_code != 200:
                         raise FrameworkError("resource_unavailable", "Public PDF source returned HTTP " + str(response.status_code))
-                    if response.headers.get("content-encoding", "identity").strip().lower() not in {"", "identity"}:
-                        raise FrameworkError("resource_encoding_unsupported", "Public PDF source ignored identity encoding")
+                    encoding = response.headers.get("content-encoding", "identity").strip().lower()
+                    if encoding not in {"", "identity", "gzip", "x-gzip", "deflate"}:
+                        raise FrameworkError("resource_encoding_unsupported", "Public PDF source returned unsupported encoding: " + encoding)
                     chunks, size = [], 0
                     is_html = response.headers.get('content-type','').split(';',1)[0].strip().lower() in {'text/html','application/xhtml+xml'}
-                    stream = (response.content,) if response.is_stream_consumed else response.iter_raw()
-                    for chunk in stream:
-                        size += len(chunk)
-                        transferred += len(chunk)
-                        if transferred > max_bytes or is_html and size > MAX_HTML_BYTES:
+                    if response.is_stream_consumed:
+                        try:
+                            data = response.content
+                        except httpx.DecodingError as error:
+                            raise FrameworkError("resource_encoding_unsupported", "Public PDF source sent invalid compressed bytes") from error
+                        size = len(data)
+                        transferred += size
+                        wire_transferred += size
+                        if transferred > max_bytes or (is_html and size > MAX_HTML_BYTES):
                             raise FrameworkError("pdf_too_large", "PDF exceeds the configured size limit")
                         if time.monotonic() > deadline:
                             raise FrameworkError("resource_unavailable", "Public PDF download exceeded its 60-second limit")
-                        chunks.append(chunk)
-                    raw = b"".join(chunks)
+                        raw = data
+                    elif encoding in {"", "identity"}:
+                        for chunk in response.iter_raw():
+                            wire_transferred += len(chunk)
+                            size += len(chunk)
+                            transferred += len(chunk)
+                            if transferred > max_bytes or (is_html and size > MAX_HTML_BYTES):
+                                raise FrameworkError("pdf_too_large", "PDF exceeds the configured size limit")
+                            if time.monotonic() > deadline:
+                                raise FrameworkError("resource_unavailable", "Public PDF download exceeded its 60-second limit")
+                            chunks.append(chunk)
+                        raw = b"".join(chunks)
+                    else:
+                        decomp = zlib.decompressobj(
+                            16 + zlib.MAX_WBITS if encoding in {"gzip", "x-gzip"} else zlib.MAX_WBITS
+                        )
+                        can_retry_raw_deflate = encoding == "deflate"
+                        deflate_probe_buf = bytearray()
+                        _deflate_probe_cap = 64
+                        for chunk in response.iter_raw():
+                            wire_transferred += len(chunk)
+                            if wire_transferred > max_bytes:
+                                raise FrameworkError("pdf_too_large", "PDF exceeds the configured size limit")
+                            if time.monotonic() > deadline:
+                                raise FrameworkError("resource_unavailable", "Public PDF download exceeded its 60-second limit")
+                            if not chunk:
+                                continue
+                            remaining = max_bytes - transferred
+                            if is_html:
+                                remaining = min(remaining, MAX_HTML_BYTES - size)
+                            if remaining < 0:
+                                raise FrameworkError("pdf_too_large", "PDF exceeds the configured size limit")
+                            try:
+                                out = decomp.decompress(chunk, max_length=remaining + 1)
+                            except zlib.error as error:
+                                if can_retry_raw_deflate:
+                                    can_retry_raw_deflate = False
+                                    replay = bytes(deflate_probe_buf) + chunk
+                                    deflate_probe_buf.clear()
+                                    decomp = zlib.decompressobj(-zlib.MAX_WBITS)
+                                    try:
+                                        out = decomp.decompress(replay, max_length=remaining + 1)
+                                    except zlib.error as inner_error:
+                                        raise FrameworkError("resource_encoding_unsupported", "Public PDF source sent invalid compressed bytes") from inner_error
+                                else:
+                                    raise FrameworkError("resource_encoding_unsupported", "Public PDF source sent invalid compressed bytes") from error
+                            else:
+                                if can_retry_raw_deflate:
+                                    if out or decomp.eof or len(deflate_probe_buf) + len(chunk) > _deflate_probe_cap:
+                                        can_retry_raw_deflate = False
+                                        deflate_probe_buf.clear()
+                                    else:
+                                        deflate_probe_buf.extend(chunk)
+                            size += len(out)
+                            transferred += len(out)
+                            if transferred > max_bytes or (is_html and size > MAX_HTML_BYTES):
+                                raise FrameworkError("pdf_too_large", "PDF exceeds the configured size limit")
+                            if out:
+                                chunks.append(out)
+                        if not decomp.eof:
+                            raise FrameworkError("resource_encoding_unsupported", "Public PDF source sent an incomplete compressed stream")
+                        try:
+                            tail = decomp.flush()
+                        except zlib.error as error:
+                            raise FrameworkError("resource_encoding_unsupported", "Public PDF source sent invalid compressed bytes") from error
+                        if tail:
+                            size += len(tail)
+                            transferred += len(tail)
+                            if transferred > max_bytes or (is_html and size > MAX_HTML_BYTES):
+                                raise FrameworkError("pdf_too_large", "PDF exceeds the configured size limit")
+                            chunks.append(tail)
+                        raw = b"".join(chunks)
                     if is_html and not landing_pages:
-                        declaration = resolve_doi_pdf(url, current, raw)
+                        req_host = (urllib.parse.urlsplit(url).hostname or "").lower()
+                        if req_host in DOI_HOSTS:
+                            declaration = resolve_doi_pdf(url, current, raw)
+                        else:
+                            declaration = resolve_oa_pdf(current, raw, allowed_cross_hosts=OPEN_PDF_SCHOLARLY_HOSTS)
                         if declaration:
                             landing_pages.append(declaration)
                             if redirect == 5:
@@ -233,6 +314,8 @@ def download_pdf(url: str, target: Path, *, max_bytes: int = 64 * 1024 * 1024, r
                 raise FrameworkError("resource_unavailable", "Public PDF redirect chain did not terminate")
     except FrameworkError as error:
         raise failed(error)
+    except httpx.DecodingError as error:
+        raise failed(FrameworkError("resource_encoding_unsupported", "Public PDF source sent invalid compressed bytes")) from error
     except (httpx.HTTPError, OSError) as error:
         raise failed(FrameworkError("resource_unavailable", "Public PDF transport failed: " + type(error).__name__)) from error
     except ValueError as error:

@@ -115,28 +115,80 @@ def _invoke_client_sync(client: Any, system: str, user_payload: Any, *, job_id: 
     return _decode_json_result(raw)
 
 
-async def _invoke_client_async(client: Any, system: str, user_payload: Any, *, job_id: str, kind: str) -> Any:
+_IDEATION_CONTRACT_KINDS = frozenset({
+    "contracrow_extract",
+    "p2_divergent_ideation",
+    "divergent_ideation",
+    "p2_pairwise_elo",
+    "pairwise_elo",
+    "p2_evolve_candidate",
+    "evolution_refine",
+})
+
+
+def _unwrap_ideation_client(client: Any) -> Any:
+    target = client
+    for _ in range(8):
+        inner = getattr(target, "_inner", None)
+        if inner is None or inner is target:
+            break
+        target = inner
+    return target
+
+
+def _resolve_ideation_contract(client: Any, kind: str, user: str) -> Any:
+    if kind not in _IDEATION_CONTRACT_KINDS:
+        return None
+    target = _unwrap_ideation_client(client)
+    is_live = getattr(target, "db", None) is not None and getattr(target, "profile", None) is not None
+    declares_contract = False
+    for attr in ("acomplete_json", "complete_json"):
+        fn = getattr(target, attr, None)
+        if fn is not None:
+            try:
+                if "output_contract" in inspect.signature(fn).parameters:
+                    declares_contract = True
+                    break
+            except (TypeError, ValueError):
+                pass
+    if not declares_contract and callable(target) and not hasattr(target, "complete_json") and not hasattr(target, "acomplete_json"):
+        try:
+            if "output_contract" in inspect.signature(target).parameters:
+                declares_contract = True
+        except (TypeError, ValueError):
+            pass
+    if not (is_live or declares_contract):
+        return None
+    from ..execution.output_catalog import contract_for_call
+
+    return contract_for_call(kind, user)
+
+
+async def _invoke_client_async(
+    client: Any,
+    system: str,
+    user_payload: Any,
+    *,
+    job_id: str,
+    kind: str,
+    validator: Callable[[Any], Any] | None = None,
+) -> Any:
+    if not (hasattr(client, "acomplete_json") or hasattr(client, "complete_json") or callable(client)):
+        raise FrameworkError("ideation_client_invalid", "Client must expose complete_json, acomplete_json, or be callable")
+    from ..execution.correction import acomplete_validated
+
     user = user_payload if isinstance(user_payload, str) else json.dumps(user_payload, ensure_ascii=False, sort_keys=True)
-    if hasattr(client, "acomplete_json") and "complete_json" not in getattr(client, "__dict__", {}):
-        try:
-            raw = await client.acomplete_json(system, user, job_id=job_id, kind=kind)
-        except TypeError:
-            raw = await client.acomplete_json(system, user)
-        return _decode_json_result(raw)
-    if callable(client) and not hasattr(client, "complete_json"):
-        res = client(system, user, job_id=job_id, kind=kind)
-        if inspect.isawaitable(res):
-            res = await res
-        return _decode_json_result(res)
-    if hasattr(client, "complete_json"):
-        try:
-            raw = client.complete_json(system, user, job_id=job_id, kind=kind)
-        except TypeError:
-            raw = client.complete_json(system, user)
-        if inspect.isawaitable(raw):
-            raw = await raw
-        return _decode_json_result(raw)
-    raise FrameworkError("ideation_client_invalid", "Client must expose complete_json, acomplete_json, or be callable")
+    contract = _resolve_ideation_contract(client, kind, user)
+    eff_validator = validator if validator is not None else (lambda raw: raw)
+    return await acomplete_validated(
+        client,
+        system,
+        user,
+        job_id=job_id,
+        kind=kind,
+        validator=eff_validator,
+        output_contract=contract,
+    )
 
 
 def extract_contradictions_contracrow(
@@ -193,26 +245,29 @@ async def aextract_contradictions_contracrow(
         for item in items
         if item.get("evidence_id") or item.get("claim_id") or item.get("id")
     }
-    raw = await _invoke_client_async(
+    def _validate_contracrow(raw: Any) -> list[ContradictionTriplet]:
+        if isinstance(raw, list):
+            raw = {"contradictions": raw}
+        try:
+            parsed = ContraCrowOutput.model_validate(raw)
+        except Exception as exc:
+            raise FrameworkError("contracrow_output_invalid", f"Invalid ContraCrow output: {exc}") from exc
+        for item in parsed.contradictions:
+            if valid_ids and (item.claim_a_id not in valid_ids or item.claim_b_id not in valid_ids):
+                raise FrameworkError(
+                    "contracrow_reference_invalid",
+                    f"Contradiction cites unknown evidence id: {item.claim_a_id}, {item.claim_b_id}",
+                )
+        return list(parsed.contradictions)
+
+    return await _invoke_client_async(
         client,
         CONTRACROW_SYSTEM,
         {"evidence_items": items},
         job_id=job_id,
         kind="contracrow_extract",
+        validator=_validate_contracrow,
     )
-    if isinstance(raw, list):
-        raw = {"contradictions": raw}
-    try:
-        parsed = ContraCrowOutput.model_validate(raw)
-    except Exception as exc:
-        raise FrameworkError("contracrow_output_invalid", f"Invalid ContraCrow output: {exc}") from exc
-    for item in parsed.contradictions:
-        if valid_ids and (item.claim_a_id not in valid_ids or item.claim_b_id not in valid_ids):
-            raise FrameworkError(
-                "contracrow_reference_invalid",
-                f"Contradiction cites unknown evidence id: {item.claim_a_id}, {item.claim_b_id}",
-            )
-    return list(parsed.contradictions)
 
 
 def _normalize_idea_draft(raw: Any, index: int, evidence_ids: list[str]) -> P2IdeaDraft:
@@ -277,16 +332,28 @@ async def agenerate_divergent_ideas(
             idx, num_candidates, topic_contract, contradictions, admitted_evidence
         )
         client = client_list[idx % len(client_list)]
-        raw = await _invoke_client_async(
+        return await _invoke_client_async(
             client,
             DIVERGENT_IDEA_SYSTEM,
             payload,
             job_id=f"{job_prefix}-{idx + 1}",
             kind="p2_divergent_ideation",
+            validator=lambda raw, _idx=idx, _ev=ev_ids: _normalize_idea_draft(raw, _idx, _ev),
         )
-        return _normalize_idea_draft(raw, idx, ev_ids)
 
-    return list(await asyncio.gather(*(_one(i) for i in range(num_candidates))))
+    results = await asyncio.gather(*(_one(i) for i in range(num_candidates)), return_exceptions=True)
+    valid: list[P2IdeaDraft] = []
+    errors: list[Exception] = []
+    for res in results:
+        if isinstance(res, BaseException):
+            if not isinstance(res, Exception):
+                raise res
+            errors.append(res)
+        else:
+            valid.append(res)
+    if not valid and errors:
+        raise errors[0]
+    return valid
 
 
 def generate_divergent_ideas(
@@ -604,7 +671,7 @@ async def apairwise_elo_tournament(
     specs = _build_elo_specs(items, rng)
 
     async def _eval_pair(spec: dict[str, Any]) -> PairwiseMatchOutput:
-        raw = await _invoke_client_async(
+        return await _invoke_client_async(
             client,
             ELO_PAIR_SYSTEM,
             {
@@ -614,11 +681,26 @@ async def apairwise_elo_tournament(
             },
             job_id=f"{job_prefix}-{spec['match_idx'] + 1}",
             kind="p2_pairwise_elo",
+            validator=_validate_elo_raw,
         )
-        return _validate_elo_raw(raw)
 
-    parsed_list = list(await asyncio.gather(*(_eval_pair(spec) for spec in specs))) if specs else []
-    return _score_elo_matches(items, specs, parsed_list, k_factor=k_factor, initial_rating=initial_rating)
+    if not specs:
+        return _score_elo_matches(items, [], [], k_factor=k_factor, initial_rating=initial_rating)
+    results = await asyncio.gather(*(_eval_pair(spec) for spec in specs), return_exceptions=True)
+    valid_specs: list[dict[str, Any]] = []
+    valid_parsed: list[PairwiseMatchOutput] = []
+    errors: list[Exception] = []
+    for spec, res in zip(specs, results):
+        if isinstance(res, BaseException):
+            if not isinstance(res, Exception):
+                raise res
+            errors.append(res)
+        else:
+            valid_specs.append(spec)
+            valid_parsed.append(res)
+    if not valid_parsed and errors:
+        raise errors[0]
+    return _score_elo_matches(items, valid_specs, valid_parsed, k_factor=k_factor, initial_rating=initial_rating)
 
 
 def evolve_top_candidates(
@@ -678,7 +760,8 @@ async def aevolve_top_candidates(
             score = elo_scores[idx]
         else:
             score = None
-        raw = await _invoke_client_async(
+        ev_ids = list(cand_dict.get("evidence_ids") or ())
+        return await _invoke_client_async(
             client,
             EVOLUTION_SYSTEM,
             {
@@ -688,8 +771,21 @@ async def aevolve_top_candidates(
             },
             job_id=f"{job_prefix}-{idx + 1}",
             kind="p2_evolve_candidate",
+            validator=lambda raw, _idx=idx, _ev=ev_ids: _normalize_idea_draft(raw, _idx, _ev),
         )
-        ev_ids = list(cand_dict.get("evidence_ids") or ())
-        return _normalize_idea_draft(raw, idx, ev_ids)
 
-    return list(await asyncio.gather(*(_one(idx, cand) for idx, cand in enumerate(items)))) if items else []
+    if not items:
+        return []
+    results = await asyncio.gather(*(_one(idx, cand) for idx, cand in enumerate(items)), return_exceptions=True)
+    valid: list[P2IdeaDraft] = []
+    errors: list[Exception] = []
+    for res in results:
+        if isinstance(res, BaseException):
+            if not isinstance(res, Exception):
+                raise res
+            errors.append(res)
+        else:
+            valid.append(res)
+    if not valid and errors:
+        raise errors[0]
+    return valid

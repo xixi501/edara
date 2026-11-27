@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -19,12 +20,16 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..domain.contracts import FrameworkError
+from ..domain.live import ModelProfile
 from ..execution.read_scope import scoped_read
 from ..execution.store import digest, has_table, row, rows
+from ..research.policy import normalize_model_family
 from ..research.service import ResearchService
+from ..scout.sources import DEFAULT_SEARCH_SOURCES
 from ..storage.legacy_ro_adapter import LegacyReadOnlyAdapter
 from ..storage.readonly import is_readonly_workspace
 from .policy_worker import merge_parser_defaults
+from .profiles import ExecutionProfile
 from .research_api import (
     _FRESH_PROCESSING,
     _http_error,
@@ -179,8 +184,8 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
     },
     {
         "preset_id": "dashscope_hybrid",
-        "title": "阿里云百炼 DashScope 单 Key 组合（DeepSeek-v4.1 + Qwen3.8）",
-        "description": "仅用单个 DASHSCOPE_API_KEY 一键装配作者与跨家族百万上下文三评委（兼顾速度、成本与独立评审要求）。",
+        "title": "阿里云百炼 DashScope 双家族基础组合（DeepSeek-v4.1 + Qwen3.8，需补齐第 3 家族）",
+        "description": "仅包含 DeepSeek 与 Qwen 两个模型家族（不伪造 -ind/-rev2 后缀）。实时独立评审至少需要 3 个真实独立模型家族；需通过 additional_reviewers 补充独立评审家族与凭据，或改选 hybrid_3family。",
         "mode": "live",
         "credential_env": "DASHSCOPE_API_KEY",
         "models": [
@@ -246,15 +251,15 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
     },
     {
         "preset_id": "openai_compatible",
-        "title": "通用 OpenAI 兼容接口（自定义 Base URL 与模型）",
-        "description": "接入任意兼容 OpenAI Chat Completions 的网关或本地服务。",
+        "title": "通用 OpenAI 兼容接口（自定义 Base URL 与模型，需补齐三独立家族）",
+        "description": "接入任意兼容 OpenAI Chat Completions 的网关或本地服务。预设中两个模型均属 openai 家族（不伪造 -ind/-rev2 或拆分家族后缀），实时运行需通过 additional_reviewers 补充至少 3 个与作者不同源的真实独立模型家族。",
         "mode": "live",
         "credential_env": "OPENAI_API_KEY",
         "models": [
             {
                 "slug": "qs-openai-primary",
                 "model": "gpt-4.1-mini",
-                "model_family": "openai-primary",
+                "model_family": "openai",
                 "base_url": "https://api.openai.com/v1",
                 "account_id": "openai-main",
                 "rate_group": "openai",
@@ -266,7 +271,7 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
             {
                 "slug": "qs-openai-reviewer",
                 "model": "gpt-4o-mini",
-                "model_family": "openai-reviewer",
+                "model_family": "openai",
                 "base_url": "https://api.openai.com/v1",
                 "account_id": "openai-main",
                 "rate_group": "openai",
@@ -287,17 +292,124 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
     },
 )
 
+_SYNTHETIC_FAMILY_SUFFIX_RE = re.compile(
+    r"(?:^|[-_./\s])(?:ind|independent|rev\d*|reviewer\d*|primary\d*|author\d*|slot\d+|seat\d+|copy\d*|dup\d*|clone\d*)(?:$|[-_./\s])"
+)
+_HOSTING_PREFIXES = frozenset({
+    "dashscope", "bailian", "autodl", "openrouter", "together", "fireworks",
+    "bedrock", "azure", "vertex", "siliconflow", "volcengine", "ark",
+    "huggingface", "hf", "ollama", "vllm", "litellm", "modelscope",
+})
+_KNOWN_FAMILY_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^(?:qwen\d*(?:\.\d+)*|qwq|qvq)(?:$|\b|[-_.])"), "qwen"),
+    (re.compile(r"^deepseek(?:$|\b|[-_.\d])"), "deepseek"),
+    (re.compile(r"^(?:chat)?glm(?:\d+(?:\.\d+)*)?(?:$|\b|[-_.])|^zhipu(?:ai)?(?:$|\b|[-_.])"), "glm"),
+    (re.compile(r"^(?:minimax|abab\d*(?:\.\d+)*)(?:$|\b|[-_.])"), "minimax"),
+    (re.compile(r"^(?:openai|gpt-?\d+(?:\.\d+)*[a-z]?|chatgpt|o[134](?:$|\b|[-_.]))(?:$|\b|[-_.])"), "openai"),
+    (re.compile(r"^(?:anthropic|claude)(?:$|\b|[-_.\d])"), "anthropic"),
+    (re.compile(r"^(?:gemini|google|gemma)(?:$|\b|[-_.\d])"), "gemini"),
+    (re.compile(r"^(?:meta-)?llama(?:\d+(?:\.\d+)*)?(?:$|\b|[-_.])"), "llama"),
+    (re.compile(r"^(?:mistral|mixtral|codestral)(?:$|\b|[-_.\d])"), "mistral"),
+    (re.compile(r"^(?:moonshot|kimi)(?:$|\b|[-_.\d])"), "moonshot"),
+    (re.compile(r"^(?:xai|grok)(?:$|\b|[-_.\d])"), "xai"),
+    (re.compile(r"^(?:cohere|command-[ar])(?:$|\b|[-_.])"), "cohere"),
+    (re.compile(r"^(?:yi|01-ai)(?:$|\b|[-_.\d])"), "yi"),
+    (re.compile(r"^(?:doubao|bytedance)(?:$|\b|[-_.\d])"), "doubao"),
+    (re.compile(r"^(?:ernie|baidu)(?:$|\b|[-_.\d])"), "ernie"),
+    (re.compile(r"^(?:hunyuan|tencent)(?:$|\b|[-_.\d])"), "hunyuan"),
+    (re.compile(r"^baichuan(?:$|\b|[-_.\d])"), "baichuan"),
+    (re.compile(r"^step(?:fun)?(?:\d+(?:\.\d+)*)?(?:$|\b|[-_.])"), "stepfun"),
+    (re.compile(r"^internlm(?:$|\b|[-_.\d])"), "internlm"),
+)
+_VARIANT_TOKENS = frozenset({
+    "chat", "instruct", "flash", "mini", "max", "pro", "lite", "turbo",
+    "plus", "ultra", "nano", "micro", "reasoner", "thinking", "preview",
+    "latest", "beta", "alpha", "base", "coder", "code", "vl", "math",
+})
+_TAIL_VERSION_RE = re.compile(r"^(?:v?\d+(?:\.\d+)*|m\d+(?:\.\d+)*|\d+b|\d{4,8})$")
+
+
+def _has_synthetic_family_suffix(value: str | None) -> bool:
+    if not isinstance(value, str):
+        return False
+    norm = normalize_model_family(value)
+    if not norm:
+        return False
+    return bool(_SYNTHETIC_FAMILY_SUFFIX_RE.search(norm))
+
+
+def _infer_known_model_family(value: str | None) -> str:
+    if not isinstance(value, str):
+        return ""
+    raw = normalize_model_family(value)
+    if not raw:
+        return ""
+    parts = [p.strip() for p in re.split(r"[:/]+", raw) if p.strip()]
+    for part in reversed(parts):
+        if part in _HOSTING_PREFIXES:
+            continue
+        dot_parts = [d.strip() for d in re.split(r"(?<=[a-z])\.(?=[a-z])", part) if d.strip()]
+        candidates = [part, *reversed(dot_parts)] if len(dot_parts) > 1 else [part]
+        for candidate in candidates:
+            if candidate in _HOSTING_PREFIXES:
+                continue
+            for pattern, canonical in _KNOWN_FAMILY_RULES:
+                if pattern.search(candidate):
+                    return canonical
+    return ""
+
+
+def _canonical_family(value: str | None) -> str:
+    if not isinstance(value, str):
+        return ""
+    known = _infer_known_model_family(value)
+    if known:
+        return known
+    raw = normalize_model_family(value)
+    if not raw:
+        return ""
+    parts = [p.strip() for p in raw.split("/") if p.strip()]
+    if not parts:
+        return ""
+    seg = next((part for part in reversed(parts) if part not in _HOSTING_PREFIXES), parts[-1])
+    tokens = [t for t in re.split(r"[-_]+", seg) if t]
+    while len(tokens) > 1 and (tokens[-1] in _VARIANT_TOKENS or _TAIL_VERSION_RE.fullmatch(tokens[-1])):
+        tokens.pop()
+    base = "-".join(tokens) if tokens else seg
+    stripped = re.sub(r"\d+(?:\.\d+)*$", "", base)
+    return stripped or base
+
+
+class QuickSetupReviewerSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: str = Field(min_length=1, max_length=200)
+    model_family: str = Field(min_length=1, max_length=120)
+    base_url: str = Field(min_length=1, max_length=500)
+    credential_env: str = Field(min_length=1, max_length=120)
+    session_api_key: str | None = None
+    slug: str | None = None
+    account_id: str | None = None
+    rate_group: str = "default"
+    context_window: int = Field(default=128000, ge=1)
+    max_output_tokens: int = Field(default=16384, ge=1)
+    input_microusd: int = Field(default=300_000, ge=0)
+    output_microusd: int = Field(default=1_200_000, ge=0)
+    cached_input_microusd: int | None = Field(default=None, ge=0)
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
 
 class QuickSetupApplyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    preset_id: str = Field(default="dashscope_hybrid", min_length=1, max_length=80)
+    preset_id: str = Field(default="hybrid_3family", min_length=1, max_length=80)
     profile_name: str = Field(default="workbench-autopilot", min_length=1, max_length=120)
     primary_model_choice: Literal["deepseek", "qwen", "glm"] | None = None
     custom_base_url: str | None = None
     custom_primary_model: str | None = None
+    custom_primary_model_family: str | None = None
     custom_reviewer_model: str | None = None
     credential_env: str | None = None
     session_api_key: str | None = None
+    additional_reviewers: list[QuickSetupReviewerSpec] = Field(default_factory=list)
     execution_profile: Literal["linear_fast", "tree_research", "rsi_closed_loop"] = "tree_research"
     completion_target: Literal["plan_reviewed", "plan_delivered"] = "plan_delivered"
     idempotency_key: str = Field(default_factory=lambda: "qs-" + uuid.uuid4().hex[:16], min_length=1, max_length=200)
@@ -773,12 +885,14 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             raise HTTPException(404, {"code": "unknown_preset", "message": f"未知预设模板: {req.preset_id}"})
 
         cred_env = (req.credential_env or preset["credential_env"] or "").strip()
-        if req.session_api_key and req.session_api_key.strip() and cred_env:
-            # Session-only in-memory environment injection: NEVER persisted to disk or ProfileStore!
-            os.environ[cred_env] = req.session_api_key.strip()
+        exec_idem = f"{req.idempotency_key}:exec"
 
-        existing_models = {m["profile_id"]: m for m in store.list_models() if m.get("current") is not False}
-        existing_execs = {e["profile_id"]: e for e in store.list_executions() if e.get("current") is not False}
+        try:
+            store_index = store._index()
+            existing_models = {m["profile_id"]: m for m in store.list_models() if m.get("current") is not False}
+            existing_execs = {e["profile_id"]: e for e in store.list_executions() if e.get("current") is not False}
+        except FrameworkError as error:
+            raise _http_error(error) from error
 
         if preset["mode"] == "fake":
             exec_payload = {
@@ -802,14 +916,37 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     else {}
                 ),
             }
+            normalized_exec = ExecutionProfile.model_validate(exec_payload).model_dump(mode="json")
+            m_prefix = f"{req.idempotency_key}:m:"
+            extra_prefix = f"{req.idempotency_key}:extra:"
+            if any(k.startswith(m_prefix) or k.startswith(extra_prefix) for k in store_index["commands"]):
+                raise _http_error(FrameworkError("idempotency_conflict", "The command key already belongs to another profile write"))
+            prev_exec_cmd = store_index["commands"].get(exec_idem)
+            if prev_exec_cmd is not None:
+                prev_vid = prev_exec_cmd.get("version_id", "")
+                if not isinstance(prev_vid, str) or not prev_vid.startswith("ep-"):
+                    raise _http_error(FrameworkError("idempotency_conflict", "The command key already belongs to another profile write"))
+                try:
+                    prev_exec = store._view(store._read(prev_vid, "execution", store_index), store_index)
+                except FrameworkError as error:
+                    raise _http_error(error) from error
+                if prev_exec["profile_id"] == req.profile_name and prev_exec["payload"] == normalized_exec:
+                    return {"status": "ok", "mode": "fake", "execution_profile": prev_exec}
+                raise _http_error(FrameworkError("idempotency_conflict", "The command key already belongs to another profile write"))
+
             prev = existing_execs.get(req.profile_name)
-            saved_exec = store.save_execution(
-                req.profile_name,
-                exec_payload,
-                expected_version=(prev or {}).get("version_id"),
-                idempotency_key=f"{req.idempotency_key}:exec",
-            )
+            try:
+                saved_exec = store.save_execution(
+                    req.profile_name,
+                    exec_payload,
+                    expected_version=(prev or {}).get("version_id"),
+                    idempotency_key=exec_idem,
+                )
+            except FrameworkError as error:
+                raise _http_error(error) from error
             return {"status": "ok", "mode": "fake", "execution_profile": saved_exec}
+
+        preset_cred_env = str(preset.get("credential_env") or "").strip()
 
         def _build_model_payload(
             profile_id: str,
@@ -817,9 +954,20 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             model_name: str,
             family: str,
             parameters: dict[str, Any],
+            *,
+            base_url_override: str | None = None,
+            cred_env_override: str | None = None,
         ) -> dict[str, Any]:
-            base_url = (req.custom_base_url or spec["base_url"]).strip()
-            model_cred_env = (req.credential_env.strip() if req.credential_env and req.credential_env.strip() else (spec.get("credential_env") or cred_env))
+            base_url = (base_url_override or req.custom_base_url or spec["base_url"]).strip()
+            spec_cred_env = str(spec.get("credential_env") or "").strip()
+            if cred_env_override and cred_env_override.strip():
+                model_cred_env = cred_env_override.strip()
+            elif spec_cred_env and spec_cred_env != preset_cred_env:
+                model_cred_env = spec_cred_env
+            elif req.credential_env and req.credential_env.strip():
+                model_cred_env = req.credential_env.strip()
+            else:
+                model_cred_env = spec_cred_env or cred_env
             thinking_enabled = (parameters.get("thinking") or {}).get("type") == "enabled" or bool(parameters.get("reasoning_effort"))
             payload: dict[str, Any] = {
                 "profile_id": profile_id,
@@ -846,7 +994,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 },
                 "parameters": dict(parameters),
                 "structured_output": {
-                    "mode": "json_object",
+                    "mode": "json_schema",
                     "endpoint": base_url.rstrip("/") + "/chat/completions",
                     "evidence": "workbench-preset/v2",
                     "verified": True,
@@ -859,41 +1007,160 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         models_list = list(preset["models"])
         if req.primary_model_choice and models_list:
             chosen_idx = next(
-                (i for i, m in enumerate(models_list) if m.get("model_family") == req.primary_model_choice),
+                (i for i, m in enumerate(models_list) if _canonical_family(m.get("model_family")) == req.primary_model_choice),
                 None,
             )
             if chosen_idx is not None:
                 chosen_spec = models_list[chosen_idx]
                 others = [m for i, m in enumerate(models_list) if i != chosen_idx]
                 if req.primary_model_choice == "qwen":
-                    others.sort(key=lambda m: (0 if m.get("model_family") == "glm" else (1 if m.get("model_family") == "deepseek" else 2)))
+                    others.sort(key=lambda m: (0 if _canonical_family(m.get("model_family")) == "glm" else (1 if _canonical_family(m.get("model_family")) == "deepseek" else 2)))
                 elif req.primary_model_choice == "glm":
-                    others.sort(key=lambda m: (0 if m.get("model_family") == "qwen" else (1 if m.get("model_family") == "deepseek" else 2)))
+                    others.sort(key=lambda m: (0 if _canonical_family(m.get("model_family")) == "qwen" else (1 if _canonical_family(m.get("model_family")) == "deepseek" else 2)))
                 models_list = [chosen_spec, *others]
 
-        saved_model_versions: list[str] = []
-        saved_deep_versions: list[str | None] = []
-        policy_version: str | None = None
-        fast_author_version: str | None = None
+        if not models_list:
+            raise HTTPException(
+                422,
+                {
+                    "code": "cross_family_panel_incomplete",
+                    "message": "所选预设未定义作者与独立评审模型列表，无法装配实时三异构评审团。",
+                    "required_reviewer_families": 3,
+                    "configured_reviewer_families": [],
+                    "recommended_preset": "hybrid_3family",
+                },
+            )
+
+        author_spec = models_list[0]
+        author_model_name = (
+            req.custom_primary_model.strip()
+            if req.custom_primary_model and req.custom_primary_model.strip()
+            else str(author_spec.get("model") or "").strip()
+        )
+        inferred_primary_fam = _infer_known_model_family(author_model_name)
+        raw_custom_primary_fam = (
+            req.custom_primary_model_family.strip()
+            if req.custom_primary_model_family and req.custom_primary_model_family.strip()
+            else ""
+        )
+        bad_author = False
+        if raw_custom_primary_fam:
+            if _has_synthetic_family_suffix(raw_custom_primary_fam):
+                bad_author = True
+            canon_author = _canonical_family(raw_custom_primary_fam)
+            if inferred_primary_fam and inferred_primary_fam != canon_author:
+                bad_author = True
+            author_family = canon_author or raw_custom_primary_fam
+        elif req.custom_primary_model and req.custom_primary_model.strip():
+            if inferred_primary_fam:
+                canon_author = inferred_primary_fam
+                author_family = inferred_primary_fam
+            else:
+                raw_spec_fam = str(author_spec.get("model_family") or "").strip()
+                if _has_synthetic_family_suffix(raw_spec_fam):
+                    bad_author = True
+                canon_author = _canonical_family(raw_spec_fam)
+                author_family = canon_author or raw_spec_fam
+        else:
+            raw_spec_fam = str(author_spec.get("model_family") or "").strip()
+            if _has_synthetic_family_suffix(raw_spec_fam):
+                bad_author = True
+            canon_author = _canonical_family(raw_spec_fam)
+            author_family = canon_author or raw_spec_fam
+
+        if not canon_author or _has_synthetic_family_suffix(author_family):
+            bad_author = True
+
+        bad_reviewer = False
+        preset_reviewer_families: list[str] = []
+        distinct_reviewer_families: list[str] = []
+        preset_other_specs_fams = [
+            _canonical_family(str(m.get("model_family") or "").strip())
+            for m in models_list[2:]
+        ]
+        for rev_offset, m_spec in enumerate(models_list[1:], start=1):
+            raw_m_fam = str(m_spec.get("model_family") or "").strip()
+            if _has_synthetic_family_suffix(raw_m_fam):
+                bad_reviewer = True
+            spec_canon_fam = _canonical_family(raw_m_fam)
+            is_custom_rev = rev_offset == 1 and bool(req.custom_reviewer_model and req.custom_reviewer_model.strip())
+            rev_model_name = req.custom_reviewer_model.strip() if is_custom_rev else str(m_spec.get("model") or "").strip()
+            if is_custom_rev:
+                inferred_rev_fam = _infer_known_model_family(rev_model_name)
+                eff_fam = inferred_rev_fam or spec_canon_fam
+                if (
+                    not eff_fam
+                    or eff_fam == canon_author
+                    or eff_fam in preset_other_specs_fams
+                    or rev_model_name.casefold() == author_model_name.casefold()
+                ):
+                    bad_reviewer = True
+            else:
+                eff_fam = spec_canon_fam
+                if rev_model_name.casefold() == author_model_name.casefold():
+                    bad_reviewer = True
+            preset_reviewer_families.append(eff_fam)
+            if eff_fam and not _has_synthetic_family_suffix(eff_fam) and eff_fam != canon_author and eff_fam not in distinct_reviewer_families:
+                distinct_reviewer_families.append(eff_fam)
+
+        extra_reviewer_canon_families: list[str] = []
+        seen_extra_families: set[str] = set()
+        for extra in req.additional_reviewers:
+            raw_extra_fam = extra.model_family.strip()
+            if _has_synthetic_family_suffix(raw_extra_fam):
+                bad_reviewer = True
+            canon_extra = _canonical_family(raw_extra_fam)
+            inferred_extra = _infer_known_model_family(extra.model)
+            if not canon_extra:
+                bad_reviewer = True
+            if inferred_extra and inferred_extra != canon_extra:
+                bad_reviewer = True
+            if canon_extra == canon_author or extra.model.strip().casefold() == author_model_name.casefold():
+                bad_reviewer = True
+            if canon_extra in seen_extra_families:
+                bad_reviewer = True
+            seen_extra_families.add(canon_extra)
+            extra_reviewer_canon_families.append(canon_extra)
+            if canon_extra and not _has_synthetic_family_suffix(raw_extra_fam) and canon_extra != canon_author and canon_extra not in distinct_reviewer_families:
+                distinct_reviewer_families.append(canon_extra)
+
+        # Pre-write atomic cross-family independence validation BEFORE mutating os.environ or ProfileStore
+        if bad_author or bad_reviewer or len(distinct_reviewer_families) < 3:
+            raise HTTPException(
+                422,
+                {
+                    "code": "cross_family_panel_incomplete",
+                    "message": (
+                        f"实时独立评审至少需要 3 个与作者 ({canon_author or '未指定'}) 不同且互不相同的真实模型家族，"
+                        f"当前仅配置了 {len(distinct_reviewer_families)} 个有效独立评审家族: "
+                        f"{distinct_reviewer_families or ['无']}。"
+                        "请通过 additional_reviewers 补充独立模型家族与凭据，或改用 hybrid_3family 预设。"
+                    ),
+                    "required_reviewer_families": 3,
+                    "configured_reviewer_families": distinct_reviewer_families,
+                    "recommended_preset": "hybrid_3family",
+                },
+            )
+
+        # Build and pre-validate all planned model payloads atomically before any os.environ or disk write
+        planned_preset_writes: list[dict[str, Any]] = []
+        planned_profile_ids: set[str] = set()
         for idx, m_spec in enumerate(models_list):
             p_id = f"{m_spec['slug']}-primary" if (idx == 0 and m_spec.get("primary_parameters")) else m_spec["slug"]
             model_name = (
-                (req.custom_primary_model if idx == 0 else (req.custom_reviewer_model if idx == 1 else None))
-                or m_spec["model"]
+                author_model_name
+                if idx == 0
+                else (
+                    req.custom_reviewer_model.strip()
+                    if (idx == 1 and req.custom_reviewer_model and req.custom_reviewer_model.strip())
+                    else m_spec["model"]
+                )
             )
-            family = m_spec["model_family"] if idx > 0 or not req.custom_primary_model else f"primary-{idx}"
+            family = author_family if idx == 0 else preset_reviewer_families[idx - 1]
             params = dict((m_spec.get("primary_parameters") if idx == 0 and m_spec.get("primary_parameters") else m_spec.get("parameters")) or {})
             m_payload = _build_model_payload(p_id, m_spec, model_name, family, params)
-            prev_m = existing_models.get(p_id)
-            res_m = store.save_model(
-                p_id,
-                m_payload,
-                expected_version=(prev_m or {}).get("version_id"),
-                idempotency_key=f"{req.idempotency_key}:m:{idx}",
-            )
-            saved_model_versions.append(res_m["version_id"])
 
-            deep_ver: str | None = None
+            deep_entry: tuple[str, dict[str, Any], str] | None = None
             deep_params_src = (
                 m_spec.get("reviewer_parameters")
                 if (idx > 0 and m_spec.get("reviewer_parameters"))
@@ -904,101 +1171,148 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 deep_payload = _build_model_payload(
                     deep_id, m_spec, model_name, family, dict(deep_params_src)
                 )
-                prev_deep = existing_models.get(deep_id)
-                res_deep = store.save_model(
-                    deep_id,
-                    deep_payload,
-                    expected_version=(prev_deep or {}).get("version_id"),
-                    idempotency_key=f"{req.idempotency_key}:m:{idx}:deep",
-                )
-                deep_ver = res_deep["version_id"]
-            saved_deep_versions.append(deep_ver)
+                deep_entry = (deep_id, deep_payload, f"{req.idempotency_key}:m:{idx}:deep")
 
+            pol_entry: tuple[str, dict[str, Any], str] | None = None
             if idx == 0 and m_spec.get("policy_parameters"):
                 pol_id = f"{m_spec['slug']}-policy"
                 pol_payload = _build_model_payload(
                     pol_id, m_spec, model_name, family, dict(m_spec["policy_parameters"])
                 )
-                prev_pol = existing_models.get(pol_id)
-                res_pol = store.save_model(
-                    pol_id,
-                    pol_payload,
-                    expected_version=(prev_pol or {}).get("version_id"),
-                    idempotency_key=f"{req.idempotency_key}:m:policy",
-                )
-                policy_version = res_pol["version_id"]
+                pol_entry = (pol_id, pol_payload, f"{req.idempotency_key}:m:policy")
+
+            fast_entry: tuple[str, dict[str, Any], str] | None = None
             if idx == 0 and m_spec.get("fast_parameters"):
                 fast_id = f"{m_spec['slug']}-fast"
                 fast_payload = _build_model_payload(
                     fast_id, m_spec, model_name, family, dict(m_spec["fast_parameters"])
                 )
-                prev_fast = existing_models.get(fast_id)
-                res_fast = store.save_model(
-                    fast_id,
-                    fast_payload,
-                    expected_version=(prev_fast or {}).get("version_id"),
-                    idempotency_key=f"{req.idempotency_key}:m:fast",
-                )
-                fast_author_version = res_fast["version_id"]
+                fast_entry = (fast_id, fast_payload, f"{req.idempotency_key}:m:fast")
 
-        primary_v = saved_model_versions[0]
-        primary_deep_v = saved_deep_versions[0] or primary_v
-        primary_fast_v = fast_author_version or primary_v
-        policy_v = policy_version or primary_v
-
-        reviewer_base_versions = saved_model_versions[1:] or [primary_v]
-        reviewer_deep_versions = [
-            (saved_deep_versions[i + 1] or v) for i, v in enumerate(saved_model_versions[1:])
-        ] or [primary_deep_v]
-        rev_v = reviewer_base_versions[0]
-        rev_deep_v = reviewer_deep_versions[0]
-
-        if len(reviewer_deep_versions) >= 3:
-            panel_versions = reviewer_deep_versions[:3]
-        else:
-            last_spec = models_list[-1]
-            rev_panel_params = dict(last_spec.get("deep_parameters") or last_spec.get("parameters") or {})
-            rev3_id = f"{last_spec['slug']}-slot3"
-            prev_r3 = existing_models.get(rev3_id)
-            slot3_params = dict(rev_panel_params)
-            slot3_params["temperature"] = 0.1 if slot3_params.get("temperature", 0) == 0 else slot3_params["temperature"]
-            r3_payload = _build_model_payload(
-                rev3_id,
-                last_spec,
-                (req.custom_reviewer_model if len(reviewer_deep_versions) == 1 else None) or last_spec["model"],
-                last_spec["model_family"] + "-ind",
-                slot3_params,
+            planned_preset_writes.append(
+                {
+                    "family": family,
+                    "base": (p_id, m_payload, f"{req.idempotency_key}:m:{idx}"),
+                    "deep": deep_entry,
+                    "policy": pol_entry,
+                    "fast": fast_entry,
+                }
             )
-            res_r3 = store.save_model(
-                rev3_id,
-                r3_payload,
-                expected_version=(prev_r3 or {}).get("version_id"),
-                idempotency_key=f"{req.idempotency_key}:m:slot3",
-            )
-            if len(reviewer_deep_versions) == 2:
-                panel_versions = [reviewer_deep_versions[0], reviewer_deep_versions[1], res_r3["version_id"]]
-            else:
-                rev2_id = f"{last_spec['slug']}-slot2"
-                prev_r2 = existing_models.get(rev2_id)
-                r2_payload = _build_model_payload(
-                    rev2_id,
-                    last_spec,
-                    req.custom_reviewer_model or last_spec["model"],
-                    last_spec["model_family"] + "-rev2",
-                    dict(rev_panel_params),
-                )
-                res_r2 = store.save_model(
-                    rev2_id,
-                    r2_payload,
-                    expected_version=(prev_r2 or {}).get("version_id"),
-                    idempotency_key=f"{req.idempotency_key}:m:slot2",
-                )
-                panel_versions = [rev_deep_v, res_r2["version_id"], res_r3["version_id"]]
+            for entry in (planned_preset_writes[-1]["base"], deep_entry, pol_entry, fast_entry):
+                if entry is not None:
+                    planned_profile_ids.add(entry[0])
 
-        has_independent_comparator = len(preset["models"]) >= 2
+        planned_extra_writes: list[tuple[str, str, dict[str, Any], str]] = []
+        for extra_idx, extra in enumerate(req.additional_reviewers):
+            extra_slug = (
+                extra.slug.strip()
+                if extra.slug and extra.slug.strip()
+                else f"qs-{preset['preset_id'].replace('_', '-')}-extra-{extra_idx + 1}"
+            )
+            if extra_slug in planned_profile_ids:
+                raise HTTPException(
+                    422,
+                    {
+                        "code": "duplicate_reviewer_profile_id",
+                        "message": f"额外评审模型 profile_id 冲突: {extra_slug}",
+                    },
+                )
+            planned_profile_ids.add(extra_slug)
+            extra_spec = {
+                "account_id": (extra.account_id.strip() if extra.account_id and extra.account_id.strip() else extra_slug),
+                "rate_group": extra.rate_group.strip() or "default",
+                "base_url": extra.base_url.strip(),
+                "credential_env": extra.credential_env.strip(),
+                "context_window": extra.context_window,
+                "max_output_tokens": extra.max_output_tokens,
+                "input_microusd": extra.input_microusd,
+                "output_microusd": extra.output_microusd,
+                **(
+                    {"cached_input_microusd": extra.cached_input_microusd}
+                    if extra.cached_input_microusd is not None
+                    else {}
+                ),
+            }
+            extra_fam = extra_reviewer_canon_families[extra_idx]
+            extra_payload = _build_model_payload(
+                extra_slug,
+                extra_spec,
+                extra.model.strip(),
+                extra_fam,
+                dict(extra.parameters),
+                base_url_override=extra.base_url.strip(),
+                cred_env_override=extra.credential_env.strip(),
+            )
+            planned_extra_writes.append(
+                (
+                    extra_fam,
+                    extra_slug,
+                    extra_payload,
+                    f"{req.idempotency_key}:extra:{extra_idx}",
+                )
+            )
+
+        all_planned_payloads: list[tuple[str, dict[str, Any], str]] = []
+        for item in planned_preset_writes:
+            all_planned_payloads.append(item["base"])
+            for k in ("deep", "policy", "fast"):
+                if item[k] is not None:
+                    all_planned_payloads.append(item[k])
+        for _, pid, payload, m_idem in planned_extra_writes:
+            all_planned_payloads.append((pid, payload, m_idem))
+
+        planned_model_versions: dict[str, str] = {}
+        for pid, payload, m_idem in all_planned_payloads:
+            val_res = store.validate_model(payload)
+            if not val_res["valid"]:
+                err_codes = ", ".join(e["code"] for e in val_res["errors"])
+                raise HTTPException(
+                    422,
+                    {
+                        "code": "invalid_profile",
+                        "message": f"模型配置 {pid} 校验失败: {err_codes}",
+                    },
+                )
+            normalized_mp = ModelProfile.model_validate(payload).model_dump(mode="json")
+            planned_model_versions[m_idem] = "mp-" + digest({"kind": "model", "profile_id": pid, "payload": normalized_mp})
+
+        planned_primary_v = planned_model_versions[planned_preset_writes[0]["base"][2]]
+        planned_primary_deep_v = (
+            planned_model_versions[planned_preset_writes[0]["deep"][2]]
+            if planned_preset_writes[0]["deep"] is not None
+            else planned_primary_v
+        )
+        planned_primary_fast_v = (
+            planned_model_versions[planned_preset_writes[0]["fast"][2]]
+            if planned_preset_writes[0]["fast"] is not None
+            else planned_primary_v
+        )
+        planned_reviewer_entries: list[tuple[str, str]] = [
+            (
+                item["family"],
+                planned_model_versions[item["deep"][2]] if item["deep"] is not None else planned_model_versions[item["base"][2]],
+            )
+            for item in planned_preset_writes[1:]
+            if item["family"] != canon_author
+        ]
+        planned_reviewer_entries.extend(
+            (norm_fam, planned_model_versions[m_idem])
+            for norm_fam, _, _, m_idem in planned_extra_writes
+        )
+        panel_versions: list[str] = []
+        seen_panel_families: set[str] = set()
+        for norm_fam, ver_id in planned_reviewer_entries:
+            if norm_fam and norm_fam != canon_author and norm_fam not in seen_panel_families:
+                seen_panel_families.add(norm_fam)
+                panel_versions.append(ver_id)
+                if len(panel_versions) == 3:
+                    break
+
+        rev_deep_v = panel_versions[0]
+        has_independent_comparator = len(panel_versions) >= 1
         roles_map: dict[str, Any] = {
-            "fast_extract": primary_fast_v,
-            "author_reasoning": primary_deep_v,
+            "fast_extract": planned_primary_fast_v,
+            "author_reasoning": planned_primary_deep_v,
             "review_panel": panel_versions,
             "arbiter": rev_deep_v,
         }
@@ -1007,7 +1321,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             "mode": "live",
             "roles": roles_map,
             "execution_profile": req.execution_profile,
-            "settings": {"supplement_source": "arxiv,openalex,crossref", "min_papers": 3, "max_papers": 10},
+            "settings": {"supplement_source": ",".join(DEFAULT_SEARCH_SOURCES), "min_papers": 3, "max_papers": 10},
             "evidence_search_policy": "idea-first-evidence/v3",
             "authorization_scope": "research_plan",
             "wire_fallback_policy": "wire-channel-downgrade/v1",
@@ -1042,13 +1356,105 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 else {}
             ),
         }
-        prev_e = existing_execs.get(req.profile_name)
-        saved_exec = store.save_execution(
-            req.profile_name,
-            exec_payload,
-            expected_version=(prev_e or {}).get("version_id"),
-            idempotency_key=f"{req.idempotency_key}:exec",
-        )
+        normalized_exec = ExecutionProfile.model_validate(exec_payload).model_dump(mode="json")
+
+        # Pre-write atomic idempotency check BEFORE any ProfileStore write or os.environ mutation
+        m_prefix = f"{req.idempotency_key}:m:"
+        extra_prefix = f"{req.idempotency_key}:extra:"
+        existing_model_cmds = {
+            k: v.get("version_id")
+            for k, v in store_index["commands"].items()
+            if k.startswith(m_prefix) or k.startswith(extra_prefix)
+        }
+        prev_exec_cmd = store_index["commands"].get(exec_idem)
+        if prev_exec_cmd is not None:
+            prev_vid = prev_exec_cmd.get("version_id", "")
+            if not isinstance(prev_vid, str) or not prev_vid.startswith("ep-"):
+                raise _http_error(FrameworkError("idempotency_conflict", "The command key already belongs to another profile write"))
+            try:
+                prev_exec = store._view(store._read(prev_vid, "execution", store_index), store_index)
+            except FrameworkError as error:
+                raise _http_error(error) from error
+            if (
+                prev_exec["profile_id"] == req.profile_name
+                and prev_exec["payload"] == normalized_exec
+                and existing_model_cmds == planned_model_versions
+            ):
+                if req.session_api_key and req.session_api_key.strip() and cred_env:
+                    os.environ[cred_env] = req.session_api_key.strip()
+                for extra in req.additional_reviewers:
+                    extra_cenv = extra.credential_env.strip()
+                    if extra.session_api_key and extra.session_api_key.strip() and extra_cenv:
+                        os.environ[extra_cenv] = extra.session_api_key.strip()
+                try:
+                    fresh_idx = store._index()
+                    refreshed_exec = store._view(store._read(prev_vid, "execution", fresh_idx), fresh_idx)
+                except FrameworkError as error:
+                    raise _http_error(error) from error
+                return {
+                    "status": "ok",
+                    "mode": "live",
+                    "credential_configured": bool(cred_env and os.environ.get(cred_env, "").strip()),
+                    "execution_profile": refreshed_exec,
+                }
+            raise _http_error(FrameworkError("idempotency_conflict", "The command key already belongs to another profile write"))
+
+        if any(
+            k not in planned_model_versions or planned_model_versions[k] != v
+            for k, v in existing_model_cmds.items()
+        ):
+            raise _http_error(FrameworkError("idempotency_conflict", "The command key already belongs to another profile write"))
+
+        try:
+            for pid, m_payload, m_idem in all_planned_payloads:
+                expected_mp_ver = planned_model_versions[m_idem]
+                prev_m_cmd = store_index["commands"].get(m_idem)
+                if prev_m_cmd is not None and prev_m_cmd.get("version_id") == expected_mp_ver and expected_mp_ver in store_index["versions"]:
+                    continue
+                prev_m = existing_models.get(pid)
+                store.save_model(
+                    pid,
+                    m_payload,
+                    expected_version=(prev_m or {}).get("version_id"),
+                    idempotency_key=m_idem,
+                )
+        except FrameworkError as error:
+            raise _http_error(error) from error
+
+        # All models persisted cleanly; now inject session-only in-memory secrets with rollback protection on save_execution failure
+        env_backup: dict[str, str | None] = {}
+        try:
+            if req.session_api_key and req.session_api_key.strip() and cred_env:
+                env_backup.setdefault(cred_env, os.environ.get(cred_env))
+                os.environ[cred_env] = req.session_api_key.strip()
+            for extra in req.additional_reviewers:
+                extra_cenv = extra.credential_env.strip()
+                if extra.session_api_key and extra.session_api_key.strip() and extra_cenv:
+                    env_backup.setdefault(extra_cenv, os.environ.get(extra_cenv))
+                    os.environ[extra_cenv] = extra.session_api_key.strip()
+
+            prev_e = existing_execs.get(req.profile_name)
+            saved_exec = store.save_execution(
+                req.profile_name,
+                exec_payload,
+                expected_version=(prev_e or {}).get("version_id"),
+                idempotency_key=exec_idem,
+            )
+        except FrameworkError as error:
+            for k, old_val in env_backup.items():
+                if old_val is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = old_val
+            raise _http_error(error) from error
+        except Exception:
+            for k, old_val in env_backup.items():
+                if old_val is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = old_val
+            raise
+
         return {
             "status": "ok",
             "mode": "live",

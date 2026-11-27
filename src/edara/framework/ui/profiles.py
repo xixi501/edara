@@ -23,6 +23,7 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 from ..domain.contracts import Contract, FrameworkError
 from ..domain.live import ModelProfile
 from ..execution.store import canonical, digest, now
+from ..scout.sources import DEFAULT_SEARCH_SOURCES
 
 
 TIER_ROLES = ("fast_extract", "author_reasoning", "arbiter")
@@ -137,7 +138,7 @@ def resolve_legacy_roles(roles: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class ExecutionSettings(Contract):
-    supplement_source: str = "openalex"
+    supplement_source: str = ",".join(DEFAULT_SEARCH_SOURCES)
     min_papers: int = Field(default=3, ge=1, strict=True)
     max_papers: int = Field(default=12, ge=1, strict=True)
     @model_validator(mode="after")
@@ -712,7 +713,7 @@ class ProfileStore:
             resolved_roles[key] = copy.deepcopy(entry)
         # 3. Emit synchronized runtime/legacy aliases for TreePipelineEngine, ExperimentService, and bench/
         if "fast_extract" in normalized:
-            for alias in ("fast_extract_model_config", "verifier_model_config", "coverage_model_config", "audit_model_config"):
+            for alias in ("fast_extract_model_config", "coverage_model_config"):
                 if "fast_extract" in models or alias not in resolved_roles:
                     resolved_roles[alias] = copy.deepcopy(normalized["fast_extract"])
         if "author_reasoning" in normalized:

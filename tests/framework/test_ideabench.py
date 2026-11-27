@@ -268,3 +268,13 @@ def test_existing_frozen_attempt_retains_its_original_final_review_contract(case
     assert current['final_plan_review_required'] is True
     historical = {k:v for k,v in current.items() if k != 'final_plan_review_required'}
     assert case_config(case, historical, mode='fake') == historical
+
+
+def test_midyear_cutoff_allows_year_only_record_and_checks_month_precision(case):
+    midyear = {**case['source_boundary'], 'cutoff_date': '2024-06-15'}
+    assert boundary.rejection({'title': 'Year-only same year', 'year': '2024'}, midyear) is None
+    assert boundary.rejection({'title': 'Year-only later year', 'year': '2025'}, midyear) == 'after_cutoff'
+    assert boundary.rejection({'title': 'Month within cutoff', 'publication_date': '2024-06'}, midyear) is None
+    assert boundary.rejection({'title': 'Month after cutoff', 'publication_date': '2024-07'}, midyear) == 'after_cutoff'
+    assert boundary.rejection({'title': 'Day after cutoff', 'publication_date': '2024-06-16'}, midyear) == 'after_cutoff'
+    assert boundary.rejection({'title': 'Missing date'}, midyear) == 'publication_date_unknown'

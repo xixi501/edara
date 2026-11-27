@@ -9,7 +9,11 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
+from edara.framework.domain.live import ModelProfile
+from edara.framework.execution.output_wire import channel_for
+from edara.framework.research.policy import normalize_model_family
 from edara.framework.ui.cli import _parser
+from edara.framework.ui.reader_and_quickstart import QuickSetupApplyRequest
 from edara.framework.ui.server import Workspace, create_app
 from tests.framework.test_ui_server import _workspace
 from tests.framework.test_workbench_browser import browser, page, workbench
@@ -102,8 +106,11 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
     data_root = tmp_path / "wb_data"
     data_root.mkdir()
     secret_val = "sk-test-session-only-secret-998877"
+    extra_secret_val = "sk-test-extra-reviewer-secret-554433"
     env_var = "EDARA_TEST_SESSION_KEY"
+    extra_env_var = "EDARA_TEST_EXTRA_KEY"
     monkeypatch.delenv(env_var, raising=False)
+    monkeypatch.delenv(extra_env_var, raising=False)
 
     app = create_app([], data_root=data_root)
     with TestClient(app) as client:
@@ -112,7 +119,27 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         assert presets["can_create_topic"] is True
         assert any(p["preset_id"] == "dashscope_hybrid" for p in presets["presets"])
 
-        # 1. Apply live preset with session_api_key -> stored ONLY in os.environ, NEVER on disk
+        # 0. Bare 2-family dashscope_hybrid without additional_reviewers rejects atomically (422)
+        incomplete_res = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "dashscope_hybrid",
+                "profile_name": "test-incomplete-preset",
+                "credential_env": env_var,
+                "session_api_key": secret_val,
+                "idempotency_key": "qs-test-incomplete-1",
+            },
+        )
+        assert incomplete_res.status_code == 422, incomplete_res.text
+        assert incomplete_res.json()["detail"]["code"] == "cross_family_panel_incomplete"
+        assert incomplete_res.json()["detail"]["required_reviewer_families"] == 3
+        assert incomplete_res.json()["detail"]["recommended_preset"] == "hybrid_3family"
+        assert os.environ.get(env_var) is None
+        assert app.state.profile_store.list_models() == []
+        assert app.state.profile_store.list_executions() == []
+
+        # 1. Apply dashscope_hybrid + explicit additional_reviewers with session_api_key ->
+        # secrets stored ONLY in os.environ, NEVER on disk, 3 genuine non-synthetic reviewer families
         live_res = client.post(
             "/api/quick-setup/apply",
             json={
@@ -120,17 +147,41 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
                 "profile_name": "test-live-preset",
                 "credential_env": env_var,
                 "session_api_key": secret_val,
+                "additional_reviewers": [
+                    {
+                        "model": "GLM-5.3-flash",
+                        "model_family": "glm",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": extra_env_var,
+                        "session_api_key": extra_secret_val,
+                        "context_window": 1000000,
+                        "max_output_tokens": 32768,
+                        "parameters": {"max_tokens": 32768, "reasoning_effort": "low", "temperature": 1},
+                    },
+                    {
+                        "model": "MiniMax-M3.1-Flash",
+                        "model_family": "minimax",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": extra_env_var,
+                        "context_window": 1000000,
+                        "max_output_tokens": 32768,
+                        "parameters": {"max_tokens": 32768, "reasoning_effort": "low", "temperature": 0.1},
+                    },
+                ],
                 "idempotency_key": "qs-test-live-1",
             },
         )
         assert live_res.status_code == 200, live_res.text
         assert os.environ.get(env_var) == secret_val
+        assert os.environ.get(extra_env_var) == extra_secret_val
         for p in data_root.rglob("*"):
             if p.is_file():
-                assert secret_val not in p.read_text(encoding="utf-8", errors="ignore")
+                text = p.read_text(encoding="utf-8", errors="ignore")
+                assert secret_val not in text
+                assert extra_secret_val not in text
 
         # Verify resolved live preset uses 4 canonical tiers (fast_extract, author_reasoning, review_panel, arbiter),
-        # converges on tree-pipeline/v2 + execution_profile, keeps review/arbiter cross-family, and emits synchronized aliases
+        # aligns structured_output.mode to json_schema, includes semantic_scholar, and keeps 3 genuine cross-family seats
         live_ep_payload = live_res.json()["execution_profile"]["payload"]
         assert set(live_ep_payload["roles"]) == {"fast_extract", "author_reasoning", "review_panel", "arbiter"}
         assert live_ep_payload["execution_profile"] == "tree_research"
@@ -143,7 +194,7 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         resolved_ds = app.state.profile_store.resolve_execution(live_ep_ver, purpose="policy")
         assert resolved_ds["policy_protocol"] == "tree-pipeline/v2"
         assert resolved_ds["execution_profile"] == "tree_research"
-        assert resolved_ds["supplement_source"] == "arxiv,openalex,crossref"
+        assert resolved_ds["supplement_source"] == "arxiv,openalex,crossref,semantic_scholar"
         assert resolved_ds["idea_portfolio"]["protocol"] == "candidate-comparison/v2"
         assert resolved_ds["idea_portfolio"]["oversight_protocol"] == "research-design/v4"
         assert resolved_ds["idea_portfolio"]["supervision_protocol"] == "bounded-design/v2"
@@ -157,25 +208,34 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         assert resolved_ds["author_reasoning"]["parameters"]["reasoning_effort"] == "medium"
         assert resolved_ds["author_reasoning"]["parameters"]["max_tokens"] == 32768
         assert resolved_ds["author_reasoning"]["reasoning_in_output"] is True
-        assert resolved_ds["author_reasoning"]["structured_output"]["mode"] == "json_object"
+        assert resolved_ds["author_reasoning"]["structured_output"]["mode"] == "json_schema"
+        assert ModelProfile.model_validate(resolved_ds["author_reasoning"]).supports_json_schema is True
 
         assert resolved_ds["fast_extract"]["parameters"]["thinking"] == {"type": "disabled"}
         assert resolved_ds["fast_extract"].get("reasoning_in_output") is None
-        assert resolved_ds["fast_extract"]["structured_output"]["mode"] == "json_object"
+        assert resolved_ds["fast_extract"]["structured_output"]["mode"] == "json_schema"
+        assert ModelProfile.model_validate(resolved_ds["fast_extract"]).supports_json_schema is True
 
-        assert resolved_ds["arbiter"]["model_family"] != author_fam
+        assert normalize_model_family(resolved_ds["arbiter"]["model_family"]) != normalize_model_family(author_fam)
         assert resolved_ds["arbiter"]["parameters"]["reasoning_effort"] == "medium"
         assert resolved_ds["arbiter"]["parameters"]["max_tokens"] == 32768
-        assert resolved_ds["arbiter"]["structured_output"]["mode"] == "json_object"
+        assert resolved_ds["arbiter"]["structured_output"]["mode"] == "json_schema"
+        assert ModelProfile.model_validate(resolved_ds["arbiter"]).supports_json_schema is True
 
         assert len(resolved_ds["review_panel"]) == 3
+        ds_panel_families = [normalize_model_family(seat["model_family"]) for seat in resolved_ds["review_panel"]]
+        assert len(set(ds_panel_families)) == 3
         for seat in resolved_ds["review_panel"]:
-            assert seat["model_family"] != author_fam
+            norm_seat_fam = normalize_model_family(seat["model_family"])
+            assert norm_seat_fam != normalize_model_family(author_fam)
+            assert not norm_seat_fam.endswith(("-ind", "-rev2"))
             assert seat["context_window"] >= 991808
-            assert seat["parameters"]["reasoning_effort"] == "medium"
             assert seat["parameters"]["max_tokens"] == 32768
             assert seat["reasoning_in_output"] is True
-            assert seat["structured_output"]["mode"] == "json_object"
+            assert seat["structured_output"]["mode"] == "json_schema"
+            prof = ModelProfile.model_validate(seat)
+            assert prof.supports_json_schema is True
+            assert channel_for(prof)["mode"] == "json_schema"
 
         # Synchronized runtime/legacy aliases match canonical tiers
         assert resolved_ds["author_model_config"] == resolved_ds["author_reasoning"]
@@ -208,7 +268,9 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         )
         assert resolved_h3["execution_profile"] == "linear_fast"
         assert resolved_h3["policy_protocol"] == "tree-pipeline/v2"
+        assert resolved_h3["supplement_source"] == "arxiv,openalex,crossref,semantic_scholar"
         assert [s["model_family"] for s in resolved_h3["review_panel"]] == ["glm", "qwen", "minimax"]
+        assert all(not normalize_model_family(s["model_family"]).endswith(("-ind", "-rev2")) for s in resolved_h3["review_panel"])
         assert all(s["context_window"] >= 991808 for s in resolved_h3["review_panel"])
         assert [s["parameters"]["reasoning_effort"] for s in resolved_h3["review_panel"]] == ["low", "medium", "low"]
         assert resolved_h3["review_panel"][2]["parameters"]["temperature"] == 0.1
@@ -226,6 +288,20 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         assert resolved_h3["arbiter"]["parameters"]["reasoning_effort"] == "low"
         assert resolved_h3["arbiter"]["parameters"]["max_tokens"] == 32768
         assert resolved_h3["idea_portfolio"]["max_supplementary_papers"] == 10
+        for role_profile in (
+            resolved_h3["author_reasoning"],
+            resolved_h3["fast_extract"],
+            resolved_h3["arbiter"],
+            *resolved_h3["review_panel"],
+        ):
+            assert role_profile["structured_output"]["mode"] == "json_schema"
+            mp = ModelProfile.model_validate(role_profile)
+            assert mp.supports_json_schema is True
+            assert channel_for(mp)["mode"] == "json_schema"
+
+        for stored_model in app.state.profile_store.list_models():
+            fam = normalize_model_family((stored_model.get("payload") or {}).get("model_family"))
+            assert not fam.endswith(("-ind", "-rev2")), f"Synthetic family suffix leaked into store: {fam}"
 
         # 1c. Verify primary_model_choice rotates primary + independent cross-family reviewers & arbiter
         for choice, expected_primary, expected_panel, expected_arbiter in (
@@ -299,6 +375,771 @@ def test_quick_setup_never_persists_secret_and_quick_start_launches_offline_demo
         bundle = client.get(f"/api/runs/{run_id}/reader-bundle").json()
         assert "Adaptive KV Cache Compression" in bundle["topic_title"]
         assert "RQ" in bundle["markdown_report"] or "rq-" in bundle["markdown_report"]
+
+
+def test_quick_setup_rejects_two_family_presets_atomically_without_fake_suffixes(tmp_path, monkeypatch):
+    data_root = tmp_path / "wb_reject"
+    data_root.mkdir()
+    monkeypatch.delenv("EDARA_ATOMIC_SECRET_A", raising=False)
+    monkeypatch.delenv("EDARA_ATOMIC_SECRET_B", raising=False)
+
+    app = create_app([], data_root=data_root)
+    with TestClient(app) as client:
+        presets_by_id = {p["preset_id"]: p for p in client.get("/api/quick-setup/presets").json()["presets"]}
+        assert "三评委" not in presets_by_id["dashscope_hybrid"]["description"] or "不伪造" in presets_by_id["dashscope_hybrid"]["description"]
+        assert "additional_reviewers" in presets_by_id["dashscope_hybrid"]["description"]
+        assert "additional_reviewers" in presets_by_id["openai_compatible"]["description"]
+
+        for preset_id, env_name in (("dashscope_hybrid", "EDARA_ATOMIC_SECRET_A"), ("openai_compatible", "EDARA_ATOMIC_SECRET_B")):
+            resp = client.post(
+                "/api/quick-setup/apply",
+                json={
+                    "preset_id": preset_id,
+                    "profile_name": f"reject-{preset_id}",
+                    "credential_env": env_name,
+                    "session_api_key": f"sk-atomic-secret-{preset_id}",
+                    "idempotency_key": f"qs-reject-{preset_id}",
+                },
+            )
+            assert resp.status_code == 422, resp.text
+            detail = resp.json()["detail"]
+            assert detail["code"] == "cross_family_panel_incomplete"
+            assert detail["required_reviewer_families"] == 3
+            assert detail["recommended_preset"] == "hybrid_3family"
+            assert os.environ.get(env_name) is None
+            assert app.state.profile_store.list_models() == []
+            assert app.state.profile_store.list_executions() == []
+
+        # Synthetic -ind / -rev2 suffixes or duplicate/author-colliding additional_reviewers must also fail atomically
+        bad_suffix_res = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "dashscope_hybrid",
+                "profile_name": "reject-synthetic-suffix",
+                "credential_env": "EDARA_ATOMIC_SECRET_A",
+                "session_api_key": "sk-atomic-should-not-stick",
+                "additional_reviewers": [
+                    {
+                        "model": "qwen3.8-flash",
+                        "model_family": "qwen-ind",
+                        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                        "credential_env": "EDARA_ATOMIC_SECRET_B",
+                        "session_api_key": "sk-atomic-extra-should-not-stick",
+                    },
+                    {
+                        "model": "MiniMax-M3.1-Flash",
+                        "model_family": "minimax",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "EDARA_ATOMIC_SECRET_B",
+                    },
+                ],
+                "idempotency_key": "qs-reject-suffix",
+            },
+        )
+        assert bad_suffix_res.status_code == 422, bad_suffix_res.text
+        assert bad_suffix_res.json()["detail"]["code"] == "cross_family_panel_incomplete"
+        assert os.environ.get("EDARA_ATOMIC_SECRET_A") is None
+        assert os.environ.get("EDARA_ATOMIC_SECRET_B") is None
+        assert app.state.profile_store.list_models() == []
+        assert app.state.profile_store.list_executions() == []
+
+        for p in data_root.rglob("*"):
+            if p.is_file():
+                text = p.read_text(encoding="utf-8", errors="ignore")
+                assert "sk-atomic-" not in text
+
+
+def test_quick_setup_default_preset_is_hybrid_3family_and_custom_author_family_enforced(tmp_path, monkeypatch):
+    assert QuickSetupApplyRequest().preset_id == "hybrid_3family"
+    data_root = tmp_path / "wb_default"
+    data_root.mkdir()
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-ds-default")
+    monkeypatch.setenv("AUTODL_API_KEY", "sk-autodl-default")
+
+    app = create_app([], data_root=data_root)
+    with TestClient(app) as client:
+        # Colliding custom_primary_model_family ("qwen" collides with reviewer slot) must be rejected instead of masked as "primary-0"
+        collide_res = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "profile_name": "custom-author-collide",
+                "custom_primary_model": "qwen3.8-max",
+                "custom_primary_model_family": "qwen",
+                "idempotency_key": "qs-custom-collide",
+            },
+        )
+        assert collide_res.status_code == 422, collide_res.text
+        assert collide_res.json()["detail"]["code"] == "cross_family_panel_incomplete"
+        assert app.state.profile_store.list_models() == []
+
+        # Genuine independent custom_primary_model_family succeeds without synthetic "primary-0"
+        ok_res = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "profile_name": "custom-author-ok",
+                "custom_primary_model": "claude-sonnet-4-20250514",
+                "custom_primary_model_family": "anthropic",
+                "idempotency_key": "qs-custom-ok",
+            },
+        )
+        assert ok_res.status_code == 200, ok_res.text
+        resolved = app.state.profile_store.resolve_execution(
+            ok_res.json()["execution_profile"]["version_id"], purpose="policy"
+        )
+        assert resolved["author_reasoning"]["model_family"] == "anthropic"
+        assert resolved["fast_extract"]["model_family"] == "anthropic"
+        assert [s["model_family"] for s in resolved["review_panel"]] == ["glm", "qwen", "minimax"]
+        assert resolved["supplement_source"] == "arxiv,openalex,crossref,semantic_scholar"
+        for stored_model in app.state.profile_store.list_models():
+            fam = normalize_model_family((stored_model.get("payload") or {}).get("model_family"))
+            assert fam != "primary-0"
+            assert not fam.endswith(("-ind", "-rev2"))
+
+
+def test_quick_setup_hybrid_3family_preserves_autodl_credential_env_under_reader_js_payload(tmp_path, monkeypatch):
+    data_root = tmp_path / "wb_h3_cred"
+    data_root.mkdir()
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-ds-reader-js")
+    monkeypatch.delenv("AUTODL_API_KEY", raising=False)
+
+    app = create_app([], data_root=data_root)
+    with TestClient(app) as client:
+        # Exact payload shape sent by ui/static/reader_view.js:923-934
+        res = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "hybrid_3family",
+                "profile_name": "preset-hybrid_3family-deepseek",
+                "primary_model_choice": "deepseek",
+                "custom_base_url": None,
+                "custom_primary_model": None,
+                "credential_env": "DASHSCOPE_API_KEY",
+                "session_api_key": None,
+                "execution_profile": "tree_research",
+                "completion_target": "plan_delivered",
+                "idempotency_key": "qs-reader-js-h3-1",
+            },
+        )
+        assert res.status_code == 200, res.text
+        ep_payload = res.json()["execution_profile"]["payload"]
+
+        # Without AUTODL_API_KEY configured, policy/tree_pipeline/review_legacy MUST report unready
+        val_missing_autodl = app.state.profile_store.validate_execution(ep_payload, purpose="policy")
+        assert val_missing_autodl["ready"] is False
+        assert "review_panel" in val_missing_autodl["unready_roles"]
+        assert val_missing_autodl["roles"]["arbiter"]["ready"] is False
+        assert val_missing_autodl["purposes"]["review_legacy"]["ready"] is False
+        assert "arbiter" in val_missing_autodl["purposes"]["review_legacy"]["unready_roles"]
+
+        # Stored GLM and MiniMax models must retain AUTODL_API_KEY rather than being clobbered by DASHSCOPE_API_KEY
+        models_by_id = {m["profile_id"]: m["payload"] for m in app.state.profile_store.list_models()}
+        assert models_by_id["qs-hybrid-deepseek-fast"]["credential_env"] == "DASHSCOPE_API_KEY"
+        assert models_by_id["qs-hybrid-deepseek-deep"]["credential_env"] == "DASHSCOPE_API_KEY"
+        assert models_by_id["qs-hybrid-dashscope-qwen-deep"]["credential_env"] == "DASHSCOPE_API_KEY"
+        assert models_by_id["qs-hybrid-autodl-glm-deep"]["credential_env"] == "AUTODL_API_KEY"
+        assert models_by_id["qs-hybrid-autodl-minimax"]["credential_env"] == "AUTODL_API_KEY"
+
+        monkeypatch.setenv("AUTODL_API_KEY", "sk-autodl-reader-js")
+        ep_ver = res.json()["execution_profile"]["version_id"]
+        val_ready = app.state.profile_store.validate_execution(ep_payload, purpose="policy")
+        assert val_ready["ready"] is True
+        resolved = app.state.profile_store.resolve_execution(ep_ver, purpose="policy")
+        assert resolved["author_reasoning"]["credential_env"] == "DASHSCOPE_API_KEY"
+        assert resolved["fast_extract"]["credential_env"] == "DASHSCOPE_API_KEY"
+        assert resolved["arbiter"]["credential_env"] == "AUTODL_API_KEY"
+        assert [s["credential_env"] for s in resolved["review_panel"]] == [
+            "AUTODL_API_KEY",
+            "DASHSCOPE_API_KEY",
+            "AUTODL_API_KEY",
+        ]
+
+
+def test_quick_setup_openai_compatible_uses_shared_openai_family_and_requires_three_non_openai_reviewers(
+    tmp_path, monkeypatch
+):
+    data_root = tmp_path / "wb_openai"
+    data_root.mkdir()
+    monkeypatch.delenv("EDARA_OAI_KEY", raising=False)
+    monkeypatch.delenv("EDARA_OAI_EXTRA", raising=False)
+
+    app = create_app([], data_root=data_root)
+    with TestClient(app) as client:
+        presets_by_id = {p["preset_id"]: p for p in client.get("/api/quick-setup/presets").json()["presets"]}
+        oai_models = presets_by_id["openai_compatible"]["models"]
+        assert [m["model_family"] for m in oai_models] == ["openai", "openai"]
+
+        # Only 2 additional_reviewers must fail with 422 because gpt-4o-mini is also openai
+        res_two = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "openai_compatible",
+                "profile_name": "oai-two-extra",
+                "credential_env": "EDARA_OAI_KEY",
+                "session_api_key": "sk-oai-should-not-stick",
+                "additional_reviewers": [
+                    {
+                        "model": "GLM-5.3-flash",
+                        "model_family": "glm",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "EDARA_OAI_EXTRA",
+                    },
+                    {
+                        "model": "qwen3.8-flash",
+                        "model_family": "qwen",
+                        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                        "credential_env": "EDARA_OAI_EXTRA",
+                    },
+                ],
+                "idempotency_key": "qs-oai-two",
+            },
+        )
+        assert res_two.status_code == 422, res_two.text
+        assert res_two.json()["detail"]["code"] == "cross_family_panel_incomplete"
+        assert os.environ.get("EDARA_OAI_KEY") is None
+        assert app.state.profile_store.list_models() == []
+
+        # 3 additional_reviewers with a duplicate family must also fail
+        res_dup = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "openai_compatible",
+                "profile_name": "oai-dup-extra",
+                "credential_env": "EDARA_OAI_KEY",
+                "additional_reviewers": [
+                    {
+                        "model": "GLM-5.3-flash",
+                        "model_family": "glm",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "EDARA_OAI_EXTRA",
+                    },
+                    {
+                        "model": "qwen3.8-flash",
+                        "model_family": "qwen",
+                        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                        "credential_env": "EDARA_OAI_EXTRA",
+                    },
+                    {
+                        "model": "glm-4-flash",
+                        "model_family": "glm",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "EDARA_OAI_EXTRA",
+                    },
+                ],
+                "idempotency_key": "qs-oai-dup",
+            },
+        )
+        assert res_dup.status_code == 422, res_dup.text
+        assert res_dup.json()["detail"]["code"] == "cross_family_panel_incomplete"
+        assert app.state.profile_store.list_models() == []
+
+        # 3 genuinely distinct non-openai reviewer families succeed
+        res_three = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "openai_compatible",
+                "profile_name": "oai-three-extra",
+                "credential_env": "EDARA_OAI_KEY",
+                "session_api_key": "sk-oai-main-ok",
+                "additional_reviewers": [
+                    {
+                        "model": "GLM-5.3-flash",
+                        "model_family": "glm",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "EDARA_OAI_EXTRA",
+                        "session_api_key": "sk-oai-extra-ok",
+                    },
+                    {
+                        "model": "qwen3.8-flash",
+                        "model_family": "qwen",
+                        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                        "credential_env": "EDARA_OAI_EXTRA",
+                    },
+                    {
+                        "model": "MiniMax-M3.1-Flash",
+                        "model_family": "minimax",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "EDARA_OAI_EXTRA",
+                    },
+                ],
+                "idempotency_key": "qs-oai-three",
+            },
+        )
+        assert res_three.status_code == 200, res_three.text
+        resolved = app.state.profile_store.resolve_execution(
+            res_three.json()["execution_profile"]["version_id"], purpose="policy"
+        )
+        assert resolved["author_reasoning"]["model_family"] == "openai"
+        assert [s["model_family"] for s in resolved["review_panel"]] == ["glm", "qwen", "minimax"]
+        assert resolved["arbiter"]["model_family"] == "glm"
+
+
+def test_quick_setup_idempotency_replay_and_atomic_conflict_handling(tmp_path, monkeypatch):
+    data_root = tmp_path / "wb_idem"
+    data_root.mkdir()
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-idem-ds")
+    monkeypatch.setenv("AUTODL_API_KEY", "sk-idem-autodl")
+    monkeypatch.delenv("EDARA_IDEM_LEAK_TEST", raising=False)
+
+    app = create_app([], data_root=data_root)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        # 1. Exact replay on offline_demo returns 200 with identical version_id
+        offline_body = {
+            "preset_id": "offline_demo",
+            "profile_name": "idem-offline",
+            "execution_profile": "tree_research",
+            "idempotency_key": "qs-idem-offline-1",
+        }
+        r_off_1 = client.post("/api/quick-setup/apply", json=offline_body)
+        assert r_off_1.status_code == 200, r_off_1.text
+        r_off_2 = client.post("/api/quick-setup/apply", json=offline_body)
+        assert r_off_2.status_code == 200, r_off_2.text
+        assert r_off_2.json()["execution_profile"]["version_id"] == r_off_1.json()["execution_profile"]["version_id"]
+
+        # 2. Reusing offline_demo's idempotency_key for hybrid_3family returns 409 (never 500),
+        # writes ZERO models, and leaves os.environ untouched
+        r_cross = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "hybrid_3family",
+                "profile_name": "idem-cross-live",
+                "credential_env": "EDARA_IDEM_LEAK_TEST",
+                "session_api_key": "sk-leaked-into-env-on-partial-fail",
+                "idempotency_key": "qs-idem-offline-1",
+            },
+        )
+        assert r_cross.status_code == 409, r_cross.text
+        assert r_cross.json()["detail"]["code"] == "idempotency_conflict"
+        assert os.environ.get("EDARA_IDEM_LEAK_TEST") is None
+        assert app.state.profile_store.list_models() == []
+
+        # 3. Exact replay on live hybrid_3family returns 200 with identical version_id
+        live_body = {
+            "preset_id": "hybrid_3family",
+            "profile_name": "idem-live",
+            "credential_env": "DASHSCOPE_API_KEY",
+            "execution_profile": "tree_research",
+            "idempotency_key": "qs-idem-live-1",
+        }
+        r_live_1 = client.post("/api/quick-setup/apply", json=live_body)
+        assert r_live_1.status_code == 200, r_live_1.text
+        models_count_after_live_1 = len(app.state.profile_store.list_models())
+        r_live_2 = client.post("/api/quick-setup/apply", json=live_body)
+        assert r_live_2.status_code == 200, r_live_2.text
+        assert r_live_2.json()["execution_profile"]["version_id"] == r_live_1.json()["execution_profile"]["version_id"]
+        assert len(app.state.profile_store.list_models()) == models_count_after_live_1
+
+        # 4. Mismatched reuse of live idempotency_key returns 409 with zero extra writes or env leaks
+        r_mismatch = client.post(
+            "/api/quick-setup/apply",
+            json={
+                **live_body,
+                "execution_profile": "linear_fast",
+                "credential_env": "EDARA_IDEM_LEAK_TEST",
+                "session_api_key": "sk-mismatch-leak",
+            },
+        )
+        assert r_mismatch.status_code == 409, r_mismatch.text
+        assert r_mismatch.json()["detail"]["code"] == "idempotency_conflict"
+        assert os.environ.get("EDARA_IDEM_LEAK_TEST") is None
+        assert len(app.state.profile_store.list_models()) == models_count_after_live_1
+
+        r_live_to_offline = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "offline_demo",
+                "profile_name": "idem-live",
+                "idempotency_key": "qs-idem-live-1",
+            },
+        )
+        assert r_live_to_offline.status_code == 409, r_live_to_offline.text
+        assert r_live_to_offline.json()["detail"]["code"] == "idempotency_conflict"
+
+
+def test_quick_setup_blocks_model_override_and_family_alias_bypasses(tmp_path, monkeypatch):
+    data_root = tmp_path / "wb_bypass"
+    data_root.mkdir()
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-bypass-ds")
+    monkeypatch.setenv("AUTODL_API_KEY", "sk-bypass-autodl")
+    monkeypatch.delenv("EDARA_BYPASS_SECRET", raising=False)
+
+    app = create_app([], data_root=data_root)
+    with TestClient(app) as client:
+        bypass_cases = [
+            # Provider prefix & version suffix on custom_primary_model_family
+            {
+                "preset_id": "hybrid_3family",
+                "profile_name": "bypass-prefix",
+                "custom_primary_model": "qwen-max",
+                "custom_primary_model_family": "qwen/qwen-max",
+            },
+            {
+                "preset_id": "hybrid_3family",
+                "profile_name": "bypass-version",
+                "custom_primary_model": "qwen3.8-flash",
+                "custom_primary_model_family": "qwen3.8",
+            },
+            # Omitted custom_primary_model_family with colliding model name
+            {
+                "preset_id": "hybrid_3family",
+                "profile_name": "bypass-primary-no-fam",
+                "custom_primary_model": "qwen3.8-flash",
+            },
+            {
+                "preset_id": "hybrid_3family",
+                "profile_name": "bypass-choice-qwen-glm-model",
+                "primary_model_choice": "qwen",
+                "custom_primary_model": "GLM-5.3-flash",
+            },
+            # Disguised family label contradicting model name
+            {
+                "preset_id": "hybrid_3family",
+                "profile_name": "bypass-disguised-label",
+                "custom_primary_model": "qwen3.8-flash",
+                "custom_primary_model_family": "anthropic",
+            },
+            # custom_reviewer_model colliding with author family
+            {
+                "preset_id": "hybrid_3family",
+                "profile_name": "bypass-rev-override",
+                "custom_reviewer_model": "deepseek-v4.1-flash-1017",
+            },
+            # Alias / underscore synthetic suffixes in dashscope_hybrid additional_reviewers
+            {
+                "preset_id": "dashscope_hybrid",
+                "profile_name": "bypass-ds-aliases",
+                "credential_env": "EDARA_BYPASS_SECRET",
+                "session_api_key": "sk-bypass-should-not-stick",
+                "additional_reviewers": [
+                    {
+                        "model": "deepseek-chat",
+                        "model_family": "deepseek-chat",
+                        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                        "credential_env": "DASHSCOPE_API_KEY",
+                    },
+                    {
+                        "model": "qwen-plus",
+                        "model_family": "dashscope/qwen",
+                        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                        "credential_env": "DASHSCOPE_API_KEY",
+                    },
+                ],
+            },
+            {
+                "preset_id": "dashscope_hybrid",
+                "profile_name": "bypass-underscore-ind",
+                "credential_env": "EDARA_BYPASS_SECRET",
+                "session_api_key": "sk-bypass-should-not-stick",
+                "additional_reviewers": [
+                    {
+                        "model": "qwen-plus",
+                        "model_family": "qwen_ind",
+                        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                        "credential_env": "DASHSCOPE_API_KEY",
+                    },
+                    {
+                        "model": "GLM-5.3-flash",
+                        "model_family": "glm",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "AUTODL_API_KEY",
+                    },
+                ],
+            },
+        ]
+        for idx, body in enumerate(bypass_cases):
+            resp = client.post(
+                "/api/quick-setup/apply",
+                json={**body, "idempotency_key": f"qs-bypass-{idx}"},
+            )
+            assert resp.status_code == 422, f"Expected 422 for {body['profile_name']}, got {resp.status_code}: {resp.text}"
+            assert resp.json()["detail"]["code"] == "cross_family_panel_incomplete"
+            assert os.environ.get("EDARA_BYPASS_SECRET") is None
+            assert app.state.profile_store.list_models() == []
+            assert app.state.profile_store.list_executions() == []
+
+        # Positive check: custom_primary_model without custom_primary_model_family infers independent family ("anthropic")
+        inferred_ok = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "hybrid_3family",
+                "profile_name": "inferred-anthropic-ok",
+                "custom_primary_model": "claude-sonnet-4-20250514",
+                "idempotency_key": "qs-inferred-ok",
+            },
+        )
+        assert inferred_ok.status_code == 200, inferred_ok.text
+        resolved = app.state.profile_store.resolve_execution(
+            inferred_ok.json()["execution_profile"]["version_id"], purpose="policy"
+        )
+        assert resolved["author_reasoning"]["model_family"] == "anthropic"
+        assert [s["model_family"] for s in resolved["review_panel"]] == ["glm", "qwen", "minimax"]
+
+
+def test_quick_setup_additional_reviewers_idempotency_parity_and_orphan_key_conflict(tmp_path, monkeypatch):
+    from edara.framework.domain.contracts import FrameworkError
+
+    data_root = tmp_path / "wb_extra_idem"
+    data_root.mkdir()
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-extra-ds")
+    monkeypatch.setenv("AUTODL_API_KEY", "sk-extra-autodl")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-extra-oai")
+    monkeypatch.delenv("EDARA_EXTRA_LEAK_1", raising=False)
+    monkeypatch.delenv("EDARA_EXTRA_LEAK_2", raising=False)
+
+    app = create_app([], data_root=data_root)
+    extra_anthropic = {
+        "model": "claude-3-7-sonnet",
+        "model_family": "anthropic",
+        "base_url": "https://api.anthropic.com/v1",
+        "credential_env": "EDARA_EXTRA_LEAK_1",
+        "session_api_key": "sk-claude-should-not-leak",
+    }
+    extra_glm = {
+        "model": "GLM-5.3-flash",
+        "model_family": "glm",
+        "base_url": "https://www.autodl.art/api/v1",
+        "credential_env": "AUTODL_API_KEY",
+    }
+    extra_qwen = {
+        "model": "qwen3.8-flash",
+        "model_family": "qwen",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "credential_env": "DASHSCOPE_API_KEY",
+    }
+    extra_minimax = {
+        "model": "MiniMax-M3.1-Flash",
+        "model_family": "minimax",
+        "base_url": "https://www.autodl.art/api/v1",
+        "credential_env": "AUTODL_API_KEY",
+    }
+    extra_deepseek = {
+        "model": "deepseek-v4.1-flash-1017",
+        "model_family": "deepseek",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "credential_env": "EDARA_EXTRA_LEAK_2",
+        "session_api_key": "sk-ds-should-not-leak",
+    }
+
+    with TestClient(app) as client:
+        # 1. hybrid_3family 0 vs 1 additional_reviewers with same idempotency_key -> 409, zero env leak
+        r_h0 = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "hybrid_3family",
+                "profile_name": "h3-0-vs-1",
+                "idempotency_key": "qs-h3-0v1",
+            },
+        )
+        assert r_h0.status_code == 200, r_h0.text
+        r_h0_conflict = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "hybrid_3family",
+                "profile_name": "h3-0-vs-1",
+                "additional_reviewers": [extra_anthropic],
+                "idempotency_key": "qs-h3-0v1",
+            },
+        )
+        assert r_h0_conflict.status_code == 409, r_h0_conflict.text
+        assert r_h0_conflict.json()["detail"]["code"] == "idempotency_conflict"
+        assert os.environ.get("EDARA_EXTRA_LEAK_1") is None
+
+        # 2. hybrid_3family 1 vs 0 additional_reviewers with same idempotency_key -> 409
+        r_h1 = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "hybrid_3family",
+                "profile_name": "h3-1-vs-0",
+                "additional_reviewers": [{**extra_anthropic, "session_api_key": None}],
+                "idempotency_key": "qs-h3-1v0",
+            },
+        )
+        assert r_h1.status_code == 200, r_h1.text
+        r_h1_conflict = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "hybrid_3family",
+                "profile_name": "h3-1-vs-0",
+                "idempotency_key": "qs-h3-1v0",
+            },
+        )
+        assert r_h1_conflict.status_code == 409, r_h1_conflict.text
+        assert r_h1_conflict.json()["detail"]["code"] == "idempotency_conflict"
+
+        # 3. openai_compatible 3 vs 4 additional_reviewers with same idempotency_key -> 409, zero env leak
+        r_oa3 = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "openai_compatible",
+                "profile_name": "oa-3-vs-4",
+                "additional_reviewers": [extra_glm, extra_qwen, extra_minimax],
+                "idempotency_key": "qs-oa-3v4",
+            },
+        )
+        assert r_oa3.status_code == 200, r_oa3.text
+        r_oa4_conflict = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "openai_compatible",
+                "profile_name": "oa-3-vs-4",
+                "additional_reviewers": [extra_glm, extra_qwen, extra_minimax, extra_deepseek],
+                "idempotency_key": "qs-oa-3v4",
+            },
+        )
+        assert r_oa4_conflict.status_code == 409, r_oa4_conflict.text
+        assert r_oa4_conflict.json()["detail"]["code"] == "idempotency_conflict"
+        assert os.environ.get("EDARA_EXTRA_LEAK_2") is None
+
+        # 4. Partial live failure (save_execution fails leaving :m:* keys) followed by offline_demo -> 409
+        orig_save_exec = app.state.profile_store.save_execution
+
+        def fail_once(*args, **kwargs):
+            raise FrameworkError("stale_snapshot", "Simulated execution save conflict")
+
+        monkeypatch.setattr(app.state.profile_store, "save_execution", fail_once)
+        r_part_fail = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "hybrid_3family",
+                "profile_name": "part-live-then-offline",
+                "idempotency_key": "qs-part-offline",
+            },
+        )
+        assert r_part_fail.status_code == 409, r_part_fail.text
+        monkeypatch.setattr(app.state.profile_store, "save_execution", orig_save_exec)
+
+        r_offline_after_partial = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "offline_demo",
+                "profile_name": "part-live-then-offline",
+                "idempotency_key": "qs-part-offline",
+            },
+        )
+        assert r_offline_after_partial.status_code == 409, r_offline_after_partial.text
+        assert r_offline_after_partial.json()["detail"]["code"] == "idempotency_conflict"
+
+
+def test_quick_setup_blocks_colon_dot_model_id_bypasses_and_omitted_primary_model_contradiction(
+    tmp_path, monkeypatch
+):
+    from edara.framework.ui.reader_and_quickstart import _infer_known_model_family
+
+    # Verify version decimals stay intact while colon/dot provider & region prefixes are inferred
+    assert _infer_known_model_family("qwen3.8") == "qwen"
+    assert _infer_known_model_family("gpt-4.1-mini") == "openai"
+    assert _infer_known_model_family("qwen-2.5-72b-instruct") == "qwen"
+    assert _infer_known_model_family("ft:gpt-4o-mini:myorg::123") == "openai"
+    assert _infer_known_model_family("us.anthropic.claude-3-5-sonnet-v2:0") == "anthropic"
+
+    data_root = tmp_path / "wb_colon_dot"
+    data_root.mkdir()
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-cd-ds")
+    monkeypatch.setenv("AUTODL_API_KEY", "sk-cd-autodl")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-cd-oai")
+
+    app = create_app([], data_root=data_root)
+    with TestClient(app) as client:
+        # 1. ft:gpt-4o-mini disguised as my-custom-ft on openai_compatible -> 422
+        r_ft = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "openai_compatible",
+                "profile_name": "ft-openai-disguised",
+                "additional_reviewers": [
+                    {
+                        "model": "ft:gpt-4o-mini:myorg::123",
+                        "model_family": "my-custom-ft",
+                        "base_url": "https://api.openai.com/v1",
+                        "credential_env": "OPENAI_API_KEY",
+                    },
+                    {
+                        "model": "GLM-5.3-flash",
+                        "model_family": "glm",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "AUTODL_API_KEY",
+                    },
+                    {
+                        "model": "qwen3.8-flash",
+                        "model_family": "qwen",
+                        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                        "credential_env": "DASHSCOPE_API_KEY",
+                    },
+                ],
+                "idempotency_key": "qs-ft-disguised",
+            },
+        )
+        assert r_ft.status_code == 422, r_ft.text
+        assert r_ft.json()["detail"]["code"] == "cross_family_panel_incomplete"
+
+        # 2. us.anthropic.claude-3-5-sonnet-v2:0 disguised as my-unrelated-fam on dashscope_hybrid -> 422
+        r_bedrock = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "dashscope_hybrid",
+                "profile_name": "bedrock-disguised",
+                "additional_reviewers": [
+                    {
+                        "model": "us.anthropic.claude-3-5-sonnet-v2:0",
+                        "model_family": "my-unrelated-fam",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "AUTODL_API_KEY",
+                    },
+                    {
+                        "model": "GLM-5.3-flash",
+                        "model_family": "glm",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "AUTODL_API_KEY",
+                    },
+                ],
+                "idempotency_key": "qs-bedrock-disguised",
+            },
+        )
+        assert r_bedrock.status_code == 422, r_bedrock.text
+        assert r_bedrock.json()["detail"]["code"] == "cross_family_panel_incomplete"
+
+        # 3. Omitted custom_primary_model with contradicting custom_primary_model_family -> 422
+        r_omitted_contradict = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "hybrid_3family",
+                "profile_name": "omitted-primary-contradict",
+                "custom_primary_model": None,
+                "custom_primary_model_family": "anthropic",
+                "idempotency_key": "qs-omitted-contradict",
+            },
+        )
+        assert r_omitted_contradict.status_code == 422, r_omitted_contradict.text
+        assert r_omitted_contradict.json()["detail"]["code"] == "cross_family_panel_incomplete"
+        assert app.state.profile_store.list_models() == []
+
+        # 4. Legitimate us.anthropic.claude-3-5-sonnet-v2:0 with matching model_family="anthropic" succeeds
+        r_bedrock_ok = client.post(
+            "/api/quick-setup/apply",
+            json={
+                "preset_id": "dashscope_hybrid",
+                "profile_name": "bedrock-legit-ok",
+                "additional_reviewers": [
+                    {
+                        "model": "us.anthropic.claude-3-5-sonnet-v2:0",
+                        "model_family": "anthropic",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "AUTODL_API_KEY",
+                    },
+                    {
+                        "model": "GLM-5.3-flash",
+                        "model_family": "glm",
+                        "base_url": "https://www.autodl.art/api/v1",
+                        "credential_env": "AUTODL_API_KEY",
+                    },
+                ],
+                "idempotency_key": "qs-bedrock-legit",
+            },
+        )
+        assert r_bedrock_ok.status_code == 200, r_bedrock_ok.text
+        resolved = app.state.profile_store.resolve_execution(
+            r_bedrock_ok.json()["execution_profile"]["version_id"], purpose="policy"
+        )
+        assert [s["model_family"] for s in resolved["review_panel"]] == ["qwen", "anthropic", "glm"]
 
 
 def test_merge_parser_defaults_loads_json_file_without_clobbering_explicit(tmp_path):

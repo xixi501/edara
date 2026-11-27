@@ -1,6 +1,8 @@
 """Frozen output instructions and endpoint capability, without network discovery."""
 from __future__ import annotations
 
+from copy import deepcopy
+from typing import Any
 from urllib.parse import urlsplit
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -9,6 +11,63 @@ from .store import canonical
 
 PROCESSING_VERSION = "structured-output-processing/v1"
 TEXT_PROCESSING_VERSION = "plain-text-processing/v1"
+WIRE_UNSUPPORTED_SCHEMA_KEYWORDS = frozenset({
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "pattern",
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+    "uniqueItems",
+    "format",
+    "multipleOf",
+})
+_SCHEMA_MAP_KEYWORDS = frozenset({"properties", "patternProperties", "$defs", "definitions", "dependentSchemas"})
+_SCHEMA_LIST_KEYWORDS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
+_SCHEMA_SINGLE_KEYWORDS = frozenset({
+    "additionalProperties",
+    "unevaluatedProperties",
+    "unevaluatedItems",
+    "items",
+    "contains",
+    "propertyNames",
+    "not",
+    "if",
+    "then",
+    "else",
+})
+
+
+def sanitize_wire_schema(node: Any) -> Any:
+    """Strip strict-incompatible JSON Schema validation keywords at schema positions only.
+
+    Object property names (e.g., ResourceNeed's 'minimum' property), literal
+    const/enum/default/examples dicts, and required arrays are preserved intact.
+    Local OutputContract / Pydantic validation remains authoritative.
+    """
+    if isinstance(node, bool) or not isinstance(node, dict):
+        return deepcopy(node)
+    out: dict[str, Any] = {}
+    for key, value in node.items():
+        if key in WIRE_UNSUPPORTED_SCHEMA_KEYWORDS:
+            continue
+        if key in _SCHEMA_MAP_KEYWORDS and isinstance(value, dict):
+            out[key] = {name: sanitize_wire_schema(subschema) for name, subschema in value.items()}
+        elif key in _SCHEMA_LIST_KEYWORDS and isinstance(value, list):
+            out[key] = [sanitize_wire_schema(item) for item in value]
+        elif key in _SCHEMA_SINGLE_KEYWORDS:
+            if isinstance(value, dict):
+                out[key] = sanitize_wire_schema(value)
+            elif key == "items" and isinstance(value, list):
+                out[key] = [sanitize_wire_schema(item) for item in value]
+            else:
+                out[key] = deepcopy(value)
+        else:
+            out[key] = deepcopy(value)
+    return out
 
 
 def channel_for(profile):
@@ -78,7 +137,7 @@ def wire_schema(contract):
 
     if aliases:
         short_enums(schema)
-    return schema
+    return sanitize_wire_schema(schema)
 
 
 def wire_messages(request):

@@ -25,7 +25,9 @@ import uuid
 from ..domain.contracts import FrameworkError
 from ..domain.epistemic import PROSPECTIVE_STAGES, validate_epistemic_tags
 from ..execution.context import current_context, inherited_execution_context
+from ..execution.correction import acomplete_validated
 from ..execution.operations import OperationService
+from ..execution.output_catalog import contract_for_call
 from ..execution.output_contract import OutputContract
 from ..execution.read_scope import frozen_read, read_scope
 from ..execution.service import RuntimeControlError, RuntimeService, TERMINAL
@@ -34,19 +36,21 @@ from ..execution.store import canonical, digest, has_table, now, row, rows, tran
 from ..experiments import science as exp_science
 from ..experiments import store as exp_store
 from ..experiments import tasks as exp_tasks
+from ..experiments.models import ExperimentPlan
 from ..experiments.resources import ResourceService
 from ..experiments.responsibility import deny_plan_execution
 from ..p1a.db import Database
 from ..p1a.entailment import EntailmentVerifier
 from ..providers.resilience import EndpointCircuitBreaker
 from ..research import design_oversight, ideation, policy as research_policy, preflight, repair_routing
-from ..research.models import ExecutionContext, ReviewRequest, VersionRequest
+from ..research.models import ExecutionContext, MethodDraft, P2IdeaDraft, ProposalDraft, ReviewRequest, VersionRequest
 from ..research.reviews import Reviewer, arun_bundle, evaluate_bundle, run_bundle
-from ..research.service import ResearchService
+from ..research.service import ResearchService, scientific_payload
 from ..scout.db import ensure_schema as ensure_scout_schema
-from ..scout.sources import build_default_multi_search_client
+from ..scout.fake import heuristic_search
+from ..scout.sources import FakeSearchClient, build_default_multi_search_client
 from ..topic.planner import TopicPlanner
-from . import reopening, research_rounds, tree_store
+from . import authoring, reopening, research_rounds, tree_store
 from .unified_evidence import (
     arun_breadth_search,
     arun_targeted_novelty_search,
@@ -79,8 +83,8 @@ WORLD_STATE_MAX_BYTES = 16_384
 PROXIMITY_THRESHOLD = ideation.DEFAULT_PROXIMITY_THRESHOLD  # 0.82
 DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 30.0
 DEFAULT_LEASE_TTL_SECONDS = 120
-LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS = 44
-LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS = 4
+LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS = 64
+LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS = 6
 
 _DESIGN_ACTIONS = (
     "organize_evidence",
@@ -529,11 +533,15 @@ class TreePipelineEngine:
         stage_adapters: Mapping[str, Any] | None = None,
         search_client: Any = None,
         admission_runner: Any = None,
+        model_config: Any = None,
+        parser_config: Mapping[str, Any] | None = None,
         verifier_client: Any = None,
         fast_extract_client: Any = None,
         author_client: Any = None,
         reviewers: Sequence[Reviewer] = (),
+        standby_reviewers: Sequence[Reviewer] = (),
         arbiter: Reviewer | None = None,
+        panel_resilience: str | None = None,
         db: Database | None = None,
         circuit_breaker: EndpointCircuitBreaker | None = None,
     ) -> None:
@@ -583,11 +591,39 @@ class TreePipelineEngine:
         self.stage_adapters = dict(stage_adapters or {})
         self.search_client = search_client
         self.admission_runner = admission_runner
+        self._owned_admission_runner: Any = None
+        resolved_model_cfg = (
+            model_config
+            if model_config is not None
+            else (
+                raw_cfg.get("fast_extract")
+                or raw_cfg.get("fast_extract_model_config")
+                or raw_cfg.get("model_config")
+                or raw_cfg.get("coverage_model_config")
+            )
+        )
+        self.model_config = dict(resolved_model_cfg) if isinstance(resolved_model_cfg, Mapping) else resolved_model_cfg
+        resolved_parser_cfg = (
+            parser_config
+            if parser_config is not None
+            else (raw_cfg.get("parser_config") or raw_cfg.get("p2_parser_config"))
+        )
+        self.parser_config = dict(resolved_parser_cfg) if isinstance(resolved_parser_cfg, Mapping) else resolved_parser_cfg
         self.verifier_client = verifier_client
         self.fast_extract_client = fast_extract_client
         self.author_client = author_client
         self.reviewers = list(reviewers or ())
+        self.standby_reviewers = list(standby_reviewers or ())
         self.arbiter = arbiter
+        self.panel_resilience = (
+            panel_resilience
+            if panel_resilience is not None
+            else (
+                str(raw_cfg.get("review_panel_resilience") or raw_cfg.get("panel_resilience") or "panel-resilience/v1")
+                if self.mode == "live"
+                else None
+            )
+        )
         self.circuit_breaker = circuit_breaker or EndpointCircuitBreaker()
 
         # Single-process runs without batch_binding use in-process AsyncAccountLimiter.
@@ -602,8 +638,89 @@ class TreePipelineEngine:
         self.control_menu_calls = 0
 
     def close(self) -> None:
+        owned_runner = getattr(self, "_owned_admission_runner", None)
+        if owned_runner is not None:
+            close_fn = getattr(owned_runner, "close", None)
+            if callable(close_fn):
+                close_fn()
+            self._owned_admission_runner = None
         if self._owns_db:
             self.db.close()
+
+    def _resolve_extractor_family(self) -> str:
+        fast_cfg = self.config.get("fast_extract")
+        fast_cfg_fam = fast_cfg.get("model_family") if isinstance(fast_cfg, Mapping) else None
+        model_cfg_fam = (
+            self.model_config.get("model_family")
+            if isinstance(self.model_config, Mapping)
+            else getattr(self.model_config, "model_family", None)
+        )
+        return str(
+            self.config.get("extractor_family")
+            or fast_cfg_fam
+            or (self.config.get("fast_extract_model_config") or {}).get("model_family")
+            or model_cfg_fam
+            or getattr(getattr(self.fast_extract_client, "profile", None), "model_family", None)
+            or ""
+        )
+
+    def _ensure_legacy_review_policy(self) -> None:
+        if research_policy.active_policy(self.conn) == research_policy.LEGACY_POLICY:
+            return
+        active_round = research_rounds.active(self.conn)
+        if active_round is not None and active_round.get("review_policy_version") is not None:
+            raise FrameworkError(
+                "review_policy_mismatch",
+                f"Active research round {active_round.get('round_id')} freezes review policy "
+                f"{active_round.get('review_policy_version')!r}; TreePipelineEngine requires {research_policy.LEGACY_POLICY!r}",
+            )
+        preview = self.research.review_policy_preview(research_policy.LEGACY_POLICY)
+        dfs_uninitialized = (
+            (self.config.get("research_tree") or {}).get("protocol") == "priority-dfs/v1"
+            and not tree_store.tree_enabled(self.conn)
+        )
+        if preview["applicable"] and not dfs_uninitialized:
+            self.research.apply_review_policy(
+                preview,
+                idempotency_key="tree-legacy-review-policy:" + str(self.execution_id or "scope"),
+                execution_context={
+                    "source": "system",
+                    "actor": "tree-engine-legacy-policy",
+                    **({"execution_id": self.execution_id} if self.execution_id else {}),
+                },
+            )
+            if research_policy.active_policy(self.conn) != research_policy.LEGACY_POLICY:
+                raise FrameworkError(
+                    "review_policy_mismatch",
+                    f"Active review policy {research_policy.active_policy(self.conn)!r} could not be locked to "
+                    f"{research_policy.LEGACY_POLICY!r}",
+                )
+            return
+        blockers = list(preview["blocking_reasons"] or ())
+        if not dfs_uninitialized and (blockers != ["runtime_not_quiescent"] or not self.execution_id):
+            raise FrameworkError("review_policy_change_blocked", canonical(blockers))
+        if self.execution_id and self.runtime.inflight(self.execution_id) != 0:
+            raise FrameworkError("review_policy_change_blocked", canonical(blockers))
+        others = [
+            item
+            for item in self.runtime.executions()
+            if item["execution_id"] != self.execution_id
+            and item["status"] not in TERMINAL
+            and (item["inflight"] or (item["desired_control"] == "run" and item["status"] == "running"))
+        ]
+        if others:
+            raise FrameworkError("review_policy_change_blocked", canonical(blockers))
+        with transaction(self.conn):
+            self.conn.execute(
+                "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (research_policy.META_KEY, research_policy.LEGACY_POLICY),
+            )
+        if research_policy.active_policy(self.conn) != research_policy.LEGACY_POLICY:
+            raise FrameworkError(
+                "review_policy_mismatch",
+                f"Active review policy {research_policy.active_policy(self.conn)!r} could not be locked to "
+                f"{research_policy.LEGACY_POLICY!r}",
+            )
 
     @property
     def total_llm_calls(self) -> int:
@@ -703,76 +820,119 @@ class TreePipelineEngine:
         phase: str = "author",
         branch_id: str | None = None,
         output_contract: OutputContract | None = None,
+        validator: Callable[[Any], Any] | None = None,
+        allow_truncation_retry: bool = True,
     ) -> Any:
-        """Invoke author client via acomplete_json/complete_json, preserving generate_json adapter compatibility."""
+        """Invoke author client through acomplete_validated with bounded truncation/diff repair."""
         user_str = user_payload if isinstance(user_payload, str) else canonical(dict(user_payload))
         has_async = hasattr(client, "acomplete_json") and "complete_json" not in getattr(client, "__dict__", {})
-        if has_async:
+        has_generate = not has_async and hasattr(client, "generate_json")
+        has_sync = not has_async and not has_generate and hasattr(client, "complete_json")
+        is_callable = not has_async and not has_generate and not has_sync and callable(client)
+        if not (has_async or has_generate or has_sync or is_callable):
+            raise FrameworkError(
+                "author_client_invalid",
+                "Author client must expose acomplete_json, complete_json, or generate_json",
+            )
+
+        effective_contract = output_contract
+        if effective_contract is None and kind.startswith("policy_author_"):
+            try:
+                effective_contract = contract_for_call(kind, user_str)
+            except (FrameworkError, KeyError, ValueError):
+                effective_contract = None
+
+        engine = self
+
+        class _AuthorProxy:
+            def __init__(self, inner: Any) -> None:
+                self._inner = inner
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(self._inner, name)
+
+            async def acomplete_json(
+                self,
+                sys_arg: str,
+                user_arg: str,
+                *,
+                job_id: str = "",
+                kind: str = "",
+                output_contract: Any = None,
+                output_limit: int | None = None,
+            ) -> Any:
+                if has_async:
+                    fn = self._inner.acomplete_json
+                    params = inspect.signature(fn).parameters
+                    accepts_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+                    kwargs: dict[str, Any] = {}
+                    if accepts_kw or "job_id" in params:
+                        kwargs["job_id"] = job_id
+                    if accepts_kw or "kind" in params:
+                        kwargs["kind"] = kind
+                    if output_contract is not None and (accepts_kw or "output_contract" in params):
+                        kwargs["output_contract"] = output_contract
+                    if output_limit is not None and (accepts_kw or "output_limit" in params):
+                        kwargs["output_limit"] = output_limit
+                    return await engine._call_with_resilience_async(
+                        self._inner,
+                        lambda: fn(sys_arg, user_arg, **kwargs),
+                    )
+                if has_generate:
+                    if user_arg == user_str and not isinstance(user_payload, str):
+                        arg_obj = user_payload
+                    else:
+                        try:
+                            arg_obj = json.loads(user_arg)
+                        except (TypeError, ValueError):
+                            arg_obj = user_arg
+                    res = self._inner.generate_json(arg_obj)
+                    return await res if inspect.isawaitable(res) else res
+                if has_sync:
+                    fn = self._inner.complete_json
+                    params = inspect.signature(fn).parameters
+                    accepts_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+                    kwargs = {}
+                    if accepts_kw or "job_id" in params:
+                        kwargs["job_id"] = job_id
+                    if accepts_kw or "kind" in params:
+                        kwargs["kind"] = kind
+                    if output_contract is not None and (accepts_kw or "output_contract" in params):
+                        kwargs["output_contract"] = output_contract
+                    if output_limit is not None and (accepts_kw or "output_limit" in params):
+                        kwargs["output_limit"] = output_limit
+                    res = fn(sys_arg, user_arg, **kwargs)
+                    return await res if inspect.isawaitable(res) else res
+                res = self._inner(sys_arg, user_arg, job_id=job_id, kind=kind)
+                return await res if inspect.isawaitable(res) else res
+
+        proxy = _AuthorProxy(client)
+        manage_stage_job = has_async or (has_sync and getattr(client, "db", None) is not None)
+        if manage_stage_job:
             self._ensure_stage_job(
                 job_id,
                 kind=kind,
                 phase=phase,
                 payload={"branch_id": branch_id, "kind": kind},
             )
-            fn = client.acomplete_json
-            sig = inspect.signature(fn)
-            params = sig.parameters
-            accepts_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
-            kwargs: dict[str, Any] = {}
-            if accepts_kw or "job_id" in params:
-                kwargs["job_id"] = job_id
-            if accepts_kw or "kind" in params:
-                kwargs["kind"] = kind
-            if output_contract is not None and (accepts_kw or "output_contract" in params):
-                kwargs["output_contract"] = output_contract
-            try:
-                raw = await self._call_with_resilience_async(client, lambda: fn(system, user_str, **kwargs))
-                self._finish_stage_job(job_id, status="done", result=raw)
-                return raw
-            except Exception as exc:
+        try:
+            out = await acomplete_validated(
+                proxy,
+                system,
+                user_str,
+                job_id=job_id,
+                kind=kind,
+                validator=validator or (lambda value: value),
+                output_contract=effective_contract,
+                allow_truncation_retry=allow_truncation_retry,
+            )
+            if manage_stage_job:
+                self._finish_stage_job(job_id, status="done", result=out)
+            return out
+        except Exception as exc:
+            if manage_stage_job:
                 self._finish_stage_job(job_id, status="failed", error=exc)
-                raise
-
-        if hasattr(client, "generate_json"):
-            res = client.generate_json(user_payload)
-            return await res if inspect.isawaitable(res) else res
-
-        if hasattr(client, "complete_json"):
-            if getattr(client, "db", None) is not None:
-                self._ensure_stage_job(
-                    job_id,
-                    kind=kind,
-                    phase=phase,
-                    payload={"branch_id": branch_id, "kind": kind},
-                )
-            fn = client.complete_json
-            sig = inspect.signature(fn)
-            params = sig.parameters
-            accepts_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
-            kwargs = {}
-            if accepts_kw or "job_id" in params:
-                kwargs["job_id"] = job_id
-            if accepts_kw or "kind" in params:
-                kwargs["kind"] = kind
-            if output_contract is not None and (accepts_kw or "output_contract" in params):
-                kwargs["output_contract"] = output_contract
-            try:
-                res = fn(system, user_str, **kwargs)
-                if inspect.isawaitable(res):
-                    res = await res
-                if getattr(client, "db", None) is not None:
-                    self._finish_stage_job(job_id, status="done", result=res)
-                return res
-            except Exception as exc:
-                if getattr(client, "db", None) is not None:
-                    self._finish_stage_job(job_id, status="failed", error=exc)
-                raise
-
-        if callable(client):
-            res = client(system, user_str, job_id=job_id, kind=kind)
-            return await res if inspect.isawaitable(res) else res
-
-        raise FrameworkError("author_client_invalid", "Author client must expose acomplete_json, complete_json, or generate_json")
+            raise
 
     def _resolve_origin_branch_and_ckpt(
         self,
@@ -2619,20 +2779,14 @@ class TreePipelineEngine:
             llm_calls += 1
             if evolved:
                 top_idea = evolved[0]
-        novelty_client = self.stage_adapters.get("novelty_client") or self.search_client
-        if novelty_client is not None:
-            await arun_targeted_novelty_search(
-                self.conn,
-                top_idea,
-                search_client=novelty_client,
-                mode=self.mode,
-            )
 
         def _build_idea_payload(cand_obj: Any) -> dict[str, Any]:
             top_dict = cand_obj.model_dump(mode="json") if hasattr(cand_obj, "model_dump") else dict(cand_obj)
-            title = str(top_dict.get("title") or contract["payload"]["topic"])
-            mechanism = str(top_dict.get("mechanism") or top_dict.get("hypothesis") or top_dict.get("summary") or title)
-            scope_rqs = list(contract["payload"].get("scope_rq_ids") or ("rq-1",))
+            title = str(top_dict.get("title") or "").strip()
+            mechanism = str(top_dict.get("mechanism") or "").strip()
+            prediction = str(top_dict.get("prediction") or "").strip()
+            falsifier = str(top_dict.get("falsifier") or "").strip()
+            scope_rqs = list(contract["payload"].get("scope_rq_ids") or ())
             raw_rqs = list(top_dict.get("rq_ids") or ())
             rq_ids = [r for r in raw_rqs if r in set(scope_rqs)] or scope_rqs
             gap_id = str(top_dict.get("gap_id") or f"gap-{digest([self.execution_id, title])[:12]}")
@@ -2641,6 +2795,17 @@ class TreePipelineEngine:
                 fallback_ids=admitted_ids,
                 limit=4,
             )
+            candidate_payload = {
+                "title": title,
+                "gap_id": gap_id,
+                "operator": str(top_dict.get("operator") or "novel_mechanism"),
+                "mechanism": mechanism,
+                "prediction": prediction,
+                "falsifier": falsifier,
+                "evidence_ids": ev_subset,
+                "rq_ids": rq_ids,
+            }
+            validated = P2IdeaDraft.model_validate(candidate_payload).model_dump(mode="json", exclude_none=True)
             gap_stamp = now()
             gap_dict = {
                 "gap_id": gap_id,
@@ -2696,14 +2861,14 @@ class TreePipelineEngine:
                         ),
                     )
             return {
-                "title": title,
-                "gap_id": gap_id,
-                "operator": str(top_dict.get("operator") or "novel_mechanism"),
-                "mechanism": mechanism,
-                "prediction": str(top_dict.get("prediction") or f"Expected measurable improvement on {rq_ids[0]}"),
-                "falsifier": str(top_dict.get("falsifier") or "No improvement over baseline across held-out trials"),
-                "evidence_ids": ev_subset,
-                "rq_ids": rq_ids,
+                "title": validated["title"],
+                "gap_id": validated["gap_id"],
+                "operator": validated["operator"],
+                "mechanism": validated["mechanism"],
+                "prediction": validated["prediction"],
+                "falsifier": validated["falsifier"],
+                "evidence_ids": list(validated.get("evidence_ids") or ()),
+                "rq_ids": list(validated.get("rq_ids") or ()),
             }
 
         payload = _build_idea_payload(top_idea)
@@ -2747,14 +2912,82 @@ class TreePipelineEngine:
             reason="Stage 3 ideation",
             admitted_evidence_ids=admitted_ids,
         )
-        rev = await self._areview_version(ver, stage="stage_3", exec_ctx=exec_ctx)
-        score_metrics: dict[str, Any] = {"review_score": 5.0 if rev.get("status") == "pass" else 0.0}
+        novelty_client = (
+            self.stage_adapters.get("novelty_client")
+            or self.search_client
+            or (build_default_multi_search_client() if self.mode == "live" else None)
+        )
+        if novelty_client is not None:
+            extractor_family = self._resolve_extractor_family()
+            novelty_job_id = f"job-novelty-{self.execution_id}-{branch['branch_id']}"
+            has_verifier_db = self.verifier_client is not None and getattr(self.verifier_client, "db", None) is not None
+            if has_verifier_db:
+                self._ensure_stage_job(
+                    novelty_job_id,
+                    kind="novelty_search",
+                    phase="ideation",
+                    payload={
+                        "branch_id": branch["branch_id"],
+                        "lineage_id": branch["lineage_id"],
+                        "artifact_id": branch["artifact_id"],
+                        "version_id": ver["version_id"],
+                    },
+                )
+            try:
+                novelty_res = await arun_targeted_novelty_search(
+                    self.conn,
+                    top_idea,
+                    search_client=novelty_client,
+                    admission_runner=self.admission_runner,
+                    model_config=self.model_config,
+                    parser_config=self.parser_config,
+                    verifier_client=self.verifier_client,
+                    extractor_family=extractor_family,
+                    mode=self.mode,
+                    budget_microusd=self.budget_microusd,
+                    job_id=novelty_job_id,
+                    workspace=self.workspace if (self.mode == "live" or self.admission_runner is not None) else None,
+                    lineage_id=branch["lineage_id"],
+                    branch_id=branch["branch_id"],
+                    artifact_id=branch["artifact_id"],
+                    version_id=ver["version_id"],
+                )
+            except Exception as exc:
+                if has_verifier_db:
+                    self._finish_stage_job(novelty_job_id, status="failed", error=exc)
+                raise
+            if has_verifier_db:
+                self._finish_stage_job(novelty_job_id, status="done", result=novelty_res.get("entailment"))
+            llm_calls += int((novelty_res or {}).get("llm_calls", 0))
+
+        preflight_res = preflight.validate_preflight_v2(
+            "idea",
+            payload,
+            packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence},
+            raise_on_block=False,
+        )
+        preflight_failed = preflight_res.get("status") == "blocked"
+        rev: dict[str, Any] = {}
+        if not preflight_failed:
+            rev = await self._areview_version(ver, stage="stage_3", exec_ctx=exec_ctx)
+        grounding = design_oversight.novelty_grounding_status(
+            self.conn,
+            {**ver, "lineage_id": branch["lineage_id"]},
+        )
+        score_metrics: dict[str, Any] = {
+            "novelty_verified": bool(grounding.get("novelty_verified")),
+            "preflight_score": 0.0 if preflight_failed else 1.0,
+        }
+        if rev:
+            score_metrics["review_score"] = 5.0 if rev.get("status") == "pass" else 0.0
         if tournament.get("rankings"):
             top_elo = tournament["rankings"][0].get("elo")
             if top_elo is not None:
                 score_metrics["elo_score"] = float(top_elo)
         return {
             "version": ver,
+            "preflight": preflight_res,
+            "preflight_failed": preflight_failed,
             "review": rev,
             "llm_calls": llm_calls,
             "score_metrics": score_metrics,
@@ -2769,7 +3002,23 @@ class TreePipelineEngine:
         admitted_ids = list(ctx.get("admitted_evidence_ids") or ())
         exec_ctx: ExecutionContext = ctx["execution_context"]
         method_client = self.stage_adapters.get("method_client") or self.author_client
+        admitted_evidence: list[dict[str, Any]] = []
+        for eid in admitted_ids:
+            try:
+                admitted_evidence.append(self.research._evidence(str(eid)))
+            except FrameworkError:
+                admitted_evidence.append({"evidence_id": str(eid)})
         llm_calls = 0
+
+        def _validate_method(raw_out: Any) -> dict[str, Any]:
+            if not isinstance(raw_out, Mapping):
+                raise FrameworkError("invalid_scientific_payload", "Method payload must be a JSON object")
+            model = MethodDraft.model_validate(dict(raw_out))
+            return scientific_payload(
+                "method",
+                model.model_dump(mode="json"),
+                admitted_evidence_ids=admitted_ids,
+            )
 
         async def _author_method(feedback: dict[str, Any] | None = None) -> dict[str, Any]:
             nonlocal llm_calls
@@ -2783,7 +3032,7 @@ class TreePipelineEngine:
             }
             if feedback:
                 user_payload["novelty_feedback"] = feedback
-            prompt_out = await self._invoke_author_json(
+            return await self._invoke_author_json(
                 method_client,
                 "You are a scientific methodology designer. Return JSON only.",
                 user_payload,
@@ -2791,14 +3040,9 @@ class TreePipelineEngine:
                 kind="policy_author_method",
                 phase="method",
                 branch_id=branch["branch_id"],
+                validator=_validate_method,
+                allow_truncation_retry=True,
             )
-            return {
-                "title": prompt_out.get("title") or f"Method for {idea['payload'].get('title', 'idea')}",
-                "steps": list(prompt_out.get("steps") or (prompt_out.get("methodology") or "Controlled comparative evaluation",)),
-                "validation": list(prompt_out.get("validation") or ("accuracy vs baseline-default",)),
-                "risks": list(prompt_out.get("risks") or ("variance across seeds",)),
-                "required_evidence": self._admitted_evidence_subset(admitted_ids, limit=4),
-            }
 
         payload = await _author_method()
         if self._is_reopen_target(branch, checkpoint, "stage_4"):
@@ -2829,8 +3073,30 @@ class TreePipelineEngine:
             reason="Stage 4 method authoring",
             admitted_evidence_ids=admitted_ids,
         )
-        rev = await self._areview_version(ver, stage="stage_4", exec_ctx=exec_ctx)
-        return {"version": ver, "review": rev, "llm_calls": llm_calls, "_novelty_checked": True}
+        preflight_res = preflight.validate_preflight_v2(
+            "method",
+            payload,
+            packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence},
+            raise_on_block=False,
+        )
+        preflight_failed = preflight_res.get("status") == "blocked"
+        rev: dict[str, Any] = {}
+        if not preflight_failed:
+            rev = await self._areview_version(ver, stage="stage_4", exec_ctx=exec_ctx)
+        score_metrics: dict[str, Any] = {
+            "preflight_score": 0.0 if preflight_failed else 1.0,
+        }
+        if rev:
+            score_metrics["review_score"] = 5.0 if rev.get("status") == "pass" else 0.0
+        return {
+            "version": ver,
+            "preflight": preflight_res,
+            "preflight_failed": preflight_failed,
+            "review": rev,
+            "llm_calls": llm_calls,
+            "score_metrics": score_metrics,
+            "_novelty_checked": True,
+        }
 
     async def _default_stage_5(self, _engine: "TreePipelineEngine", ctx: Mapping[str, Any]) -> dict[str, Any]:
         contract = ctx["contract"]
@@ -2840,9 +3106,32 @@ class TreePipelineEngine:
         admitted_ids = list(ctx.get("admitted_evidence_ids") or ())
         exec_ctx: ExecutionContext = ctx["execution_context"]
         proposal_client = self.stage_adapters.get("proposal_client") or self.author_client
-        rq_ids = list(contract["payload"].get("scope_rq_ids") or ("rq-1",))
-        ev_refs = self._admitted_evidence_subset(admitted_ids, limit=4)
+        rq_ids = list(contract["payload"].get("scope_rq_ids") or ())
+        scope_rq_set = set(rq_ids)
+        admitted_evidence: list[dict[str, Any]] = []
+        for eid in admitted_ids:
+            try:
+                admitted_evidence.append(self.research._evidence(str(eid)))
+            except FrameworkError:
+                admitted_evidence.append({"evidence_id": str(eid)})
         llm_calls = 0
+
+        def _validate_proposal(raw_out: Any) -> dict[str, Any]:
+            if not isinstance(raw_out, Mapping):
+                raise FrameworkError("invalid_scientific_payload", "Proposal payload must be a JSON object")
+            model = ProposalDraft.model_validate(dict(raw_out))
+            norm = scientific_payload(
+                "proposal",
+                model.model_dump(mode="json"),
+                admitted_evidence_ids=admitted_ids,
+            )
+            covered = set(norm.get("rq_coverage") or {})
+            if scope_rq_set and not covered <= scope_rq_set:
+                raise FrameworkError(
+                    "invalid_scope",
+                    "Proposal rq_coverage cites research questions outside delegated scope",
+                )
+            return norm
 
         async def _author_proposal(feedback: dict[str, Any] | None = None) -> dict[str, Any]:
             nonlocal llm_calls
@@ -2851,12 +3140,13 @@ class TreePipelineEngine:
             user_payload = {
                 "stage": "proposal",
                 "topic": contract["payload"]["topic"],
+                "scope_rq_ids": rq_ids,
                 "method": method["payload"],
                 "evidence_ids": admitted_ids,
             }
             if feedback:
                 user_payload["novelty_feedback"] = feedback
-            prompt_out = await self._invoke_author_json(
+            return await self._invoke_author_json(
                 proposal_client,
                 "You are a scientific research proposal author. Return JSON only.",
                 user_payload,
@@ -2864,18 +3154,9 @@ class TreePipelineEngine:
                 kind="policy_author_proposal",
                 phase="proposal",
                 branch_id=branch["branch_id"],
+                validator=_validate_proposal,
+                allow_truncation_retry=True,
             )
-            return {
-                "title": prompt_out.get("title") or f"Proposal: {method['payload'].get('title', 'study')}",
-                "problem": prompt_out.get("problem") or contract["payload"]["topic"],
-                "gap": prompt_out.get("gap") or "Existing baselines lack bounded uncertainty control",
-                "idea": prompt_out.get("idea") or method["payload"].get("title", "Proposed mechanism"),
-                "method": list(method["payload"].get("steps") or ("Controlled comparative evaluation",)),
-                "validation": list(method["payload"].get("validation") or ("accuracy vs baseline",)),
-                "risks": list(method["payload"].get("risks") or ()),
-                "rq_coverage": {rq: "addressed" for rq in rq_ids},
-                "claims": list(prompt_out.get("claims") or ({"section": "method", "text": f"Mechanism improves {rq_ids[0]}", "evidence_ids": ev_refs},)),
-            }
 
         payload = await _author_proposal()
         if self._is_reopen_target(branch, checkpoint, "stage_5"):
@@ -2906,8 +3187,30 @@ class TreePipelineEngine:
             reason="Stage 5 proposal authoring",
             admitted_evidence_ids=admitted_ids,
         )
-        rev = await self._areview_version(ver, stage="stage_5", exec_ctx=exec_ctx)
-        return {"version": ver, "review": rev, "llm_calls": llm_calls, "_novelty_checked": True}
+        preflight_res = preflight.validate_preflight_v2(
+            "proposal",
+            payload,
+            packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence},
+            raise_on_block=False,
+        )
+        preflight_failed = preflight_res.get("status") == "blocked"
+        rev: dict[str, Any] = {}
+        if not preflight_failed:
+            rev = await self._areview_version(ver, stage="stage_5", exec_ctx=exec_ctx)
+        score_metrics: dict[str, Any] = {
+            "preflight_score": 0.0 if preflight_failed else 1.0,
+        }
+        if rev:
+            score_metrics["review_score"] = 5.0 if rev.get("status") == "pass" else 0.0
+        return {
+            "version": ver,
+            "preflight": preflight_res,
+            "preflight_failed": preflight_failed,
+            "review": rev,
+            "llm_calls": llm_calls,
+            "score_metrics": score_metrics,
+            "_novelty_checked": True,
+        }
 
     async def _default_stage_5b(self, _engine: "TreePipelineEngine", ctx: Mapping[str, Any]) -> dict[str, Any]:
         contract = ctx["contract"]
@@ -2919,10 +3222,37 @@ class TreePipelineEngine:
         plan_client = self.stage_adapters.get("plan_client") or self.author_client
         trigger_id = checkpoint.get("reopen_trigger_id")
         trigger_rec = tree_store.get_reopen_trigger(self.conn, str(trigger_id)) if trigger_id else None
-        rq_ids = list(contract["payload"].get("scope_rq_ids") or ("rq-1",))
+        rq_ids = list(contract["payload"].get("scope_rq_ids") or ())
+        scope_rq_set = set(rq_ids)
         active_mandate = self._ensure_mandate_for_scope(contract)
         art_id = "research-experiment_plan-" + digest([self.execution_id, branch["branch_id"], proposal["version_id"]])[:20]
+        admitted_evidence: list[dict[str, Any]] = []
+        for eid in admitted_ids:
+            try:
+                admitted_evidence.append(self.research._evidence(str(eid)))
+            except FrameworkError:
+                admitted_evidence.append({"evidence_id": str(eid)})
         llm_calls = 0
+
+        def _validate_plan(raw_out: Any) -> dict[str, Any]:
+            if not isinstance(raw_out, Mapping):
+                raise FrameworkError("invalid_scientific_payload", "ExperimentPlan payload must be a JSON object")
+            merged = dict(raw_out)
+            merged["proposal_version_id"] = proposal["version_id"]
+            merged["mandate_version"] = str(merged.get("mandate_version") or active_mandate["mandate_version"])
+            merged["rq_ids"] = list(merged.get("rq_ids") or rq_ids)
+            if scope_rq_set and not set(merged["rq_ids"]) <= scope_rq_set:
+                raise FrameworkError(
+                    "invalid_scope",
+                    "ExperimentPlan rq_ids cite research questions outside delegated scope",
+                )
+            merged = authoring._normalize_experiment_plan_protocol(merged)
+            plan_model = ExperimentPlan.model_validate(merged)
+            return scientific_payload(
+                "experiment_plan",
+                plan_model.model_dump(mode="json"),
+                admitted_evidence_ids=admitted_ids,
+            )
 
         async def _author_plan(feedback: dict[str, Any] | None = None) -> dict[str, Any]:
             nonlocal llm_calls
@@ -2934,13 +3264,14 @@ class TreePipelineEngine:
                 "proposal": proposal["payload"],
                 "proposal_version_id": proposal["version_id"],
                 "mandate_version": active_mandate["mandate_version"],
+                "rq_ids": rq_ids,
                 "admitted_evidence_ids": admitted_ids,
                 "fork_reason": branch.get("fork_reason"),
                 **({"reopen_trigger": trigger_rec} if trigger_rec else {}),
             }
             if feedback:
                 user_payload["novelty_feedback"] = feedback
-            prompt_out = await self._invoke_author_json(
+            built = await self._invoke_author_json(
                 plan_client,
                 "You are a scientific experiment plan designer. Return JSON only.",
                 user_payload,
@@ -2948,51 +3279,9 @@ class TreePipelineEngine:
                 kind="policy_author_experiment_plan",
                 phase="experiment_plan",
                 branch_id=branch["branch_id"],
+                validator=_validate_plan,
+                allow_truncation_retry=True,
             )
-            mandate_ver = str(prompt_out.get("mandate_version") or active_mandate["mandate_version"])
-            built = {
-                "proposal_version_id": proposal["version_id"],
-                "mandate_version": mandate_ver,
-                "rq_ids": rq_ids,
-                "purpose": str(prompt_out.get("purpose") or "exploratory"),
-                "objective": prompt_out.get("objective") or "Measure effect size vs baseline",
-                "hypothesis": prompt_out.get("hypothesis") or "Treatment outperforms baseline under controlled seeds",
-                "alternative_explanations": list(prompt_out.get("alternative_explanations") or ("Random seed variance rather than treatment effect",)),
-                "conditions": list(prompt_out.get("conditions") or ("baseline", "treatment")),
-                "falsification": prompt_out.get("falsification") or "Treatment fails to beat baseline",
-                "independent_unit": prompt_out.get("independent_unit") or "trial_seed",
-                "sampling_plan": str(prompt_out.get("sampling_plan") or "n=100 per condition across stratified seeds"),
-                "sample_size_rationale": prompt_out.get("sample_size_rationale") or "Adequate power for paired comparison",
-                "units": list(prompt_out.get("units") or ("accuracy",)),
-                "randomization": prompt_out.get("randomization") or "stratified_by_seed",
-                "seeds": list(prompt_out.get("seeds") or (0, 1, 2)),
-                "protocol": list(
-                    prompt_out.get("protocol")
-                    or (
-                        {
-                            "node_id": "eval-1",
-                            "kind": "compute",
-                            "purpose": "Run baseline and treatment evaluation",
-                            "dependencies": [],
-                        },
-                    )
-                ),
-                "analysis": prompt_out.get("analysis")
-                if isinstance(prompt_out.get("analysis"), Mapping)
-                else {
-                    "estimand": "paired_difference",
-                    "metrics": ["accuracy"],
-                    "independent_unit": "trial_seed",
-                    "aggregation": "mean",
-                    "missing_rule": "error",
-                    "uncertainty_method": "bootstrap",
-                    "interpretation_rules": ["accept if lower CI bound > 0"],
-                },
-                "resource_requirements": prompt_out.get("resource_requirements") or {"model_api": [], "compute": [], "access": []},
-                "stop_conditions": list(prompt_out.get("stop_conditions") or ("budget_exhausted", "max_epochs_reached")),
-                "decision_rules": list(prompt_out.get("decision_rules") or ("accept if delta > 0 and p < 0.05",)),
-                "dataset_split_id": str(prompt_out.get("dataset_split_id") or "split-dev-v1"),
-            }
             origin_vid = branch.get("origin_version_id")
             if (
                 origin_vid
@@ -3001,9 +3290,8 @@ class TreePipelineEngine:
             ):
                 origin_ver = self.research.get_version(origin_vid)
                 if origin_ver and origin_ver.get("kind") == "experiment_plan":
-                    from ..research.service import scientific_payload as _sci_payload
                     try:
-                        cand_norm = _sci_payload("experiment_plan", built, admitted_evidence_ids=admitted_ids)
+                        cand_norm = scientific_payload("experiment_plan", built, admitted_evidence_ids=admitted_ids)
                     except FrameworkError:
                         cand_norm = built
                     if cand_norm == origin_ver.get("payload"):
@@ -3059,7 +3347,7 @@ class TreePipelineEngine:
         preflight_res = preflight.validate_preflight_v2(
             "experiment_plan",
             payload,
-            packet={"topic": contract.get("payload") or {}},
+            packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence},
             raise_on_block=False,
         )
         preflight_failed = preflight_res.get("status") == "blocked"
@@ -3223,6 +3511,7 @@ class TreePipelineEngine:
                     job_id=self.execution_id,
                 )
 
+        self._ensure_legacy_review_policy()
         if self.authorization_scope in {"research_plan", "research_preparation"}:
             if (
                 "execute_experiment" in (mandate.get("allowed_actions") or ())
@@ -3231,112 +3520,63 @@ class TreePipelineEngine:
                 and mandate.get("active")
             ):
                 return mandate
-            needs_scope = mandate.get("authorization_scope") != self.authorization_scope
-            needs_plan_policy = (
-                self.authorization_scope == "research_plan"
-                and research_policy.active_policy(self.conn) != research_policy.PLAN_POLICY
-            )
-            if needs_scope or needs_plan_policy:
-                ROUTING_KEY, ROUTING = "author_review_routing", "author-review/v1"
-                if self.authorization_scope == "research_plan":
-                    routing_row = row(self.conn, "SELECT value FROM meta WHERE key='author_review_routing'") if has_table(self.conn, "meta") else None
-                    routing_active = bool(routing_row and routing_row["value"] == ROUTING)
-                    if research_policy.active_policy(self.conn) != research_policy.PLAN_POLICY or not routing_active:
-                        preview = self.research.review_policy_preview(
-                            research_policy.PLAN_POLICY,
-                            author_review_routing=ROUTING,
-                        )
-                        if preview["applicable"]:
-                            self.research.apply_review_policy(
-                                preview,
-                                idempotency_key="research-plan-review-policy:" + str(self.execution_id or "scope"),
-                                execution_context={
-                                    "source": "system",
-                                    "actor": "frozen-research-plan-authority",
-                                    **({"execution_id": self.execution_id} if self.execution_id else {}),
-                                },
-                            )
-                        else:
-                            blockers = list(preview["blocking_reasons"] or ())
-                            if blockers != ["runtime_not_quiescent"] or not self.execution_id:
-                                raise FrameworkError("review_policy_change_blocked", canonical(blockers))
-                            if self.runtime.inflight(self.execution_id) != 0:
-                                raise FrameworkError("review_policy_change_blocked", canonical(blockers))
-                            others = [
-                                item
-                                for item in self.runtime.executions()
-                                if item["execution_id"] != self.execution_id
-                                and item["status"] not in TERMINAL
-                                and (item["inflight"] or (item["desired_control"] == "run" and item["status"] == "running"))
-                            ]
-                            if others:
-                                raise FrameworkError("review_policy_change_blocked", canonical(blockers))
-                            with transaction(self.conn):
-                                self.conn.execute(
-                                    "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                                    (research_policy.META_KEY, research_policy.PLAN_POLICY),
-                                )
-                                self.conn.execute(
-                                    "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                                    (ROUTING_KEY, ROUTING),
-                                )
-                if mandate.get("authorization_scope") != self.authorization_scope:
-                    if "execute_experiment" in (mandate.get("allowed_actions") or ()):
-                        if (
-                            "experiment_plan" in (mandate.get("allowed_artifact_kinds") or ())
-                            and mandate.get("topic_contract_version") == contract["version_id"]
-                            and mandate.get("active")
-                        ):
-                            return mandate
-                        raise FrameworkError(
-                            "research_tree_authorization_invalid",
-                            "Explicitly narrow existing experimental authority before DFS",
-                        )
-                    policy = {k: mandate[k] for k in _MANDATE_POLICY_FIELDS if k in mandate}
-                    requested_portfolio = self.config.get("idea_portfolio") or mandate.get("idea_portfolio")
-                    policy.update(
-                        authorization_scope=self.authorization_scope,
-                        research_tree=self.config.get("research_tree"),
-                        target_stage="experiment_plan",
-                        allowed_actions=list(_design_actions(requested_portfolio))
-                        + (
-                            ["prepare_resources", "implement_experiment", "verify_implementation"]
-                            if self.authorization_scope == "research_preparation"
-                            else []
-                        ),
-                        allowed_artifact_kinds=["idea", "method", "proposal", "experiment_plan"],
-                        active=True,
+            if mandate.get("authorization_scope") != self.authorization_scope:
+                if "execute_experiment" in (mandate.get("allowed_actions") or ()):
+                    if (
+                        "experiment_plan" in (mandate.get("allowed_artifact_kinds") or ())
+                        and mandate.get("topic_contract_version") == contract["version_id"]
+                        and mandate.get("active")
+                    ):
+                        return mandate
+                    raise FrameworkError(
+                        "research_tree_authorization_invalid",
+                        "Explicitly narrow existing experimental authority before DFS",
                     )
-                    if requested_portfolio:
-                        from ..research.idea_portfolio import parse_config
-                        policy["idea_portfolio"] = parse_config(requested_portfolio).model_dump(mode="json")
-                        is_comparison = (requested_portfolio or {}).get("protocol") == "candidate-comparison/v2"
-                        policy["candidate_target"] = 2 if is_comparison else 3
-                        policy["candidate_max"] = 3
-                    else:
-                        policy.pop("idea_portfolio", None)
-                        policy["allowed_actions"] = [
-                            item for item in policy["allowed_actions"]
-                            if item not in {"review_portfolio", "compare_candidates"}
-                        ]
-                    policy.pop("plan_proposal_version_id", None)
-                    policy.pop("preparation_plan_version_id", None)
-                    with transaction(self.conn):
-                        mandate = self._save_mandate(
-                            {
-                                **policy,
-                                "topic_contract_version": mandate["topic_contract_version"],
-                                "authorization": {
-                                    "source": "frozen_execution",
-                                    "scope": self.authorization_scope,
-                                    "execution_id": self.execution_id,
-                                    "budget_granted": False,
-                                    "execution_authorized": False,
-                                },
+                policy = {k: mandate[k] for k in _MANDATE_POLICY_FIELDS if k in mandate}
+                requested_portfolio = self.config.get("idea_portfolio") or mandate.get("idea_portfolio")
+                policy.update(
+                    authorization_scope=self.authorization_scope,
+                    research_tree=self.config.get("research_tree"),
+                    target_stage="experiment_plan",
+                    allowed_actions=list(_design_actions(requested_portfolio))
+                    + (
+                        ["prepare_resources", "implement_experiment", "verify_implementation"]
+                        if self.authorization_scope == "research_preparation"
+                        else []
+                    ),
+                    allowed_artifact_kinds=["idea", "method", "proposal", "experiment_plan"],
+                    active=True,
+                )
+                if requested_portfolio:
+                    from ..research.idea_portfolio import parse_config
+                    policy["idea_portfolio"] = parse_config(requested_portfolio).model_dump(mode="json")
+                    is_comparison = (requested_portfolio or {}).get("protocol") == "candidate-comparison/v2"
+                    policy["candidate_target"] = 2 if is_comparison else 3
+                    policy["candidate_max"] = 3
+                else:
+                    policy.pop("idea_portfolio", None)
+                    policy["allowed_actions"] = [
+                        item for item in policy["allowed_actions"]
+                        if item not in {"review_portfolio", "compare_candidates"}
+                    ]
+                policy.pop("plan_proposal_version_id", None)
+                policy.pop("preparation_plan_version_id", None)
+                with transaction(self.conn):
+                    mandate = self._save_mandate(
+                        {
+                            **policy,
+                            "topic_contract_version": mandate["topic_contract_version"],
+                            "authorization": {
+                                "source": "frozen_execution",
+                                "scope": self.authorization_scope,
+                                "execution_id": self.execution_id,
+                                "budget_granted": False,
+                                "execution_authorized": False,
                             },
-                            mandate["mandate_version"],
-                            job_id=self.execution_id,
-                        )
+                        },
+                        mandate["mandate_version"],
+                        job_id=self.execution_id,
+                    )
         return mandate
 
     async def _run_stage_0(self, exec_ctx: ExecutionContext) -> dict[str, Any]:
@@ -3392,7 +3632,11 @@ class TreePipelineEngine:
             self._record_llm_call("stage_2", int(res.get("llm_calls", 0)))
             return dict(res)
 
-        client = self.search_client or build_default_multi_search_client()
+        client = self.search_client or (
+            build_default_multi_search_client()
+            if self.mode == "live"
+            else FakeSearchClient(heuristic_search)
+        )
         verifier_job_id = f"job-entailment-{self.execution_id}"
         if self.verifier_client is not None and getattr(self.verifier_client, "db", None) is not None:
             self._ensure_stage_job(verifier_job_id, kind="entailment_verify", phase="entailment")
@@ -3403,17 +3647,14 @@ class TreePipelineEngine:
             max_papers=int(self.config.get("max_papers", 6)),
             search_client=client,
             admission_runner=self.admission_runner,
+            model_config=self.model_config,
+            parser_config=self.parser_config,
             verifier_client=self.verifier_client,
-            extractor_family=str(
-                self.config.get("extractor_family")
-                or (self.config.get("fast_extract_model_config") or {}).get("model_family")
-                or getattr(getattr(self.fast_extract_client, "profile", None), "model_family", None)
-                or ""
-            ),
+            extractor_family=self._resolve_extractor_family(),
             mode=self.mode,
             budget_microusd=self.budget_microusd,
             job_id=verifier_job_id,
-            workspace=self.workspace,
+            workspace=self.workspace if (self.mode == "live" or self.admission_runner is not None) else None,
         )
         if self.verifier_client is not None and getattr(self.verifier_client, "db", None) is not None:
             self._finish_stage_job(verifier_job_id, status="done", result=breadth.get("entailment"))
@@ -3499,12 +3740,10 @@ class TreePipelineEngine:
             return dict(out)
         pool = list(reviewers if reviewers is not None else self.reviewers)
         if not pool:
-            return {
-                "status": "pass",
-                "review_completed": True,
-                "blocking_reasons": [],
-                "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
-            }
+            raise FrameworkError(
+                "review_panel_required",
+                f"Stage {stage} requires configured reviewers; empty reviewer pool auto-pass is forbidden",
+            )
         existing_elig = self.research.eligibility(version["version_id"])
         if existing_elig.get("review_completed") is True and existing_elig.get("qualification") == "eligible":
             return {
@@ -3514,9 +3753,10 @@ class TreePipelineEngine:
                 "blocking_reasons": [],
                 "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
             }
+        self._ensure_legacy_review_policy()
         req_count = research_policy.reviewer_count(
             version["kind"],
-            research_policy.active_policy(self.conn),
+            research_policy.LEGACY_POLICY,
         )
         author_family = str(
             self.config.get("author_model_family")
@@ -3536,6 +3776,8 @@ class TreePipelineEngine:
             arbiter=(arbiter or self.arbiter).descriptor() if (arbiter or self.arbiter) else None,
             author_model_family=author_family or None,
             require_cross_family=True,
+            panel_resilience=self.panel_resilience,
+            standby_reviewers=[r.descriptor() for r in self.standby_reviewers] if self.standby_reviewers else None,
         )
         bundle = self.research.prepare_review(
             ReviewRequest(
@@ -3549,7 +3791,13 @@ class TreePipelineEngine:
             ),
             policy,
         )
-        assessment = run_bundle(self.db, bundle["bundle_id"], selected, arbiter=arbiter or self.arbiter)
+        assessment = run_bundle(
+            self.db,
+            bundle["bundle_id"],
+            selected,
+            arbiter=arbiter or self.arbiter,
+            standby_reviewers=self.standby_reviewers,
+        )
         self._record_llm_call(stage, len(selected))
         routing_summary = repair_routing.summary(assessment)
         return {**assessment, "routing_summary": routing_summary}
@@ -3572,12 +3820,10 @@ class TreePipelineEngine:
             return dict(out)
         pool = list(reviewers if reviewers is not None else self.reviewers)
         if not pool:
-            return {
-                "status": "pass",
-                "review_completed": True,
-                "blocking_reasons": [],
-                "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
-            }
+            raise FrameworkError(
+                "review_panel_required",
+                f"Stage {stage} requires configured reviewers; empty reviewer pool auto-pass is forbidden",
+            )
         existing_elig = self.research.eligibility(version["version_id"])
         if existing_elig.get("review_completed") is True and existing_elig.get("qualification") == "eligible":
             return {
@@ -3587,9 +3833,10 @@ class TreePipelineEngine:
                 "blocking_reasons": [],
                 "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
             }
+        self._ensure_legacy_review_policy()
         req_count = research_policy.reviewer_count(
             version["kind"],
-            research_policy.active_policy(self.conn),
+            research_policy.LEGACY_POLICY,
         )
         author_family = str(
             self.config.get("author_model_family")
@@ -3609,6 +3856,8 @@ class TreePipelineEngine:
             arbiter=(arbiter or self.arbiter).descriptor() if (arbiter or self.arbiter) else None,
             author_model_family=author_family or None,
             require_cross_family=True,
+            panel_resilience=self.panel_resilience,
+            standby_reviewers=[r.descriptor() for r in self.standby_reviewers] if self.standby_reviewers else None,
         )
         bundle = self.research.prepare_review(
             ReviewRequest(
@@ -3622,7 +3871,13 @@ class TreePipelineEngine:
             ),
             policy,
         )
-        assessment = await arun_bundle(self.db, bundle["bundle_id"], selected, arbiter=arbiter or self.arbiter)
+        assessment = await arun_bundle(
+            self.db,
+            bundle["bundle_id"],
+            selected,
+            arbiter=arbiter or self.arbiter,
+            standby_reviewers=self.standby_reviewers,
+        )
         self._record_llm_call(stage, len(selected))
         routing_summary = repair_routing.summary(assessment)
         return {**assessment, "routing_summary": routing_summary}

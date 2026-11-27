@@ -1,8 +1,10 @@
 """Native design oversight; facts and scientific judgments retain their owners."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
-from typing import Literal
+from typing import Any, Literal, Mapping, Sequence
+import uuid
 
 from .store import has_table
 from ..domain.contracts import FrameworkError
@@ -15,6 +17,18 @@ PROTOCOLS = (PROTOCOL, EXPLORATORY, CONDITIONAL, GROUNDED)
 EXPLORATORY_PROTOCOLS = (EXPLORATORY, CONDITIONAL, GROUNDED)
 CONDITIONAL_PROTOCOLS = (CONDITIONAL, GROUNDED)
 NOVELTY_CRITERION = "contribution_novelty"
+NOVELTY_SEARCH_EVENT_KIND = "novelty_search_recorded"
+_NOVELTY_SEARCH_EVENT_KINDS = (
+    NOVELTY_SEARCH_EVENT_KIND,
+    "targeted_novelty_search",
+    "novelty_search_completed",
+)
+_NOVELTY_SEARCH_JOB_KINDS = (
+    "novelty_search",
+    "targeted_novelty_search",
+    "policy_seek_evidence",
+    "seek_evidence",
+)
 
 NoveltyGroundingState = Literal["VERIFIED_NOVEL", "UNVERIFIED_EXHAUSTION", "DUPLICATE_FOUND"]
 
@@ -109,29 +123,239 @@ def handoff(value, packet):
     return value
 
 
-def novelty_search_count(conn, lineage_id, exclude_job=None):
-    """Count original allocated searches across versions; attempts share their slot."""
-    import json
-    if not has_table(conn, 'policy_steps'):
+def record_novelty_search(
+    conn,
+    *,
+    lineage_id: str | None,
+    job_id: str | None = None,
+    branch_id: str | None = None,
+    artifact_id: str | None = None,
+    version_id: str | None = None,
+    candidate_idea_id: str | None = None,
+    query_id: str | None = None,
+    queries: Sequence[str] = (),
+    admitted_paper_ids: Sequence[str] = (),
+    supplementary_admitted_paper_ids: Sequence[str] = (),
+) -> str | None:
+    """Record a targeted novelty search in immutable 32-table events without modifying legacy tables."""
+    if conn is None or not lineage_id or not has_table(conn, "events"):
+        return None
+    norm_lineage = str(lineage_id)
+    slot_id = str(job_id) if job_id else f"ns-{uuid.uuid4().hex[:16]}"
+    existing = conn.execute(
+        "SELECT payload FROM events WHERE kind=? AND reference=? ORDER BY rowid DESC LIMIT 1",
+        (NOVELTY_SEARCH_EVENT_KIND, slot_id),
+    ).fetchone()
+    if existing is not None:
+        try:
+            prev = json.loads(existing[0] or "{}")
+        except (TypeError, ValueError):
+            prev = {}
+        if prev.get("lineage_id") == norm_lineage:
+            return slot_id
+    payload = {
+        "lineage_id": norm_lineage,
+        "novelty_lineage_id": norm_lineage,
+        "slot_id": slot_id,
+        "job_id": job_id,
+        "branch_id": branch_id,
+        "artifact_id": artifact_id,
+        "version_id": version_id,
+        "candidate_idea_id": candidate_idea_id,
+        "query_id": query_id,
+        "queries": [str(q) for q in (queries or ())],
+        "admitted_paper_ids": [str(p) for p in (admitted_paper_ids or ()) if p],
+        "supplementary_admitted_paper_ids": [
+            str(p) for p in (supplementary_admitted_paper_ids or ()) if p
+        ],
+    }
+    stamp = datetime.now(timezone.utc).isoformat()
+    started_tx = not conn.in_transaction
+    conn.execute(
+        "INSERT INTO events(paper_id,kind,reference,payload,created_at) VALUES(?,?,?,?,?)",
+        (
+            "research",
+            NOVELTY_SEARCH_EVENT_KIND,
+            slot_id,
+            json.dumps(payload, ensure_ascii=False, sort_keys=True),
+            stamp,
+        ),
+    )
+    if started_tx:
+        conn.commit()
+    return slot_id
+
+
+def _equivalent_lineage_ids(
+    conn,
+    lineage_id: str | None,
+    *,
+    version: Mapping[str, Any] | None = None,
+) -> set[str]:
+    """Reconcile br-... branch lineages with research-idea-... version lineages without merging divergent candidates."""
+    ids: set[str] = set()
+    if lineage_id:
+        ids.add(str(lineage_id))
+    version_ids: set[str] = set()
+    if isinstance(version, Mapping):
+        for key in ("lineage_id", "artifact_id"):
+            val = version.get(key)
+            if val:
+                ids.add(str(val))
+        vid = version.get("version_id")
+        if vid:
+            version_ids.add(str(vid))
+    if conn is None or (not ids and not version_ids):
+        return ids
+
+    has_branches = has_table(conn, "research_tree_branches")
+    has_ckpts = has_table(conn, "research_tree_checkpoints")
+    has_versions = has_table(conn, "research_versions")
+
+    for _ in range(4):
+        before = (len(ids), len(version_ids))
+        if has_ckpts and version_ids:
+            marks = ",".join("?" for _ in version_ids)
+            for (bid,) in conn.execute(
+                f"SELECT DISTINCT branch_id FROM research_tree_checkpoints WHERE version_id IN ({marks})",
+                tuple(sorted(version_ids)),
+            ):
+                if bid:
+                    ids.add(str(bid))
+        if has_branches and ids:
+            marks = ",".join("?" for _ in ids)
+            args = tuple(sorted(ids))
+            for bid, blin, art_id, orig_vid, fork_reason in conn.execute(
+                f"SELECT branch_id, lineage_id, artifact_id, origin_version_id, fork_reason "
+                f"FROM research_tree_branches "
+                f"WHERE branch_id IN ({marks}) OR lineage_id IN ({marks}) OR artifact_id IN ({marks})",
+                args * 3,
+            ):
+                if bid:
+                    ids.add(str(bid))
+                if blin:
+                    ids.add(str(blin))
+                if art_id:
+                    ids.add(str(art_id))
+                if orig_vid and fork_reason != "divergent_candidate":
+                    version_ids.add(str(orig_vid))
+        if has_ckpts and has_branches and ids:
+            marks = ",".join("?" for _ in ids)
+            args = tuple(sorted(ids))
+            for (vid,) in conn.execute(
+                f"SELECT DISTINCT c.version_id FROM research_tree_checkpoints c "
+                f"JOIN research_tree_branches b ON b.branch_id = c.branch_id "
+                f"WHERE c.version_id IS NOT NULL AND (b.branch_id IN ({marks}) OR b.lineage_id IN ({marks}) OR b.artifact_id IN ({marks}))",
+                args * 3,
+            ):
+                if vid:
+                    version_ids.add(str(vid))
+        if has_versions and (ids or version_ids):
+            clauses: list[str] = []
+            v_args: list[str] = []
+            if ids:
+                marks = ",".join("?" for _ in ids)
+                s_ids = sorted(ids)
+                clauses.append(f"lineage_id IN ({marks}) OR artifact_id IN ({marks})")
+                v_args.extend(s_ids)
+                v_args.extend(s_ids)
+            if version_ids:
+                v_marks = ",".join("?" for _ in version_ids)
+                clauses.append(f"version_id IN ({v_marks})")
+                v_args.extend(sorted(version_ids))
+            for vid, vlin, vart in conn.execute(
+                f"SELECT version_id, lineage_id, artifact_id FROM research_versions WHERE {' OR '.join(clauses)}",
+                tuple(v_args),
+            ):
+                if vid:
+                    version_ids.add(str(vid))
+                if vlin:
+                    ids.add(str(vlin))
+                if vart:
+                    ids.add(str(vart))
+        if (len(ids), len(version_ids)) == before:
+            break
+    return ids
+
+
+def _count_novelty_searches(conn, lineage_ids: set[str], exclude_job=None) -> int:
+    if conn is None or not lineage_ids:
         return 0
-    # Slots belong to Policy action jobs. Dispatchers introduce child jobs;
-    # exclude their owning action too, without allocating a new retry slot.
     excluded = {exclude_job} if exclude_job else set()
     current = exclude_job
-    while current and has_table(conn, 'jobs'):
-        parent = conn.execute('SELECT parent_job_id FROM jobs WHERE job_id=?', (current,)).fetchone()
+    while current and has_table(conn, "jobs"):
+        parent = conn.execute("SELECT parent_job_id FROM jobs WHERE job_id=?", (current,)).fetchone()
         current = parent[0] if parent else None
-        if current in excluded:
+        if not current or current in excluded:
             break
         excluded.add(current)
-    slots = set()
-    for row in conn.execute("SELECT action_job_id,decision_json,step_id FROM policy_steps WHERE action='seek_evidence'"):
-        if row[0] in excluded:
-            continue
-        decision = json.loads(row[1] or '{}')
-        if (decision.get('parameters') or {}).get('novelty_lineage_id') == lineage_id:
-            slots.add(row[0] or row[2])
+
+    slots: set[str] = set()
+    if has_table(conn, "policy_steps"):
+        for row in conn.execute("SELECT action_job_id,decision_json,step_id FROM policy_steps WHERE action='seek_evidence'"):
+            if row[0] in excluded:
+                continue
+            try:
+                decision = json.loads(row[1] or "{}")
+            except (TypeError, ValueError):
+                continue
+            if (decision.get("parameters") or {}).get("novelty_lineage_id") in lineage_ids:
+                slots.add(str(row[0] or row[2]))
+
+    if has_table(conn, "events"):
+        marks = ",".join("?" for _ in _NOVELTY_SEARCH_EVENT_KINDS)
+        for ev_id, ref, raw_payload in conn.execute(
+            f"SELECT event_id, reference, payload FROM events WHERE kind IN ({marks})",
+            _NOVELTY_SEARCH_EVENT_KINDS,
+        ):
+            try:
+                payload = json.loads(raw_payload or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            ev_lineage = payload.get("lineage_id") or payload.get("novelty_lineage_id")
+            if ev_lineage not in lineage_ids:
+                continue
+            if payload.get("job_id") in excluded or ref in excluded:
+                continue
+            slot = payload.get("slot_id") or payload.get("job_id") or ref or str(ev_id)
+            if slot in excluded:
+                continue
+            slots.add(str(slot))
+
+    if has_table(conn, "jobs"):
+        marks = ",".join("?" for _ in _NOVELTY_SEARCH_JOB_KINDS)
+        for job_id, raw_payload, status in conn.execute(
+            f"SELECT job_id, payload, status FROM jobs WHERE kind IN ({marks})",
+            _NOVELTY_SEARCH_JOB_KINDS,
+        ):
+            if job_id in excluded or status in {"failed", "cancelled"}:
+                continue
+            try:
+                payload = json.loads(raw_payload or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            params = payload.get("parameters") if isinstance(payload.get("parameters"), dict) else {}
+            job_lineage = (
+                payload.get("lineage_id")
+                or payload.get("novelty_lineage_id")
+                or params.get("novelty_lineage_id")
+                or params.get("lineage_id")
+            )
+            if job_lineage in lineage_ids:
+                slots.add(str(job_id))
     return len(slots)
+
+
+def novelty_search_count(conn, lineage_id, exclude_job=None):
+    """Count original allocated searches across versions; attempts share their slot."""
+    if not lineage_id:
+        return 0
+    lineage_ids = _equivalent_lineage_ids(conn, str(lineage_id))
+    return _count_novelty_searches(conn, lineage_ids, exclude_job=exclude_job)
 
 
 def require_novelty_search(research, parameters, job=None):
@@ -312,8 +536,9 @@ def novelty_grounding_status(
     mode_row = conn.execute("SELECT value FROM meta WHERE key='research_mode'").fetchone() if has_table(conn, "meta") else None
     mode = mode_row[0] if mode_row and mode_row[0] else "live"
 
-    lineage_id = version["lineage_id"]
-    searches = novelty_search_count(conn, lineage_id)
+    lineage_id = str(version.get("lineage_id") or version.get("artifact_id") or "")
+    eq_ids = _equivalent_lineage_ids(conn, lineage_id or None, version=version)
+    searches = _count_novelty_searches(conn, eq_ids)
     seed_paper_ids = {
         e.get("paper_id")
         for e in (version.get("evidence") or ())
@@ -370,7 +595,8 @@ def novelty_grounding_status(
             pass
 
     if duplicate_found is None:
-        duplicate_found = _version_duplicate_found(conn, version["version_id"])
+        vid = version.get("version_id")
+        duplicate_found = _version_duplicate_found(conn, vid) if vid else False
     else:
         duplicate_found = bool(duplicate_found)
 

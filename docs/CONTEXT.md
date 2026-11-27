@@ -22,8 +22,8 @@
 - **决策**：在比较与评审视图注入未引用的已准入 `corpus_evidence`；Stage 0–2 通过 `unified-evidence/v1` 计算 `evidence_bundle_sha256` 供跨分支零成本复用；跨代 `fork` 仅继承 `<= 16 KB` 结构化 `WorldStateSummary` + `admitted_evidence_ids` + `failed_branch_constraints`。
 - **依据**：防止靠漏引近邻论文伪造新颖性，同时避免回溯分叉后重复文献检索与多轮全文拼接引发的上下文漂移。
 
-### ADR-005：Schema 压平、有界格式纠错与确定性科学返修路由解耦
-- **决策**：压平核心 Pydantic Schema，将偶发 JSON 语法/结构偏差交由 `execution/output_contract.py`（`decode_output` 局部表示规整）与 `execution/correction.py`（`output-correction/v1`、`parse_and_validate` 与 `complete_validated`，至多 1 次绑定原 `raw_id` 的有界 diff 修复）处理，不消耗科学修订轮次；传输异常由 `providers/resilience.py`（`EndpointCircuitBreaker` + 仅对确认未发送失败的重试）接管；科学缺陷由 `design_oversight.py` / `repair_routing.py` / `reopening.py` 按 4 级 `failure_attribution` 路由。
+### ADR-005：Schema 压平、跨厂商消毒、有界纠错与 `panel-resilience/v1` 二分隔离
+- **决策**：压平核心 Pydantic Schema，由 `execution/output_wire.py:sanitize_wire_schema` 剥离 12 个跨厂商不兼容关键词并保留本地 Pydantic 校验权威；将偶发 JSON 语法/结构偏差交由 `execution/output_contract.py`（`decode_output` 局部表示规整）与 `execution/correction.py`（`output-correction/v1`、`parse_and_validate`、`complete_validated` 与 `acomplete_validated`，含至多 1 次 `ValidationError.diagnostics` diff 修复及 `finish_reason == "length"` 有界单次缩减上下文/升配 `max_tokens` 重跑）处理，不消耗科学修订轮次；传输异常由 `providers/resilience.py`（`EndpointCircuitBreaker` + 仅对确认未发送失败的重试）与 `research/reviews.py`（`panel-resilience/v1`：确定性 `HTTP 401/403`/`output_contract_blocked`/确认未计费 `operation_not_processed` → `standby_failover` 或 2/3 `degraded_quorum`，真 `ReadTimeout`/`ReadError` → `status="unknown"` 冻结隔离）接管；科学缺陷由 `design_oversight.py` / `repair_routing.py` / `reopening.py` 按 4 级 `failure_attribution` 路由。
 - **依据**：将工程噪声与科学逻辑缺陷正交分离，防止工程故障误杀好假设（`execution_infra` 严禁科学回溯），也防止用局部格式修补掩盖核心假设错误。
 
 ### ADR-006：只读防线、指纹缓存、4 主路由工作台与 4 层能力模型路由
@@ -36,7 +36,7 @@
 
 ### ADR-008：有界 `fork`-Only `TreePipelineEngine`、三档配置与 `RuntimeService` 长程生命周期
 - **决策**：以 `TreePipelineEngine`（`tree-pipeline/v2`）取代纯线性流水线与 v1 无界树，提供 `linear_fast`（`1/0/0`）、`tree_research`（`6/2/2`）与 `rsi_closed_loop`（`6/2/2`，显式高预算 `10/3/2`）三档配置、4 维硬熔断、DGM/LATS 分支权重、ShinkaEvolve 2-Stage 新颖性拒绝采样（豁免 `PLAN_PROTOCOL_EXEMPT_FIELDS`），并深度集成 `RuntimeService`（`claim_owner(ttl=120)`、30s 异步 `heartbeat()`、`draining`/`draining_backtrack` 排空、`waiting_design`/`waiting_downstream` 租约释放、启动前置 `reconcile()`、`superseded_by_upstream` 解除 `needs_design` 死锁与分支级 `outcome_unknown` 隔离）。
-- **依据**：既通过默认 `linear_fast` 锁定日常运行 `24–29` 次调用的效率红利，又为复杂探索与跨阶段实验闭环提供无死锁、可崩溃恢复的有界回溯能力。
+- **依据**：既通过默认 `linear_fast` 锁定日常运行 `28–36` 次典型调用（Stage 0–5 硬顶 `LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS = 64`，含 Stage 5b 额外 `LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS = 6` 全流程硬顶 `70` 次；全阶段锁定 `LEGACY_POLICY` 3 席跨家族盲审 + Stage 3 定向查新，取代历史 `PLAN_POLICY` `1/1/3/1` 的 `24–29` / `44–48` 极简基线），又为复杂探索与跨阶段实验闭环提供无死锁、可崩溃恢复的有界回溯能力。
 
 ### ADR-009：32 表 `research.db` 收敛与 `LegacyReadOnlyAdapter` 零写入兼容
 - **决策**：将新建 `research.db` 从 148 张表收敛至 **32 张物理核心表**（含 3 张树与触发器表 `research_tree_branches`、`research_tree_checkpoints`、`reopen_triggers`，以及 2 张折叠实验表 `experiment_facts`、`experiment_resources`）；同时在 `storage/legacy_ro_adapter.py` 提供 `LegacyReadOnlyAdapter` 自动识别并零写入投影 `core_v2`、`r1_policy_v1`（含 `v21..v25`）、`survey_08_*`（`historical_rubric_drift=True`）与 `legacy_p3` 历史库，拦截全部写入口并返回 `409 Conflict`。

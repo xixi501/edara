@@ -26,8 +26,8 @@
 
 ## 2. 当前活跃推进主线
 
-### 阶段一：§7.3 全量回归、红队可证伪门禁与收口验证（进行中）
-- 完成全部非浏览器与 Playwright 浏览器测试套件，以及 6 项 §7.3 红队可证伪探针实证（并发投影耗时、`linear_fast` `24–29` 调用区间、跨阶段回溯 0 重复检索、Ping-Pong 熔断与 `superseded_by_upstream` 解死锁、Tier A/B 防作弊与防泄漏、崩盘租约恢复及 `v21..v25` 历史库只读零字节变更）。
+### 阶段一：§7.3 全量回归、Stage 0 实弹稳定性 VCR 门禁与收口验证（进行中）
+- 完成全部非浏览器与 Playwright 浏览器测试套件、Stage 0 `D0.1`–`D0.6` Level 1 `httpx.MockTransport` VCR 故障载荷回放门禁（`tests/framework/test_stage0_vcr_replay.py`），以及 6 项 §7.3 红队可证伪探针实证（并发投影耗时、锁定 `LEGACY_POLICY` + Stage 3 定向查新下的 `linear_fast` `28–36` 典型调用区间与 `64 + 6 = 70` 硬顶（历史 `24–29` / `44–48` 为早期 `PLAN_POLICY` 极简基线）、跨阶段回溯 0 重复检索、Ping-Pong 熔断与 `superseded_by_upstream` 解死锁、Tier A/B 防作弊与防泄漏、崩盘租约恢复及 `v21..v25` 历史库只读零字节变更）。
 
 ### 阶段二：跨领域多宿主 `Benchmark-50` 与真实 RSI 全栈闭环实证
 - 在跨 10 大学科 **Benchmark-50**（`Lit2Test` + `AlphaIdeaBench`）与 `KDD IdeaBench` 上对比 `Direct`、`AI-Scientist-v2`、`EvoScientist` 与原生 `E-DARA` (`tree-pipeline/v2`)，执行三独立裁判双向去偏盲评；

@@ -15,7 +15,7 @@ import os
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Callable
+from typing import Callable, Sequence
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -103,17 +103,22 @@ def _bound_operations(conn: sqlite3.Connection, kind: str, job_id: str) -> list[
     if not has_table(conn, "execution_operations"):
         return []
     cols = {row[1] for row in conn.execute("PRAGMA table_info(execution_operations)")}
+    cont_clauses: list[str] = []
+    cont_args_list: list[str] = []
     if has_table(conn, "execution_continuations"):
-        cont_sql = "EXISTS (SELECT 1 FROM execution_continuations x WHERE x.operation_id=o.operation_id AND x.job_id=?)"
-        cont_args: tuple = (job_id,)
-    elif has_table(conn, "execution_commands"):
-        cont_sql = (
+        cont_clauses.append("EXISTS (SELECT 1 FROM execution_continuations x WHERE x.operation_id=o.operation_id AND x.job_id=?)")
+        cont_args_list.append(job_id)
+    if has_table(conn, "execution_commands"):
+        cont_clauses.append(
             "EXISTS (SELECT 1 FROM execution_commands x "
             "WHERE x.kind='operation_continuation' "
             "AND json_extract(x.result_json,'$.operation_id')=o.operation_id "
             "AND json_extract(x.result_json,'$.job_id')=?)"
         )
-        cont_args = (job_id,)
+        cont_args_list.append(job_id)
+    if cont_clauses:
+        cont_sql = "(" + " OR ".join(cont_clauses) + ")"
+        cont_args: tuple = tuple(cont_args_list)
     else:
         cont_sql = "0"
         cont_args = ()
@@ -138,6 +143,73 @@ def _bound_operations(conn: sqlite3.Connection, kind: str, job_id: str) -> list[
         (job_id, *cont_args),
     )
     return [{"operation_id": r[0]} for r in cursor.fetchall() if _operation_kind(conn, r[0]) == kind]
+
+
+def _is_unsettled_fallback_op(op: dict) -> bool:
+    attempts = op.get("attempts") or []
+    captured_nums = {r.get("attempt_number") for r in (op.get("responses") or [])}
+    if any(
+        att.get("transport_status") in {"outcome_unknown", "dispatching"}
+        and att.get("number") not in captured_nums
+        for att in attempts
+    ):
+        return True
+    if op.get("transport_status") in {"outcome_unknown", "dispatching"} and op.get("raw") is None:
+        return True
+    return False
+
+
+def _is_fallback_chain_for_job(
+    conn: sqlite3.Connection,
+    operations,
+    bound: list[dict],
+    job_id: str,
+) -> tuple[bool, dict | None]:
+    """Verify whether multiple bound ops on (job_id, kind) form a fallback_of chain and return the preferred op."""
+    if not bound:
+        return False, None
+    op_map: dict[str, dict] = {}
+    for entry in bound:
+        op_id = entry["operation_id"]
+        op = operations.get(op_id)
+        if op is None:
+            return False, None
+        op_map[op_id] = op
+    if len(op_map) <= 1:
+        return True, next(iter(op_map.values()), None)
+    root_ops = [op for op in op_map.values() if op.get("job_id") == job_id]
+    if len(root_ops) > 1:
+        return False, None
+    if not has_table(conn, "jobs"):
+        return False, None
+    fb_children: list[dict] = []
+    for op in op_map.values():
+        if op.get("job_id") == job_id:
+            continue
+        jrow = conn.execute("SELECT payload FROM jobs WHERE job_id=?", (op.get("job_id"),)).fetchone()
+        if not jrow or not jrow[0]:
+            return False, None
+        try:
+            payload = json.loads(jrow[0])
+        except (TypeError, ValueError):
+            return False, None
+        if not isinstance(payload, dict):
+            return False, None
+        if payload.get("parent_job_id") != job_id or payload.get("fallback_of") not in op_map:
+            return False, None
+        fb_children.append(op)
+    if not fb_children:
+        return False, None
+    for candidate in reversed(fb_children):
+        if _is_unsettled_fallback_op(candidate):
+            return True, candidate
+    for candidate in reversed(fb_children):
+        if operations.retry_state(candidate["operation_id"], schedule=True)["status"] == "response_ready":
+            return True, candidate
+    for candidate in reversed(fb_children):
+        if candidate.get("raw") is not None:
+            return True, candidate
+    return True, fb_children[-1]
 
 
 class FakeModelClient:
@@ -251,7 +323,15 @@ def heuristic_fake_linker(prompt: str) -> dict:
 class LiveModelClient:
     """Fixed-profile calls through the shared operation and authorized budget ledger."""
 
-    def __init__(self, db: Database, profile: ModelProfile, *, budget_microusd: int, phase: str = "p1a"):
+    def __init__(
+        self,
+        db: Database,
+        profile: ModelProfile,
+        *,
+        budget_microusd: int,
+        phase: str = "p1a",
+        fallback_profiles: Sequence[ModelProfile | dict] = (),
+    ):
         self.db = db
         # Normalize typed defaults before freezing a capacity decision: a
         # persisted float field must not hash as 900 now and 900.0 on replay.
@@ -264,6 +344,20 @@ class LiveModelClient:
             raise FrameworkError("capacity_override", "Maximum capacity cannot inherit a fixed max_tokens allocation")
         if not self.profile.credential_env:
             raise FrameworkError("credential_reference_required", "Model profile requires credential_env")
+        seen_dumps = {json.dumps(self.profile.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))}
+        validated_fallbacks: list[ModelProfile] = []
+        for fb in fallback_profiles or ():
+            fb_val = fb.model_dump(mode="json") if isinstance(fb, ModelProfile) else fb
+            fb_prof = ModelProfile.model_validate(fb_val)
+            if fb_prof.capacity_policy in MAXIMUM_POLICIES and "max_tokens" in fb_prof.parameters:
+                raise FrameworkError("capacity_override", "Maximum capacity cannot inherit a fixed max_tokens allocation")
+            if not fb_prof.credential_env:
+                raise FrameworkError("credential_reference_required", "Model profile requires credential_env")
+            fb_key = json.dumps(fb_prof.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+            if fb_key not in seen_dumps:
+                seen_dumps.add(fb_key)
+                validated_fallbacks.append(fb_prof)
+        self.fallback_profiles: tuple[ModelProfile, ...] = tuple(validated_fallbacks)
 
     def reserved(self) -> int:
         from ..execution.service import RuntimeService
@@ -330,14 +424,17 @@ class LiveModelClient:
         self.last_raw_result = self.last_output_receipt["raw_result"]
         return self._consume(self.last_output_receipt["result"], job_id=job_id, kind=kind)
 
-    def _logical_operation_id(self, system: str, user: str, job_id: str, kind: str, output_contract=None) -> str:
-        value = [job_id, kind, system, user, self.profile.model_dump(mode="json")]
+    def _logical_operation_id(self, system: str, user: str, job_id: str, kind: str, output_contract=None,
+                              *, profile: ModelProfile | None = None) -> str:
+        prof = profile or self.profile
+        value = [job_id, kind, system, user, prof.model_dump(mode="json")]
         if output_contract is not None:
             value.append(output_contract)
         return "call-" + _sha(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")))[:24]
 
     def capacity_snapshot(self, system: str, user: str, *, job_id: str | None = None,
-                          kind: str | None = None, output_contract=None) -> dict:
+                          kind: str | None = None, output_contract=None,
+                          profile: ModelProfile | None = None) -> dict:
         """Read existing R2 scopes; a quote neither binds a job nor grants money."""
         from ..execution.context import current_context
         from ..execution.service import RuntimeService
@@ -362,68 +459,90 @@ class LiveModelClient:
             raise FrameworkError("budget_exceeded", "An authorized R2 budget scope has no available capacity")
         kind = kind or job["kind"]
         return {"schema_version": BUDGET_SCHEMA,
-                "operation_id": self._logical_operation_id(system, user, job_id, kind, output_contract),
+                "operation_id": self._logical_operation_id(system, user, job_id, kind, output_contract, profile=profile),
                 "run_id": job["execution_id"], "task_id": job_id, "campaign_id": "topic",
                 "available_microusd": available, "task_calls_remaining": None,
                 "action_scope_id": job["action_scope_id"], "scopes": scopes}
 
     def prepare_json(self, system: str, user: str, *, job_id: str | None = None,
-                     kind: str | None = None, capacity_budget: dict | None = None, output_contract=None):
+                     kind: str | None = None, capacity_budget: dict | None = None, output_contract=None,
+                     output_limit: int | None = None, profile: ModelProfile | None = None):
         """Pure wire/quote preparation shared by preflight and actual dispatch."""
-        request = self._output_request(system, user, kind, output_contract) if kind or output_contract else {
+        request = self._output_request(system, user, kind, output_contract, profile=profile) if kind or output_contract else {
             "system": system, "user": user}
-        return self._prepare_request(request, job_id=job_id, kind=kind, capacity_budget=capacity_budget)
+        return self._prepare_request(
+            request, job_id=job_id, kind=kind, capacity_budget=capacity_budget,
+            output_limit=output_limit, profile=profile,
+        )
 
-    def _text_request(self, system, user):
+    def _text_request(self, system, user, *, profile: ModelProfile | None = None):
         from ..execution.output_wire import TEXT_PROCESSING_VERSION
-        if self.profile.parameters.get('response_format') is not None:
+        prof = profile or self.profile
+        if prof.parameters.get('response_format') is not None:
             raise FrameworkError('output_capability_invalid', 'Plain text cannot inherit a JSON response_format')
         return {'system':system, 'user':user, 'response_mode':'text/v1', 'processing_version':TEXT_PROCESSING_VERSION}
 
-    def prepare_text(self, system, user, *, job_id=None, kind=None, capacity_budget=None):
-        return self._prepare_request(self._text_request(system, user), job_id=job_id, kind=kind, capacity_budget=capacity_budget)
+    def prepare_text(self, system, user, *, job_id=None, kind=None, capacity_budget=None,
+                     profile: ModelProfile | None = None):
+        return self._prepare_request(
+            self._text_request(system, user, profile=profile),
+            job_id=job_id, kind=kind, capacity_budget=capacity_budget, profile=profile,
+        )
 
-    def _prepare_request(self, request, *, job_id=None, kind=None, capacity_budget=None):
+    def _prepare_request(self, request, *, job_id=None, kind=None, capacity_budget=None,
+                         output_limit: int | None = None, profile: ModelProfile | None = None):
         from ..providers.live import prepare_call
         from ..execution.output_wire import wire_messages, wire_parameters
+        prof = profile or self.profile
         messages = wire_messages(request)
         parameters = wire_parameters(request)
         identity_contract = ({'response_mode':'text/v1'} if request.get('response_mode') == 'text/v1' else request.get('output_contract'))
-        if self.profile.capacity_policy in MAXIMUM_POLICIES:
+        if prof.capacity_policy in MAXIMUM_POLICIES:
+            if output_limit is not None:
+                raise FrameworkError("capacity_override", "Maximum capacity cannot inherit a fixed max_tokens allocation")
             snapshot = capacity_budget if capacity_budget is not None else self.capacity_snapshot(
-                request['system'], request['user'], job_id=job_id, kind=kind, output_contract=identity_contract)
-            return prepare_call(self.profile, messages, [], capacity_budget=snapshot, parameters=parameters)
+                request['system'], request['user'], job_id=job_id, kind=kind,
+                output_contract=identity_contract, profile=prof)
+            return prepare_call(prof, messages, [], capacity_budget=snapshot, parameters=parameters)
         if capacity_budget is not None:
             raise FrameworkError("invalid_capacity_budget", "Fixed historical profiles do not accept maximum-capacity snapshots")
-        output_limit = int(self.profile.parameters.get("max_tokens", 4096))
-        if output_limit > (self.profile.max_output_tokens or output_limit):
-            output_limit = int(self.profile.max_output_tokens or output_limit)
-        return prepare_call(self.profile, messages, [], output_limit=output_limit, parameters=parameters)
+        if output_limit is not None:
+            resolved_limit = int(output_limit)
+            if resolved_limit < 1:
+                raise FrameworkError("invalid_capacity_policy", "output_limit must be positive")
+        else:
+            resolved_limit = int(prof.parameters.get("max_tokens", 4096))
+        if prof.max_output_tokens and resolved_limit > prof.max_output_tokens:
+            resolved_limit = int(prof.max_output_tokens)
+        return prepare_call(prof, messages, [], output_limit=resolved_limit, parameters=parameters)
 
-    def _output_request(self, system, user, kind, output_contract=None):
+    def _output_request(self, system, user, kind, output_contract=None, *, profile: ModelProfile | None = None):
         from ..execution.output_contract import OutputContract
         from ..execution.output_wire import channel_for, PROCESSING_VERSION, wire_parameters
+        prof = profile or self.profile
         if output_contract is not None:
             contract = OutputContract.model_validate(output_contract)
         else:
             from ..execution.output_catalog import contract_for_call
             contract = contract_for_call(kind, user)
         request = {"system": system, "user": user, "output_contract": contract.model_dump(mode="json", by_alias=True),
-                   "output_channel": channel_for(self.profile), "processing_version": PROCESSING_VERSION}
-        existing = self.profile.parameters.get("response_format")
+                   "output_channel": channel_for(prof), "processing_version": PROCESSING_VERSION}
+        existing = prof.parameters.get("response_format")
         if existing is not None and existing != wire_parameters(request).get("response_format"):
             raise FrameworkError("output_capability_invalid", "Configured response_format lacks a matching endpoint capability")
         return request
 
     def complete_json(self, system: str, user: str, *, job_id: str, kind: str,
-                      operation_id: str | None = None, output_contract=None) -> dict:
+                      operation_id: str | None = None, output_contract=None,
+                      output_limit: int | None = None) -> dict:
         return self._complete(system, user, job_id=job_id, kind=kind, operation_id=operation_id,
-                              output_contract=output_contract)
+                              output_contract=output_contract, output_limit=output_limit)
 
     async def acomplete_json(self, system: str, user: str, *, job_id: str, kind: str,
-                             operation_id: str | None = None, output_contract=None) -> dict:
+                             operation_id: str | None = None, output_contract=None,
+                             output_limit: int | None = None) -> dict:
         return await self._acomplete(system, user, job_id=job_id, kind=kind, operation_id=operation_id,
-                                     output_contract=output_contract)
+                                     output_contract=output_contract, output_limit=output_limit)
 
     def complete_text(self, system: str, user: str, *, job_id: str, kind: str,
                       operation_id: str | None = None) -> str:
@@ -449,12 +568,14 @@ class LiveModelClient:
         return send_fn(prepared, profile, **kwargs)
 
     def _prepare_operation_slot(self, system: str, user: str, *, job_id: str, kind: str,
-                                operation_id=None, output_contract=None, response_mode=None):
+                                operation_id=None, output_contract=None, response_mode=None,
+                                output_limit: int | None = None, profile: ModelProfile | None = None):
         from ..providers.live import _ready
         from ..execution.operations import OperationService
         from ..execution.store import rows, has_table
         from ..domain.live import PreparedModelCall
-        _ready(self.profile)
+        prof = profile or self.profile
+        _ready(prof)
         self.last_call_id = None
         self.last_raw_result = None
         self.last_output_receipt = None
@@ -462,19 +583,35 @@ class LiveModelClient:
         existing = operations.get(operation_id) if operation_id else None
         if operation_id and existing is None:
             raise FrameworkError("operation_missing", "An explicit continuation requires its original R2 operation")
+        is_fallback_chain = False
         if not operation_id and has_table(self.db.conn, "execution_operations"):
             bound = _bound_operations(self.db.conn, kind, job_id)
             if len(bound) > 1:
-                raise FrameworkError("operation_identity_conflict", "This job/kind has multiple saved operations")
-            if bound:
+                is_fallback_chain, existing = _is_fallback_chain_for_job(self.db.conn, operations, bound, job_id)
+                if not is_fallback_chain or existing is None:
+                    raise FrameworkError("operation_identity_conflict", "This job/kind has multiple saved operations")
+            elif bound:
                 existing = operations.get(bound[0]["operation_id"])
-        if existing and (existing["request"].get("system") != system or existing["request"].get("user") != user
-                         or existing['request'].get('response_mode') != response_mode
-                         or ModelProfile.model_validate(existing["profile"]).model_dump(mode="json") != self.profile.model_dump(mode="json")
-                         or _operation_kind(self.db.conn, existing["operation_id"]) != kind):
-            raise FrameworkError("operation_identity_conflict", "Logical messages or model profile differ from the saved operation")
+        elif operation_id and has_table(self.db.conn, "execution_operations"):
+            bound = _bound_operations(self.db.conn, kind, job_id)
+            if len(bound) > 1:
+                is_fallback_chain, _ = _is_fallback_chain_for_job(self.db.conn, operations, bound, job_id)
+        if existing:
+            allowed_profiles = (self.profile, *self.fallback_profiles) if profile is None else (profile,)
+            existing_prof_dump = ModelProfile.model_validate(existing["profile"]).model_dump(mode="json")
+            matched_prof = next(
+                (cand for cand in allowed_profiles if cand.model_dump(mode="json") == existing_prof_dump),
+                None,
+            )
+            if (existing["request"].get("system") != system or existing["request"].get("user") != user
+                    or existing["request"].get("response_mode") != response_mode
+                    or matched_prof is None
+                    or _operation_kind(self.db.conn, existing["operation_id"]) != kind):
+                raise FrameworkError("operation_identity_conflict", "Logical messages or model profile differ from the saved operation")
+            prof = matched_prof
+            _ready(prof)
         if (existing is None or operations.retry_state(existing['operation_id'])['status'] in
-                {'ready', 'retry_ready', 'retry_waiting'}) and not os.environ.get(self.profile.credential_env):
+                {'ready', 'retry_ready', 'retry_waiting'}) and not os.environ.get(prof.credential_env):
             raise FrameworkError("credential_missing", "The explicitly referenced model credential is unavailable")
         if existing:
             if output_contract is not None:
@@ -487,105 +624,347 @@ class LiveModelClient:
             request = existing["request"]
         else:
             text_mode = response_mode == 'text/v1'
-            request = self._text_request(system, user) if text_mode else self._output_request(system, user, kind, output_contract)
+            request = (
+                self._text_request(system, user, profile=prof)
+                if text_mode
+                else self._output_request(system, user, kind, output_contract, profile=prof)
+            )
             prepare = self.prepare_text if text_mode else self.prepare_json
             contract_kwargs = {} if text_mode else {'output_contract': request['output_contract']}
-            if self.profile.capacity_policy in MAXIMUM_POLICIES:
+            if not text_mode and output_limit is not None:
+                contract_kwargs['output_limit'] = output_limit
+            if prof.capacity_policy in MAXIMUM_POLICIES:
+                if text_mode and output_limit is not None:
+                    raise FrameworkError("capacity_override", "Maximum capacity cannot inherit a fixed max_tokens allocation")
                 from ..execution.context import require_job
                 require_job(self.db.conn, job_id)
-                prepared = prepare(system, user, job_id=job_id, kind=kind, **contract_kwargs)
+                prepared = prepare(system, user, job_id=job_id, kind=kind, profile=prof, **contract_kwargs)
                 call_id = self._logical_operation_id(system, user, job_id, kind,
-                    {'response_mode': 'text/v1'} if text_mode else request['output_contract'])
+                    {'response_mode': 'text/v1'} if text_mode else request['output_contract'], profile=prof)
             else:
-                prepared = prepare(system, user, kind=kind, **contract_kwargs)
+                prepared = prepare(system, user, kind=kind, profile=prof, **contract_kwargs)
                 call_id = "call-" + _sha(f"{job_id}:{kind}:{prepared.request_fingerprint}")[:24]
             request["prepared"] = prepared.model_dump(mode="json")
+        if kind in {"research_reviewer", "research_arbiter"} and has_table(self.db.conn, "jobs"):
+            from ..execution.store import row as db_row, transaction as db_transaction
+            job_row = db_row(self.db.conn, "SELECT kind, payload FROM jobs WHERE job_id=?", (job_id,))
+            if job_row and job_row.get("payload"):
+                try:
+                    t_payload = json.loads(job_row.get("payload") or "{}")
+                except (TypeError, ValueError):
+                    t_payload = {}
+                if (
+                    isinstance(t_payload, dict)
+                    and not (isinstance(t_payload.get("reviewer"), dict) and t_payload["reviewer"].get("reviewer_id"))
+                    and not t_payload.get("reviewer_id")
+                ):
+                    orig_row = None
+                    if job_row.get("kind") == "truncation_retry" and t_payload.get("truncation_of"):
+                        orig_row = db_row(
+                            self.db.conn,
+                            "SELECT j.payload FROM execution_operations o JOIN jobs j ON j.job_id=o.job_id WHERE o.operation_id=?",
+                            (t_payload["truncation_of"],),
+                        )
+                    elif t_payload.get("fallback_of"):
+                        if t_payload.get("parent_job_id"):
+                            orig_row = db_row(
+                                self.db.conn,
+                                "SELECT payload FROM jobs WHERE job_id=?",
+                                (t_payload["parent_job_id"],),
+                            )
+                        if not orig_row:
+                            orig_row = db_row(
+                                self.db.conn,
+                                "SELECT j.payload FROM execution_operations o JOIN jobs j ON j.job_id=o.job_id WHERE o.operation_id=?",
+                                (t_payload["fallback_of"],),
+                            )
+                    if orig_row and orig_row.get("payload"):
+                        try:
+                            o_payload = json.loads(orig_row["payload"])
+                        except (TypeError, ValueError):
+                            o_payload = {}
+                        if isinstance(o_payload, dict):
+                            if isinstance(o_payload.get("reviewer"), dict):
+                                t_payload["reviewer"] = o_payload["reviewer"]
+                            if o_payload.get("reviewer_id"):
+                                t_payload["reviewer_id"] = o_payload["reviewer_id"]
+                            if "reviewer" in t_payload or "reviewer_id" in t_payload:
+                                with db_transaction(self.db.conn):
+                                    self.db.conn.execute(
+                                        "UPDATE jobs SET payload=? WHERE job_id=?",
+                                        (json.dumps(t_payload, ensure_ascii=False, sort_keys=True), job_id),
+                                    )
         operations.initialize()
-        operations.prepare(call_id, job_id=job_id, kind=kind, profile=self.profile, prepared=prepared, request=request)
+        prep_job_id = existing["job_id"] if (existing and is_fallback_chain and existing["job_id"] != job_id) else job_id
+        operations.prepare(call_id, job_id=prep_job_id, kind=kind, profile=prof, prepared=prepared, request=request)
+        if existing and prep_job_id != job_id:
+            from ..execution.store import transaction as db_transaction
+            with db_transaction(self.db.conn):
+                operations._binding(operations._operation(call_id), job_id, publish=True)
         self.last_call_id = call_id
         return operations, call_id, prepared
 
     def _complete(self, system: str, user: str, *, job_id: str, kind: str,
-                  operation_id=None, output_contract=None, response_mode=None):
+                  operation_id=None, output_contract=None, response_mode=None,
+                  output_limit: int | None = None):
         return asyncio.run(self._acomplete(
             system, user, job_id=job_id, kind=kind, operation_id=operation_id,
             output_contract=output_contract, response_mode=response_mode,
+            output_limit=output_limit,
         ))
 
     async def _acomplete(self, system: str, user: str, *, job_id: str, kind: str,
-                         operation_id=None, output_contract=None, response_mode=None):
+                         operation_id=None, output_contract=None, response_mode=None,
+                         output_limit: int | None = None):
         from ..domain.live import RawModelResponse
         from ..providers import live
-        from ..providers.resilience import RetryBackoffConfig, invoke_with_resilience
+        from ..providers.resilience import RetryBackoffConfig, execution_policy, invoke_with_resilience, validate_policy
         from ..execution.shared_capacity import model_gate
         from ..execution.context import require_job
-        from ..execution.service import RuntimeControlError
+        from ..execution.operations import OperationService
+        from ..execution.service import RuntimeControlError, RuntimeService
+        from ..execution.store import row as db_row, transaction as db_transaction
 
-        operations, call_id, prepared = self._prepare_operation_slot(
-            system, user, job_id=job_id, kind=kind, operation_id=operation_id,
-            output_contract=output_contract, response_mode=response_mode,
+        has_existing = bool(operation_id) or (
+            has_table(self.db.conn, "execution_operations")
+            and bool(_bound_operations(self.db.conn, kind, job_id))
         )
-        gate = model_gate(self.db.conn, job_id, self.profile)
+        use_fallbacks = bool(self.fallback_profiles) and not has_existing
+        profiles_to_try = [self.profile, *self.fallback_profiles] if use_fallbacks else [self.profile]
 
-        async def _wait_if_scheduled(recovery_state: dict) -> None:
+        operations = OperationService(self.db.conn)
+        slot_state: dict = {
+            "call_id": None,
+            "job_id": job_id,
+            "gate": None,
+            "primary_call_id": None,
+            "child_jobs": [],
+            "prepared_for_call": False,
+        }
+
+        def _child_job_terminal_status(op_row: dict | None) -> str:
+            if op_row is None:
+                return "failed"
+            if _is_unsettled_fallback_op(op_row):
+                return "blocked"
+            if op_row.get("raw"):
+                return "done"
+            return "failed"
+
+        def _finalize_superseded_children(exclude_job_id: str | None = None) -> None:
+            for child_job_id in slot_state["child_jobs"]:
+                if not child_job_id or child_job_id == job_id or child_job_id == exclude_job_id:
+                    continue
+                with db_transaction(self.db.conn):
+                    self.db.conn.execute(
+                        "UPDATE jobs SET status='failed', finished_at=COALESCE(finished_at,?) WHERE job_id=? AND status='running'",
+                        (_now(), child_job_id),
+                    )
+
+        def _finalize_child_fallback(
+            active_call_id: str | None,
+            active_job_id: str | None,
+            *,
+            bind_continuation: bool = True,
+        ) -> None:
+            _finalize_superseded_children(exclude_job_id=active_job_id)
+            if not active_call_id or not active_job_id or active_job_id == job_id:
+                return
+            op_row = operations.get(active_call_id)
+            if op_row is None:
+                return
+            target_status = _child_job_terminal_status(op_row)
+            with db_transaction(self.db.conn):
+                self.db.conn.execute(
+                    "UPDATE jobs SET status=?, finished_at=COALESCE(finished_at,?) WHERE job_id=? AND status='running'",
+                    (target_status, _now(), active_job_id),
+                )
+            if bind_continuation:
+                with db_transaction(self.db.conn):
+                    operations._binding(operations._operation(active_call_id), job_id, publish=True)
+
+        def _is_child_fallback_job(cand_job_id: str | None) -> bool:
+            if not cand_job_id or cand_job_id == job_id or not has_table(self.db.conn, "jobs"):
+                return False
+            jrow = db_row(self.db.conn, "SELECT payload FROM jobs WHERE job_id=?", (cand_job_id,))
+            if not jrow or not jrow.get("payload"):
+                return False
+            try:
+                jpayload = json.loads(jrow["payload"])
+            except (TypeError, ValueError):
+                return False
+            return isinstance(jpayload, dict) and jpayload.get("parent_job_id") == job_id and bool(jpayload.get("fallback_of"))
+
+        if not use_fallbacks:
+            operations, call_id, prepared = self._prepare_operation_slot(
+                system, user, job_id=job_id, kind=kind, operation_id=operation_id,
+                output_contract=output_contract, response_mode=response_mode,
+                output_limit=output_limit, profile=None,
+            )
+            original = operations.get(call_id)
+            active_profile = (
+                ModelProfile.model_validate(original["profile"])
+                if original and original.get("profile")
+                else self.profile
+            )
+            active_job_id = (
+                original["job_id"]
+                if original and _is_child_fallback_job(original.get("job_id"))
+                else job_id
+            )
+            profiles_to_try = [active_profile]
+            slot_state["call_id"] = call_id
+            slot_state["primary_call_id"] = call_id
+            slot_state["job_id"] = active_job_id
+            slot_state["gate"] = model_gate(self.db.conn, active_job_id, active_profile)
+            slot_state["prepared_for_call"] = True
+
+            recovery = operations.retry_state(call_id, schedule=True)
+            status = recovery["status"]
+            if status == "response_ready":
+                _finalize_child_fallback(call_id, active_job_id)
+                return self._processed(operations, call_id, job_id=job_id, kind=kind)
+            if status == "retry_exhausted":
+                code = ("model_retry_exhausted" if original["recovery_policy"].get("protocol")
+                        or recovery["last_failure"]["code"] != "not_sent" else "not_sent_retry_exhausted")
+                raise RuntimeControlError(code, json.dumps(recovery, sort_keys=True))
+            if status == "not_retryable":
+                detail = recovery.get("last_failure") or {}
+                if detail.get("http_status"):
+                    _finalize_child_fallback(call_id, active_job_id)
+                    return self._processed(operations, call_id, job_id=job_id, kind=kind)
+                raise RuntimeControlError("not_sent_retry_exhausted" if detail.get("code") == "not_sent" else "outcome_unknown",
+                                          json.dumps(recovery, sort_keys=True))
+            policy = original["recovery_policy"]
+            if policy.get("enabled"):
+                remaining = max(1, int(policy.get("max_attempts", 3)) - len(original["attempts"]))
+                raw_delays = policy.get("backoff_seconds")
+                delays = tuple(float(d) for d in (raw_delays if raw_delays is not None else (2.0, 6.0))[:max(0, remaining - 1)])
+            else:
+                delays = ()
+            prepared_primary = prepared
+        else:
+            context = require_job(self.db.conn, job_id, publish=True)
+            execution = RuntimeService(self.db.conn).get_execution(context["execution_id"])
+            rec_cfg = execution_policy(self.db.conn, execution["execution_id"], execution.get("config", {}))
+            policy = validate_policy(rec_cfg.get("model_transport", rec_cfg.get("confirmed_not_sent", {})))
+            if policy.get("enabled"):
+                remaining = max(1, int(policy.get("max_attempts", 3)))
+                raw_delays = policy.get("backoff_seconds")
+                delays = tuple(float(d) for d in (raw_delays if raw_delays is not None else (2.0, 6.0))[:max(0, remaining - 1)])
+            else:
+                delays = ()
+            prepared_primary = None
+
+        def _prepare_profile_slot(prof: ModelProfile):
+            if not use_fallbacks:
+                slot_state["prepared_for_call"] = True
+                return prepared_primary
+            _finalize_superseded_children()
+            slot_state["prepared_for_call"] = False
+            created_fb_job = False
+            if slot_state["primary_call_id"] is None:
+                target_job_id = job_id
+            else:
+                target_job_id = "job-fb-" + _sha(
+                    f"{job_id}:{slot_state['primary_call_id']}:{prof.model_dump_json()}"
+                )[:24]
+                if not db_row(self.db.conn, "SELECT 1 FROM jobs WHERE job_id=?", (target_job_id,)):
+                    ctx = require_job(self.db.conn, job_id, publish=True)
+                    fb_payload_dict: dict = {
+                        "fallback_of": slot_state["primary_call_id"],
+                        "parent_job_id": job_id,
+                        "profile_id": prof.profile_id,
+                    }
+                    if kind in {"research_reviewer", "research_arbiter"}:
+                        parent_job = db_row(self.db.conn, "SELECT payload FROM jobs WHERE job_id=?", (job_id,))
+                        if parent_job and parent_job.get("payload"):
+                            try:
+                                parent_payload = json.loads(parent_job["payload"])
+                            except (TypeError, ValueError):
+                                parent_payload = {}
+                            if isinstance(parent_payload, dict):
+                                if isinstance(parent_payload.get("reviewer"), dict):
+                                    fb_payload_dict["reviewer"] = parent_payload["reviewer"]
+                                if parent_payload.get("reviewer_id"):
+                                    fb_payload_dict["reviewer_id"] = parent_payload["reviewer_id"]
+                    fb_payload = json.dumps(fb_payload_dict, ensure_ascii=False, sort_keys=True)
+                    stamp = _now()
+                    with db_transaction(self.db.conn):
+                        self.db.conn.execute(
+                            "INSERT OR IGNORE INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                            (target_job_id, "execution", kind, self.phase, "running",
+                             fb_payload, _sha(system + "\n" + user), 1, stamp, stamp),
+                        )
+                        RuntimeService(self.db.conn).bind_job(target_job_id, ctx["execution_id"], parent_job_id=job_id)
+                    created_fb_job = True
+                slot_state["child_jobs"].append(target_job_id)
+            try:
+                slot_output_limit = (
+                    None
+                    if (prof != self.profile and prof.capacity_policy in MAXIMUM_POLICIES)
+                    else output_limit
+                )
+                _, cid, prep = self._prepare_operation_slot(
+                    system, user, job_id=target_job_id, kind=kind, operation_id=None,
+                    output_contract=output_contract, response_mode=response_mode,
+                    output_limit=slot_output_limit, profile=prof,
+                )
+            except BaseException:
+                if created_fb_job:
+                    with db_transaction(self.db.conn):
+                        self.db.conn.execute(
+                            "UPDATE jobs SET status='failed', finished_at=COALESCE(finished_at,?) WHERE job_id=? AND status='running'",
+                            (_now(), target_job_id),
+                        )
+                raise
+            if slot_state["primary_call_id"] is None:
+                slot_state["primary_call_id"] = cid
+            slot_state["call_id"] = cid
+            slot_state["job_id"] = target_job_id
+            slot_state["gate"] = model_gate(self.db.conn, target_job_id, prof)
+            slot_state["prepared_for_call"] = True
+            return prep
+
+        async def _wait_if_scheduled(recovery_state: dict, active_job_id: str) -> None:
             while recovery_state.get("retry_at") is not None and operations.clock() < recovery_state["retry_at"]:
-                require_job(self.db.conn, job_id, publish=True)
+                require_job(self.db.conn, active_job_id, publish=True)
                 remaining_wait = recovery_state["retry_at"] - operations.clock()
                 if remaining_wait > 0:
                     await asyncio.sleep(min(1.0, remaining_wait))
 
-        original = operations.get(call_id)
-        recovery = operations.retry_state(call_id, schedule=True)
-        status = recovery["status"]
-        if status == "response_ready":
-            return self._processed(operations, call_id, job_id=job_id, kind=kind)
-        if status == "retry_exhausted":
-            code = ("model_retry_exhausted" if original["recovery_policy"].get("protocol")
-                    or recovery["last_failure"]["code"] != "not_sent" else "not_sent_retry_exhausted")
-            raise RuntimeControlError(code, json.dumps(recovery, sort_keys=True))
-        if status == "not_retryable":
-            detail = recovery.get("last_failure") or {}
-            if detail.get("http_status"):
-                return self._processed(operations, call_id, job_id=job_id, kind=kind)
-            raise RuntimeControlError("not_sent_retry_exhausted" if detail.get("code") == "not_sent" else "outcome_unknown",
-                                      json.dumps(recovery, sort_keys=True))
-
-        policy = original["recovery_policy"]
-        if policy.get("enabled"):
-            remaining = max(1, int(policy.get("max_attempts", 3)) - len(original["attempts"]))
-            raw_delays = policy.get("backoff_seconds")
-            delays = tuple(float(d) for d in (raw_delays if raw_delays is not None else (2.0, 6.0))[:max(0, remaining - 1)])
-        else:
-            delays = ()
-
         async def _sleep_with_control(delay: float) -> None:
             if delay > 0:
                 await asyncio.sleep(delay)
-            require_job(self.db.conn, job_id, publish=True)
+            require_job(self.db.conn, slot_state["job_id"], publish=True)
 
         async def _send_attempt(prep, prof):
+            active_call_id = slot_state["call_id"]
+            active_job_id = slot_state["job_id"]
+            gate = slot_state["gate"]
             try:
-                current_recovery = operations.retry_state(call_id, schedule=True)
+                current_recovery = operations.retry_state(active_call_id, schedule=True)
                 if current_recovery["status"] == "response_ready":
-                    return RawModelResponse.model_validate_json(operations.get(call_id)["raw"]["raw_json"])
-                await _wait_if_scheduled(current_recovery)
-                require_job(self.db.conn, job_id, publish=True)
+                    return RawModelResponse.model_validate_json(operations.get(active_call_id)["raw"]["raw_json"])
+                await _wait_if_scheduled(current_recovery, active_job_id)
+                require_job(self.db.conn, active_job_id, publish=True)
                 if not os.environ.get(prof.credential_env):
                     raise FrameworkError("credential_missing", "The explicitly referenced model credential is unavailable")
                 if gate:
                     queue, binding, resources = gate
-                    queue.acquire(self.db.conn, call_id, len(operations.get(call_id)["attempts"]) + 1,
-                                  resources, binding, job_id=job_id)
+                    queue.acquire(self.db.conn, active_call_id, len(operations.get(active_call_id)["attempts"]) + 1,
+                                  resources, binding, job_id=active_job_id)
                 try:
-                    claim = operations.claim(call_id, job_id=job_id)
+                    claim = operations.claim(active_call_id, job_id=active_job_id)
                 except BaseException:
                     if gate:
-                        queue.release(self.db.conn, call_id, unclaimed=True)
+                        queue.release(self.db.conn, active_call_id, unclaimed=True)
                     raise
                 if claim["status"] == "received":
                     if gate:
-                        queue.release(self.db.conn, call_id, unclaimed=True)
-                    return RawModelResponse.model_validate_json(operations.get(call_id)["raw"]["raw_json"])
+                        queue.release(self.db.conn, active_call_id, unclaimed=True)
+                    return RawModelResponse.model_validate_json(operations.get(active_call_id)["raw"]["raw_json"])
                 if self.db.conn.in_transaction:
                     raise FrameworkError("operation_transaction_open", "Network dispatch cannot occur inside a caller transaction")
             except BaseException as pre_err:
@@ -595,12 +974,12 @@ class LiveModelClient:
                     raw = await self._invoke_send_raw(live, prep, prof, skip_verify=True)
                 except BaseException as error:
                     try:
-                        operations.record_failure(call_id, claim["attempt_number"], error)
+                        operations.record_failure(active_call_id, claim["attempt_number"], error)
                     except BaseException as record_err:
                         raise _BoundaryPassthrough(record_err) from None
                     raise
                 try:
-                    operations.capture_raw(call_id, claim["attempt_number"], raw)
+                    operations.capture_raw(active_call_id, claim["attempt_number"], raw)
                     if gate and raw.status_code == 429:
                         headers = {str(key).lower(): value for key, value in raw.headers.items()}
                         queue.cooldown(resources[0], headers.get("retry-after"))
@@ -610,37 +989,63 @@ class LiveModelClient:
             finally:
                 if gate:
                     try:
-                        queue.release(self.db.conn, call_id)
+                        queue.release(self.db.conn, active_call_id)
                     except BaseException as release_err:
                         raise _BoundaryPassthrough(release_err) from None
 
         try:
             try:
                 await invoke_with_resilience(
-                    [self.profile],
+                    profiles_to_try,
                     _send_attempt,
-                    prepare_fn=lambda _p: prepared,
+                    prepare_fn=_prepare_profile_slot,
                     sleep_fn=_sleep_with_control,
                     config=RetryBackoffConfig(backoff_seconds=delays),
                 )
             except _BoundaryPassthrough as passthrough:
                 raise passthrough.error
         except FrameworkError as exc:
-            latest_op = operations.get(call_id)
+            if not slot_state.get("prepared_for_call"):
+                _finalize_superseded_children()
+                raise
+            if isinstance(exc, (RuntimeControlError, BudgetExceeded)) or str(exc.code or "").startswith(
+                ("credential_", "operation_", "review_", "budget_", "runtime_", "execution_")
+            ):
+                _finalize_child_fallback(
+                    slot_state["call_id"],
+                    slot_state["job_id"],
+                    bind_continuation=not isinstance(exc, RuntimeControlError),
+                )
+                raise
+            active_call_id = slot_state["call_id"]
+            active_job_id = slot_state["job_id"]
+            latest_op = operations.get(active_call_id) if active_call_id else None
             if latest_op and latest_op.get("raw") and exc.code in {"model_context_exceeded", "provider_http_error"}:
-                return self._processed(operations, call_id, job_id=job_id, kind=kind)
-            latest_recovery = operations.retry_state(call_id, schedule=True)
-            if latest_recovery["status"] == "retry_exhausted":
-                code = ("model_retry_exhausted" if original["recovery_policy"].get("protocol")
-                        or (latest_recovery.get("last_failure") or {}).get("code") != "not_sent"
-                        else "not_sent_retry_exhausted")
-                raise RuntimeControlError(code, json.dumps(latest_recovery, sort_keys=True)) from exc
-            if latest_recovery["status"] == "not_retryable":
-                detail = latest_recovery.get("last_failure") or {}
-                if detail.get("http_status"):
-                    return self._processed(operations, call_id, job_id=job_id, kind=kind)
-                if detail.get("code") == "not_sent":
-                    raise RuntimeControlError("not_sent_retry_exhausted", json.dumps(latest_recovery, sort_keys=True)) from exc
-                raise RuntimeControlError("outcome_unknown", json.dumps(latest_recovery, sort_keys=True)) from exc
+                _finalize_child_fallback(active_call_id, active_job_id)
+                proc_job_id = job_id if active_job_id != job_id else active_job_id
+                return self._processed(operations, active_call_id, job_id=proc_job_id, kind=kind)
+            if active_call_id:
+                latest_recovery = operations.retry_state(active_call_id, schedule=True)
+                if latest_recovery["status"] == "retry_exhausted":
+                    _finalize_child_fallback(active_call_id, active_job_id)
+                    active_policy = (latest_op or {}).get("recovery_policy") or {}
+                    code = ("model_retry_exhausted" if active_policy.get("protocol")
+                            or (latest_recovery.get("last_failure") or {}).get("code") != "not_sent"
+                            else "not_sent_retry_exhausted")
+                    raise RuntimeControlError(code, json.dumps(latest_recovery, sort_keys=True)) from exc
+                if latest_recovery["status"] == "not_retryable":
+                    detail = latest_recovery.get("last_failure") or {}
+                    if detail.get("http_status"):
+                        _finalize_child_fallback(active_call_id, active_job_id)
+                        proc_job_id = job_id if active_job_id != job_id else active_job_id
+                        return self._processed(operations, active_call_id, job_id=proc_job_id, kind=kind)
+                    _finalize_child_fallback(active_call_id, active_job_id)
+                    if detail.get("code") == "not_sent":
+                        raise RuntimeControlError("not_sent_retry_exhausted", json.dumps(latest_recovery, sort_keys=True)) from exc
+                    raise RuntimeControlError("outcome_unknown", json.dumps(latest_recovery, sort_keys=True)) from exc
+            _finalize_child_fallback(active_call_id, active_job_id)
             raise
-        return self._processed(operations, call_id, job_id=job_id, kind=kind)
+        active_call_id = slot_state["call_id"]
+        active_job_id = slot_state["job_id"]
+        _finalize_child_fallback(active_call_id, active_job_id)
+        return self._processed(operations, active_call_id, job_id=job_id, kind=kind)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -295,7 +296,14 @@ def ingest_paper(db: Database, workspace: Path, path: Path, *, title: str | None
     if raw_path.exists() and scope and _sha(raw_path.read_bytes()) != raw_sha:
         raise FrameworkError("source_blob_conflict", "An existing raw blob differs from its immutable content identity")
     if not raw_path.exists():
-        raw_path.write_bytes(raw)
+        tmp_path = blobs / f".{raw_sha}.{os.getpid()}.{id(raw)}.tmp"
+        tmp_path.write_bytes(raw)
+        try:
+            os.link(tmp_path, raw_path)
+        except FileExistsError:
+            pass
+        finally:
+            tmp_path.unlink(missing_ok=True)
 
     info = PaperInfo(paper_id=paper_id, title=title or path.stem, raw_sha256=raw_sha,
                      source_path=str(path))
@@ -308,6 +316,35 @@ def ingest_paper(db: Database, workspace: Path, path: Path, *, title: str | None
             "parser_workspace": str(processing_workspace(workspace, scope))} if scope else {})}
     sections: list[SectionInfo] = []
     with db.transaction() as conn:
+        # Re-check under the SQLite write lock so concurrent admissions of distinct
+        # search hits resolving to identical PDF bytes remain idempotent.
+        race_existing = (
+            conn.execute("SELECT * FROM papers WHERE paper_id=?", (paper_id,)).fetchone()
+            if scope
+            else conn.execute("SELECT * FROM papers WHERE raw_sha256=? AND mode=?", (raw_sha, mode)).fetchone()
+        )
+        if race_existing is not None:
+            info = PaperInfo(
+                paper_id=race_existing["paper_id"],
+                title=race_existing["title"],
+                raw_sha256=race_existing["raw_sha256"],
+                source_path=race_existing["source_path"],
+            )
+            sec_rows = conn.execute(
+                "SELECT * FROM sections WHERE paper_id=? ORDER BY ordinal", (info.paper_id,)
+            ).fetchall()
+            existing_sections = tuple(
+                SectionInfo(
+                    section_id=r["section_id"],
+                    paper_id=r["paper_id"],
+                    ordinal=r["ordinal"],
+                    title=r["title"],
+                    text=r["text"],
+                    text_sha256=r["text_sha256"],
+                )
+                for r in sec_rows
+            )
+            return IngestedPaper(info=info, sections=existing_sections)
         conn.execute("INSERT INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) "
                      "VALUES(?,?,?,?,?,?,?,?)",
                      (paper_id, info.title, str(path), raw_sha, raw_path.name, mode, "ingested", created))

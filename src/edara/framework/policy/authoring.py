@@ -33,12 +33,19 @@ prior work and cite evidence from at least two distinct paper_id sources.
 Hard Experimental Specifications:
 1. Total Compute & Memory Accounting: Explicitly account for all auxiliary, probe, routing, calibration, or verifier
    forward passes and memory buffers alongside primary training/inference; match baselines under equal total FLOPs/VRAM
-   or wall-clock budget (not generation tokens alone), and stay strictly within any user GPU-hour ceiling.
+   or wall-clock budget (not generation tokens alone), reconcile every per-condition subtotal (GPU hours, API calls,
+   forward passes, annotator effort) explicitly against stated ceilings without claiming equal per-condition calls when
+   a baseline omits a component, and stay strictly within any user resource ceiling.
 2. Dataset & Modality Compatibility: Ensure benchmark interaction structure (e.g., single-turn static vs. multi-turn
    state-carrying or streaming) matches what the proposed operator actually manipulates.
 3. Metric Non-Circularity & Single Decisive Confound Arm: Never evaluate a method using a metric or judge derived from
    the method's own internal scoring/routing signal; include a matched control arm that isolates the primary competing
    explanation (alternative_explanations), paired with explicit quantitative falsification and decision thresholds.
+4. Split Isolation & Comparator Identifiability: Enforce strict train/calibration/test split isolation (never compute
+   training hyperparameters, normalization statistics, or intervention magnitudes from calibration or test splits), and
+   operationally define every comparator arm's exact supervision targets, features, and losses.
+5. Targeted Non-Regressive Revisions: When revising from review_feedback, resolve every blocking finding and
+   required_changes item directly while preserving already-verified accounting, split-isolation, and scope invariants.
 Clean Epistemics (No Boilerplate Caveats): Separate cited literature facts, prospective hypotheses, and pre-execution
 calibration parameters. Name standard public benchmarks and open-weights models directly, write "pre-specified" (never
 "pre-registered" without an external registry receipt), and avoid meta-disclaimer boilerplate like "absent from supplied packet"."""

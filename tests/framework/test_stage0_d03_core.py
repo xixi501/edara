@@ -1749,3 +1749,265 @@ def test_probe_1b_non_repairable_and_no_correction_policy_boundaries(tmp_path, m
             assert hops_c == []
     finally:
         db_c.close()
+
+
+def test_ideation_draft_roles_allow_bounded_diff_repair_with_original_output(tmp_path, monkeypatch):
+    from edara.framework.execution.output_catalog import contract_for_call
+
+    for role in ("evolution_refine", "divergent_ideation", "p2_divergent_ideation", "p2_evolve_candidate", "p2_idea_revision", "contracrow_extract"):
+        c = contract_for_call(role, "{}")
+        assert c.correction_policy is not None and c.correction_policy.mode == "author_draft"
+    for role in ("pairwise_elo", "p2_pairwise_elo"):
+        c = contract_for_call(role, "{}")
+        assert c.correction_policy is not None and c.correction_policy.mode == "candidate_comparison"
+    # Independent audit/review/verification gates MUST keep correction_policy=None
+    for role, pkt in (
+        ("entailment_verify", {"items": [{"evidence_id": "ev-1"}]}),
+        ("novelty_rejection_sampling", {}),
+        ("startup_audit", {}),
+        ("implementation_verifier", {}),
+    ):
+        assert contract_for_call(role, json.dumps(pkt)).correction_policy is None
+
+    db = Database(tmp_path / "dup_key_repair.db")
+    profile = _profile(
+        "dup-key-repair",
+        base_url="https://api.deepseek.com",
+        structured_output={
+            "mode": "json_object",
+            "endpoint": "https://api.deepseek.com/chat/completions",
+            "evidence": "https://example.invalid/docs",
+            "verified": True,
+        },
+    )
+    monkeypatch.setenv(profile.credential_env, "offline-dup-key-token")
+    sent_users = []
+
+    async def fake_send(prepared, prof):
+        sent_users.append(json.loads(prepared.body["messages"][-1]["content"]))
+        if len(sent_users) == 1:
+            # Exact live failure: duplicate JSON key in evolution_refine
+            dup_json = '{"title":"Idea X","mechanism":"Adaptive gating mechanism","prediction":"Improves recall by 3%","prediction":"Improves recall by 5%","falsifier":"Refuted if gain <= 0","rq_ids":["rq-1"],"evidence_ids":["ev-1"]}'
+            return _raw_response(
+                200,
+                {
+                    "model": prof.model,
+                    "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": dup_json}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
+                },
+                fingerprint=prepared.request_fingerprint,
+            )
+        repaired_json = json.dumps({
+            "title": "Idea X",
+            "mechanism": "Adaptive gating mechanism",
+            "prediction": "Improves recall by 5%",
+            "falsifier": "Refuted if gain <= 0",
+            "rq_ids": ["rq-1"],
+            "evidence_ids": ["ev-1"],
+        })
+        return _raw_response(
+            200,
+            {
+                "model": prof.model,
+                "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": repaired_json}}],
+                "usage": {"prompt_tokens": 15, "completion_tokens": 20, "total_tokens": 35},
+            },
+            fingerprint=prepared.request_fingerprint,
+        )
+
+    monkeypatch.setattr(providers_live, "send_raw", fake_send)
+    try:
+        client = LiveModelClient(db, profile, budget_microusd=500_000)
+        contract = contract_for_call("evolution_refine", "{}")
+        with execution_scope(db, kind="fixture", budget_microusd=500_000, config={"profile": profile.model_dump(mode="json")}):
+            db.execute(
+                "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                ("job-dup-1", "p1", "evolution_refine", "test", "running", "{}", now()),
+            )
+            db.conn.commit()
+            out = asyncio.run(
+                acomplete_validated(
+                    client,
+                    "sys",
+                    json.dumps({"candidate": {"title": "Idea X"}}),
+                    job_id="job-dup-1",
+                    kind="evolution_refine",
+                    validator=lambda v: v,
+                    output_contract=contract,
+                )
+            )
+            assert out["title"] == "Idea X" and out["prediction"] == "Improves recall by 5%"
+            assert len(sent_users) == 2
+            repair_req = sent_users[1]
+            assert "original_output" in repair_req
+            assert '"prediction":"Improves recall by 3%","prediction":"Improves recall by 5%"' in repair_req["original_output"]
+            assert any("unambiguous JSON object" in e.get("message", "") for e in repair_req["errors"])
+            assert "validation_fix_checklist" in repair_req
+    finally:
+        db.close()
+
+
+def test_diff_repair_detects_required_keys_nested_inside_open_dict(tmp_path, monkeypatch):
+    db = Database(tmp_path / "nested_key_repair.db")
+    profile = _profile(
+        "nested-key-repair",
+        base_url="https://api.deepseek.com",
+        structured_output={
+            "mode": "json_object",
+            "endpoint": "https://api.deepseek.com/chat/completions",
+            "evidence": "https://example.invalid/docs",
+            "verified": True,
+        },
+    )
+    monkeypatch.setenv(profile.credential_env, "offline-nested-token")
+    schema = {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "minLength": 1},
+            "meta": {"type": "object", "additionalProperties": True},
+            "stop_conditions": {"type": "array", "items": {"type": "string"}},
+            "decision_rules": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["title", "meta", "stop_conditions", "decision_rules"],
+        "additionalProperties": False,
+    }
+    contract = OutputContract(
+        role="policy_author_experiment_plan",
+        version="structured-output/v2",
+        schema=schema,
+        semantic_validator="fixture/v1",
+        correction_policy={"mode": "author_draft"},
+    )
+    sent_users = []
+
+    async def fake_send(prepared, prof):
+        sent_users.append(json.loads(prepared.body["messages"][-1]["content"]))
+        if len(sent_users) == 1:
+            bad = {
+                "title": "Plan A",
+                "meta": {
+                    "gpu": "A100",
+                    "stop_conditions": ["Stop on OOM"],
+                    "decision_rules": ["Accept if gain >= 2%"],
+                },
+            }
+            content = json.dumps(bad)
+        else:
+            content = json.dumps({
+                "title": "Plan A",
+                "meta": {"gpu": "A100"},
+                "stop_conditions": ["Stop on OOM"],
+                "decision_rules": ["Accept if gain >= 2%"],
+            })
+        return _raw_response(
+            200,
+            {
+                "model": prof.model,
+                "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": content}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
+            },
+            fingerprint=prepared.request_fingerprint,
+        )
+
+    monkeypatch.setattr(providers_live, "send_raw", fake_send)
+    try:
+        client = LiveModelClient(db, profile, budget_microusd=500_000)
+        with execution_scope(db, kind="fixture", budget_microusd=500_000, config={"profile": profile.model_dump(mode="json")}):
+            db.execute(
+                "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                ("job-nested-1", "p1", "policy_author_experiment_plan", "test", "running", "{}", now()),
+            )
+            db.conn.commit()
+            out = asyncio.run(
+                acomplete_validated(
+                    client,
+                    "sys",
+                    json.dumps({"stage": "experiment_plan"}),
+                    job_id="job-nested-1",
+                    kind="policy_author_experiment_plan",
+                    validator=lambda v: v,
+                    output_contract=contract,
+                )
+            )
+            assert out["stop_conditions"] == ["Stop on OOM"]
+            assert out["decision_rules"] == ["Accept if gain >= 2%"]
+            # Deterministic unclosed-open-dict hoisting resolves this locally in 1 call (0 repair calls!).
+            assert len(sent_users) == 1
+    finally:
+        db.close()
+
+    # When hoisting is ambiguous (2 open dicts hold required keys) or non-draft contract (correction_policy=None),
+    # _candidate does NOT hoist; diff repair runs and emits NESTING ERROR checklist instead.
+    db2 = Database(tmp_path / "nested_key_repair_fallback.db")
+    schema2 = {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "minLength": 1},
+            "meta": {"type": "object", "additionalProperties": True},
+            "stop_conditions": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+            "decision_rules": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+        },
+        "required": ["title", "meta", "stop_conditions", "decision_rules"],
+        "additionalProperties": False,
+    }
+    contract2 = OutputContract(
+        role="policy_author_experiment_plan",
+        version="structured-output/v2",
+        schema=schema2,
+        semantic_validator="fixture/v1",
+        correction_policy={"mode": "author_draft"},
+    )
+    sent2 = []
+
+    async def fake_send2(prepared, prof):
+        sent2.append(json.loads(prepared.body["messages"][-1]["content"]))
+        if len(sent2) == 1:
+            # Also has empty decision_rules so local hoist still fails minItems -> triggers diff repair checklist!
+            content = json.dumps({
+                "title": "Plan B",
+                "meta": {"gpu": "A100", "stop_conditions": ["Stop on OOM"], "decision_rules": []},
+            })
+        else:
+            content = json.dumps({
+                "title": "Plan B",
+                "meta": {"gpu": "A100"},
+                "stop_conditions": ["Stop on OOM"],
+                "decision_rules": ["Accept if gain >= 2%"],
+            })
+        return _raw_response(
+            200,
+            {
+                "model": prof.model,
+                "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": content}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
+            },
+            fingerprint=prepared.request_fingerprint,
+        )
+
+    monkeypatch.setattr(providers_live, "send_raw", fake_send2)
+    try:
+        client2 = LiveModelClient(db2, profile, budget_microusd=500_000)
+        with execution_scope(db2, kind="fixture", budget_microusd=500_000, config={"profile": profile.model_dump(mode="json")}):
+            db2.execute(
+                "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                ("job-nested-2", "p1", "policy_author_experiment_plan", "test", "running", "{}", now()),
+            )
+            db2.conn.commit()
+            out2 = asyncio.run(
+                acomplete_validated(
+                    client2,
+                    "sys",
+                    json.dumps({"stage": "experiment_plan"}),
+                    job_id="job-nested-2",
+                    kind="policy_author_experiment_plan",
+                    validator=lambda v: v,
+                    output_contract=contract2,
+                )
+            )
+            assert out2["decision_rules"] == ["Accept if gain >= 2%"]
+            assert len(sent2) == 2
+            assert any("NESTING ERROR" in item and "meta" in item for item in sent2[1]["validation_fix_checklist"])
+    finally:
+        db2.close()
+
+

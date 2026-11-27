@@ -155,7 +155,19 @@ def _compile_schema(schema):
 # Only unpublished delegated drafts have scientific completion authority.
 # Register a role once; schemas for assessments/Reviews alone grant no retry.
 AUTHOR_DRAFT_KINDS = ("idea", "method", "proposal", "experiment_plan")
-AUTHOR_DRAFT_ROLES = frozenset("policy_author_" + kind for kind in AUTHOR_DRAFT_KINDS)
+AUTHOR_DRAFT_ROLES = frozenset("policy_author_" + kind for kind in AUTHOR_DRAFT_KINDS) | frozenset({
+    "contracrow_extract",
+    "divergent_ideation",
+    "p2_divergent_ideation",
+    "evolution_refine",
+    "p2_evolve_candidate",
+    "p2_idea_revision",
+})
+CANDIDATE_COMPARISON_ROLES = frozenset({
+    "research_candidate_comparator",
+    "pairwise_elo",
+    "p2_pairwise_elo",
+})
 SOURCE_DRAFT_ROLES = frozenset({"link", "atom_evidence_screen", "atom_evidence_sections", "atom_evidence_relations"})
 
 
@@ -199,7 +211,7 @@ class OutputContract(Contract):
                         "author_draft" if self.role in AUTHOR_DRAFT_ROLES else
                         "source_draft" if self.role in SOURCE_DRAFT_ROLES else
                         "preparation_task" if self.role == "preparation_step" else
-                        "candidate_comparison" if self.role == "research_candidate_comparator" else
+                        "candidate_comparison" if self.role in CANDIDATE_COMPARISON_ROLES else
                         "item_completion" if self.role == "topic_paper_selection" else
                         "review_completion" if self.role == "topic_core_review" else None)
             if self.version != "structured-output/v2" or self.correction_policy.mode != expected:
@@ -404,7 +416,220 @@ def _project(raw, contract):
     return payload, metadata, changes
 
 
+def _hoist_unclosed_open_dict(payload, errors, contract):
+    """Deterministically hoist top-level schema keys accidentally nested inside one unclosed open dict.
+
+    Only applies to unpublished draft contracts (`correction_policy is not None`), never invents
+    or edits values, requires a unique open-dict container holding every missing required root key,
+    and succeeds only if the hoisted object passes complete schema validation.
+    """
+    if not errors or not contract.max_format_repairs or contract.correction_policy is None:
+        return None
+    if not any(err.validator == "required" and not err.path for err in errors):
+        return None
+    schema = contract.output_schema
+    schema_props = schema.get("properties") or {}
+    required_root = set(schema.get("required") or ())
+    missing_req = required_root - set(payload.keys())
+    if not missing_req or not schema_props:
+        return None
+
+    matching_parents: list[tuple[str, set[str]]] = []
+    for prop_name, prop_schema in schema_props.items():
+        child = payload.get(prop_name)
+        if not isinstance(child, dict) or not isinstance(prop_schema, dict):
+            continue
+        # Only open-dict properties (additionalProperties is not False) can accidentally swallow trailing keys.
+        if prop_schema.get("additionalProperties") is False:
+            continue
+        child_declared = set((prop_schema.get("properties") or {}).keys())
+        if missing_req <= (set(child.keys()) - child_declared):
+            matching_parents.append((prop_name, child_declared))
+
+    if len(matching_parents) != 1:
+        return None
+    parent_key, child_declared = matching_parents[0]
+    candidate = deepcopy(payload)
+    child = candidate[parent_key]
+    req_hoist = sorted(missing_req)
+    opt_candidates = sorted(
+        (set(schema_props.keys()) - set(candidate.keys()) - child_declared - missing_req) & set(child.keys())
+    )
+    hoisted_keys: list[str] = []
+    for key in req_hoist:
+        candidate[key] = child.pop(key)
+        hoisted_keys.append(key)
+    for key in opt_candidates:
+        val = child.pop(key)
+        candidate[key] = val
+        if any(err.path and err.path[0] == key for err in _errors(candidate, contract)):
+            # Key belongs inside the open dict (e.g. resource_requirements.data) rather than top-level schema.
+            del candidate[key]
+            child[key] = val
+        else:
+            hoisted_keys.append(key)
+    if not hoisted_keys or _errors(candidate, contract):
+        return None
+    return candidate, [{"rule": "hoist_unclosed_open_dict", "source_path": [parent_key], "keys": hoisted_keys}]
+
+
+_PACKET_LIST_INDEX_RE = re.compile(r"^(packet:/.*)/(\d+)$")
+_REVIEW_REF_FIELD_KEYS = frozenset({"evidence_ids", "evidence_refs", "artifact_refs", "conflict_refs"})
+
+
+def _edit_distance_at_most(a: str, b: str, limit: int) -> int:
+    """Return Levenshtein distance between a and b, or limit + 1 if greater."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    if a == b:
+        return 0
+    prev = list(range(len(b) + 1))
+    for i, ch_a in enumerate(a, 1):
+        curr = [i] + [0] * len(b)
+        row_min = i
+        for j, ch_b in enumerate(b, 1):
+            cost = 0 if ch_a == ch_b else 1
+            val = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+            curr[j] = val
+            if val < row_min:
+                row_min = val
+        if row_min > limit:
+            return limit + 1
+        prev = curr
+    return prev[-1]
+
+
+def _normalize_entailment_unique_id_typo(payload, errors, contract):
+    """Recover a single-character typo on a long hash evidence_id in entailment_verify batches.
+
+    Strictly requires:
+    - Exact batch cardinality (`len(checks) == len(allowed)`).
+    - All already-valid emitted IDs are distinct.
+    - Every invalid emitted ID has length >= 12, edit distance == 1 to exactly ONE missing
+      expected ID, and edit distance > 2 to every other allowed ID (strict 1-to-1 bijection).
+    Never alters verdicts, rationales, or hedged_claims.
+    """
+    if not errors or not contract.max_format_repairs or contract.role != "entailment_verify":
+        return None
+    checks = payload.get("checks")
+    if not isinstance(checks, list) or not checks:
+        return None
+    if not all(
+        err.validator == "enum"
+        and len(err.path) == 3
+        and err.path[0] == "checks"
+        and isinstance(err.path[1], int)
+        and err.path[2] == "evidence_id"
+        and isinstance(err.validator_value, list)
+        for err in errors
+    ):
+        return None
+    allowed = list(errors[0].validator_value)
+    if len(checks) != len(allowed) or len(set(allowed)) != len(allowed):
+        return None
+    allowed_set = set(allowed)
+    invalid_indices = {int(err.path[1]) for err in errors}
+    if len(invalid_indices) != len(errors):
+        return None
+    valid_emitted = [
+        checks[i].get("evidence_id")
+        for i in range(len(checks))
+        if i not in invalid_indices and isinstance(checks[i], dict)
+    ]
+    if len(valid_emitted) != len(set(valid_emitted)) or not set(valid_emitted).issubset(allowed_set):
+        return None
+    missing = allowed_set - set(valid_emitted)
+    if len(missing) != len(errors):
+        return None
+
+    candidate = deepcopy(payload)
+    changes: list[dict[str, Any]] = []
+    claimed: set[str] = set()
+    for err in errors:
+        idx = int(err.path[1])
+        val = candidate["checks"][idx].get("evidence_id")
+        if not isinstance(val, str) or len(val) < 12:
+            return None
+        matches = [m for m in missing if _edit_distance_at_most(val, m, 1) == 1]
+        if len(matches) != 1:
+            return None
+        target = matches[0]
+        if target in claimed:
+            return None
+        if any(other != target and _edit_distance_at_most(val, other, 2) <= 2 for other in allowed):
+            return None
+        claimed.add(target)
+        candidate["checks"][idx]["evidence_id"] = target
+        changes.append({"rule": "entailment_unique_id_typo", "path": list(err.path), "before": val, "after": target})
+    if not changes or _errors(candidate, contract):
+        return None
+    return candidate, changes
+
+
+def _normalize_packet_list_parent_refs(payload, errors, contract):
+    """Map off-by-one/out-of-range numeric list pointers (e.g. steps/8 on an 8-item list)
+    to their already-allowed parent list pointer (e.g. steps) in review reference fields.
+
+    Strictly forbids inventing evidence IDs, non-existent fields, empty lists, or out-of-scope paths:
+    both `parent_ref` and `f"{parent_ref}/0"` MUST already exist in the frozen enum for that field.
+    """
+    if not errors or not contract.max_format_repairs or contract.role not in {"research_reviewer", "research_arbiter"}:
+        return None
+    if not all(
+        err.validator == "enum"
+        and len(err.path) >= 2
+        and isinstance(err.path[-1], int)
+        and str(err.path[-2]) in _REVIEW_REF_FIELD_KEYS
+        and isinstance(err.validator_value, list)
+        for err in errors
+    ):
+        return None
+    candidate = deepcopy(payload)
+    changes: list[dict[str, Any]] = []
+    touched_lists: list[tuple[dict[str, Any], str]] = []
+    for err in errors:
+        path = list(err.path)
+        parent_obj = candidate
+        for step in path[:-2]:
+            parent_obj = parent_obj[step]
+        list_key = path[-2]
+        idx = path[-1]
+        val = parent_obj[list_key][idx]
+        if not isinstance(val, str):
+            return None
+        match = _PACKET_LIST_INDEX_RE.match(val)
+        if not match:
+            return None
+        parent_ref = match.group(1)
+        allowed = set(err.validator_value)
+        if parent_ref not in allowed or f"{parent_ref}/0" not in allowed:
+            return None
+        parent_obj[list_key][idx] = parent_ref
+        touched_lists.append((parent_obj, list_key))
+        changes.append({"rule": "packet_list_parent_ref", "path": path, "before": val, "after": parent_ref})
+    # Preserve uniqueItems if parent_ref was already cited in the same list.
+    seen_ids: set[int] = set()
+    for parent_obj, list_key in touched_lists:
+        lst = parent_obj[list_key]
+        if id(lst) in seen_ids:
+            continue
+        seen_ids.add(id(lst))
+        parent_obj[list_key] = list(dict.fromkeys(lst))
+    if not changes or _errors(candidate, contract):
+        return None
+    return candidate, changes
+
+
 def _candidate(payload, errors, contract):
+    hoisted = _hoist_unclosed_open_dict(payload, errors, contract)
+    if hoisted is not None:
+        return hoisted
+    list_refs = _normalize_packet_list_parent_refs(payload, errors, contract)
+    if list_refs is not None:
+        return list_refs
+    entailment_ids = _normalize_entailment_unique_id_typo(payload, errors, contract)
+    if entailment_ids is not None:
+        return entailment_ids
     if not errors or not contract.max_format_repairs or "singleton_array" not in contract.representation_rules:
         return None
     candidate, changes = deepcopy(payload), []
@@ -446,18 +671,33 @@ def format_candidate(raw: dict, contract: OutputContract) -> dict | None:
         return None
 
 
+_REPAIR_RECOVERY_PROTOCOLS = {
+    "packet_list_parent_ref": "output-packet-list-parent-ref/v1",
+    "entailment_unique_id_typo": "output-entailment-id-typo/v1",
+}
+
+
 def decode_output(raw: dict, contract: OutputContract) -> dict:
     """Validate one saved object; semantic validation remains the caller's job."""
     payload, metadata, changes = _project(raw, contract)
     original_error = _describe(_errors(raw, contract))
     errors = _errors(payload, contract)
+    recovery_protocol: str | None = None
     if errors:
         candidate = _candidate(payload, errors, contract)
         if candidate is not None:
             payload, repairs = candidate
             changes.extend(repairs)
+            for rep in repairs:
+                proto = _REPAIR_RECOVERY_PROTOCOLS.get(str(rep.get("rule") or ""))
+                if proto:
+                    recovery_protocol = proto
+                    break
         else:
             attempts = [{"kind": "local", "changes": changes}] if changes else []
             raise OutputIssue(_describe(errors), original_error=original_error, recovery_attempts=attempts,
                               final_reason=_describe(errors))
-    return {"payload": payload, "metadata": metadata, "changes": changes, "original_error": original_error}
+    result = {"payload": payload, "metadata": metadata, "changes": changes, "original_error": original_error}
+    if recovery_protocol:
+        result["recovery_protocol"] = recovery_protocol
+    return result

@@ -289,6 +289,19 @@ async def _admit_with_backfill(
         triage_query=triage_query,
         concurrent_admissions=concurrent_admissions,
     )
+    def _dedup_admitted(items: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+        seen_pids: set[str] = set()
+        out: list[dict[str, Any]] = []
+        for item in items:
+            pid = item.get("paper_id")
+            if isinstance(pid, str) and pid:
+                if pid in seen_pids:
+                    continue
+                seen_pids.add(pid)
+            out.append(item)
+        return out
+
+    admitted_papers = _dedup_admitted(admitted_papers)
     if len(admitted_papers) >= target_min or len(ranked) <= initial_limit:
         return selected, admitted_papers, admission_errors, query_id
 
@@ -318,7 +331,7 @@ async def _admit_with_backfill(
             concurrent_admissions=concurrent_admissions,
         )
         selected.extend(batch)
-        admitted_papers.extend(more_admitted)
+        admitted_papers = _dedup_admitted([*admitted_papers, *more_admitted])
         admission_errors.extend(more_errors)
     return selected, admitted_papers, admission_errors, query_id
 

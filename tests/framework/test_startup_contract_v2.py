@@ -199,3 +199,25 @@ def test_v2_comparison_is_explicitly_frozen_by_bootstrap_and_runtime(tmp_path):
     frozen = freeze_runtime_config({'mode': 'fake', 'idea_portfolio': config})
     assert frozen['idea_portfolio'] == config
     assert 'idea_portfolio' not in freeze_runtime_config({'mode': 'fake'})
+
+
+def test_v2_non_scoped_question_demotion_documented_and_deduplicated():
+    from edara.framework.policy.bootstrap import STARTUP_AUDIT_SYSTEM_V2, _brief_payload_v2
+    from edara.framework.topic.models import StartupBriefV2
+
+    assert "plan.scope_rq_ids" in STARTUP_AUDIT_SYSTEM_V2
+    assert "expected normalization is not optional_extension contamination" in STARTUP_AUDIT_SYSTEM_V2
+
+    brief = StartupBriefV2.model_validate({
+        **PLAN,
+        "problem_questions": ["Primary question?", "Secondary optional question?"],
+        "required_question_indices_by_stage": {"idea": [1], "method": [1], "proposal": [1]},
+        "optional_extensions": ["Additional modalities are optional.", "Secondary optional question?"],
+    })
+    payload = _brief_payload_v2(brief)
+    assert payload["scope_rq_ids"] == ["rq-1"]
+    assert payload["optional_extensions"] == [
+        "Additional modalities are optional.",
+        "Secondary optional question?",
+    ]
+

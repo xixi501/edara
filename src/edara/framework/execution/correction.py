@@ -90,12 +90,44 @@ def _clean_json_payload(raw: Any) -> Any:
     return raw
 
 
+def _extract_raw_assistant_content(op: Mapping[str, Any] | None, *, max_chars: int = 32000) -> str | None:
+    """Extract captured assistant text from an operation's immutable raw HTTP response for diff repair."""
+    raw = (op or {}).get("raw") if isinstance(op, Mapping) else None
+    raw_json = raw.get("raw_json") if isinstance(raw, Mapping) else None
+    if not isinstance(raw_json, str) or not raw_json:
+        return None
+    try:
+        outer = json.loads(raw_json)
+        body_b64 = outer.get("body_base64")
+        if not isinstance(body_b64, str) or not body_b64:
+            return None
+        body = json.loads(base64.b64decode(body_b64))
+        choices = body.get("choices") or []
+        if choices and isinstance(choices[0], Mapping):
+            msg = choices[0].get("message") or {}
+            content = msg.get("content")
+            if isinstance(content, str) and content.strip():
+                return content[:max_chars]
+    except Exception:
+        return None
+    return None
+
+
 def _validation_diff(error: BaseException, model_or_validator: Any = None) -> dict[str, Any]:
-    errors = (
-        _json_safe(error.errors(include_input=False))
-        if isinstance(error, ValidationError)
-        else [{"code": getattr(error, "code", type(error).__name__), "message": str(error)}]
-    )
+    if isinstance(error, ValidationError):
+        errors = _json_safe(error.errors(include_input=False))
+    else:
+        msg = str(error)
+        causes: list[str] = []
+        cur = getattr(error, "__cause__", None)
+        while cur is not None and len(causes) < 3:
+            cmsg = str(cur).strip()
+            if cmsg and cmsg not in msg and cmsg not in causes:
+                causes.append(cmsg)
+            cur = getattr(cur, "__cause__", None)
+        if causes:
+            msg = f"{msg} (cause: {'; '.join(causes)})"
+        errors = [{"code": getattr(error, "code", type(error).__name__), "message": msg}]
     schema = (
         model_or_validator.model_json_schema()
         if isinstance(model_or_validator, type) and issubclass(model_or_validator, BaseModel)
@@ -571,13 +603,43 @@ def _prepare_db_diff_repair(
     )
     if not orig_contract or not _contract_allows_repair(orig_contract):
         return None
+    raw_content = _extract_raw_assistant_content(op)
+    checklist = [
+        f"MUST FIX: {item.get('message') or item}"
+        for item in (diff.get("errors") or [])
+    ]
+    if raw_content and orig_contract and isinstance(orig_contract.get("schema"), Mapping):
+        schema_props = set((orig_contract["schema"].get("properties") or {}).keys())
+        schema_req = set(orig_contract["schema"].get("required") or ())
+        try:
+            parsed_raw = _clean_json_payload(raw_content)
+        except Exception:
+            parsed_raw = None
+        if isinstance(parsed_raw, Mapping) and schema_req:
+            missing_top_req = schema_req - set(parsed_raw.keys())
+            if missing_top_req:
+                for parent_k, child_v in parsed_raw.items():
+                    if not isinstance(child_v, Mapping):
+                        continue
+                    trapped_req = sorted(missing_top_req & set(child_v.keys()))
+                    if trapped_req:
+                        trapped_all = sorted((schema_props - set(parsed_raw.keys())) & set(child_v.keys()))
+                        checklist.append(
+                            f"NESTING ERROR: Top-level fields {trapped_all} (including required {trapped_req}) "
+                            f"were accidentally nested inside '{parent_k}'. Close the '{parent_k}' JSON object "
+                            f"and move those fields to the root JSON object."
+                        )
     material = {
         "protocol": PROTOCOL,
         "origin_operation_id": origin,
         "correction_number": 1,
         "errors": diff["errors"],
+        **({"original_output": raw_content} if raw_content else {"original_user": user[:16000]}),
         **({"diagnostics": diff["diagnostics"]} if "diagnostics" in diff else {}),
         **({"schema": orig_contract["schema"]} if orig_contract else {}),
+        # Placed alphabetically after `original_output` and `schema` so large payloads do not
+        # push the required fixes out of the model's recency attention window.
+        "validation_fix_checklist": checklist,
     }
     child_contract = (
         OutputContract(

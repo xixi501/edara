@@ -1601,3 +1601,96 @@ def test_reviews_arun_bundle_and_run_bundle_compose_with_fallback_profiles(tmp_p
     finally:
         DEFAULT_CIRCUIT_BREAKER.reset()
         db_unk.close()
+
+
+def test_badscientist_gate_allows_conditional_claim_rejection_falsifier_quotes():
+    from edara.framework.research.reviews import _vote_concern_acceptance_conflict
+
+    # Genuine falsification-condition quote on a unanimous 'pass' vote MUST NOT trigger false positive.
+    pass_quote = {
+        "verdict": "pass",
+        "reason": (
+            "The falsification condition is rigorously defined before execution. "
+            "The central claim is rejected if specific quantitative thresholds are not met "
+            "(e.g., U difference < 2.0 mIoU, bootstrap lower bound <= 0). "
+            "This satisfies the requirement for a pre-specified disconfirming outcome."
+        ),
+        "required_changes": [],
+    }
+    assert _vote_concern_acceptance_conflict(pass_quote) is None
+
+    # Non-conditional defect ("rejected because ... not met/supported") MUST STILL be caught!
+    real_defect = {
+        "verdict": "pass",
+        "reason": "The central claim is rejected because specific quantitative thresholds are not met.",
+        "required_changes": [],
+    }
+    assert _vote_concern_acceptance_conflict(real_defect) == "insufficient"
+
+    # Conditional falsifier quote mentioning 'fails to reproduce' or 'rejection if ... not met' -> pass!
+    falsifier_repro = {
+        "verdict": "pass",
+        "reason": (
+            "A disconfirming outcome is pre-defined: rejection if the unseen-class advantage disappears "
+            "under leakage controls or fails to reproduce across partitions, or if AUROC thresholds are not met."
+        ),
+        "required_changes": [],
+    }
+    assert _vote_concern_acceptance_conflict(falsifier_repro) is None
+
+    # Honest gap / prospective limitation disclosure praise -> pass!
+    gap_praise = {
+        "verdict": "pass",
+        "reason": (
+            "All claims cite supplied evidence; the gap statement correctly notes the evidence does not "
+            "establish the proposed mechanism and is not established by prior work. "
+            "It also explicitly notes limitations (real-public data unverified)."
+        ),
+        "required_changes": [],
+    }
+    assert _vote_concern_acceptance_conflict(gap_praise) is None
+
+    # Real defects without conditional falsifier / honest-disclosure praise MUST STILL be caught!
+    assert _vote_concern_acceptance_conflict({
+        "verdict": "pass",
+        "reason": "The proposal fails to reproduce the baseline and does not establish its claim.",
+        "required_changes": [],
+    }) == "misaligned"
+    assert _vote_concern_acceptance_conflict({
+        "verdict": "pass",
+        "reason": "The real-public data is unverified and lacks supporting evidence.",
+        "required_changes": [],
+    }) == "insufficient"
+
+    # Explicit boundary rules, prior-work limitations, and 'falsified if ... fails to distinguish' praise -> pass!
+    for legit_reason in (
+        "It specifies that the claim is falsified if the gate fails to distinguish real patterns from synthetic outliers.",
+        "The gap's boundary condition correctly reflects the cited limitation that synthetic outliers do not verify real-data capability.",
+        "The falsifier explicitly states that synthetic-only gains do not satisfy the real-data claim.",
+        "It defines an explicit boundary that proxy-only gains do not satisfy the primary claim and also states that synthetic gains do not support it.",
+        "The idea is grounded in supplied evidence that prior outlier evaluation on artificial data does not establish real-data capability.",
+        "The requirement is carried as a future obligation to be confirmed during execution, not as a current blocking issue.",
+    ):
+        assert _vote_concern_acceptance_conflict({
+            "verdict": "pass",
+            "reason": legit_reason,
+            "required_changes": [],
+        }) is None, legit_reason
+
+    # Contrastive pivot ('but' / 'however') and negated action verbs before hard defect nouns MUST STILL be caught!
+    assert _vote_concern_acceptance_conflict({
+        "verdict": "pass",
+        "reason": "The artifact does not properly address the blocking issue.",
+        "required_changes": [],
+    }) == "misaligned"
+    assert _vote_concern_acceptance_conflict({
+        "verdict": "pass",
+        "reason": "The falsifier explicitly states a threshold, but the method does not satisfy it.",
+        "required_changes": [],
+    }) == "misaligned"
+    assert _vote_concern_acceptance_conflict({
+        "verdict": "pass",
+        "reason": "The idea cites prior evaluation limitations, however the proposal cannot establish its central claim.",
+        "required_changes": [],
+    }) == "misaligned"
+

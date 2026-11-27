@@ -1033,3 +1033,145 @@ def test_arun_bounded_yields_to_event_loop_and_admit_backfills_open_pdf(tmp_path
         asyncio.run(_run())
     finally:
         db.close()
+
+
+def test_parallel_ingest_identical_bytes_is_idempotent_and_backfill_dedups_paper_id(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from edara.framework.p1a.ingest import ingest_paper
+    from edara.framework.policy.unified_evidence import _admit_with_backfill
+
+    ws = tmp_path / "ws_dup_ingest"
+    ws.mkdir()
+    doc_a = tmp_path / "hit_a.md"
+    doc_b = tmp_path / "hit_b.md"
+    same_text = "# Abstract\nIdentical PDF content downloaded from two distinct search hits.\n"
+    doc_a.write_text(same_text, encoding="utf-8")
+    doc_b.write_text(same_text, encoding="utf-8")
+
+    db_path = ws / "research.db"
+    init_db = Database(db_path)
+    init_db.close()
+
+    def _worker(p: Path):
+        local_db = Database(db_path)
+        try:
+            return ingest_paper(local_db, ws, p, title="Same Paper", mode="fake")
+        finally:
+            local_db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(_worker, doc_a)
+        f2 = pool.submit(_worker, doc_b)
+        r1, r2 = f1.result(), f2.result()
+    assert r1.info.paper_id == r2.info.paper_id
+    assert len(r1.sections) == len(r2.sections) >= 1
+
+    # _admit_with_backfill deduplicates duplicate paper_ids and backfills to reach target_min unique papers.
+    hits = [
+        {"hit_id": f"sh-{i}", "source": "arxiv", "external_id": f"2501.0000{i}", "title": f"Paper {i}",
+         "year": "2025", "abstract": "abs", "url": f"https://arxiv.org/abs/2501.0000{i}",
+         "open_pdf_url": f"https://arxiv.org/pdf/2501.0000{i}.pdf", "is_open_pdf_candidate": True}
+        for i in (1, 2, 3)
+    ]
+
+    class DupRunner:
+        def run(self, work, **_kwargs):
+            # Hits 1 & 2 resolve to identical paper_id; hit 3 is distinct.
+            pid = "paper-shared" if work["hit_id"] in {"sh-1", "sh-2"} else "paper-distinct"
+            return {"status": "admitted", "paper_id": pid, "evidence_items": []}
+
+    selected, admitted, errors, _qid = asyncio.run(
+        _admit_with_backfill(
+            None,
+            hits,
+            topic_label="dup-test",
+            query_list=["q"],
+            initial_limit=2,
+            target_min=2,
+            admission_runner=DupRunner(),
+            workspace=None,
+            mode="live",
+            model_config=None,
+            parser_config=None,
+            budget_microusd=0,
+            max_sections=3,
+            triage_query="dup",
+            concurrent_admissions=2,
+        )
+    )
+    assert len(selected) == 3
+    assert [p["paper_id"] for p in admitted] == ["paper-shared", "paper-distinct"]
+    assert errors == []
+
+
+def test_entailment_single_char_hash_typo_recovery_and_batch_bisect():
+    from edara.framework.execution.output_contract import OutputIssue, decode_output
+    from edara.framework.p1a.entailment import EntailmentVerifier, entailment_output_contract
+
+    ids = ["ev-0d6a01d8d0b5afa6746ac5b9", "ev-7fd6041e8c556b00eb8ec9a1"]
+    contract = entailment_output_contract(ids)
+
+    # 1. Exact 1-char dropped hex digit on a 27-char hash ID recovers uniquely without touching verdicts.
+    typo_payload = {
+        "checks": [
+            {"evidence_id": ids[0], "verdict": "entailed", "rationale": "Exact match.", "hedged_claim": None},
+            {"evidence_id": "ev-7fd6041e8556b00eb8ec9a1", "verdict": "unsupported", "rationale": "Missing support.", "hedged_claim": None},
+        ]
+    }
+    decoded = decode_output(typo_payload, contract)
+    assert [c["evidence_id"] for c in decoded["payload"]["checks"]] == ids
+    assert decoded["payload"]["checks"][1]["verdict"] == "unsupported"
+    assert decoded.get("recovery_protocol") == "output-entailment-id-typo/v1"
+    assert any(c.get("rule") == "entailment_unique_id_typo" for c in decoded["changes"])
+
+    # 2. Two-char corruption, short IDs, or ambiguous neighbors MUST still fail strictly.
+    two_char = {
+        "checks": [
+            {"evidence_id": ids[0], "verdict": "entailed", "rationale": "ok", "hedged_claim": None},
+            {"evidence_id": "ev-7fd6041e856b00eb8ec9a1", "verdict": "entailed", "rationale": "ok", "hedged_claim": None},
+        ]
+    }
+    with pytest.raises(OutputIssue):
+        decode_output(two_char, contract)
+
+    short_contract = entailment_output_contract(["ev-1", "ev-2"])
+    with pytest.raises(OutputIssue):
+        decode_output(
+            {
+                "checks": [
+                    {"evidence_id": "ev-1", "verdict": "entailed", "rationale": "ok", "hedged_claim": None},
+                    {"evidence_id": "ev-3", "verdict": "entailed", "rationale": "ok", "hedged_claim": None},
+                ]
+            },
+            short_contract,
+        )
+
+    # 3. EntailmentVerifier bisects multi-item batches on OutputIssue / entailment_output_invalid.
+    class BisectVerifier:
+        profile = type("P", (), {"model_family": "glm"})()
+
+        def __init__(self):
+            self.batch_sizes: list[int] = []
+
+        async def acomplete_json(self, system: str, user: str, *, job_id: str, kind: str, output_contract=None):
+            items = json.loads(user)["items"]
+            self.batch_sizes.append(len(items))
+            if len(items) > 1:
+                raise OutputIssue("Simulated batch schema drift")
+            return {
+                "checks": [
+                    {"evidence_id": items[0]["evidence_id"], "verdict": "entailed", "rationale": "Supported.", "hedged_claim": None}
+                ]
+            }
+
+    client = BisectVerifier()
+    items = [
+        {"evidence_id": ids[0], "claim": "c0", "quote": "q0"},
+        {"evidence_id": ids[1], "claim": "c1", "quote": "q1"},
+    ]
+    res = asyncio.run(EntailmentVerifier().averify_batch(None, items, verifier_client=client, extractor_family="deepseek"))
+    assert client.batch_sizes == [2, 1, 1]
+    assert res["accepted"] == 2
+    assert [c["evidence_id"] for c in res["checks"]] == ids
+
+

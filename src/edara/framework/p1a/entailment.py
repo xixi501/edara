@@ -485,7 +485,30 @@ class EntailmentVerifier:
             ensure_ascii=False,
             sort_keys=True,
         )
-        output = _invoke_verifier_sync(verifier_client, prompt, expected_ids, effective_job_id)
+        try:
+            output = _invoke_verifier_sync(verifier_client, prompt, expected_ids, effective_job_id)
+        except FrameworkError as exc:
+            if len(normalized) > 1 and exc.code in {"output_contract_blocked", "entailment_output_invalid"}:
+                mid = len(normalized) // 2
+                left = self.verify_batch(
+                    conn, normalized[:mid], verifier_client=verifier_client,
+                    extractor_family=extractor_family, job_id=effective_job_id,
+                )
+                right = self.verify_batch(
+                    conn, normalized[mid:], verifier_client=verifier_client,
+                    extractor_family=extractor_family, job_id=effective_job_id,
+                )
+                merged_checks = [*left["checks"], *right["checks"]]
+                return {
+                    "protocol": self.protocol,
+                    "checks": merged_checks,
+                    "accepted": left["accepted"] + right["accepted"],
+                    "accepted_with_limits": left["accepted_with_limits"] + right["accepted_with_limits"],
+                    "rejected": left["rejected"] + right["rejected"],
+                    "verifier_family": right["verifier_family"] or left["verifier_family"],
+                    "extractor_family": ext_family,
+                }
+            raise
         actual_family = _resolve_invoked_verifier_family(sql_conn, verifier_client, verifier_family)
         items_by_id = {item["evidence_id"]: item for item in normalized}
         persisted = _persist_checks(sql_conn, output.checks, items_by_id, verifier_family=actual_family)
@@ -531,7 +554,30 @@ class EntailmentVerifier:
             ensure_ascii=False,
             sort_keys=True,
         )
-        output = await _invoke_verifier_async(verifier_client, prompt, expected_ids, effective_job_id)
+        try:
+            output = await _invoke_verifier_async(verifier_client, prompt, expected_ids, effective_job_id)
+        except FrameworkError as exc:
+            if len(normalized) > 1 and exc.code in {"output_contract_blocked", "entailment_output_invalid"}:
+                mid = len(normalized) // 2
+                left = await self.averify_batch(
+                    conn, normalized[:mid], verifier_client=verifier_client,
+                    extractor_family=extractor_family, job_id=effective_job_id,
+                )
+                right = await self.averify_batch(
+                    conn, normalized[mid:], verifier_client=verifier_client,
+                    extractor_family=extractor_family, job_id=effective_job_id,
+                )
+                merged_checks = [*left["checks"], *right["checks"]]
+                return {
+                    "protocol": self.protocol,
+                    "checks": merged_checks,
+                    "accepted": left["accepted"] + right["accepted"],
+                    "accepted_with_limits": left["accepted_with_limits"] + right["accepted_with_limits"],
+                    "rejected": left["rejected"] + right["rejected"],
+                    "verifier_family": right["verifier_family"] or left["verifier_family"],
+                    "extractor_family": ext_family,
+                }
+            raise
         actual_family = _resolve_invoked_verifier_family(sql_conn, verifier_client, verifier_family)
         items_by_id = {item["evidence_id"]: item for item in normalized}
         persisted = _persist_checks(sql_conn, output.checks, items_by_id, verifier_family=actual_family)

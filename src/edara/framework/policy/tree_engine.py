@@ -3700,7 +3700,15 @@ class TreePipelineEngine:
             "(5) falsification and decision_rules must specify consistent quantitative thresholds and polarities "
             "without degenerate overlap; "
             "(6) specify an explicit dataset_split_id and concrete seeds; "
-            "(7) preserve exact proposal_version_id, mandate_version, and rq_ids from the packet."
+            "(7) preserve exact proposal_version_id, mandate_version, and rq_ids from the packet; "
+            "(8) include ALL required top-level JSON properties, explicitly closing resource_requirements "
+            "before emitting stop_conditions, decision_rules, alternative_explanations (mandatory non-empty "
+            "whenever purpose='confirmatory'), limitations, seeds, validation_independence, and a non-empty "
+            "dataset_split_id as root-level keys; "
+            "(9) in protocol[], use kind='compute' for all local code, GPU, or neural-network "
+            "training/inference/evaluation steps; use kind='model' ONLY for LLM API prompt calls, "
+            "always provide a non-empty 'user' prompt string, and ensure max_calls >= scheduled_calls "
+            "(len(conditions) * len(seeds) unless explicitly scoped via condition_ids/per_condition/per_seed)."
         )
         llm_calls = 0
 
@@ -3835,6 +3843,63 @@ class TreePipelineEngine:
             raise_on_block=False,
         )
         preflight_failed = preflight_res.get("status") == "blocked"
+        raw_pf_issues = list(
+            preflight_res.get("blocking_issues")
+            or preflight_res.get("errors")
+            or preflight_res.get("blocking_reasons")
+            or ()
+        )
+        formatted_pf_issues = [
+            (
+                f"[{item.get('field') or item.get('kind') or 'preflight'}] "
+                f"{item.get('reason') or item.get('message') or item}"
+            )
+            if isinstance(item, Mapping)
+            else str(item)
+            for item in raw_pf_issues
+        ]
+        if (
+            preflight_failed
+            and self.mode == "live"
+            and int(self.config.get("max_local_stage_revisions", 2)) > 0
+            and self._can_local_stage_revise(
+                stage="stage_5b",
+                rev={"status": "blocked", "blocking_reasons": formatted_pf_issues or ["preflight_blocked"]},
+                stage_author_calls=llm_calls,
+            )
+        ):
+            pf_feedback = {
+                "status": "preflight_blocked",
+                "blocking_reasons": formatted_pf_issues or ["preflight_blocked"],
+                "required_changes": [
+                    f"Fix preflight blocker: {issue}"
+                    for issue in (formatted_pf_issues or ["Resolve all ExperimentPlan preflight blockers."])
+                ],
+            }
+            revised_payload = await _author_plan(
+                review_feedback=pf_feedback,
+                previous_draft=payload,
+            )
+            ver_pf = self._create_prospective_version(
+                kind="experiment_plan",
+                artifact_id=art_id,
+                contract_version=contract["version_id"],
+                dependencies=(proposal["version_id"],),
+                payload=revised_payload,
+                exec_ctx=exec_ctx,
+                reason="Stage 5b local preflight revision #1",
+                admitted_evidence_ids=admitted_ids,
+            )
+            if not ver_pf.get("unchanged"):
+                payload = revised_payload
+                ver = ver_pf
+                preflight_res = preflight.validate_preflight_v2(
+                    "experiment_plan",
+                    payload,
+                    packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": upstream_list},
+                    raise_on_block=False,
+                )
+                preflight_failed = preflight_res.get("status") == "blocked"
         rev: dict[str, Any] = {}
         if not preflight_failed:
             rev = await self._areview_version(ver, stage="stage_5b", exec_ctx=exec_ctx)

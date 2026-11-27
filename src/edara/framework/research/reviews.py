@@ -92,7 +92,8 @@ Future carried_limits are obligations for later transitions, not current rejecti
 You may additionally return "carried_limits":[{"text":"...","required_by":"...",
 "evidence_refs":["packet:/target/payload/field"]}] for new nonblocking future obligations.
 The ordered transitions are idea_to_method, method_to_proposal, proposal_to_plan_design,
-plan_to_execution, result_to_synthesis, study_to_writing. Each new obligation must be due strictly after the current stage transition.
+plan_to_execution, result_to_synthesis, study_to_writing. Each new obligation must be due strictly after the current stage transition
+(at idea: method_to_proposal or later; at method: proposal_to_plan_design or later; at proposal: plan_to_execution or later; at experiment_plan: result_to_synthesis or study_to_writing only, unless plan_design/v1 explicitly permits plan_to_execution).
 Every obligation must cite an existing evidence ID or packet JSON pointer. Never defer a
 current blocking requirement into carried_limits; keep that criterion non-pass with required_changes.
 """
@@ -1501,7 +1502,7 @@ _NEGATION_LOOKBACK_RE = re.compile(
     r"(?<!\bfailed\sto\s)(?<!\bfails\sto\s)(?<!\bfail\sto\s)(?<!\bunable\sto\s)"
     r"(?:resolves?|resolved|addresses?|addressed|mitigates?|mitigated)|"
     r"(?:avoids?|avoided)(?!\s+(?:addressing|checking|evaluating|fixing|handling|resolving|mitigating|testing|discussing|mentioning|considering|explaining|correcting|investigating|verifying|validating|acknowledging|confronting|assessing|examining|measuring|controlling)\b)"
-    r")\s+(?:[a-z]+\s+){0,2}$",
+    r")\s+(?:(?!(?:only|just|merely|simply|address\w*|resolv\w*|mitigat\w*|fix\w*|check\w*|evaluat\w*|verif\w*|validat\w*|test\w*|control\w*|correct\w*|eliminat\w*|remov\w*|handl\w*|remed\w*)\b)[a-z]+\s+){0,4}$",
     re.IGNORECASE,
 )
 
@@ -1570,7 +1571,10 @@ _CONTRASTIVE_AVOIDANCE_RE = re.compile(
 )
 
 _FALSIFIER_CONTEXT_RE = re.compile(
-    r"\b(?:falsif(?:ier|ication|ying)|refut(?:e|es|ed|ation)|disconfirm(?:s|ed|ation)?|"
+    r"\b(?:falsif(?:ier|ication|ying|ied|y)|refut(?:e|es|ed|ation)|disconfirm(?:s|ed|ing|ation)?|"
+    r"rejection|"
+    r"(?:claim|hypothesis|mechanism|method|idea)\s+(?:is|will\s+be|would\s+be|gets?)\s+rejected|"
+    r"reject(?:s|ed|ing)?\s+(?:the\s+)?(?:(?:central|primary|main|proposed|core|null)\s+)?(?:claim|hypothesis|mechanism|method|idea)|"
     r"stop(?:ping)?\s+(?:rule|rules|condition|conditions|criteria|criterion)|"
     r"decision\s+(?:rule|rules)|trigger(?:s|ed)?\s+when)\b",
     re.IGNORECASE,
@@ -1581,11 +1585,41 @@ _CONDITIONAL_CLAUSE_RE = re.compile(
     re.IGNORECASE,
 )
 
+_CONTRASTIVE_PIVOT_RE = re.compile(
+    r"\b(?:however|but|yet|although|though)\b",
+    re.IGNORECASE,
+)
+
+_HONEST_DISCLOSURE_CONTEXT_RE = re.compile(
+    r"(?:\b(?:gap(?:'s)?(?:\s+statement|\s+boundary(?:\s+condition)?)?|boundary(?:\s+condition|\s+rule)?|falsifier|limitations?|unknowns?)\b[^.;!?]{0,60}"
+    r"\b(?:correctly|accurately|explicitly|honestly|appropriately|transparently|clearly)\s+"
+    r"(?:notes?|acknowledges?|characterizes?|discloses?|states?|reflects?|preserves?|distinguishes?|documents?|lists?|identifies?|specifies?)\b|"
+    r"\b(?:explicit(?:ly)?)\s+(?:boundary|rule|condition|caveat|qualification|limitation|statement|note)\s+that\b|"
+    r"\b(?:correctly|accurately|explicitly|honestly|appropriately|transparently|also)\s+"
+    r"(?:notes?|acknowledges?|characterizes?|discloses?|states?|specifies?|documents?|lists?|warns?)\s+"
+    r"(?:that\b|(?:its\s+|the\s+|that\s+)?(?:limitations?|unknowns?|gaps?|what\s+(?:the\s+)?evidence\s+(?:does\s+and\s+)?does\s+not)\b)|"
+    r"\b(?:cited|documented|reported|known|supplied|admitted)\s+(?:limitation|limitations|gap|gaps|caveat|caveats)\s+that\b|"
+    r"\b(?:grounded\s+in|motivated\s+by|evidence\s+that|shows?\s+that|notes?\s+that|acknowledges?\s+that)\b[^.;!?]{0,200}"
+    r"\b(?:prior|existing|previous|earlier)\s+(?:[a-z0-9_-]+\s+){0,2}"
+    r"(?:work|works|studies|study|literature|methods?|baselines?|evaluations?|approaches?|experiments?)\b)",
+    re.IGNORECASE,
+)
+
+
+def _in_conditional_falsifier_or_disclosure(clause_before: str) -> bool:
+    subclauses = _CONTRASTIVE_PIVOT_RE.split(clause_before)
+    tail = subclauses[-1] if subclauses else clause_before
+    if _CONDITIONAL_CLAUSE_RE.search(tail) and _FALSIFIER_CONTEXT_RE.search(tail):
+        return True
+    if _HONEST_DISCLOSURE_CONTEXT_RE.search(tail):
+        return True
+    return False
+
 
 def _has_unnegated_soft_defect(clause: str) -> bool:
     for match in _SOFT_DEFECT_LACK_RE.finditer(clause):
         before = clause[: match.start()]
-        if _CONDITIONAL_CLAUSE_RE.search(before) and _FALSIFIER_CONTEXT_RE.search(before):
+        if _in_conditional_falsifier_or_disclosure(before):
             continue
         prefix = before[-80:]
         avoid_match = _CONTRASTIVE_AVOIDANCE_RE.search(prefix)
@@ -1600,16 +1634,24 @@ def _has_unnegated_soft_defect(clause: str) -> bool:
     return False
 
 
-def _has_unnegated_match(pattern: re.Pattern[str], text: str, *, allow_negation_lookback: bool) -> bool:
+def _has_unnegated_match(
+    pattern: re.Pattern[str],
+    text: str,
+    *,
+    allow_negation_lookback: bool,
+    allow_falsifier_or_disclosure: bool = False,
+) -> bool:
     for match in pattern.finditer(text):
+        clause_start = max(
+            text.rfind(".", 0, match.start()),
+            text.rfind(";", 0, match.start()),
+            text.rfind("!", 0, match.start()),
+            text.rfind("?", 0, match.start()),
+        )
+        prefix = text[clause_start + 1 : match.start()]
+        if allow_falsifier_or_disclosure and _in_conditional_falsifier_or_disclosure(prefix):
+            continue
         if allow_negation_lookback:
-            clause_start = max(
-                text.rfind(".", 0, match.start()),
-                text.rfind(";", 0, match.start()),
-                text.rfind("!", 0, match.start()),
-                text.rfind("?", 0, match.start()),
-            )
-            prefix = text[clause_start + 1 : match.start()]
             tail = prefix[-60:]
             neg_match = _NEGATION_LOOKBACK_RE.search(tail)
             if neg_match:
@@ -1644,8 +1686,10 @@ def _vote_concern_acceptance_conflict(vote: dict) -> str | None:
     reason = str(vote.get("reason") or "").strip()
     if not reason:
         return None
-    hard_match = _has_unnegated_match(_HARD_DEFECT_NOUN_RE, reason, allow_negation_lookback=True) or _has_unnegated_match(
-        _HARD_DEFECT_ACTION_RE, reason, allow_negation_lookback=False
+    hard_match = _has_unnegated_match(
+        _HARD_DEFECT_NOUN_RE, reason, allow_negation_lookback=True
+    ) or _has_unnegated_match(
+        _HARD_DEFECT_ACTION_RE, reason, allow_negation_lookback=False, allow_falsifier_or_disclosure=True
     )
     if hard_match:
         return "misaligned"

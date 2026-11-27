@@ -1138,4 +1138,40 @@ def test_http_human_dossier_epistemic_badges_and_strict_ro_zero_writes(research,
         os.chmod(deliveries, 0o755)
 
 
+def test_default_translation_profile_autodl_disables_reasoning_and_forwards_param(monkeypatch):
+    import io
+    from edara.framework.ui import human_dossier as hd
+
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("AUTODL_API_KEY", "test-autodl-token")
+
+    profile = hd.default_translation_profile()
+    assert profile is not None
+    assert profile["model"] == "GLM-5.3-flash"
+    assert profile["parameters"]["reasoning_effort"] == "none"
+    assert profile["parameters"]["thinking"] == {"type": "disabled"}
+
+    captured = {}
+
+    class _FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=120):
+        captured["body"] = json.loads(req.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return _FakeResp(json.dumps({"choices": [{"message": {"content": "{\"translations\": {\"b1\": \"ok\"}}"}}]}).encode("utf-8"))
+
+    monkeypatch.setattr(hd.urllib.request, "urlopen", _fake_urlopen)
+    out = hd._call_openai_json(profile, system_prompt="sys", user_payload={"blocks": []})
+    assert out == {"translations": {"b1": "ok"}}
+    assert captured["body"]["reasoning_effort"] == "none"
+    assert captured["body"]["thinking"] == {"type": "disabled"}
+
+
+
 

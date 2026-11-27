@@ -204,7 +204,9 @@ Check:
 - problem_questions are open, uncertainty-reducing and mechanism-agnostic; "does our proposed X..." or a list of
   candidate components is a defect. The first question is primary.
 - {STARTUP_VALIDATION_AUDIT}
-- optional_extensions are explicitly non-binding.
+- optional_extensions are explicitly non-binding. When explicit stage indices leave a secondary question outside
+  plan.scope_rq_ids, the system deterministically copies that non-scoped question into plan.optional_extensions
+  as a non-binding extension; that expected normalization is not optional_extension contamination.
 - When explicit stage indices are supplied, check every required secondary question's necessity reason against
   the original user request. Backgrounds from multiple tasks do not require studying all those tasks. Preserve
   explicit user multi-objective requirements. Without explicit indices the historical stage mapping applies.
@@ -318,7 +320,10 @@ def _brief_payload_v2(brief: StartupBriefV2, user_constraints=(), out_of_scope=(
     if brief.required_question_indices_by_stage is not None:
         result["question_requirement_reasons"] = dict(brief.question_requirement_reasons)
         result['scope_rq_ids'] = sorted({identity for stage in required.values() for identity in stage})
-        result['optional_extensions'] += [q['question'] for q in result['questions'] if q['rq_id'] not in result['scope_rq_ids']]
+        result['optional_extensions'] = list(dict.fromkeys([
+            *result['optional_extensions'],
+            *(q['question'] for q in result['questions'] if q['rq_id'] not in result['scope_rq_ids']),
+        ]))
     result["constraint_policy_version"] = CONSTRAINT_POLICY
     result["constraint_records"] = records
     result["user_constraints"] = list(dict.fromkeys(item["text"] for item in records

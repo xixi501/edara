@@ -1441,6 +1441,8 @@ def _call_openai_json(
     }
     if "thinking" in params:
         body["thinking"] = params["thinking"]
+    if "reasoning_effort" in params:
+        body["reasoning_effort"] = params["reasoning_effort"]
     data = json.dumps(body, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
         f"{base_url}/chat/completions",
@@ -1487,7 +1489,7 @@ def default_translation_profile() -> dict[str, Any] | None:
             "model": "GLM-5.3-flash",
             "base_url": "https://www.autodl.art/api/v1",
             "credential_env": "AUTODL_API_KEY",
-            "parameters": {"temperature": 0.1, "max_tokens": 16384, "thinking": {"type": "disabled"}},
+            "parameters": {"temperature": 0.1, "max_tokens": 16384, "reasoning_effort": "none", "thinking": {"type": "disabled"}},
         }
     if os.environ.get("OPENAI_API_KEY", "").strip():
         return {

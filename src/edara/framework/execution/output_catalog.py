@@ -10,7 +10,7 @@ from copy import deepcopy
 from importlib import import_module
 
 from ..domain.contracts import FrameworkError
-from .output_contract import AUTHOR_DRAFT_ROLES, SOURCE_DRAFT_ROLES, OutputContract
+from .output_contract import AUTHOR_DRAFT_ROLES, CANDIDATE_COMPARISON_ROLES, SOURCE_DRAFT_ROLES, OutputContract
 
 SOURCE_RELATION_PROTOCOL = "source-relation-draft/v2"
 
@@ -622,7 +622,7 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
     metadata.update({key: packet[key] for key in ("packet_id", "stage", "role", "paper_id", "section_id", "section_title")
                      if key in packet})
     correction = ({"mode": "policy_task"} if kind == "policy_selection" else
-                  {"mode": "candidate_comparison"} if kind == "research_candidate_comparator" else
+                  {"mode": "candidate_comparison"} if kind in CANDIDATE_COMPARISON_ROLES else
                   {"mode": "author_draft"} if kind in AUTHOR_DRAFT_ROLES else
                   {"mode": "source_draft"} if kind in SOURCE_DRAFT_ROLES and (kind != "link" or packet.get("protocol") == SOURCE_RELATION_PROTOCOL) else
                   {"mode": "preparation_task"} if kind == 'preparation_step' and packet.get('protocol') == 'experiment-preparation/v1' else None)

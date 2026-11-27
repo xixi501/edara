@@ -312,3 +312,49 @@ def test_topic_optional_extensions_validation_requirements_and_problem_scope_poi
     empty_pkt = {**packet, 'topic': {**packet['topic'], 'optional_extensions': []}}
     assert not reviews._valid_ref('packet:/topic/optional_extensions/0', empty_pkt)
 
+
+def test_out_of_range_packet_list_pointer_normalizes_to_allowed_parent_and_rejects_invalid():
+    packet = with_review_catalog({
+        'target': {'kind': 'method', 'payload': {'title': 'Candidate Method', 'steps': ['Step 0', 'Step 1']}},
+        'topic': {
+            'questions': [{'rq_id': 'primary', 'question': 'Core question'}],
+            'optional_extensions': [],
+        },
+        'evidence': [{'evidence_id': 'ev-1', 'claim': 'Bounded observation'}],
+        'required_criteria': ['grounding', 'rq:primary'],
+    })
+    delivered = {'packet': packet, 'stage': 'method', 'role': 'reviewer'}
+    contract = contract_for_call('research_reviewer', json.dumps(delivered))
+
+    # Off-by-one numeric index on a non-empty list normalizes to its allowed parent list pointer
+    # and preserves uniqueItems when the parent pointer is already present.
+    off_by_one = {
+        'items': {
+            'grounding': {'verdict': 'pass', 'reason': 'Grounded in ev-1.', 'evidence_ids': ['ev-1'], 'required_changes': []},
+            'rq:primary': {
+                'verdict': 'pass',
+                'reason': 'Addressed by steps.',
+                'evidence_ids': ['packet:/target/payload/steps', 'packet:/target/payload/steps/2'],
+                'required_changes': [],
+            },
+        }
+    }
+    decoded = decode_output(off_by_one, contract)
+    assert decoded['payload']['items']['rq:primary']['evidence_ids'] == ['packet:/target/payload/steps']
+    assert decoded.get('recovery_protocol') == 'output-packet-list-parent-ref/v1'
+    assert any(c.get('rule') == 'packet_list_parent_ref' for c in decoded['changes'])
+    assert reviews._validate_output(decoded['payload'], packet['required_criteria'], packet, arbiter=False) == decoded['payload']
+
+    # Fabricated evidence IDs, missing fields, and empty-list pointers MUST still fail strictly.
+    for bad_ref in (
+        'ev-fake',
+        'packet:/target/payload/missing/0',
+        'packet:/topic/optional_extensions/0',
+        'packet:/target/payload/title/0',
+    ):
+        bad = deepcopy(off_by_one)
+        bad['items']['rq:primary']['evidence_ids'] = [bad_ref]
+        with pytest.raises(OutputIssue):
+            decode_output(bad, contract)
+
+

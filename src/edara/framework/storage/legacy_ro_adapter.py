@@ -2734,7 +2734,11 @@ def _ro_reader_bundle_projection(
     policy_run_row = row(conn, "SELECT * FROM policy_runs ORDER BY rowid DESC LIMIT 1") if has_table(conn, "policy_runs") else None
     policy_status = (policy_run_row or {}).get("status")
     tree_status = ((snap_state.get("policy") or {}).get("research_tree") or {}).get("status")
-    is_delivered = policy_status in ("plan_delivered", "plan_reviewed") or tree_status in ("plan_delivered", "plan_reviewed")
+    is_delivered = (
+        policy_status in ("plan_delivered", "plan_reviewed")
+        or tree_status in ("plan_delivered", "plan_reviewed")
+        or (tree_status == "completed" and bool(hydrated_chain.get("experiment_plan")))
+    )
 
     stages_bar: list[dict[str, Any]] = [
         {
@@ -2849,6 +2853,9 @@ def _ro_reader_bundle_projection(
         ) or row(conn, "SELECT model FROM calls ORDER BY rowid DESC LIMIT 1")
     step_count_row = row(conn, "SELECT COUNT(*) n FROM policy_steps") if has_table(conn, "policy_steps") else None
     step_count = int(step_count_row["n"]) if step_count_row else 0
+    if not step_count and has_table(conn, "research_tree_checkpoints"):
+        cp_row = row(conn, "SELECT COUNT(*) n FROM research_tree_checkpoints")
+        step_count = int(cp_row["n"]) if cp_row else 0
     if running_exec:
         delivery_state = "running"
         delivery_label = "研究中"
@@ -2864,10 +2871,13 @@ def _ro_reader_bundle_projection(
     else:
         delivery_state = "draft"
         delivery_label = "待启动研究"
+    effective_policy_status = (
+        "running" if running_exec else (policy_status or ("plan_delivered" if is_delivered else None))
+    )
     delivery_summary = {
         "status": delivery_state,
         "label": delivery_label,
-        "note": _friendly_status_note("running" if running_exec else policy_status, last_act, highest_kind),
+        "note": _friendly_status_note(effective_policy_status, last_act, highest_kind),
         "policy_status": policy_status,
         "tree_status": tree_status,
         "highest_stage": highest_kind,

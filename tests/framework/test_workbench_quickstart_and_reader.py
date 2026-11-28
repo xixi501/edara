@@ -2024,5 +2024,86 @@ def test_fresh_derived_round_supports_unified_evidence_admission_and_tree_gap_re
         db.close()
 
 
+def test_reader_bundle_marks_completed_tree_with_experiment_plan_delivered(tmp_path):
+    """Completed tree-pipeline/v2 runs with an experiment_plan must report delivery_summary.status='delivered'."""
+    import json
+    from edara.framework.p1a.db import Database
+    from edara.framework.storage.legacy_ro_adapter import LegacyReadOnlyAdapter
+
+    ws_dir = _workspace(tmp_path)
+    db = Database(ws_dir / "research.db")
+    try:
+        with db.transaction() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS research_tree_checkpoints ("
+                "checkpoint_id TEXT PRIMARY KEY, stage_status TEXT, version_id TEXT, score_metrics_json TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO research_tree_checkpoints VALUES ('cp-1', 'active', NULL, '{}'), ('cp-2', 'completed', NULL, '{}')"
+            )
+
+        completed_snap = {"policy": {"research_tree": {"status": "completed"}}, "runtime": {"executions": []}, "budget": {}}
+        b_no_plan = LegacyReadOnlyAdapter(db.conn).reader_bundle_projection("run-no-plan", state_snap=completed_snap)
+        assert b_no_plan["delivery_summary"]["status"] == "in_progress"
+        assert b_no_plan["delivery_summary"]["step_count"] == 2
+
+        idea_row = db.fetchone("SELECT * FROM research_versions WHERE kind='idea' LIMIT 1")
+        assert idea_row is not None
+        cols = list(idea_row.keys())
+        plan_vals = dict(idea_row)
+        plan_vals["version_id"] = "rv-plan-delivered-test"
+        plan_vals["artifact_id"] = "plan-delivered-test"
+        plan_vals["kind"] = "experiment_plan"
+        if "parent_version_id" in plan_vals:
+            plan_vals["parent_version_id"] = idea_row["version_id"]
+        plan_payload = json.dumps({"title": "Demo Plan", "objective": "Obj", "steps": ["S1"], "rq_ids": ["rq-1"], "evidence_ids": ["e1"]})
+        if "payload_json" in plan_vals:
+            plan_vals["payload_json"] = plan_payload
+        elif "payload" in plan_vals:
+            plan_vals["payload"] = plan_payload
+        if "content_hash" in plan_vals:
+            plan_vals["content_hash"] = "plan-hash-1"
+        with db.transaction() as conn:
+            placeholders = ",".join("?" for _ in cols)
+            conn.execute(
+                f"INSERT INTO research_versions({','.join(cols)}) VALUES({placeholders})",
+                tuple(plan_vals[c] for c in cols),
+            )
+            head_row = conn.execute("SELECT * FROM research_heads WHERE artifact_id=?", (idea_row["artifact_id"],)).fetchone()
+            assert head_row is not None
+            head_cols = list(head_row.keys())
+            head_vals = dict(head_row)
+            head_vals["artifact_id"] = "plan-delivered-test"
+            head_vals["version_id"] = "rv-plan-delivered-test"
+            if "kind" in head_vals:
+                head_vals["kind"] = "experiment_plan"
+            conn.execute(
+                f"INSERT INTO research_heads({','.join(head_cols)}) VALUES({','.join('?' for _ in head_cols)})",
+                tuple(head_vals[c] for c in head_cols),
+            )
+
+        completed_snap_with_plan = {
+            "policy": {
+                "research_tree": {
+                    "enabled": True,
+                    "status": "completed",
+                    "active_version_ids": [idea_row["version_id"], "rv-plan-delivered-test"],
+                }
+            },
+            "runtime": {"executions": []},
+            "budget": {},
+        }
+        b_delivered = LegacyReadOnlyAdapter(db.conn).reader_bundle_projection("run-delivered", state_snap=completed_snap_with_plan)
+        assert b_delivered["delivery_summary"]["status"] == "delivered"
+        assert b_delivered["delivery_summary"]["label"] == "完整方案已交付"
+        assert "闭环交付" in b_delivered["delivery_summary"]["note"]
+        assert b_delivered["delivery_summary"]["step_count"] == 2
+        plan_stage = next(s for s in b_delivered["stages"] if s["id"] == "experiment_plan")
+        assert plan_stage["qualification"] == "已交付"
+    finally:
+        db.close()
+
+
+
 
 

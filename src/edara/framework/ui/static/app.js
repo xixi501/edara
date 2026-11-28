@@ -195,7 +195,7 @@ function header(data){
   const exactChain=views.currentChain(data);
   const highest=exactChain.experiment_plan||exactChain.proposal||exactChain.method||exactChain.idea;
   const treeStatus=data?.policy?.research_tree?.status;
-  const isDelivered=treeStatus==='plan_delivered'||treeStatus==='plan_reviewed'||runMeta?.policy_status==='plan_delivered';
+  const isDelivered=treeStatus==='plan_delivered'||treeStatus==='plan_reviewed'||(treeStatus==='completed'&&!!exactChain.experiment_plan)||runMeta?.policy_status==='plan_delivered'||runMeta?.policy_status==='plan_reviewed';
   const ready=(data?.policy?.conclusions||[]).some(item=>item.status==='preparation_ready'&&item.current_applicable===true&&item.version_id===highest?.version_id);
 
   const scienceLabel=ready

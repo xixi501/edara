@@ -1,4 +1,4 @@
-﻿"""Complete immutable parsing with an explicit isolated Docling installation."""
+"""Complete immutable parsing with an explicit isolated Docling installation."""
 from __future__ import annotations
 
 import atexit

@@ -1,4 +1,4 @@
-﻿"""Fixed standalone child executed only by DoclingParser in its isolated env."""
+"""Fixed standalone child executed only by DoclingParser in its isolated env."""
 from __future__ import annotations
 
 import difflib

@@ -1548,24 +1548,44 @@ def translate_dossier_blocks(
     caller=None,
     cache_root: Path | None = None,
     read_only: bool = False,
+    max_workers: int = 4,
 ) -> dict[str, Any]:
     """Translate canonical blocks 1:1 into Chinese, verify zero-drift alignment, retry drifted blocks once, and cache."""
+    from concurrent.futures import ThreadPoolExecutor
+
     call_fn = caller or _call_openai_json
     blocks = dossier.get("blocks") or []
     translatable = [b for b in blocks if b.get("translatable", True) and (b.get("en_text") or "").strip()]
     translations: dict[str, str] = {}
 
-    for start in range(0, len(translatable), batch_size):
-        chunk = translatable[start : start + batch_size]
+    chunks = [translatable[start : start + batch_size] for start in range(0, len(translatable), batch_size)]
+
+    def _translate_chunk(chunk: list[dict[str, Any]]) -> dict[str, str]:
         req_payload = {
             "blocks": [{"block_id": b["block_id"], "en_text": b["en_text"]} for b in chunk]
         }
         resp = call_fn(profile, system_prompt=_TRANSLATE_SYSTEM_PROMPT, user_payload=req_payload)
         raw_map = resp.get("translations") if isinstance(resp.get("translations"), dict) else resp
+        out: dict[str, str] = {}
         for b in chunk:
             val = raw_map.get(b["block_id"])
             if isinstance(val, str) and val.strip():
-                translations[b["block_id"]] = val.strip()
+                out[b["block_id"]] = val.strip()
+        return out
+
+    if chunks:
+        # Run chunk 0 first so broken/unfunded providers fail fast in 1 request before fanning out.
+        translations.update(_translate_chunk(chunks[0]))
+        remaining = chunks[1:]
+        if remaining:
+            workers = min(max(1, int(max_workers)), len(remaining)) if caller is None else 1
+            if workers > 1:
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    for part in pool.map(_translate_chunk, remaining):
+                        translations.update(part)
+            else:
+                for chunk in remaining:
+                    translations.update(_translate_chunk(chunk))
 
     audit = verify_bilingual_alignment(blocks, translations)
     if audit["failed_blocks"]:

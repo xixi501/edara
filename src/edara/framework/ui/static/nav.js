@@ -1,9 +1,12 @@
 import {state,rememberScroll} from './state.js';
 export const primaryPages=[
-  ['reader','研究报告','📖'],
-  ['process','树演进与过程','🧭'],
-  ['batches','批量执行','🗂'],
-  ['resources','模型与资源','🧰'],
+  ['reader','研究方案','📖'],
+  ['process','过程与树分支','🧭'],
+];
+export const settingsPages=[
+  ['profiles','模型配置','⚙','profiles-nav'],
+  ['batches','批量任务','🗂','pnav-batches'],
+  ['resources','资源清单','🧰','pnav-resources'],
 ];
 export const LEGACY_REDIRECTS={
   overview:'timeline',

@@ -34,10 +34,37 @@ function friendlyAction(act){
   return map[act]||label(act)||act;
 }
 
+function friendlyProfileLabel(profile){
+  return ({
+    linear_fast:'快速出方案',
+    tree_research:'深度多分支探索',
+    rsi_closed_loop:'闭环演进',
+  })[profile]||profile;
+}
+
+function friendlyStatusText(st){
+  return ({
+    unexplored:'未探索',
+    active:'当前路径',
+    waiting:'等待中',
+    paused:'已暂停',
+    abandoned:'科学弃置',
+    invalidated:'已失效',
+    pruned:'已剪枝',
+    falsified:'已证伪',
+    plan_delivered:'完整计划已交付',
+    plan_reviewed:'计划评审已通过',
+    preparation_ready:'准备完成',
+    completed:'已完成',
+    blocked:'科学受阻',
+    outcome_unknown:'网络回执待确认',
+  })[st]||st;
+}
+
 function branchTone(st){
   if(['completed','plan_reviewed','plan_delivered','preparation_ready'].includes(st))return 'good';
   if(['falsified','pruned','abandoned','invalidated','blocked'].includes(st))return 'bad';
-  if(['waiting','paused','unexplored'].includes(st))return 'warn';
+  if(['waiting','paused','unexplored','outcome_unknown'].includes(st))return 'warn';
   return 'blue';
 }
 
@@ -85,33 +112,72 @@ function renderTriggerChip(ctx, t, ro){
   return row;
 }
 
+function renderEpistemicSummaryCard(eb){
+  if(!eb)return null;
+  const counts=eb.counts||{};
+  const segments=[
+    ['observed_data','[OBSERVED_DATA]','seg-observed',counts.observed_data||0],
+    ['cited_literature','[CITED_LITERATURE]','seg-cited',counts.cited_literature||0],
+    ['interpretation','[INTERPRETATION]','seg-interp',counts.interpretation||0],
+    ['unverified_external_feedback','[UNVERIFIED_EXTERNAL_FEEDBACK]','seg-unverified',counts.unverified_external_feedback||0],
+  ];
+  if((counts.method_proposal||0)>0){
+    segments.push(['method_proposal','[METHOD_PROPOSAL]','seg-method',counts.method_proposal]);
+  }
+  const total=eb.total_tagged||segments.reduce((s,x)=>s+x[3],0);
+  const bar=h('div',{class:'epistemic-progress',role:'img','aria-label':'认识论标签分布'});
+  if(total>0){
+    for(const [,lbl,cls,cnt] of segments){
+      if(cnt<=0)continue;
+      const pct=Math.max(2,(cnt/total)*100);
+      bar.append(h('div',{class:'epistemic-seg '+cls,style:`width:${pct.toFixed(2)}%`,title:`${lbl}: ${cnt}`}));
+    }
+  }else{
+    bar.append(h('div',{class:'epistemic-seg seg-empty',style:'width:100%'}));
+  }
+  const legend=h('div',{class:'epistemic-legend'},
+    ...segments.map(([,lbl,cls,cnt])=>h('span',{class:'epistemic-pill '+cls},`${lbl}: ${cnt}`))
+  );
+  const badges=h('div',{class:'epistemic-badges'});
+  if(eb.novelty_verified===false){
+    badges.append(h('span',{class:'pill bad'},`⚠ 新颖性未验证 (${eb.novelty_grounding?.status||'UNVERIFIED'})`));
+  }else if(eb.novelty_verified===true){
+    badges.append(h('span',{class:'pill good'},`✓ 新颖性已验证 (${eb.novelty_grounding?.status||'VERIFIED_NOVEL'})`));
+  }
+  if(eb.outcome_disposition){
+    badges.append(h('span',{class:'pill blue'},`实证归属: ${eb.outcome_disposition}`));
+  }
+  return h('section',{class:'epistemic-bar-card','data-testid':'process-epistemic-summary'},
+    h('div',{class:'row spread',style:'margin-bottom:8px'},
+      h('strong',{style:'font-size:13.5px'},'认识论标签与科学验证摘要'),
+      h('span',{class:'muted small'},`总标签数: ${total}`)
+    ),
+    bar,
+    legend,
+    badges.childNodes.length?badges:null
+  );
+}
+
 function renderBranchLineageGraph(ctx, tree){
   const ro=isReadOnly(ctx);
-  const stateNames={
-    unexplored:'未探索',active:'当前路径',waiting:'等待',paused:'暂停',
-    abandoned:'科学弃置',invalidated:'已失效',pruned:'已剪枝',falsified:'已证伪',
-    plan_delivered:'完整计划已交付',plan_reviewed:'计划评审已完成',
-    preparation_ready:'准备完成',completed:'已完成',blocked:'科学受阻',
-  };
   const section=h('section',{class:'card branch-lineage-graph','data-testid':'branch-lineage-graph'});
   const headerPills=h('div',{class:'row'});
-  headerPills.append(h('span',{class:'pill blue'},tree?.protocol||'tree-pipeline/v2'));
-  if(tree?.execution_profile)headerPills.append(h('span',{class:'pill'},tree.execution_profile));
-  if(tree?.status)headerPills.append(pill(stateNames[tree.status]||tree.status,branchTone(tree.status)));
+  if(tree?.execution_profile)headerPills.append(h('span',{class:'pill blue'},friendlyProfileLabel(tree.execution_profile)));
+  if(tree?.status)headerPills.append(pill(friendlyStatusText(tree.status),branchTone(tree.status)));
   if(tree?.total_branches!=null)headerPills.append(h('span',{class:'pill'},`共 ${tree.total_branches} 条分支`));
   section.append(
     h('div',{class:'row spread',style:'margin-bottom:10px'},
-      h('h3',{style:'margin:0'},'分支演进谱系 (Branch Lineage Graph)'),
+      h('h3',{style:'margin:0'},'研究树分支谱系'),
       headerPills
     )
   );
   if(tree?.completion_target){
     const planOnly=['plan_reviewed','plan_delivered'].includes(tree.completion_target);
     section.append(h('p',{class:'muted small','data-testid':'tree-completion-target'},
-      '停止目标：'+(tree.completion_target==='plan_delivered'?'完整计划交付':planOnly?'实验计划独立评审通过':'准备完成')));
+      '交付目标：'+(tree.completion_target==='plan_delivered'?'完整实验计划交付':planOnly?'实验计划独立评审通过':'准备完成')));
   }
   if(!tree?.enabled||!(tree.branches||[]).length){
-    section.append(notice('当前课题尚未生成研究树分支；使用 TreePipelineEngine 启动研究后，将在此展示分支谱系、检查点与 Tier A/B 重开触发器。'));
+    section.append(notice('当前课题尚未生成研究树分支；启动研究后将在此展示分支谱系、检查点与 Tier A/B 重开触发器。'));
     return section;
   }
 
@@ -190,7 +256,7 @@ function renderBranchLineageGraph(ctx, tree){
     const badges=h('div',{class:'row'});
     if(isCursor)badges.append(h('span',{class:'pill blue','data-testid':'active-branch-cursor'},'当前游标'));
     else if(isInPath)badges.append(h('span',{class:'pill blue'},'当前路径'));
-    badges.append(pill(stateNames[bStatus]||bStatus,branchTone(bStatus)));
+    badges.append(pill(friendlyStatusText(bStatus),branchTone(bStatus)));
 
     node.append(
       h('div',{class:'row spread'},h('h4',{style:'margin:0;font-size:15px'},titleText),badges),
@@ -233,7 +299,7 @@ function renderBranchLineageGraph(ctx, tree){
 
   const unlinked=triggers.filter(t=>!renderedTriggers.has(t.trigger_id));
   if(unlinked.length){
-    section.append(h('div',{class:'stack',style:'margin-top:12px;padding-top:12px;border-top:1px solid var(--line)'},
+    section.append(h('div',{class:'stack',style:'margin-top:12px;padding-top:12px;border-top:1px solid var(--border)'},
       h('strong',{class:'small'},'待处理 / 运行级重开触发器'),
       ...unlinked.map(t=>renderTriggerChip(ctx,t,ro))
     ));
@@ -248,38 +314,39 @@ export async function processView(ctx){
 
   const budget=ctx.data?.budget||{};
   const runMeta=state.runs.find(r=>r.run_id===ctx.run)||{};
-  const topicText=ctx.data?.research?.topic_contract?.payload?.topic||runMeta.topic||'';
   const savedReading=readPosition(ctx.run);
   const fallbackVer=ctx.data?.policy?.focus?.version_id||ctx.data?.research?.current_selection?.version_id;
   const reading=savedReading||(fallbackVer?{page:'design',version:fallbackVer,scroll:0,title:'当前研究焦点'}:null);
   const statusTone=delivery.status==='delivered'?'good':delivery.status==='running'?'blue':delivery.status==='paused'?'warn':'blue';
-  host.append(card(
-    h('div',{class:'row spread',style:'margin-bottom:10px'},
-      h('div',{class:'row'},
-        pill(delivery.label||label(delivery.status||'draft'),statusTone),
-        delivery.primary_model?h('span',{class:'pill'},`主模型：${delivery.primary_model}`):null,
-        runMeta.run_tag?h('span',{class:'pill'},runMeta.run_tag):null
-      ),
-      h('div',{class:'row'},
-        reading?button('继续上次阅读',()=>navigate('process',{tab:reading.page==='reviews'?'reviews':'design',version:reading.version,scroll:reading.scroll}),{class:'button','data-testid':'continue-reading'}):null,
-        button('📖 返回研究报告',()=>navigate('reader'),{class:'button primary'}),
-        button('⚙ 底层运行控制',()=>{activeTab='runtime';state.processTab='runtime';renderTab();},{class:'button quiet'})
-      )
+
+  // Prominent back-to-reader navigation bar
+  host.append(h('div',{class:'process-nav-bar'},
+    h('div',{class:'row'},
+      button('← 返回方案卡片流',()=>navigate('reader'),{class:'button primary','data-testid':'pnav-reader'}),
+      h('span',{class:'pill blue','data-testid':'pnav-process','aria-current':'page'},'过程与树分支'),
+      pill(delivery.label||label(delivery.status||'draft'),statusTone),
+      delivery.primary_model?h('span',{class:'pill'},`主模型：${delivery.primary_model}`):null
     ),
-    topicText?h('div',{class:'muted small',style:'margin-bottom:6px'},topicText):null,
-    h('p',{style:'margin:0 0 12px;font-size:14.5px'},delivery.note||'查看研究树分支谱系、检索证据、方案修订、多家族评审意见与运行控制。'),
+    h('div',{class:'row'},
+      reading?button('继续上次阅读',()=>navigate('process',{tab:reading.page==='reviews'?'reviews':'design',version:reading.version,scroll:reading.scroll}),{class:'button','data-testid':'continue-reading'}):null,
+      button('⚙ 运行控制',()=>{activeTab='runtime';state.processTab='runtime';renderTab();},{class:'button quiet'})
+    )
+  ));
+
+  host.append(card(
+    h('p',{style:'margin:0 0 12px;font-size:14px;color:var(--muted)'},delivery.note||'查看研究树分支谱系、检索证据、方案修订、多家族独立评审意见与费用账单。'),
     h('div',{class:'grid-three'},
       h('div',{class:'dossier-card-item',style:'margin:0'},
         h('div',{class:'eyebrow'},'文献与原子证据'),
-        h('strong',{style:'font-size:20px;font-family:var(--font-serif)'},`${delivery.paper_count??runMeta.counts?.papers??0} 篇 / ${delivery.evidence_count??runMeta.counts?.evidence??0} 条`)
+        h('strong',{style:'font-size:19px'},`${delivery.paper_count??runMeta.counts?.papers??0} 篇 / ${delivery.evidence_count??runMeta.counts?.evidence??0} 条`)
       ),
       h('div',{class:'dossier-card-item',style:'margin:0'},
         h('div',{class:'eyebrow'},'执行步数'),
-        h('strong',{style:'font-size:20px;font-family:var(--font-serif)'},`${delivery.step_count??runMeta.step_count??0} 步`)
+        h('strong',{style:'font-size:19px'},`${delivery.step_count??runMeta.step_count??0} 步`)
       ),
       h('div',{class:'dossier-card-item',style:'margin:0'},
         h('div',{class:'eyebrow'},'累计模型费用'),
-        h('strong',{style:'font-size:20px;font-family:var(--font-serif)'},money(budget.settled_cost_microusd??runMeta.cost_microusd??0))
+        h('strong',{style:'font-size:19px'},money(budget.settled_cost_microusd??runMeta.cost_microusd??0))
       )
     )
   ));
@@ -309,18 +376,6 @@ export async function processView(ctx){
         if(!ctx.current())return;
         const treeCard=renderBranchLineageGraph(ctx,tree);
         const activities=bundle.recent_activity||[];
-        const stageIcons={done:'✓',active:'●',reviewing:'◐',pending:'○'};
-        const track=h('section',{class:'stage-track'},
-          ...(bundle.stages||[]).map(s=>h('button',{
-            type:'button',
-            class:'stage-step state-'+s.state,
-            onclick:()=>{if(s.id==='evidence'){activeTab='evidence';state.processTab='evidence';renderTab();}else navigate('reader');}
-          },
-            h('span',{class:'stage-dot'},stageIcons[s.state]||'○'),
-            h('strong',{},s.label),
-            h('small',{},s.qualification||'')
-          ))
-        );
         const extras=[];
         extras.push(roundPanel(ctx,()=>views.startResearch(ctx)));
         for(const execution of (ctx.data?.runtime?.executions||[])){
@@ -352,7 +407,7 @@ export async function processView(ctx){
                 h('div',{class:'row spread'},
                   h('div',{class:'row'},
                     h('strong',{},friendlyAction(act.action)),
-                    pill(act.status)
+                    pill(friendlyStatusText(act.status))
                   ),
                   h('span',{class:'muted small'},act.created_at?new Date(act.created_at).toLocaleString():'')
                 ),
@@ -365,7 +420,24 @@ export async function processView(ctx){
           h('p',{class:'muted small'},'当前任务与资格已显示；按需查看完整准备、实现、实验及交接记录。'),
           button('查看实验与准备详情',()=>views.openDeferred(ctx,'实验与准备详情',()=>experimentSection(ctx,'overview')),{'data-testid':'open-experiment-history'})
         );
-        replace(bodyHost,h('div',{class:'stack'},treeCard,track,...extras,timeline,expEntry,views.historyEntry(ctx)));
+        const epLazyBody=h('div',{style:'margin-top:10px'},h('p',{class:'muted small'},'展开后按需读取认识论标签分布与科学验证摘要…'));
+        const epLazyDetails=h('details',{class:'card compact disclosure','data-testid':'process-epistemic-details'},
+          h('summary',{},'认识论标签分布与科学验证摘要'),
+          epLazyBody
+        );
+        let epLoaded=false;
+        epLazyDetails.addEventListener('toggle',async()=>{
+          if(!epLazyDetails.open||epLoaded)return;
+          epLoaded=true;
+          try{
+            const d=await ctx.get('/human-dossier?lang=bilingual&format=json');
+            const summaryNode=renderEpistemicSummaryCard(d?.epistemic_breakdown);
+            replace(epLazyBody,summaryNode||h('p',{class:'muted small'},'暂无认识论标签数据。'));
+          }catch(err){
+            replace(epLazyBody,notice('读取认识论摘要失败：'+err.message,'warning'));
+          }
+        });
+        replace(bodyHost,h('div',{class:'stack'},treeCard,...extras,timeline,epLazyDetails,expEntry,views.historyEntry(ctx)));
       }else if(activeTab==='evidence'){
         const node=await views.candidates(ctx);
         if(ctx.current())replace(bodyHost,node);

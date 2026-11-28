@@ -52,6 +52,10 @@ def test_fingerprint_cache_accelerates_reads_and_invalidates_on_write(tmp_path, 
     monkeypatch.setattr(wb_api, "workbench_snapshot", counting_snap)
 
     with TestClient(app) as client:
+        caps = client.get("/api/workbench").json()
+        assert caps["read_only"] is False
+        assert caps["translation_configured"] is False
+
         r1 = client.get("/api/runs").json()["runs"][0]
         run_id = r1["run_id"]
         # Rich human-readable metadata present on /api/runs
@@ -71,6 +75,7 @@ def test_fingerprint_cache_accelerates_reads_and_invalidates_on_write(tmp_path, 
         assert bundle["downstream_contract"]["schema_version"] == "edara.downstream-experiment-handoff/v2"
         assert len(bundle["stages"]) == 5
         assert bundle["delivery_summary"]["label"]
+        assert isinstance(bundle["stage_reviews"], dict)
 
         hd_json = client.get(f"/api/runs/{run_id}/human-dossier?lang=bilingual&format=json")
         assert hd_json.status_code == 200, hd_json.text
@@ -1342,38 +1347,55 @@ def test_browser_reader_view_and_quickstart_wizard(page, workbench):
     console_errors = []
     page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
 
-    # 1. Default bare root lands directly on Reader View with human-readable topic list, epistemic bar & instant citation drawer
+    # 1. Default bare root lands directly on 4-stage collapsible card Reader View with review/bibliography/export drawers
     page.goto(workbench.route("reader"))
     expect(page.get_by_test_id("reader-view")).to_be_visible()
-    expect(page.get_by_test_id("epistemic-breakdown-bar")).to_be_visible()
     expect(page.get_by_test_id("workspace-list")).to_be_visible()
     expect(page.get_by_test_id("stage-progress-track")).to_be_visible()
     expect(page.get_by_test_id("reader-article")).to_be_visible()
-    for nav_id in ("pnav-reader", "pnav-process", "pnav-batches", "pnav-resources"):
-        expect(page.get_by_test_id(nav_id)).to_be_visible()
+    expect(page.get_by_test_id("stage-card-idea")).to_be_visible()
+
+    # Open per-stage independent peer review drawer from stage card header badge
+    page.get_by_test_id("stage-review-badge-idea").click()
+    expect(page.get_by_test_id("stage-review-drawer")).to_be_visible()
+    expect(page.get_by_test_id("stage-reviewer-card")).to_have_count(3)
+    page.locator("#drawer-close").click()
+
+    # Open Bibliography drawer and inspect verbatim citation provenance
+    page.get_by_test_id("open-bibliography-drawer").click()
+    expect(page.get_by_test_id("bibliography-drawer")).to_be_visible()
     chips = page.get_by_test_id("reader-citation-chip")
     expect(chips.first).to_be_visible()
     chips.first.click()
     expect(page.get_by_test_id("located-quote")).to_be_visible()
     page.locator("#drawer-close").click()
 
-    # 1b. Switch to 4-route Process & Lineage page, then back to Reader
+    # Bottom collapsible settings menu exposes profiles, batches, and resources
+    page.get_by_test_id("settings-menu-toggle").click()
+    for nav_id in ("profiles-nav", "pnav-batches", "pnav-resources"):
+        expect(page.get_by_test_id(nav_id)).to_be_visible()
+
+    # 1b. Switch to Process & Lineage sub-view, then back to Reader
     page.get_by_test_id("pnav-process").click()
     expect(page.get_by_test_id("process-view")).to_be_visible()
     expect(page.get_by_test_id("branch-lineage-graph")).to_be_visible()
     page.get_by_test_id("pnav-reader").click()
     expect(page.get_by_test_id("reader-view")).to_be_visible()
 
-    # 2. Launch a brand-new research topic through the unified New Research Wizard UI (including execution_profile, constraints & exclusions)
+    # 2. Launch a brand-new research topic through the simplified New Research Wizard UI
     page.locator("#quick-start-btn").click()
+    expect(page.get_by_test_id("mode-card-linear_fast")).to_have_attribute("aria-pressed", "true")
+    page.get_by_test_id("mode-card-tree_research").click()
+    expect(page.get_by_test_id("mode-card-tree_research")).to_have_attribute("aria-pressed", "true")
+    page.get_by_test_id("mode-card-linear_fast").click()
+
+    adv_details = page.get_by_test_id("quickstart-advanced")
+    if adv_details.get_attribute("open") is None:
+        page.get_by_test_id("quickstart-advanced-summary").click()
     preset_details = page.get_by_test_id("quick-preset-section")
     expect(preset_details).to_be_visible()
     if preset_details.get_attribute("open") is None:
         preset_details.locator("summary").first.click()
-    exec_sel = page.get_by_test_id("quickstart-execution-profile")
-    expect(exec_sel).to_be_visible()
-    expect(exec_sel).to_have_value("tree_research")
-    exec_sel.select_option("linear_fast")
     page.get_by_label("选择模型预设模板").select_option("offline_demo")
     page.get_by_test_id("apply-quick-preset").click()
     expect(page.locator("#toast")).to_contain_text("已就绪")
@@ -1492,18 +1514,19 @@ def test_browser_epistemic_badges_and_v2_handoff_ro_parity(page, browser, workbe
     expect(eb_bar).to_contain_text("[CITED_LITERATURE]")
     expect(eb_bar).to_contain_text("[INTERPRETATION]")
     expect(eb_bar).to_contain_text("[UNVERIFIED_EXTERNAL_FEEDBACK]")
-    expect(page.get_by_test_id("novelty-unverified-badge")).to_be_visible()
-    expect(page.get_by_test_id("outcome-disposition-badge")).to_contain_text("negative_falsified")
-    expect(page.get_by_test_id("tier-a-trigger-badge")).to_be_visible()
-    expect(page.get_by_test_id("tier-b-trigger-badge")).to_have_attribute("data-confirmed", "false")
+    expect(eb_bar.get_by_test_id("novelty-unverified-badge")).to_be_visible()
+    expect(eb_bar.get_by_test_id("outcome-disposition-badge")).to_contain_text("negative_falsified")
+    expect(eb_bar.get_by_test_id("tier-a-trigger-badge")).to_be_visible()
+    expect(eb_bar.get_by_test_id("tier-b-trigger-badge")).to_have_attribute("data-confirmed", "false")
 
+    page.get_by_test_id("open-export-drawer").click()
     v2_panel = page.get_by_test_id("downstream-v2-panel")
     expect(v2_panel).to_be_visible()
     v2_panel.get_by_test_id("downstream-v2-summary").click()
     expect(v2_panel.get_by_test_id("confirm-tier-b-trigger")).to_be_enabled()
     expect(v2_panel.get_by_test_id("submit-downstream-feedback")).to_be_enabled()
 
-    # Verify strict Read-Only mode disables Tier B confirmation and feedback submission
+    # Verify strict Read-Only mode hides QuickStart CTA, displays readonly badge, and disables Tier B/feedback mutations
     ro_app = create_app([workbench.alpha["path"]], data_root=workbench.root, read_only=True)
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
@@ -1520,6 +1543,9 @@ def test_browser_epistemic_badges_and_v2_handoff_ro_parity(page, browser, workbe
         ro_ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="zh-CN", service_workers="block")
         ro_page = ro_ctx.new_page()
         ro_page.goto(f"http://127.0.0.1:{port}/#/reader?" + urlencode({"run": workbench.alpha["run"]}))
+        expect(ro_page.get_by_test_id("quick-start-btn")).to_be_hidden()
+        expect(ro_page.get_by_test_id("readonly-badge")).to_be_visible()
+        ro_page.get_by_test_id("open-export-drawer").click()
         ro_v2 = ro_page.get_by_test_id("downstream-v2-panel")
         expect(ro_v2).to_be_visible()
         ro_v2.get_by_test_id("downstream-v2-summary").click()
@@ -1720,6 +1746,7 @@ def test_browser_downstream_feedback_scientific_reopen_end_to_end(browser, tmp_p
         pg.goto(f"http://127.0.0.1:{port}/#/reader?" + urlencode({"run": ws.run_id}))
         expect(pg.get_by_test_id("reader-view")).to_be_visible()
 
+        pg.get_by_test_id("open-export-drawer").click()
         v2_panel = pg.get_by_test_id("downstream-v2-panel")
         expect(v2_panel).to_be_visible()
         v2_panel.get_by_test_id("downstream-v2-summary").click()
@@ -1782,5 +1809,57 @@ def test_browser_downstream_feedback_scientific_reopen_end_to_end(browser, tmp_p
     assert trg["target_version_id"] == method["version_id"]
     assert trg["failure_attribution"] == "method_design"
     assert json.loads(trg["affected_fields_json"]) == ["steps"]
+
+
+def test_browser_auto_translation_respects_capability_flag(page, workbench):
+    from playwright.sync_api import expect
+
+    translate_posts = []
+    page.on(
+        "request",
+        lambda req: translate_posts.append(req.url)
+        if req.method == "POST" and "/human-dossier/translate" in req.url
+        else None,
+    )
+
+    # 1. With default translation_configured=False, opening Reader MUST NOT fire any background translate POST
+    page.goto(workbench.route("reader"))
+    expect(page.get_by_test_id("stage-card-idea")).to_be_visible()
+    page.wait_for_timeout(200)
+    assert translate_posts == []
+
+    # 2. When /api/workbench reports translation_configured=True, background auto-translation fires ONCE and upgrades to Chinese
+    def enable_trans_cap(route):
+        resp = route.fetch()
+        data = resp.json()
+        data["translation_configured"] = True
+        route.fulfill(response=resp, json=data)
+
+    def mock_translate(route):
+        dossier_resp = page.request.get(
+            f"{workbench.url}/api/runs/{workbench.alpha['run']}/human-dossier?lang=bilingual&format=json"
+        )
+        data = dossier_resp.json()
+        data["title_zh"] = "自动中文直译标题：低频故障维护资源分配"
+        data["translation"] = {"available": True, "lang": "zh", "model": "mock-translator"}
+        data["alignment_audit"] = {
+            "passed": True,
+            "translated_blocks": len(data.get("blocks") or []),
+            "total_blocks": len(data.get("blocks") or []),
+            "citation_anchors_matched": 0,
+            "citation_anchors_expected": 0,
+            "numeric_anchors_matched": 0,
+            "numeric_anchors_expected": 0,
+        }
+        for blk in data.get("blocks") or []:
+            blk["zh_text"] = "自动直译中文内容：" + str(blk.get("en_text") or "")[:40]
+        route.fulfill(status=200, json=data)
+
+    page.route("**/api/workbench", enable_trans_cap)
+    page.route("**/human-dossier/translate", mock_translate)
+    page.reload()
+    expect(page.get_by_test_id("reader-article")).to_contain_text("自动中文直译标题：低频故障维护资源分配")
+    assert len(translate_posts) == 1
+
 
 

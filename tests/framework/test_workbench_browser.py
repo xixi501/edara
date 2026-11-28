@@ -232,9 +232,10 @@ def page(browser, workbench):
 
 
 def _ready(page, workbench, name="reader", topic=None, version=None):
+    expected = topic or workbench.alpha
     page.goto(workbench.route(name, topic, version))
-    expect(page.get_by_test_id("workspace-select")).to_have_value((topic or workbench.alpha)["run"])
-    expect(page.locator("#topic-title")).to_have_text((topic or workbench.alpha)["topic"])
+    expect(page.get_by_test_id(f"topic-card-{expected['run']}")).to_have_attribute("aria-current", "true")
+    expect(page.locator("#topic-title")).to_have_text(expected["topic"])
     expect(page.get_by_test_id("scientific-status")).to_be_visible()
 
 
@@ -256,11 +257,19 @@ def _screen(page, tmp_path, name):
 def test_workbench_viewport_smoke_and_screenshots(page, workbench, tmp_path, width, height):
     page.set_viewport_size({"width": width, "height": height})
     _ready(page, workbench, "reader")
-    for nav_id in ("pnav-reader", "pnav-process", "pnav-batches", "pnav-resources"):
-        expect(page.get_by_test_id(nav_id)).to_be_visible()
+    expect(page.get_by_test_id("quick-start-btn")).to_be_visible()
+    expect(page.get_by_test_id("topic-search")).to_be_visible()
+    expect(page.get_by_test_id("stage-card-idea")).to_be_visible()
+    expect(page.get_by_test_id("open-bibliography-drawer")).to_be_visible()
+    expect(page.get_by_test_id("open-export-drawer")).to_be_visible()
+    expect(page.get_by_test_id("pnav-process")).to_be_visible()
     expect(page.get_by_test_id("nav-overview")).to_have_count(0)
     expect(page.get_by_test_id("budget-status")).to_contain_text("$0.2500")
-    expect(page.get_by_test_id("epistemic-breakdown-bar")).to_be_visible()
+    # Empty 0-count epistemic progress bar is omitted on prospective designs without observed tags
+    expect(page.locator(".epistemic-progress")).to_have_count(0)
+    page.get_by_test_id("settings-menu-toggle").click()
+    for nav_id in ("profiles-nav", "pnav-batches", "pnav-resources"):
+        expect(page.get_by_test_id(nav_id)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "The page overflows the viewport horizontally"
     _screen(page, tmp_path, f"reader-{width}x{height}")
     page.get_by_test_id("pnav-process").click()
@@ -314,12 +323,12 @@ def test_topic_switch_ignores_late_response_from_previous_workspace(page, workbe
         response = route.fetch()
         pending.append((route, response))
     page.route(path, delayed)
-    page.get_by_test_id("workspace-select").select_option(workbench.alpha["run"])
+    page.get_by_test_id(f"topic-card-{workbench.alpha['run']}").click()
     deadline = time.monotonic() + 5
     while not pending and time.monotonic() < deadline:
         page.wait_for_timeout(20)
     assert pending, "The delayed Alpha request was not observed"
-    page.get_by_test_id("workspace-select").select_option(workbench.beta["run"])
+    page.get_by_test_id(f"topic-card-{workbench.beta['run']}").click()
     expect(page.locator("#topic-title")).to_have_text(workbench.beta["topic"])
     for route, response in pending:
         try:
@@ -327,7 +336,7 @@ def test_topic_switch_ignores_late_response_from_previous_workspace(page, workbe
         except BrowserError:
             pass  # Correct AbortController cancellation may already have closed it.
     page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-    expect(page.get_by_test_id("workspace-select")).to_have_value(workbench.beta["run"])
+    expect(page.get_by_test_id(f"topic-card-{workbench.beta['run']}")).to_have_attribute("aria-current", "true")
     expect(page.get_by_test_id("page-content")).to_contain_text(workbench.beta["topic"])
     expect(page.get_by_test_id("page-content")).not_to_contain_text(workbench.alpha["topic"])
 
@@ -447,6 +456,7 @@ def test_control_receipt_drains_before_pause_and_unknown_has_no_resend(page, wor
 
 def test_profile_validation_and_topic_creation_are_explicit_zero_model_actions(page, workbench):
     _ready(page, workbench)
+    page.get_by_test_id("settings-menu-toggle").click()
     page.get_by_test_id("profiles-nav").click()
     page.get_by_test_id("edit-model-profile").first.click()
     with page.expect_response(lambda response: response.url.endswith("/model-profiles/validate")) as response:
@@ -455,14 +465,22 @@ def test_profile_validation_and_topic_creation_are_explicit_zero_model_actions(p
     assert validation["credential"] == {"configured": True} and validation["network_checked"] is False
     assert SECRET not in response.value.text() and SECRET not in page.content()
     page.keyboard.press("Escape")
-    page.get_by_test_id("new-topic").click()
+    page.get_by_test_id("quick-start-btn").click()
+    adv = page.get_by_test_id("quickstart-advanced")
+    expect(adv).to_be_visible()
+    if adv.get_attribute("open") is None:
+        page.get_by_test_id("quickstart-advanced-summary").click()
+    page.get_by_test_id("open-manual-contract-btn").click()
     page.get_by_test_id("new-topic-title").fill("新增离线研究课题")
     page.get_by_label("研究问题内容", exact=True).fill("哪种可检验的资源分配对照最合适？")
     with page.expect_response(lambda response: response.url.endswith("/topic-contract/versions") and response.request.method == "POST") as saved:
         page.get_by_test_id("create-topic-contract").click()
     assert saved.value.status == 200
     expect(page.locator("#topic-title")).to_have_text("新增离线研究课题")
-    run = page.get_by_test_id("workspace-select").input_value()
+    active_card = page.locator("#workspace-list .topic-card[aria-current='true']")
+    expect(active_card).to_be_visible()
+    run = active_card.get_attribute("data-run-id")
+    assert run
     state = _json(page, workbench.url + f"/api/runs/{run}/workbench-state")
     assert state["research"]["topic_contract"] and not state["research"]["artifacts"]
     assert state["runtime"]["executions"] == [] or all(execution["config"].get("mode") == "local" for execution in state["runtime"]["executions"])
@@ -593,7 +611,7 @@ _CONTRAST_SCRIPT = r"""() => {
 
 def test_main_text_notices_and_footer_meet_wcag_contrast(page, workbench):
     _ready(page, workbench, "reader")
-    expect(page.get_by_test_id("epistemic-breakdown-bar")).to_be_visible()
+    expect(page.get_by_test_id("stage-card-idea")).to_be_visible()
     samples = page.evaluate(_CONTRAST_SCRIPT)
     assert len(samples) >= 12 and any("main-footer" in item["className"] for item in samples)
     assert all(item["ratio"] >= 4.5 for item in samples), [item for item in samples if item["ratio"] < 4.5]

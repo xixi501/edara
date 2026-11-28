@@ -520,12 +520,229 @@ def _active_chain(research: dict[str, Any], state_snap: dict[str, Any]) -> dict[
     return chain
 
 
+def _safe_json_obj(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return raw
+    if not isinstance(raw, str) or not raw.strip():
+        return {}
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def _build_stage_reviews(conn, chain: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Project per-stage peer review summaries from existing read-only connection without extra snapshot scans."""
+    result: dict[str, dict[str, Any]] = {}
+    version_to_stage: dict[str, str] = {}
+    for stage in STAGE_ORDER:
+        item = chain.get(stage)
+        if isinstance(item, dict) and item.get("version_id"):
+            version_to_stage[str(item["version_id"])] = stage
+    if not version_to_stage:
+        return result
+
+    bundles_by_version: dict[str, dict[str, Any]] = {}
+    if has_table(conn, "research_review_bundles"):
+        for b_row in rows(
+            conn,
+            "SELECT bundle_id, stage, binding_json, policy_json, created_at "
+            "FROM research_review_bundles ORDER BY rowid ASC",
+        ):
+            binding = _safe_json_obj(b_row.get("binding_json"))
+            vid = binding.get("version_id") or binding.get("target_version_id")
+            if vid and str(vid) in version_to_stage:
+                bundles_by_version[str(vid)] = {
+                    "bundle_id": str(b_row["bundle_id"]),
+                    "stage": str(b_row.get("stage") or version_to_stage[str(vid)]),
+                    "policy": _safe_json_obj(b_row.get("policy_json")),
+                    "created_at": b_row.get("created_at"),
+                }
+
+    attempts_by_bundle: dict[str, list[dict[str, Any]]] = {}
+    if bundles_by_version and has_table(conn, "research_review_attempts"):
+        bundle_ids = [b["bundle_id"] for b in bundles_by_version.values()]
+        placeholders = ",".join("?" for _ in bundle_ids)
+        for a_row in rows(
+            conn,
+            "SELECT bundle_id, role, reviewer_id, model_family, status, result_json, error_code, error "
+            f"FROM research_review_attempts WHERE bundle_id IN ({placeholders}) ORDER BY rowid ASC",
+            tuple(bundle_ids),
+        ):
+            attempts_by_bundle.setdefault(str(a_row["bundle_id"]), []).append(dict(a_row))
+
+    priority_criteria = (
+        "alignment",
+        "falsifiability",
+        "identifiability",
+        "fidelity",
+        "experimental_design",
+        "grounding",
+        "consistency",
+        "constraints",
+    )
+
+    for stage in STAGE_ORDER:
+        item = chain.get(stage)
+        if not isinstance(item, dict) or not item.get("version_id"):
+            continue
+        vid = str(item["version_id"])
+        bundle_info = bundles_by_version.get(vid)
+        revision_count = int(item.get("revision_number") or 1)
+        qualification = str(item.get("qualification") or "pending")
+        blocking = list(item.get("blocking_reasons") or [])
+        if not bundle_info:
+            result[stage] = {
+                "bundle_id": None,
+                "version_id": vid,
+                "stage": stage,
+                "qualification": qualification,
+                "status": "pass" if qualification == "eligible" else ("needs_revision" if blocking else "pending"),
+                "completed_reviewers": 0,
+                "required_reviewers": 3,
+                "revision_count": revision_count,
+                "arbiter_used": False,
+                "panel_resilience_mode": None,
+                "reviewers": [],
+                "arbiter": None,
+            }
+            continue
+
+        bid = bundle_info["bundle_id"]
+        policy = bundle_info.get("policy") or {}
+        policy_reviewers = policy.get("reviewers") or []
+        required_reviewers = len(policy_reviewers) if isinstance(policy_reviewers, list) and policy_reviewers else 3
+        attempts = attempts_by_bundle.get(bid, [])
+
+        reviewer_entries: list[dict[str, Any]] = []
+        arbiter_entry: dict[str, Any] | None = None
+        completed_reviewers = 0
+        standby_completed = False
+
+        for att in attempts:
+            role = str(att.get("role") or "reviewer")
+            status = str(att.get("status") or "unknown")
+            parsed = _safe_json_obj(att.get("result_json"))
+            raw_items = parsed.get("items") if isinstance(parsed.get("items"), dict) else {}
+            if role == "arbiter":
+                arb_items = []
+                for crit, detail in raw_items.items():
+                    if not isinstance(detail, dict):
+                        continue
+                    arb_items.append(
+                        {
+                            "criterion": str(crit),
+                            "decision": str(detail.get("decision") or ""),
+                            "reason": str(detail.get("reason") or ""),
+                        }
+                    )
+                arbiter_entry = {
+                    "reviewer_id": str(att.get("reviewer_id") or "arbiter"),
+                    "model_family": str(att.get("model_family") or ""),
+                    "status": status,
+                    "items": arb_items,
+                }
+                continue
+
+            rev_id = str(att.get("reviewer_id") or "")
+            is_standby = "standby" in rev_id.lower()
+            pass_count = 0
+            non_pass_items: list[dict[str, Any]] = []
+            all_items: list[dict[str, Any]] = []
+            summary_text = ""
+
+            for crit, detail in raw_items.items():
+                if not isinstance(detail, dict):
+                    continue
+                verdict = str(detail.get("verdict") or "")
+                reason = str(detail.get("reason") or "")
+                req_changes = [str(x) for x in (detail.get("required_changes") or []) if x]
+                entry = {
+                    "criterion": str(crit),
+                    "verdict": verdict,
+                    "reason": reason,
+                    "required_changes": req_changes,
+                }
+                all_items.append(entry)
+                if verdict == "pass":
+                    pass_count += 1
+                else:
+                    non_pass_items.append(entry)
+
+            for p_crit in priority_criteria:
+                found = next((x for x in all_items if x["criterion"] == p_crit and x["reason"]), None)
+                if found:
+                    summary_text = found["reason"]
+                    break
+            if not summary_text and all_items:
+                summary_text = next((x["reason"] for x in all_items if x["reason"]), "")
+
+            if status == "complete":
+                completed_reviewers += 1
+                if is_standby:
+                    standby_completed = True
+
+            reviewer_entries.append(
+                {
+                    "reviewer_id": rev_id,
+                    "model_family": str(att.get("model_family") or ""),
+                    "status": status,
+                    "is_standby": is_standby,
+                    "pass_count": pass_count,
+                    "total_criteria": len(all_items),
+                    "non_pass_items": non_pass_items,
+                    "items": non_pass_items + [x for x in all_items if x["verdict"] == "pass"][:8],
+                    "summary": summary_text,
+                    "error_code": att.get("error_code"),
+                }
+            )
+
+        panel_resilience_mode: str | None = None
+        if item.get("panel_degradation"):
+            panel_resilience_mode = "degraded_quorum"
+        elif standby_completed or item.get("panel_resilience"):
+            panel_resilience_mode = "standby_failover"
+
+        if qualification == "eligible" or (
+            completed_reviewers > 0 and not blocking and bool(item.get("review_completed"))
+        ):
+            stage_status = "pass"
+        elif blocking or (
+            completed_reviewers > 0
+            and any(r["non_pass_items"] for r in reviewer_entries if r["status"] == "complete")
+            and not (arbiter_entry and arbiter_entry["status"] == "complete" and all(i["decision"] == "dismissed" for i in arbiter_entry["items"]))
+        ):
+            stage_status = "needs_revision"
+        elif completed_reviewers > 0:
+            stage_status = "pass"
+        else:
+            stage_status = "pending"
+
+        result[stage] = {
+            "bundle_id": bid,
+            "version_id": vid,
+            "stage": stage,
+            "qualification": qualification,
+            "status": stage_status,
+            "completed_reviewers": completed_reviewers,
+            "required_reviewers": required_reviewers,
+            "revision_count": revision_count,
+            "arbiter_used": bool(arbiter_entry and arbiter_entry.get("status") == "complete"),
+            "panel_resilience_mode": panel_resilience_mode,
+            "reviewers": reviewer_entries,
+            "arbiter": arbiter_entry,
+        }
+    return result
+
+
 @scoped_read
 def build_reader_bundle(conn, *, run_id: str, state_snap: dict[str, Any]) -> dict[str, Any]:
     """Build a single-shot hydrated reader bundle with provenance quotes, Markdown report, and downstream contract."""
     bundle = LegacyReadOnlyAdapter(conn).reader_bundle_projection(run_id, state_snap=state_snap)
     return {
         **bundle,
+        "stage_reviews": _build_stage_reviews(conn, bundle.get("chain") or {}),
         "runtime": state_snap.get("runtime"),
         "budget": state_snap.get("budget"),
     }

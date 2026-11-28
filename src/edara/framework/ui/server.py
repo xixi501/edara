@@ -592,12 +592,18 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.get("/api/workbench")
     def workbench_capabilities():
-        return {"data_root_configured": data_root is not None,
-                "can_create_topic": False if read_only is True else (topic_root is not None),
-                "profile_writable": False if read_only is True else (data_root is not None),
-                "default_config_available": bool(app.state.policy_defaults),
-                "schema_version": "research-workbench/v1",
-                "default_evidence_search_policy": "idea-first-evidence/v3"}
+        from .human_dossier import default_translation_profile
+
+        return {
+            "data_root_configured": data_root is not None,
+            "can_create_topic": False if read_only is True else (topic_root is not None),
+            "profile_writable": False if read_only is True else (data_root is not None),
+            "read_only": bool(read_only is True),
+            "translation_configured": default_translation_profile() is not None,
+            "default_config_available": bool(app.state.policy_defaults),
+            "schema_version": "research-workbench/v1",
+            "default_evidence_search_policy": "idea-first-evidence/v3",
+        }
 
     @app.get("/api/policy-defaults")
     def policy_defaults():

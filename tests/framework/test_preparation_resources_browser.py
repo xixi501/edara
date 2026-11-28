@@ -33,7 +33,7 @@ def test_initial_resources_page_works_without_topic_and_registers_public_source(
     page.route("**/api/runs", lambda route: route.fulfill(json={"runs": []}))
     page.goto(workbench.url + "/#/resources")
     expect(page.get_by_test_id("global-resources-page")).to_be_visible()
-    expect(page.get_by_test_id("workspace-select")).to_have_value("")
+    expect(page.get_by_test_id("workspace-list")).to_contain_text("暂无课题")
     page.get_by_test_id("register-resource-configuration").click()
     page.get_by_label("配置名称", exact=True).fill("public-materials")
     page.get_by_test_id("add-preparation-source").click()

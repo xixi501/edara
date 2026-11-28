@@ -11,6 +11,7 @@ def test_plan_profile_scope_is_explicit_and_clears_executable_authority(page, wo
         {key:value for key,value in preparation_config().items() if key != "budget_microusd"},
         expected_version=None, idempotency_key="old-preparation")
     page.goto(workbench.route("reader"))
+    page.get_by_test_id("settings-menu-toggle").click()
     page.get_by_test_id("profiles-nav").click()
     page.locator(".card").filter(has=page.get_by_role("heading", name="old-preparation", exact=True)).get_by_role("button", name="查看 / 编辑组合", exact=True).click()
     expect(page.get_by_test_id("profile-execution-profile")).to_be_visible()

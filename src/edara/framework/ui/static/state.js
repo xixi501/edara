@@ -1,4 +1,27 @@
-export const state={runs:[],run:null,round_id:null,page:'overview',version:null,citation:null,data:null,editor:null,compare:new Set(),pendingControls:new Map(),viewEpoch:0,refresh:null,stale:false,lastLoadedAt:null,inflightCommands:new Set()};
+export const state={
+  runs:[],
+  run:null,
+  round_id:null,
+  page:'reader',
+  version:null,
+  citation:null,
+  data:null,
+  editor:null,
+  compare:new Set(),
+  pendingControls:new Map(),
+  viewEpoch:0,
+  refresh:null,
+  refreshRuns:null,
+  stale:false,
+  lastLoadedAt:null,
+  inflightCommands:new Set(),
+  capabilities:{},
+  readOnly:false,
+  autoTranslatedRuns:new Set(),
+  translatingRuns:new Set(),
+  topicQuery:'',
+  topicFilter:'all',
+};
 let dbPromise;
 function database(){
   if(!dbPromise) dbPromise=new Promise((resolve,reject)=>{const req=indexedDB.open('edara-workbench',2);req.onupgradeneeded=()=>{for(const name of ['drafts','commands'])if(!req.result.objectStoreNames.contains(name))req.result.createObjectStore(name,{keyPath:'key'});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});

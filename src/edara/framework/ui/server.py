@@ -481,7 +481,7 @@ class Workspace:
 
 def start_workspace_warmup(registry: dict[str, Workspace]) -> threading.Thread | None:
     """Sequentially warm summary, workbench snapshot, reader bundle, and human dossier caches."""
-    workspaces = [w for w in registry.values() if w.db_path.is_file()]
+    workspaces = [w for w in list(registry.values()) if w.db_path.is_file()]
     if not workspaces:
         return None
 
@@ -648,7 +648,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.get("/api/runs")
     def runs():
-        return {"runs": [w.summary() for w in registry.values()]}
+        return {"runs": [w.summary() for w in list(registry.values())]}
 
     @app.get("/api/comparison")
     def comparison():

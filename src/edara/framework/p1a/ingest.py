@@ -118,6 +118,9 @@ def _pdf_text(raw: bytes, parser_config: dict | None, parser_workspace: Path, *,
         raise FrameworkError("parser_required", "Parser config is missing: " + ", ".join(sorted(missing)))
     from .parser import DoclingParser
     parser_workspace.mkdir(parents=True, exist_ok=True)
+    default_slots = max(1, min(8, int(os.environ.get("EDARA_PARSER_SLOTS", "3"))))
+    max_slots = int(parser_config.get("max_slots", default_slots))
+    warm_pool = bool(parser_config.get("warm_pool", True))
     parser = DoclingParser(
         python=parser_config["python"],
         resources=parser_config["resources"],
@@ -126,6 +129,8 @@ def _pdf_text(raw: bytes, parser_config: dict | None, parser_workspace: Path, *,
         timeout=int(parser_config.get("timeout", 600)),
         queue_timeout=parser_config.get("queue_timeout", 1800),
         workspace_lock=workspace_lock,
+        max_slots=max_slots,
+        warm_pool=warm_pool,
     )
     parsed = parser.parse(raw)
     markdown = (parsed.structure or {}).get("markdown") if isinstance(parsed.structure, dict) else None

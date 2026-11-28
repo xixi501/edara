@@ -258,8 +258,7 @@ def parent_lifetime(request):
         os._exit(125)
 
 
-def convert(work):
-    request = json.loads((work / "request.json").read_text(encoding="utf-8"))
+def _init_converter(request):
     verify_wrapper(request["identity"])
     resources = Path(request["resources"])
     raw_manifest = (resources / "resource-manifest.json").read_bytes()
@@ -286,7 +285,12 @@ def convert(work):
         table_structure_options=TableStructureOptions(mode=TableFormerMode.ACCURATE),
         accelerator_options=AcceleratorOptions(device="cpu", num_threads=4),
         ocr_batch_size=1, layout_batch_size=1, table_batch_size=1, queue_max_size=2)
-    result = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}).convert(work / "input.pdf")
+    converter = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
+    return converter, ConversionStatus, ContentLayer
+
+
+def _convert_with_converter(converter, ConversionStatus, ContentLayer, work, request):
+    result = converter.convert(work / "input.pdf")
     if result.status != ConversionStatus.SUCCESS or result.errors:
         raise ValueError(f"Docling conversion is incomplete: {result.status}; {result.errors}")
     doc = result.document
@@ -357,7 +361,56 @@ def convert(work):
     return {"parser": request["identity"], "text": "\n\n".join(chunks), "structure": structure, "spans": spans}
 
 
+def convert(work):
+    request = json.loads((work / "request.json").read_text(encoding="utf-8"))
+    converter, ConversionStatus, ContentLayer = _init_converter(request)
+    return _convert_with_converter(converter, ConversionStatus, ContentLayer, work, request)
+
+
+def run_worker_loop(init_path: Path) -> int:
+    """Persistent warm worker: loads Docling once, serves isolated per-PDF temp dirs over JSONL."""
+    proto_out = sys.stdout
+    sys.stdout = sys.stderr
+    try:
+        init_cfg = json.loads(init_path.read_text(encoding="utf-8"))
+        slot_dir = Path(init_cfg["slot"])
+        slot_dir.mkdir(parents=True, exist_ok=True)
+        with parser_slot(slot_dir, init_cfg.get("queue_timeout", 1800)):
+            converter, ConversionStatus, ContentLayer = _init_converter(init_cfg)
+            proto_out.write(json.dumps({"status": "ready", "pid": os.getpid()}) + "\n")
+            proto_out.flush()
+            for raw_line in sys.stdin:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                msg = json.loads(line)
+                if msg.get("cmd") == "shutdown":
+                    break
+                work = Path(msg["work"])
+                try:
+                    req = json.loads((work / "request.json").read_text(encoding="utf-8"))
+                    verify_wrapper(req["identity"])
+                    (work / "child.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+                    value = _convert_with_converter(converter, ConversionStatus, ContentLayer, work, req)
+                except Exception as error:
+                    value = {"error": "parse_failed", "detail": f"{type(error).__name__}: {error}"}
+                (work / "result.json").write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+                proto_out.write(json.dumps({"status": "done", "work": str(work), "has_error": "error" in value}) + "\n")
+                proto_out.flush()
+        return 0
+    except ParserBusy as error:
+        proto_out.write(json.dumps({"status": "error", "error": "parser_busy", "detail": str(error)}) + "\n")
+        proto_out.flush()
+        return 1
+    except Exception as error:
+        proto_out.write(json.dumps({"status": "error", "error": "parse_failed", "detail": f"{type(error).__name__}: {error}"}) + "\n")
+        proto_out.flush()
+        return 1
+
+
 if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--worker":
+        sys.exit(run_worker_loop(Path(sys.argv[2])))
     directory = Path(sys.argv[1])
     try:
         request = json.loads((directory / "request.json").read_text(encoding="utf-8"))

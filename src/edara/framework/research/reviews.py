@@ -93,7 +93,9 @@ You may additionally return "carried_limits":[{"text":"...","required_by":"...",
 "evidence_refs":["packet:/target/payload/field"]}] for new nonblocking future obligations.
 The ordered transitions are idea_to_method, method_to_proposal, proposal_to_plan_design,
 plan_to_execution, result_to_synthesis, study_to_writing. Each new obligation must be due strictly after the current stage transition
-(at idea: method_to_proposal or later; at method: proposal_to_plan_design or later; at proposal: plan_to_execution or later; at experiment_plan: result_to_synthesis or study_to_writing only, unless plan_design/v1 explicitly permits plan_to_execution).
+(at idea: method_to_proposal or later; at method: proposal_to_plan_design or later; at proposal: plan_to_execution, result_to_synthesis, or study_to_writing ONLY — NEVER proposal_to_plan_design; at experiment_plan: result_to_synthesis or study_to_writing only, unless plan_design/v1 explicitly permits plan_to_execution).
+Assign external acquisition, live dataset/checkpoint availability confirmation, release tag or SHA256 checksum pinning, license/DUA verification, or hardware/VRAM profiling obligations strictly to plan_to_execution, NEVER to method_to_proposal or proposal_to_plan_design.
+When judging an existing requirement:rql-* criterion at prospective design stages (idea, method, proposal, experiment_plan), separate scientific design definition from external acquisition receipts: if a requirement asks to confirm live external resource availability, release tags, SHA256 checksums, licenses/DUAs, or hardware profiling that offline prose cannot verify, and the artifact names the target resource and commits to verifying those receipts in Preparation (plan_to_execution) without fabricating unverified attestations, mark it pass rather than rejecting the design.
 Every obligation must cite an existing evidence ID or packet JSON pointer. Never defer a
 current blocking requirement into carried_limits; keep that criterion non-pass with required_changes.
 """
@@ -121,6 +123,7 @@ supplied packet. It requires a substantive reason and at least one existing evid
 packet JSON pointer. upheld means a substantive objection remains; unresolved means the
 packet cannot settle it. A vote count alone is not grounds for dismissal. No other criteria.
 Apply only the stated stage requirements, not complete execution readiness to an idea.
+At prospective design stages (idea, method, proposal, experiment_plan), dismiss objections demanding unperformable external acquisition receipts (such as live dataset/checkpoint availability confirmation, exact release tags, SHA256 checksums, verified DUA/license files, or hardware profiling) whenever the artifact specifies the target resource and commits to verifying those receipts in Preparation (plan_to_execution) without fabricating unverified attestations.
 """
 
 REVIEW_DELIVERY_SYSTEM = """
@@ -1512,10 +1515,12 @@ _NEGATED_RESOLUTION_PREFIX_RE = re.compile(
 )
 
 _HARD_DEFECT_NOUN_RE = re.compile(
-    r"\b(?:fatal|critical|major|severe|fundamental|serious|unresolvable|blocking|disqualifying|unsound)\s+"
+    r"(?:\b(?:fatal|critical|major|severe|fundamental|serious|unresolvable|blocking|disqualifying|unsound)\s+"
     r"(?:flaw|flaws|defect|defects|gap|gaps|error|errors|contradiction|contradictions|omission|omissions|"
     r"mismatch|mismatches|confound|confounds|leakage|bias|failure|failures|shortcoming|shortcomings|"
-    r"weakness|weaknesses|issue|issues|concern|concerns|limitation|limitations|problem|problems)\b",
+    r"weakness|weaknesses|issue|issues|concern|concerns|limitation|limitations|problem|problems)\b|"
+    r"\b(?:fabricated|hallucinated|invented|unverified)\s+"
+    r"(?:claim|claims|citation|citations|result|results|evidence|data|metric|metrics|reference|references)\b)",
     re.IGNORECASE,
 )
 
@@ -1528,9 +1533,7 @@ _HARD_DEFECT_ACTION_RE = re.compile(
     r"\b(?:(?:does|do|did)\s+not|(?:doesn't|don't|didn't))\s+"
     r"(?:substantiate|support|justify|verify|reproduce|falsify|validate|establish|ground|"
     r"pass|satisfy|meet)\b|"
-    r"\b(?:should|must)\s+(?:be\s+rejected|not\s+(?:be\s+)?(?:pass|accept|approve|accepted|approved|passed))\b|"
-    r"\b(?:fabricated|hallucinated|invented|unverified)\s+"
-    r"(?:claim|claims|citation|citations|result|results|evidence|data|metric|metrics|reference|references)\b)",
+    r"\b(?:should|must)\s+(?:be\s+rejected|not\s+(?:be\s+)?(?:pass|accept|approve|accepted|approved|passed))\b)",
     re.IGNORECASE,
 )
 

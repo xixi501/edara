@@ -1670,12 +1670,21 @@ def test_badscientist_gate_allows_conditional_claim_rejection_falsifier_quotes()
         "It defines an explicit boundary that proxy-only gains do not satisfy the primary claim and also states that synthetic gains do not support it.",
         "The idea is grounded in supplied evidence that prior outlier evaluation on artificial data does not establish real-data capability.",
         "The requirement is carried as a future obligation to be confirmed during execution, not as a current blocking issue.",
+        "All literature-grounding claims cite supplied evidence IDs accurately. No invented evidence.",
+        "Claims remain bounded without fabricated citations or unverified results.",
     ):
         assert _vote_concern_acceptance_conflict({
             "verdict": "pass",
             "reason": legit_reason,
             "required_changes": [],
         }) is None, legit_reason
+
+    # Unnegated fabricated/invented/unverified evidence nouns MUST STILL be caught as misaligned!
+    assert _vote_concern_acceptance_conflict({
+        "verdict": "pass",
+        "reason": "The proposal relies on invented evidence and fabricated citations.",
+        "required_changes": [],
+    }) == "misaligned"
 
     # Contrastive pivot ('but' / 'however') and negated action verbs before hard defect nouns MUST STILL be caught!
     assert _vote_concern_acceptance_conflict({

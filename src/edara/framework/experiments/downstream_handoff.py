@@ -149,6 +149,8 @@ class DownstreamResultFeedback(Contract):
     artifact_uris: tuple[str, ...] = ()
     metrics_manifest: MetricsManifestRef | None = None
     execution_commands_receipt_id: str | None = None
+    execution_phase: Literal["pilot_probe", "core_experiment", "extended_ablations", "full"] = "full"
+    pilot_decision: Literal["go", "pivot", "kill"] | None = None
 
 
 def _normalize_scalar(value: Any) -> Any:
@@ -236,6 +238,27 @@ def _normalize_feedback_input(raw: dict[str, Any] | DownstreamResultFeedback) ->
         data = dict(raw)
     else:
         raise FrameworkError("invalid_feedback_input", "Downstream feedback must be a mapping or DownstreamResultFeedback")
+
+    if data.get("execution_phase") == "pilot_probe":
+        pdec = data.get("pilot_decision")
+        if pdec == "go":
+            data.setdefault("outcome", "supported")
+            data.setdefault("execution_status", "succeeded")
+            data.setdefault("recommended_action", "complete")
+            data.setdefault("failure_attribution", "none")
+        elif pdec == "pivot":
+            data.setdefault("outcome", "falsified")
+            data.setdefault("execution_status", "succeeded")
+            if data.get("failure_attribution") == "plan_protocol":
+                data.setdefault("recommended_action", "revise_current_plan")
+            else:
+                data.setdefault("recommended_action", "reopen_upstream")
+                data.setdefault("failure_attribution", "method_design")
+        elif pdec == "kill":
+            data.setdefault("outcome", "falsified")
+            data.setdefault("execution_status", "succeeded")
+            data.setdefault("recommended_action", "reopen_upstream")
+            data.setdefault("failure_attribution", "core_hypothesis")
 
     if "outcome" in data and data["outcome"] is not None and "execution_status" not in data:
         mapped_status = _OUTCOME_TO_EXEC_STATUS.get(str(data["outcome"]))
@@ -641,6 +664,10 @@ def _resolve_dataset_split_id(
     if feedback.dataset_split_id:
         return feedback.dataset_split_id
     payload = version.get("payload") or {}
+    if feedback.execution_phase == "pilot_probe":
+        pilot = payload.get("pilot_probe")
+        if isinstance(pilot, Mapping) and pilot.get("pilot_split_id"):
+            return str(pilot["pilot_split_id"])
     if payload.get("dataset_split_id"):
         return str(payload["dataset_split_id"])
     for anc in reversed(_walk_upstream_chain(research, version)):
@@ -889,6 +916,18 @@ def build_handoff(
             "round_id": round_id,
         },
     }
+    chosen_payload = chosen.get("payload") or {}
+    if chosen["kind"] == "experiment_plan" and (
+        chosen_payload.get("pilot_probe") is not None or chosen_payload.get("execution_tiers") is not None
+    ):
+        phases: dict[str, Any] = {
+            "confirmatory_dataset_split_id": chosen_payload.get("dataset_split_id", "default"),
+        }
+        if isinstance(chosen_payload.get("pilot_probe"), Mapping):
+            phases["pilot_probe"] = dict(chosen_payload["pilot_probe"])
+        if isinstance(chosen_payload.get("execution_tiers"), Mapping):
+            phases["execution_tiers"] = dict(chosen_payload["execution_tiers"])
+        body["execution_phases"] = phases
     return {**body, "handoff_sha256": digest(body)}
 
 
@@ -1040,6 +1079,34 @@ def ingest_downstream_feedback(
     canonical_attr = _ATTRIBUTION_ALIASES.get(raw_attr, raw_attr)
     _validate_attribution_action_tuple(feedback, canonical_attr)
 
+    is_pilot_phase = feedback.execution_phase == "pilot_probe"
+    plan_pilot_spec = (
+        (version.get("payload") or {}).get("pilot_probe")
+        if isinstance(version.get("payload"), Mapping)
+        else None
+    )
+    if is_pilot_phase:
+        if not isinstance(plan_pilot_spec, Mapping):
+            raise FrameworkError(
+                "invalid_pilot_feedback",
+                "execution_phase='pilot_probe' requires a target ExperimentPlan declaring pilot_probe",
+            )
+        if canonical_attr != "execution_infra" and feedback.pilot_decision not in {"go", "pivot", "kill"}:
+            raise FrameworkError(
+                "invalid_pilot_feedback",
+                "Non-infra pilot_probe feedback must specify pilot_decision in {'go', 'pivot', 'kill'}",
+            )
+        if feedback.pilot_decision == "go" and canonical_attr != "none":
+            raise FrameworkError(
+                "invalid_pilot_feedback",
+                "pilot_decision='go' requires failure_attribution='none' and outcome='supported'",
+            )
+        if feedback.pilot_decision in {"pivot", "kill"} and canonical_attr == "none":
+            raise FrameworkError(
+                "invalid_pilot_feedback",
+                f"pilot_decision={feedback.pilot_decision!r} cannot use failure_attribution='none'",
+            )
+
     fb_digest = digest(feedback.model_dump(mode="json"))
 
     if canonical_attr == "none":
@@ -1061,29 +1128,53 @@ def ingest_downstream_feedback(
                 execution_status=feedback.execution_status,
             )
             if tier == "A":
-                outcome_disposition = (
-                    _OUTCOME_TO_DISPOSITION.get(feedback.outcome, "positive_supported")
-                    if feedback.outcome is not None
-                    else "positive_supported"
-                )
-                receipt = {
-                    "status": "completed",
-                    "tier": "A",
-                    "empirically_validated": True,
-                    "outcome_disposition": outcome_disposition,
-                    "target_version_id": version["version_id"],
-                    "target_kind": version["kind"],
-                    "branch_id": branch_id,
-                    "lineage_id": lineage_id,
-                    "dataset_split_id": dataset_split_id,
-                    "manifest_fact_id": manifest_fact["id"] if manifest_fact else None,
-                    "exposure_receipt_id": exposure_fact["id"],
-                    "wakeup_executed": False,
-                }
+                if is_pilot_phase:
+                    # A passing pilot NEVER validates or closes the main confirmatory hypothesis.
+                    receipt = {
+                        "status": "pilot_passed_ready_for_core",
+                        "tier": "A",
+                        "execution_phase": "pilot_probe",
+                        "pilot_decision": "go",
+                        "pilot_validated": True,
+                        "empirically_validated": False,
+                        "next_phase": "core_experiment",
+                        "next_dataset_split_id": (version.get("payload") or {}).get("dataset_split_id", "default"),
+                        "target_version_id": version["version_id"],
+                        "target_kind": version["kind"],
+                        "branch_id": branch_id,
+                        "lineage_id": lineage_id,
+                        "dataset_split_id": dataset_split_id,
+                        "manifest_fact_id": manifest_fact["id"] if manifest_fact else None,
+                        "exposure_receipt_id": exposure_fact["id"],
+                        "wakeup_executed": False,
+                    }
+                else:
+                    outcome_disposition = (
+                        _OUTCOME_TO_DISPOSITION.get(feedback.outcome, "positive_supported")
+                        if feedback.outcome is not None
+                        else "positive_supported"
+                    )
+                    receipt = {
+                        "status": "completed",
+                        "tier": "A",
+                        "execution_phase": feedback.execution_phase,
+                        "empirically_validated": True,
+                        "outcome_disposition": outcome_disposition,
+                        "target_version_id": version["version_id"],
+                        "target_kind": version["kind"],
+                        "branch_id": branch_id,
+                        "lineage_id": lineage_id,
+                        "dataset_split_id": dataset_split_id,
+                        "manifest_fact_id": manifest_fact["id"] if manifest_fact else None,
+                        "exposure_receipt_id": exposure_fact["id"],
+                        "wakeup_executed": False,
+                    }
             else:
                 receipt = {
                     "status": "awaiting_user_confirmation",
                     "tier": "B",
+                    "execution_phase": feedback.execution_phase,
+                    **({"pilot_decision": feedback.pilot_decision} if is_pilot_phase else {}),
                     "empirically_validated": False,
                     "attestation_reason": attest_reason,
                     "target_version_id": version["version_id"],
@@ -1178,7 +1269,25 @@ def ingest_downstream_feedback(
     # Step 6: R1 dependencies upstream resolution -> resolved_target_kind & resolved_target_version_id
     chain = _walk_upstream_chain(research, version)
     by_kind = {v["kind"]: v for v in chain}
-    if canonical_attr == "plan_protocol":
+    if is_pilot_phase and isinstance(plan_pilot_spec, Mapping) and feedback.pilot_decision in {"pivot", "kill"}:
+        pilot_target = (
+            plan_pilot_spec.get("pivot_target_kind")
+            if feedback.pilot_decision == "pivot"
+            else plan_pilot_spec.get("kill_target_kind")
+        )
+        if pilot_target in by_kind and (
+            (canonical_attr == "plan_protocol" and pilot_target == "experiment_plan")
+            or (canonical_attr == "method_design" and pilot_target in {"method", "proposal"})
+            or (canonical_attr == "core_hypothesis" and pilot_target == "idea")
+        ):
+            desired_kind = str(pilot_target)
+        elif canonical_attr == "plan_protocol":
+            desired_kind = "experiment_plan" if version["kind"] == "experiment_plan" else version["kind"]
+        elif canonical_attr == "method_design":
+            desired_kind = "proposal" if (feedback.recommended_action == "revise_proposal" and "proposal" in by_kind) else ("method" if "method" in by_kind else "proposal")
+        else:
+            desired_kind = "idea"
+    elif canonical_attr == "plan_protocol":
         desired_kind = "experiment_plan" if version["kind"] == "experiment_plan" else version["kind"]
     elif canonical_attr == "method_design":
         if feedback.recommended_action == "revise_proposal" and "proposal" in by_kind:
@@ -1277,6 +1386,8 @@ def ingest_downstream_feedback(
         "resolved_target_kind": resolved_target_kind,
         "failure_attribution": canonical_attr,
         "recommended_action": feedback.recommended_action,
+        "execution_phase": feedback.execution_phase,
+        **({"pilot_decision": feedback.pilot_decision} if is_pilot_phase else {}),
         "dataset_split_id": dataset_split_id,
         "tier": tier,
         "attestation_reason": attest_reason,
@@ -1428,6 +1539,8 @@ def ingest_downstream_feedback(
         receipt = {
             "status": "reopen_triggered",
             "tier": "A",
+            "execution_phase": feedback.execution_phase,
+            **({"pilot_decision": feedback.pilot_decision} if is_pilot_phase else {}),
             "empirically_validated": True,
             "attestation_reason": attest_reason,
             "attestation": attest_meta,

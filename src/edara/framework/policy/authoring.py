@@ -265,14 +265,14 @@ def validate_author_payload(kind, value, packet):
             raise_on_block=True,
             strict_legacy_feasibility=bool(
                 packet.get("design_oversight_protocol") == "research-design/v4"
-                or packet.get("preflight_protocol") == "preflight-audit/v2"
-                or (packet.get("authoring_rubrics") or {}).get("protocol") == "stage-rubrics/v10"
+                or packet.get("preflight_protocol") in {"preflight-audit/v2", "preflight-audit/v3"}
+                or (packet.get("authoring_rubrics") or {}).get("protocol") in {"stage-rubrics/v10", "stage-rubrics/v11"}
                 or payload.get("purpose") in {"exploratory", "confirmatory"}
             ),
             require_dataset_split_id=(
                 "dataset_split_id" in payload
-                or packet.get("preflight_protocol") == "preflight-audit/v2"
-                or (packet.get("authoring_rubrics") or {}).get("protocol") == "stage-rubrics/v10"
+                or packet.get("preflight_protocol") in {"preflight-audit/v2", "preflight-audit/v3"}
+                or (packet.get("authoring_rubrics") or {}).get("protocol") in {"stage-rubrics/v10", "stage-rubrics/v11"}
             ),
         )
     return payload

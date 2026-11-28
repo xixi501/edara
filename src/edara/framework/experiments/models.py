@@ -79,6 +79,58 @@ class RequirementClassification(Contract):
         return self
 
 
+class PilotProbeSpec(Contract):
+    """Optional upfront bounded exploratory gate embedded inside a confirmatory ExperimentPlan."""
+
+    uncertainty_target: str = Field(min_length=3)
+    voi_rationale: str = Field(min_length=3)
+    pilot_split_id: str = Field(min_length=1)
+    pilot_gpu_hours: float = Field(gt=0, allow_inf_nan=False)
+    budget_share_pct: float = Field(gt=0, le=20.0, allow_inf_nan=False)
+    probe_protocol_node_ids: tuple[str, ...] = Field(min_length=1)
+    go_criterion: str = Field(min_length=3)
+    pivot_criterion: str = Field(min_length=3)
+    kill_criterion: str = Field(min_length=3)
+    pivot_target_kind: Literal["experiment_plan", "proposal", "method"] = "method"
+    kill_target_kind: Literal["idea", "method"] = "idea"
+
+
+class CoreExperimentTier(Contract):
+    """Lean primary confirmatory test directly falsifying/supporting the main hypothesis."""
+
+    condition_ids: tuple[str, ...] = Field(min_length=1)
+    protocol_node_ids: tuple[str, ...] = Field(min_length=1)
+    gpu_hours: float = Field(ge=0, allow_inf_nan=False)
+    objective_summary: str = Field(min_length=3)
+
+
+class ExtendedAblationTier(Contract):
+    """Secondary ablations/generalization runs executed only after the core test passes."""
+
+    condition_ids: tuple[str, ...] = ()
+    protocol_node_ids: tuple[str, ...] = Field(min_length=1)
+    gpu_hours: float = Field(ge=0, allow_inf_nan=False)
+    trigger_condition: str = Field(min_length=3)
+
+
+class ExperimentTiersSpec(Contract):
+    """Two-tier confirmatory structure separating Core Decisive Test from Extended Ablations."""
+
+    core_decisive_test: CoreExperimentTier
+    extended_ablations: ExtendedAblationTier | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+def _condition_matches(cond_ref: str, declared_conditions: tuple[str, ...]) -> bool:
+    ref = cond_ref.strip().lower()
+    if not ref:
+        return False
+    for cond in declared_conditions:
+        cand = cond.strip().lower()
+        if ref == cand or ref in cand or cand.startswith(ref):
+            return True
+    return False
+
+
 class ExperimentPlan(Contract):
     design_contract: Literal['plan-design/v1','plan-design/v2'] | None = Field(default=None, exclude_if=lambda value: value is None)
     requirement_interpretations: tuple[RequirementInterpretation, ...] = Field(default=(), exclude_if=lambda value: not value)
@@ -109,6 +161,8 @@ class ExperimentPlan(Contract):
     limitations: tuple[str, ...] = ()
     validation_independence: str = ""
     dataset_split_id: str = Field(default="default", min_length=1)
+    pilot_probe: PilotProbeSpec | None = Field(default=None, exclude_if=lambda value: value is None)
+    execution_tiers: ExperimentTiersSpec | None = Field(default=None, exclude_if=lambda value: value is None)
     @model_validator(mode="after")
     def coherent(self):
         error_details: list[InitErrorDetails] = []
@@ -139,6 +193,7 @@ class ExperimentPlan(Contract):
             )
             error_details.append(InitErrorDetails(type=err, loc=(), input=None))
         seen = set()
+        node_by_id = {node.node_id: node for node in self.protocol}
         for index, node in enumerate(self.protocol):
             if not set(node.dependencies) <= seen:
                 err = reference_error(
@@ -176,6 +231,104 @@ class ExperimentPlan(Contract):
                     input=None,
                 )
             )
+        if self.pilot_probe is not None:
+            if self.purpose != "confirmatory":
+                error_details.append(
+                    InitErrorDetails(
+                        type=PydanticCustomError(
+                            "value_error",
+                            "Embedded pilot_probe must accompany a confirmatory ExperimentPlan, never substitute for it",
+                            {},
+                        ),
+                        loc=("pilot_probe",),
+                        input=None,
+                    )
+                )
+            if self.pilot_probe.pilot_split_id.strip().lower() == self.dataset_split_id.strip().lower():
+                error_details.append(
+                    InitErrorDetails(
+                        type=PydanticCustomError(
+                            "value_error",
+                            "pilot_probe.pilot_split_id must be strictly disjoint from confirmatory dataset_split_id",
+                            {},
+                        ),
+                        loc=("pilot_probe", "pilot_split_id"),
+                        input=None,
+                    )
+                )
+            missing_pilot_nodes = [nid for nid in self.pilot_probe.probe_protocol_node_ids if nid not in node_by_id]
+            if missing_pilot_nodes:
+                err = reference_error(
+                    "plan_pilot_protocol_nodes",
+                    ["pilot_probe", "probe_protocol_node_ids"],
+                    missing_pilot_nodes,
+                    sorted(node_by_id),
+                    message="Pilot probe protocol nodes must reference declared protocol[].node_id entries",
+                )
+                error_details.append(InitErrorDetails(type=err, loc=(), input=None))
+            pilot_node_set = set(self.pilot_probe.probe_protocol_node_ids)
+            if self.execution_tiers is not None:
+                non_pilot_tier_nodes = set(self.execution_tiers.core_decisive_test.protocol_node_ids)
+                if self.execution_tiers.extended_ablations is not None:
+                    non_pilot_tier_nodes |= set(self.execution_tiers.extended_ablations.protocol_node_ids)
+                for p_nid in pilot_node_set:
+                    node = node_by_id.get(p_nid)
+                    if node and (set(node.dependencies) & (non_pilot_tier_nodes - pilot_node_set)):
+                        error_details.append(
+                            InitErrorDetails(
+                                type=PydanticCustomError(
+                                    "value_error",
+                                    f"Pilot probe node {p_nid!r} cannot depend on downstream confirmatory tier nodes",
+                                    {},
+                                ),
+                                loc=("pilot_probe", "probe_protocol_node_ids"),
+                                input=None,
+                            )
+                        )
+        if self.execution_tiers is not None:
+            core = self.execution_tiers.core_decisive_test
+            missing_core_nodes = [nid for nid in core.protocol_node_ids if nid not in node_by_id]
+            if missing_core_nodes:
+                err = reference_error(
+                    "plan_tier_protocol_nodes",
+                    ["execution_tiers", "core_decisive_test", "protocol_node_ids"],
+                    missing_core_nodes,
+                    sorted(node_by_id),
+                    message="Core decisive test protocol nodes must reference declared protocol[].node_id entries",
+                )
+                error_details.append(InitErrorDetails(type=err, loc=(), input=None))
+            invalid_core_conds = [c for c in core.condition_ids if not _condition_matches(c, self.conditions)]
+            if invalid_core_conds:
+                err = reference_error(
+                    "plan_tier_conditions",
+                    ["execution_tiers", "core_decisive_test", "condition_ids"],
+                    invalid_core_conds,
+                    list(self.conditions),
+                    message="Core decisive test conditions must match declared ExperimentPlan conditions",
+                )
+                error_details.append(InitErrorDetails(type=err, loc=(), input=None))
+            if self.execution_tiers.extended_ablations is not None:
+                ext = self.execution_tiers.extended_ablations
+                missing_ext_nodes = [nid for nid in ext.protocol_node_ids if nid not in node_by_id]
+                if missing_ext_nodes:
+                    err = reference_error(
+                        "plan_tier_protocol_nodes",
+                        ["execution_tiers", "extended_ablations", "protocol_node_ids"],
+                        missing_ext_nodes,
+                        sorted(node_by_id),
+                        message="Extended ablation protocol nodes must reference declared protocol[].node_id entries",
+                    )
+                    error_details.append(InitErrorDetails(type=err, loc=(), input=None))
+                invalid_ext_conds = [c for c in ext.condition_ids if not _condition_matches(c, self.conditions)]
+                if invalid_ext_conds:
+                    err = reference_error(
+                        "plan_tier_conditions",
+                        ["execution_tiers", "extended_ablations", "condition_ids"],
+                        invalid_ext_conds,
+                        list(self.conditions),
+                        message="Extended ablation conditions must match declared ExperimentPlan conditions",
+                    )
+                    error_details.append(InitErrorDetails(type=err, loc=(), input=None))
         if error_details:
             raise ValidationError.from_exception_data(self.__class__.__name__, error_details)
         return self

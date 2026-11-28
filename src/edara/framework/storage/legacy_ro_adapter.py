@@ -285,14 +285,14 @@ def _ro_validate_plan_author_payload(payload: dict, packet: dict) -> dict:
             raise_on_block=True,
             strict_legacy_feasibility=bool(
                 packet.get("design_oversight_protocol") == "research-design/v4"
-                or packet.get("preflight_protocol") == "preflight-audit/v2"
-                or (packet.get("authoring_rubrics") or {}).get("protocol") == "stage-rubrics/v10"
+                or packet.get("preflight_protocol") in {"preflight-audit/v2", "preflight-audit/v3"}
+                or (packet.get("authoring_rubrics") or {}).get("protocol") in {"stage-rubrics/v10", "stage-rubrics/v11"}
                 or checked.get("purpose") in {"exploratory", "confirmatory"}
             ),
             require_dataset_split_id=(
                 "dataset_split_id" in checked
-                or packet.get("preflight_protocol") == "preflight-audit/v2"
-                or (packet.get("authoring_rubrics") or {}).get("protocol") == "stage-rubrics/v10"
+                or packet.get("preflight_protocol") in {"preflight-audit/v2", "preflight-audit/v3"}
+                or (packet.get("authoring_rubrics") or {}).get("protocol") in {"stage-rubrics/v10", "stage-rubrics/v11"}
             ),
         )
     return checked

@@ -1,17 +1,22 @@
-"""Deterministic, domain-agnostic preflight checks (preflight-audit/v2).
+"""Deterministic, domain-agnostic preflight checks (preflight-audit/v3).
 
 Merges hard 0-LLM pre-review blocking gates (GPU-hour ceiling, quantitative
 falsifiers/decision rules, degenerate Jaccard >= 0.68/0.72 falsifiers, numerical
 and polarity threshold consistency, unattested process claims, confound arm
-coverage, and VRAM/scheduled_calls/independent_unit/dataset_split_id checks)
-while downgrading unverified named entity scans to non-blocking advisory hints.
+coverage, VRAM/scheduled_calls/independent_unit/dataset_split_id checks,
+embedded pilot_probe budget/split/Go-Pivot-Kill gates, tiered budget ledger
+checks, and inline admitted-evidence citation grounding) while keeping
+unverified named entity scans as non-blocking advisory hints.
 """
 from __future__ import annotations
 
 import re
 from typing import Any, Literal
 
-PROTOCOL = "preflight-audit/v2"
+LEGACY_PROTOCOL_V2 = "preflight-audit/v2"
+PROTOCOL = "preflight-audit/v3"
+SUPPORTED_PROTOCOLS = frozenset({LEGACY_PROTOCOL_V2, PROTOCOL})
+_INLINE_EVIDENCE_ID_RE = re.compile(r"\b(?:ev|e\d+)-[0-9a-f]{6,64}\b")
 
 # Strictly hardware/format/generic statistical symbols — never domain datasets or models.
 _GENERIC_COMPUTE_TOKENS = frozenset({
@@ -717,6 +722,279 @@ def vram_and_sample_size_check(
     return issues
 
 
+def audit_pilot_probe(
+    kind: str,
+    payload: dict[str, Any],
+    *,
+    topic: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    """Enforce bounded upfront pilot_probe non-substitutability, split isolation, budget cap, and Go/Pivot/Kill gates."""
+    if kind != "experiment_plan" or not isinstance(payload, dict):
+        return []
+    pilot = payload.get("pilot_probe")
+    if not isinstance(pilot, dict):
+        return []
+    issues: list[dict[str, str]] = []
+
+    if str(payload.get("purpose") or "").strip() != "confirmatory":
+        issues.append({
+            "kind": "pilot_substitutes_confirmatory",
+            "field": "pilot_probe",
+            "reason": "Embedded pilot_probe requires purpose='confirmatory'; a pilot cannot substitute for the main test.",
+        })
+
+    pilot_split = str(pilot.get("pilot_split_id") or "").strip()
+    main_split = str(payload.get("dataset_split_id") or "").strip()
+    if not pilot_split:
+        issues.append({
+            "kind": "pilot_split_leakage",
+            "field": "pilot_probe.pilot_split_id",
+            "reason": "pilot_probe must declare an explicit non-empty pilot_split_id.",
+        })
+    elif main_split and pilot_split.lower() == main_split.lower():
+        issues.append({
+            "kind": "pilot_split_leakage",
+            "field": "pilot_probe.pilot_split_id",
+            "reason": (
+                f"pilot_probe.pilot_split_id ({pilot_split!r}) must be strictly disjoint from "
+                f"confirmatory dataset_split_id ({main_split!r})."
+            ),
+        })
+
+    total_gpu_h, _ = _declared_gpu_hours(payload.get("resource_requirements"))
+    ceiling = extract_gpu_hour_ceiling(topic)
+    try:
+        pilot_gpu_h = float(pilot.get("pilot_gpu_hours", 0.0))
+    except (TypeError, ValueError):
+        pilot_gpu_h = -1.0
+    try:
+        share_pct = float(pilot.get("budget_share_pct", 0.0))
+    except (TypeError, ValueError):
+        share_pct = -1.0
+
+    if pilot_gpu_h <= 0:
+        issues.append({
+            "kind": "pilot_budget_share_exceeded",
+            "field": "pilot_probe.pilot_gpu_hours",
+            "reason": "pilot_probe.pilot_gpu_hours must be positive.",
+        })
+    if share_pct <= 0 or share_pct > 20.0 + 1e-6:
+        issues.append({
+            "kind": "pilot_budget_share_exceeded",
+            "field": "pilot_probe.budget_share_pct",
+            "reason": f"pilot_probe.budget_share_pct ({share_pct}) must be within (0, 20.0].",
+        })
+    if total_gpu_h > 0 and pilot_gpu_h > 0.20 * total_gpu_h + 1e-6:
+        issues.append({
+            "kind": "pilot_budget_share_exceeded",
+            "field": "pilot_probe.pilot_gpu_hours",
+            "reason": (
+                f"pilot_probe.pilot_gpu_hours ({pilot_gpu_h}) exceeds 20% of declared total compute "
+                f"({total_gpu_h} GPU-hours)."
+            ),
+        })
+    if ceiling is not None and pilot_gpu_h > 0.20 * ceiling + 1e-6:
+        issues.append({
+            "kind": "pilot_budget_share_exceeded",
+            "field": "pilot_probe.pilot_gpu_hours",
+            "reason": (
+                f"pilot_probe.pilot_gpu_hours ({pilot_gpu_h}) exceeds 20% of user GPU-hour ceiling ({ceiling})."
+            ),
+        })
+
+    for gate_field in ("go_criterion", "pivot_criterion", "kill_criterion"):
+        gate_text = str(pilot.get(gate_field) or "").strip()
+        if not gate_text or not _QUANT_RULE_RE.search(gate_text):
+            issues.append({
+                "kind": "pilot_non_quantitative_gate",
+                "field": f"pilot_probe.{gate_field}",
+                "reason": (
+                    f"pilot_probe.{gate_field} must define an explicit quantitative comparator or measurable bound."
+                ),
+            })
+
+    go_text = str(pilot.get("go_criterion") or "").strip()
+    kill_text = str(pilot.get("kill_criterion") or "").strip()
+    g_toks = _content_tokens(go_text)
+    k_toks = _content_tokens(kill_text)
+    if g_toks and k_toks:
+        jaccard = len(g_toks & k_toks) / len(g_toks | k_toks)
+        if jaccard >= 0.68 and bool(_NEGATION_RE.search(go_text)) == bool(_NEGATION_RE.search(kill_text)):
+            issues.append({
+                "kind": "pilot_non_quantitative_gate",
+                "field": "pilot_probe.kill_criterion",
+                "reason": (
+                    f"pilot_probe.go_criterion and kill_criterion overlap degenerately "
+                    f"(Jaccard={jaccard:.2f} >= 0.68 without opposite polarity)."
+                ),
+            })
+
+    return issues
+
+
+def audit_tiered_budget(
+    kind: str,
+    payload: dict[str, Any],
+    *,
+    topic: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    """Verify 3-tier GPU-hour budget ledger (pilot + core decisive test + optional extended ablations)."""
+    if kind != "experiment_plan" or not isinstance(payload, dict):
+        return []
+    tiers = payload.get("execution_tiers")
+    if not isinstance(tiers, dict):
+        return []
+    issues: list[dict[str, str]] = []
+
+    core = tiers.get("core_decisive_test")
+    ext = tiers.get("extended_ablations")
+    pilot = payload.get("pilot_probe")
+
+    if not isinstance(core, dict):
+        return [{
+            "kind": "core_tier_missing",
+            "field": "execution_tiers.core_decisive_test",
+            "reason": "execution_tiers must declare core_decisive_test.",
+        }]
+
+    core_conds = core.get("condition_ids") or ()
+    if isinstance(core_conds, (list, tuple)) and len(core_conds) < 2:
+        issues.append({
+            "kind": "core_insufficient_conditions",
+            "field": "execution_tiers.core_decisive_test.condition_ids",
+            "reason": "core_decisive_test must include at least 2 discriminating conditions.",
+        })
+
+    try:
+        core_gpu_h = float(core.get("gpu_hours", 0.0))
+    except (TypeError, ValueError):
+        core_gpu_h = -1.0
+    try:
+        ext_gpu_h = float(ext.get("gpu_hours", 0.0)) if isinstance(ext, dict) else 0.0
+    except (TypeError, ValueError):
+        ext_gpu_h = -1.0
+    try:
+        pilot_gpu_h = float(pilot.get("pilot_gpu_hours", 0.0)) if isinstance(pilot, dict) else 0.0
+    except (TypeError, ValueError):
+        pilot_gpu_h = 0.0
+
+    if core_gpu_h < 0 or ext_gpu_h < 0:
+        issues.append({
+            "kind": "tiered_budget_invalid",
+            "field": "execution_tiers",
+            "reason": "Tier gpu_hours must be non-negative numbers.",
+        })
+        return issues
+
+    tier_sum = pilot_gpu_h + core_gpu_h + ext_gpu_h
+    total_gpu_h, _ = _declared_gpu_hours(payload.get("resource_requirements"))
+    ceiling = extract_gpu_hour_ceiling(topic)
+
+    if total_gpu_h > 0 and tier_sum > total_gpu_h + 1e-6:
+        issues.append({
+            "kind": "tiered_budget_exceeds_declared",
+            "field": "execution_tiers",
+            "reason": (
+                f"Sum of tiered compute budgets (pilot={pilot_gpu_h} + core={core_gpu_h} + extended={ext_gpu_h} "
+                f"= {tier_sum}) exceeds declared resource_requirements total ({total_gpu_h} GPU-hours)."
+            ),
+        })
+    if ceiling is not None and tier_sum > ceiling + 1e-6:
+        issues.append({
+            "kind": "tiered_budget_exceeds_ceiling",
+            "field": "execution_tiers",
+            "reason": (
+                f"Sum of tiered compute budgets ({tier_sum} GPU-hours) exceeds user ceiling ({ceiling} GPU-hours)."
+            ),
+        })
+    if isinstance(ext, dict) and total_gpu_h > 0 and core_gpu_h > 0.65 * total_gpu_h + 1e-6:
+        issues.append({
+            "kind": "core_budget_share_exceeded",
+            "field": "execution_tiers.core_decisive_test.gpu_hours",
+            "reason": (
+                f"core_decisive_test gpu_hours ({core_gpu_h}) exceeds 65% of declared total compute "
+                f"({total_gpu_h} GPU-hours) while extended_ablations are present; keep core test focused."
+            ),
+        })
+    return issues
+
+
+def audit_inline_citations(
+    kind: str,
+    payload: dict[str, Any],
+    *,
+    evidence: list | tuple = (),
+    enforce_min_citations: bool = False,
+) -> tuple[list[dict[str, str]], dict[str, Any]]:
+    """Verify zero hallucinated inline ev-... markers and minimum cross-paper attribution when enforced."""
+    if not isinstance(payload, dict):
+        return [], {"cited_evidence_ids": [], "cited_paper_ids": [], "admitted_paper_count": 0}
+
+    admitted_ids: set[str] = set()
+    ev_to_paper: dict[str, str] = {}
+    admitted_papers: set[str] = set()
+    for item in evidence or ():
+        if isinstance(item, dict):
+            eid = str(item.get("evidence_id") or "").strip()
+            pid = str(item.get("paper_id") or "").strip()
+            if eid:
+                admitted_ids.add(eid)
+                if pid:
+                    ev_to_paper[eid] = pid
+                    admitted_papers.add(pid)
+        elif isinstance(item, str) and item.strip():
+            admitted_ids.add(item.strip())
+
+    fields = _flatten_prose_fields(payload, skip_keys=_SKIP_PROSE_KEYS)
+    prose_blob = "\n".join(fields.values())
+    found_ev_tokens = sorted(set(_INLINE_EVIDENCE_ID_RE.findall(prose_blob)))
+
+    issues: list[dict[str, str]] = []
+    unknown_ids: list[str] = []
+    valid_cited: list[str] = []
+    if admitted_ids:
+        for tok in found_ev_tokens:
+            if tok in admitted_ids:
+                valid_cited.append(tok)
+            else:
+                unknown_ids.append(tok)
+        if unknown_ids:
+            issues.append({
+                "kind": "unknown_inline_evidence_id",
+                "field": kind,
+                "reason": (
+                    f"Prose cites unverified evidence IDs absent from admitted_evidence: {unknown_ids[:5]}"
+                ),
+            })
+    else:
+        valid_cited = list(found_ev_tokens)
+
+    cited_papers = sorted({ev_to_paper[eid] for eid in valid_cited if eid in ev_to_paper})
+    if (
+        enforce_min_citations
+        and kind in {"method", "proposal"}
+        and len(admitted_papers) >= 2
+        and len(cited_papers) < 2
+    ):
+        issues.append({
+            "kind": "low_inline_citation_grounding",
+            "field": kind,
+            "reason": (
+                f"{kind} prose cites inline admitted evidence from only {len(cited_papers)} distinct paper(s) "
+                f"out of {len(admitted_papers)} admitted papers; name prior works in third person with "
+                "inline (ev-...) markers from at least 2 distinct admitted papers."
+            ),
+        })
+
+    summary = {
+        "cited_evidence_ids": valid_cited,
+        "unknown_evidence_ids": unknown_ids,
+        "cited_paper_ids": cited_papers,
+        "admitted_paper_count": len(admitted_papers),
+    }
+    return issues, summary
+
+
 def audit_artifact_payload(
     kind: str,
     payload: dict[str, Any],
@@ -729,6 +1007,7 @@ def audit_artifact_payload(
     experimental_materials: dict[str, Any] | None = None,
     strict_legacy_feasibility: bool = True,
     require_dataset_split_id: bool = False,
+    enforce_inline_citations: bool = False,
 ) -> dict[str, Any]:
     """Run all deterministic 0-LLM preflight checks on a projected artifact."""
     allowed_blob, _ = _allowed_corpus(
@@ -754,7 +1033,20 @@ def audit_artifact_payload(
         experimental_materials=experimental_materials,
         require_dataset_split_id=require_dataset_split_id,
     )
-    blocking_issues = [*gpu_issues, *consistency_issues, *confound_gaps, *resource_checks]
+    pilot_issues = audit_pilot_probe(kind, payload, topic=topic)
+    tiered_budget_issues = audit_tiered_budget(kind, payload, topic=topic)
+    inline_citation_issues, inline_citation_summary = audit_inline_citations(
+        kind, payload, evidence=evidence, enforce_min_citations=enforce_inline_citations,
+    )
+    blocking_issues = [
+        *gpu_issues,
+        *consistency_issues,
+        *confound_gaps,
+        *resource_checks,
+        *pilot_issues,
+        *tiered_budget_issues,
+        *inline_citation_issues,
+    ]
     status = "blocked" if blocking_issues else ("advisory" if unverified_entities else "clear")
     return {
         "protocol": PROTOCOL,
@@ -765,6 +1057,10 @@ def audit_artifact_payload(
         "consistency_issues": consistency_issues,
         "confound_gaps": confound_gaps,
         "resource_checks": resource_checks,
+        "pilot_issues": pilot_issues,
+        "tiered_budget_issues": tiered_budget_issues,
+        "inline_citation_issues": inline_citation_issues,
+        "inline_citation_summary": inline_citation_summary,
     }
 
 
@@ -794,8 +1090,9 @@ def validate_preflight_v2(
     raise_on_block: bool = True,
     strict_legacy_feasibility: bool = True,
     require_dataset_split_id: bool = True,
+    enforce_inline_citations: bool = False,
 ) -> dict[str, Any]:
-    """Enforce preflight-audit/v2 deterministic blocking gates on an authored payload."""
+    """Enforce preflight-audit/v3 deterministic blocking gates on an authored payload."""
     from ..domain.contracts import FrameworkError
 
     pkt = packet or {}
@@ -810,6 +1107,7 @@ def validate_preflight_v2(
         experimental_materials=pkt.get("experimental_materials"),
         strict_legacy_feasibility=strict_legacy_feasibility,
         require_dataset_split_id=require_dataset_split_id,
+        enforce_inline_citations=enforce_inline_citations,
     )
     blocking = report["blocking_issues"]
     if raise_on_block and blocking:
@@ -831,3 +1129,6 @@ def validate_preflight_v2(
         }
         raise error
     return report
+
+
+validate_preflight_v3 = validate_preflight_v2

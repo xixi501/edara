@@ -124,7 +124,7 @@ def test_research_rubrics_legacy_descriptors_and_plain_error_without_recovery():
 
 
 def test_preflight_v2_passes_clean_plan_and_downgrades_camelcase_entities_to_advisory():
-    assert PROTOCOL == "preflight-audit/v2"
+    assert PROTOCOL == "preflight-audit/v3"
     plan = _valid_v2_plan(
         objective="Compare CalibratedRouter against ExternalBenchName on held-out cases.",
     )
@@ -134,7 +134,7 @@ def test_preflight_v2_passes_clean_plan_and_downgrades_camelcase_entities_to_adv
         {"topic": {"user_constraints": ["Keep total compute <= 100 GPU-hours."]}},
         raise_on_block=True,
     )
-    assert report["protocol"] == "preflight-audit/v2"
+    assert report["protocol"] == "preflight-audit/v3"
     assert report["blocking_issues"] == []
     assert any(h["entity"] == "ExternalBenchName" for h in report["advisory_hints"])
     assert report["status"] == "advisory"
@@ -262,7 +262,7 @@ def test_preflight_v2_blocks_vram_scheduled_calls_unit_and_split_id_without_leng
     assert out["operator"] == "custom_sparse_route"
     # Verify non-blocking advisory report
     audit = audit_artifact_payload("idea", concise_idea)
-    assert audit["protocol"] == "preflight-audit/v2"
+    assert audit["protocol"] == "preflight-audit/v3"
     assert audit["blocking_issues"] == []
 
 

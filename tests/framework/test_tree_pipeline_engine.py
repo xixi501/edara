@@ -1665,7 +1665,7 @@ def test_shinkaevolve_novelty_rejection_sampling_and_plan_protocol_exemption(tmp
             fast_extract_client=FastJudge(substantive=False),
         )
         assert res_exempt["accepted"] is True and res_exempt["exempted"] is True
-        assert res_exempt["preflight"]["protocol"] == "preflight-audit/v2"
+        assert res_exempt["preflight"]["protocol"] == "preflight-audit/v3"
         assert fast_calls == before_exempt_calls  # 0 fast_extract calls!
 
         # If preflight v2 blocks (e.g. missing dataset_split_id), exemption blocks cleanly.

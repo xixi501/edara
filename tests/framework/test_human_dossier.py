@@ -1173,5 +1173,68 @@ def test_default_translation_profile_autodl_disables_reasoning_and_forwards_para
     assert captured["body"]["thinking"] == {"type": "disabled"}
 
 
+def test_translation_endpoint_falls_back_across_candidates_and_surfaces_http_error(tmp_path, monkeypatch):
+    import io
+    import urllib.error
+    from fastapi.testclient import TestClient
+    from edara.framework.ui import human_dossier as hd_mod
+    from edara.framework.ui.server import create_app
+    from tests.framework.test_ui_server import _workspace
+
+    ws_dir = _workspace(tmp_path)
+    data_root = tmp_path / "wb_data"
+    data_root.mkdir()
+
+    # Verify _call_openai_json surfaces HTTPError response body clearly
+    def _fail_http(req, timeout=120):
+        raise urllib.error.HTTPError(
+            req.full_url,
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b'{"error":{"code":"Arrearage","message":"account overdue"}}'),
+        )
+
+    monkeypatch.setattr(hd_mod.urllib.request, "urlopen", _fail_http)
+    with pytest.raises(RuntimeError, match="Arrearage"):
+        hd_mod._call_openai_json(
+            {"model": "m1", "base_url": "http://bad", "api_key": "k"},
+            system_prompt="s",
+            user_payload={"blocks": []},
+        )
+
+    # Verify /human-dossier/translate falls back to the second candidate when the first fails
+    cands = [
+        {"model": "broken-primary", "base_url": "http://bad", "credential_env": "", "api_key": "k1"},
+        {"model": "healthy-fallback", "base_url": "http://good", "credential_env": "", "api_key": "k2"},
+    ]
+    monkeypatch.setattr(hd_mod, "default_translation_profiles", lambda: list(cands))
+    monkeypatch.setattr(hd_mod, "default_translation_profile", lambda: cands[0])
+    seen_models: list[str] = []
+
+    def _call_with_fallback(profile, *, system_prompt, user_payload, timeout=120):
+        seen_models.append(profile["model"])
+        if profile["model"] == "broken-primary":
+            raise RuntimeError("HTTP 400 Bad Request: Arrearage")
+        return {
+            "translations": {
+                item["block_id"]: "回退翻译：" + item["en_text"]
+                for item in (user_payload.get("blocks") or user_payload.get("repair_blocks") or [])
+            }
+        }
+
+    monkeypatch.setattr(hd_mod, "_call_openai_json", _call_with_fallback)
+    app = create_app([ws_dir], data_root=data_root)
+    with TestClient(app) as client:
+        run_id = client.get("/api/runs").json()["runs"][0]["run_id"]
+        resp = client.post(f"/api/runs/{run_id}/human-dossier/translate")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["translation"]["available"] is True
+        assert body["translation"]["model"] == "healthy-fallback"
+        assert "broken-primary" in seen_models and "healthy-fallback" in seen_models
+
+
+
 
 

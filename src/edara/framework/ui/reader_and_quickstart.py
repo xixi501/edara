@@ -911,10 +911,8 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
 
     @app.post("/api/runs/{run_id}/human-dossier/translate")
     def human_dossier_translate(run_id: str, req: HumanDossierTranslateRequest | None = None):
-        from .human_dossier import (
-            default_translation_profile,
-            translate_dossier_blocks,
-        )
+        from . import human_dossier as hd_mod
+        from .human_dossier import translate_dossier_blocks
 
         workspace = get_workspace(run_id)
         force = bool(req.force) if req else False
@@ -922,47 +920,103 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         dossier = get_cached_human_dossier(workspace, run_id, selected_round=selected_round, cache_root=cache_root)
         if not force and (dossier.get("translation") or {}).get("available") and (dossier.get("alignment_audit") or {}).get("passed"):
             return dossier
-        profile = default_translation_profile()
-        if profile is None and store.writable:
+
+        def _store_translation_candidates() -> list[dict[str, Any]]:
+            if not store.writable:
+                return []
+            models_by_ver = {m.get("version_id"): m for m in store.list_models()}
+            ordered_models: list[dict[str, Any]] = []
+            seen_vers: set[str] = set()
+            for ex in store.list_executions():
+                roles = (ex.get("payload") or {}).get("roles") or {}
+                for role_key in ("arbiter", "fast_extract"):
+                    vid = roles.get(role_key)
+                    if isinstance(vid, str) and vid in models_by_ver and vid not in seen_vers:
+                        seen_vers.add(vid)
+                        ordered_models.append(models_by_ver[vid])
             for m in store.list_models():
+                vid = m.get("version_id")
+                if isinstance(vid, str) and vid not in seen_vers:
+                    seen_vers.add(vid)
+                    ordered_models.append(m)
+            out: list[dict[str, Any]] = []
+            for m in ordered_models:
                 payload = m.get("payload") or {}
                 cenv = str(payload.get("credential_env") or "")
                 if payload.get("base_url") and payload.get("model") and (not cenv or os.environ.get(cenv, "").strip()):
-                    profile = {
-                        "model": payload["model"],
-                        "base_url": payload["base_url"],
-                        "credential_env": cenv,
-                        "parameters": {"temperature": 0, "max_tokens": 16384, "thinking": {"type": "disabled"}},
+                    src_params = payload.get("parameters") if isinstance(payload.get("parameters"), dict) else {}
+                    t_params: dict[str, Any] = {
+                        "temperature": src_params.get("temperature", 0),
+                        "max_tokens": min(int(src_params.get("max_tokens") or 16384), 16384),
                     }
-                    break
-        if profile is None:
+                    if "reasoning_effort" in src_params:
+                        t_params["reasoning_effort"] = src_params["reasoning_effort"]
+                    if "thinking" in src_params:
+                        t_params["thinking"] = {"type": "disabled"}
+                    out.append(
+                        {
+                            "model": payload["model"],
+                            "base_url": payload["base_url"],
+                            "credential_env": cenv,
+                            "parameters": t_params,
+                        }
+                    )
+            return out
+
+        env_profiles = hd_mod.default_translation_profiles()
+        primary_env = hd_mod.default_translation_profile()
+        store_profiles = _store_translation_candidates()
+        raw_candidates: list[dict[str, Any]] = []
+        if primary_env is not None and primary_env not in env_profiles:
+            raw_candidates.append(primary_env)
+        raw_candidates.extend(store_profiles)
+        if primary_env is not None:
+            raw_candidates.append(primary_env)
+        raw_candidates.extend(env_profiles)
+
+        candidates: list[dict[str, Any]] = []
+        seen_keys: set[tuple[str, str, str]] = set()
+        for cand in raw_candidates:
+            key = (
+                str(cand.get("base_url") or "").rstrip("/"),
+                str(cand.get("model") or ""),
+                str(cand.get("credential_env") or ""),
+            )
+            if key not in seen_keys:
+                seen_keys.add(key)
+                candidates.append(cand)
+
+        if not candidates:
             raise HTTPException(
                 422,
                 {
                     "code": "translation_model_unavailable",
-                    "message": "未检测到可用翻译模型密钥（需 DASHSCOPE_API_KEY / AUTODL_API_KEY / OPENAI_API_KEY 之一）",
+                    "message": "未检测到可用翻译模型密钥（需 AUTODL_API_KEY / DASHSCOPE_API_KEY / DEEPSEEK_API_KEY / OPENAI_API_KEY 之一）",
                 },
             )
-        try:
-            translated = translate_dossier_blocks(
-                dossier,
-                profile=profile,
-                workspace_path=workspace.path,
-                cache_root=cache_root,
-                read_only=_workspace_is_readonly(workspace),
-            )
-            lock = getattr(workspace, "_cache_lock", None)
-            if lock is not None:
-                with lock:
-                    if hasattr(workspace, "_dossier_cache"):
-                        workspace._dossier_cache.clear()
-                    workspace._summary_cache = None
-            return translated
-        except Exception as error:
-            raise HTTPException(
-                502,
-                {"code": "translation_failed", "message": f"中文 1:1 对照翻译失败: {error}"},
-            ) from error
+        errors: list[str] = []
+        for cand in candidates:
+            try:
+                translated = translate_dossier_blocks(
+                    dossier,
+                    profile=cand,
+                    workspace_path=workspace.path,
+                    cache_root=cache_root,
+                    read_only=_workspace_is_readonly(workspace),
+                )
+                lock = getattr(workspace, "_cache_lock", None)
+                if lock is not None:
+                    with lock:
+                        if hasattr(workspace, "_dossier_cache"):
+                            workspace._dossier_cache.clear()
+                        workspace._summary_cache = None
+                return translated
+            except Exception as error:
+                errors.append(f"{cand.get('model')} ({error})")
+        raise HTTPException(
+            502,
+            {"code": "translation_failed", "message": "中文 1:1 对照翻译失败: " + "; ".join(errors)},
+        )
 
     @app.get("/api/events/{run_id}")
     @app.get("/api/runs/{run_id}/events")

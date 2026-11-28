@@ -31,6 +31,7 @@ import re
 import tempfile
 from typing import Any, Literal
 from urllib.parse import quote as _url_quote
+import urllib.error
 import urllib.request
 
 from ..domain.epistemic import _CITED_RE, _INTERPRETATION_RE, _OBSERVED_RE
@@ -1453,8 +1454,18 @@ def _call_openai_json(
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", errors="replace").strip()[:300]
+        except Exception:
+            detail = ""
+        raise RuntimeError(
+            f"HTTP {exc.code} {exc.reason}: {detail}" if detail else f"HTTP {exc.code} {exc.reason}"
+        ) from exc
     content = (((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
     if content.startswith("```"):
         content = re.sub(r"^```(?:json)?\s*", "", content)
@@ -1475,30 +1486,57 @@ Rules (NON-NEGOTIABLE):
 6. Return ONLY a JSON object of the exact form: {"translations": {"<block_id>": "<faithful_zh_text>", ...}}."""
 
 
-def default_translation_profile() -> dict[str, Any] | None:
-    """Resolve an available fast OpenAI-compatible profile from environment variables for Layer B."""
-    if os.environ.get("DASHSCOPE_API_KEY", "").strip():
-        return {
-            "model": "deepseek-v4.1-flash-1017",
-            "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            "credential_env": "DASHSCOPE_API_KEY",
-            "parameters": {"temperature": 0, "max_tokens": 16384, "thinking": {"type": "disabled"}},
-        }
+def default_translation_profiles() -> list[dict[str, Any]]:
+    """Resolve all available fast OpenAI-compatible profiles from environment variables for Layer B."""
+    profiles: list[dict[str, Any]] = []
     if os.environ.get("AUTODL_API_KEY", "").strip():
-        return {
-            "model": "GLM-5.3-flash",
-            "base_url": "https://www.autodl.art/api/v1",
-            "credential_env": "AUTODL_API_KEY",
-            "parameters": {"temperature": 0.1, "max_tokens": 16384, "reasoning_effort": "none", "thinking": {"type": "disabled"}},
-        }
+        profiles.append(
+            {
+                "model": "GLM-5.3-flash",
+                "base_url": "https://www.autodl.art/api/v1",
+                "credential_env": "AUTODL_API_KEY",
+                "parameters": {
+                    "temperature": 0.1,
+                    "max_tokens": 16384,
+                    "reasoning_effort": "none",
+                    "thinking": {"type": "disabled"},
+                },
+            }
+        )
+    if os.environ.get("DASHSCOPE_API_KEY", "").strip():
+        profiles.append(
+            {
+                "model": "qwen-plus",
+                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "credential_env": "DASHSCOPE_API_KEY",
+                "parameters": {"temperature": 0, "max_tokens": 16384},
+            }
+        )
+    if os.environ.get("DEEPSEEK_API_KEY", "").strip():
+        profiles.append(
+            {
+                "model": "deepseek-chat",
+                "base_url": "https://api.deepseek.com/v1",
+                "credential_env": "DEEPSEEK_API_KEY",
+                "parameters": {"temperature": 0, "max_tokens": 8192},
+            }
+        )
     if os.environ.get("OPENAI_API_KEY", "").strip():
-        return {
-            "model": "gpt-4o-mini",
-            "base_url": "https://api.openai.com/v1",
-            "credential_env": "OPENAI_API_KEY",
-            "parameters": {"temperature": 0, "max_tokens": 16384},
-        }
-    return None
+        profiles.append(
+            {
+                "model": "gpt-4o-mini",
+                "base_url": "https://api.openai.com/v1",
+                "credential_env": "OPENAI_API_KEY",
+                "parameters": {"temperature": 0, "max_tokens": 16384},
+            }
+        )
+    return profiles
+
+
+def default_translation_profile() -> dict[str, Any] | None:
+    """Resolve the primary available fast OpenAI-compatible profile from environment variables for Layer B."""
+    profiles = default_translation_profiles()
+    return profiles[0] if profiles else None
 
 
 def translate_dossier_blocks(

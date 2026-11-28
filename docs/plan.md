@@ -1,41 +1,37 @@
-# E-DARA 演进路线图（Roadmap, v2.2）
+# E-DARA 演进路线图与决策门禁（Evolution Plan, v2.2）
 
-本文档说明 E-DARA v2.2（`v2.2-closed-loop-verified`）的已落地工程边界，以及交接后推荐推进的 **v2.3 效果优化** 与 **真实下游实验闭环（RSI）** 演进主线。
-
----
-
-## 1. 当前已就绪能力（v2.1 Foundation + v2.2 Novelty/Pilot/Pool）
-
-1. **只读防线与异步高性能底座（v2.1 Phase 0–1 + v2.2 Warm Pool）**：
-   - `storage/readonly.py` 强制 `?mode=ro` + `PRAGMA query_only=ON` 零写入防线，并重定向人类译文侧车缓存；
-   - 写时收据校验（`verified_receipt_sha256`）、`StateProjectionCache`、`ProviderRegistry` HTTP/2 连接池、`AsyncMultiSearchClient`（四源异步并发 + arXiv 单连接锁）、`reviews.py` WAL 3 席异步并发与 `SharedCapacity`；
-   - v2.2 落地 **常驻多槽温热 Docling 解析池**（`docling_child.py --worker` + `_WarmDoclingPool`，默认 3 槽并发），常规课题 Stage 2 文献解析提速 **2.5x–5.8x**。
-2. **有界树引擎、角色平衡盲审与科学门禁（v2.1 Phase 2 + v2.2）**：
-   - `TreePipelineEngine`（`tree-pipeline/v2`）提供 `linear_fast` / `tree_research` / `rsi_closed_loop` 三档配置、`fork`-only 检查点 DAG、4 维硬熔断、DGM/LATS 分支选择、ShinkaEvolve 2-Stage 新颖性拒绝采样与 `RuntimeService` 长程生命周期；
-   - v2.2 上线 **三席角色平衡盲审（`review-panel-roles/v1` + `stage-rubrics/v11` + `ROLE_PANEL_SCHEMA_GUARD`）**，在 3 个独立模型家族间冻结分工 `novelty_advocate` / `rigor_falsifiability` / `feasibility_pilot_auditor` 与对称仲裁，将 `ClaimNov` 新颖度推升至五系统第 1（`0.6781`，`0/4` veto）；
-   - v2.2 上线 **内嵌可选有界预实验门控（`PilotProbeSpec`）+ 分层确认性实验（`ExperimentTiersSpec`）+ `preflight-audit/v3` + 第三人称内联引文溯源**，将可行性与可核查引文推升至五系统第 1。
-3. **32 表存储收敛、RSI `/v2` 契约与工作台（v2.1 Phase 3–4 + v2.2）**：
-   - 新建 `research.db` 收敛至 **32 张物理核心表 + 36 个不可变触发器**，`LegacyReadOnlyAdapter` 零写入兼容历史库；
-   - `edara.downstream-experiment-handoff/v2` & `feedback/v2` 已完整支持 Tier A/B 信任分级、8 步上游唤醒与 `execution_phase="pilot_probe"` Go/Pivot/Kill 分流；
-   - 工作台收敛为 4 主路由与 4 层能力模型路由，提供 `tools/prepare_parser_resources.py` 与 `tools/quickstart_live.py` 开箱复现工具。
+本文档界定 E-DARA v2.2 的当前产品边界，以及后续演进的**阶段依赖顺序、验收门禁与不可破坏的系统不变量**。具体任务项与源码坐标请参见 [`docs/TASKS.md`](TASKS.md)。
 
 ---
 
-## 2. 接手后推荐演进主线
+## 1. 当前产品边界（v2.2 稳定闭环）
 
-### 阶段一：v2.3 精度与时延精调（基于 v2.2 `T1–T4` 盲评实证）
-1. **检索相关性守卫与巨型 PDF 保护**：在 Stage 2/3 入库链路加入主题相关性门槛（防止离题跨领域论文稀释 `context_grounding`）及单篇超长 PDF 页数/大小上限（消除 500–600s 尾延迟）；
-2. **精简 `Core Decisive Test` 臂数**：将核心确认测试收紧至 **2–4 个关键对照臂**（多余变体沉入 `Optional Extended Ablations`），修复 `Lit2Test` 对庞大实验臂数的偏好惩罚；
-3. **校准 `pilot_probe` 触发阈值**：在保持防偷懒红线的前提下，当方案存在算力吞吐或数据构造悬崖时更积极触发 `5–15%` 预算预实验探针（目标实测触发率 `25–50%`）。
-
-### 阶段二：真实下游自动实验执行器全栈闭环（RSI）
-- 将 `edara.downstream-experiment-handoff/v2` & `feedback/v2` 对接真实隔离代码执行沙箱容器，实现宿主只读边界签发 `metrics_manifest.json`（Tier A `Decimal` 数值锁）；
-- 实测验证「有界预实验（`pilot_probe`）→ Go 解锁 Core / Pivot 修订 Method / Kill 重开 Idea → Core 触发 Extended Ablations」的完整多轮实证迭代收益；
-- 在跨领域 **Benchmark-50** 上完成扩量盲评，形成可发表级系统评测结论。
+- **框架已完整覆盖**：开题契约（Stage 0）→ 异步多源文献检索、常驻 3 槽 Docling 解析与跨家族蕴含准入（Stage 1–2）→ 对抗构思与成对锦标赛（Stage 3）→ 方法、提案与分层实验计划生成（Stage 4–5b，含可选 `PilotProbeSpec`、`ExperimentTiersSpec`、`preflight-audit/v3` 与内联引文溯源）→ 三席角色平衡跨家族盲审与 4 级归因返修 → 32 表不可变账本校验与 `downstream-handoff/v2` 契约导出。
+- **下游解耦边界**：本框架默认止步于经过独立评审的 `ExperimentPlan` 交付物与 `/v2` 交接协议，不内置任意用户代码的 GPU 训练执行环境；外部实验执行器通过 `edara-policy downstream-export` / `downstream-feedback` 以双轨信任机制闭环接入。
 
 ---
 
-## 3. 长期演进门禁（不可破坏）
+## 2. 演进依赖顺序与验收门禁（Decision Gates）
 
-- **架构瘦身与表预算守恒**：严禁重新引入每步 LLM `PolicyLoop`/`Offers`/`policy_audit` 控制税；新建 `research.db` 保持 `<= 32` 物理核心表与全覆盖不可变触发器。
-- **不变量守恒**：始终严守历史 SQLite 记录只读兼容、全阶段跨家族独立评审与相同 `ReviewPacket` 盲审隔离、微美元账本精确可核查、三标签认识论严格分层、`outcome_unknown` 零盲重发，以及 Tier A/B 双轨信任边界。
+```mermaid
+flowchart LR
+    P0["当前稳定基线<br/>E-DARA v2.2 闭环"] --> P1["阶段 1：检索聚焦与实验计划精炼<br/>(相关性过滤 · 巨型 PDF 保护 · 2-4 臂 Core · Pilot 灵敏度)"]
+    P1 --> P2["阶段 2：下游沙箱执行器接入<br/>(消费 handoff/v2 · 宿主签章 Tier A · Pilot Go/Pivot/Kill)"]
+    P2 --> P3["阶段 3：多轮实证 RSI 与扩量验证<br/>(跨领域基准 · 多轮实证迭代收益量化)"]
+```
+
+| 阶段 | 前置依赖 | 核心验收门禁（Decision Gates） |
+| :--- | :--- | :--- |
+| **阶段 1：检索与实验计划精炼** | v2.2 稳定闭环 | 1) 离线全量测试全绿且零 `anyOf`/schema 回归；<br/>2) 实弹闭环维持高交付率与 `0 outcome_unknown`；<br/>3) 常规课题解析无巨型 PDF 阻塞、Core 对照臂聚焦且 `pilot_probe` 在存在明显算力/数据悬崖时达到合理触发率且零滥用。 |
+| **阶段 2：下游沙箱执行器接入** | 阶段 1（或与阶段 1 并行联调契约） | 1) 外部容器在禁外网、无 API Key、只读输入挂载条件下执行 `handoff/v2`；<br/>2) 宿主只读边界产出合法 `metrics_manifest.json` 并通过 `domain/numeric_lock.py` Tier A 校验；<br/>3) 实跑验证 `pilot_probe` 的 `go`（不提前置主假设为已验证）/ `pivot` / `kill` 8 步自动分叉唤醒与 `pilot_split_id` 防泄漏继承。 |
+| **阶段 3：多轮实证 RSI 与扩量验证** | 阶段 2 实跑闭环通畅 | 1) 完成跨领域公开课题扩量盲评；<br/>2) 所有历史对照库经由只读防线零写入读取；<br/>3) 产出可复现的多轮实证迭代成本、收敛率与科学质量对照证据。 |
+
+---
+
+## 3. 长期系统不变量（演进不可破坏）
+
+任何后续演进必须持续满足以下约束（详见 [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) 与 [`AGENTS.md`](../AGENTS.md)）：
+
+- **确定性编排与表预算守恒**：保持确定性树引擎（`TreePipelineEngine`）编排，不引入高开销的每步 LLM 菜单控制循环；新建 `research.db` 保持 `<= 32` 张物理核心表及全覆盖不可变触发器。
+- **独立评审与认识论守恒**：全阶段维持 `require_cross_family=True` 与完全一致的盲审 `ReviewPacket`；严守三标签认识论分层、`outcome_disposition` 一等阴性通道与 `dataset_split_id` 防泄漏。
+- **财务、只读与双轨信任守恒**：微美元预占账本精确可核验，`outcome_unknown` 冻结绝不盲重发；历史与只读工作区保持零写入保护；下游反馈严守 Tier A 宿主签章与 Tier B 隔离确认边界。

@@ -1,0 +1,424 @@
+{
+  "_guide": {
+    "description": "Sanitized E-DARA v2.2 4-tier cross-family live configuration template (reproduces verified 4/4 closed-loop delivery).",
+    "how_to_use": [
+      "1. Copy this file to a local path outside Git (e.g., my_live_config.json).",
+      "2. Replace base_url / model / credential_env / pricing for your own OpenAI-compatible gateway (AutoDL, DashScope, OpenRouter, or official OpenAI/DeepSeek/Anthropic/Gemini endpoints).",
+      "3. Export the referenced API key environment variables in your shell (never write raw keys into JSON or Git).",
+      "4. Ensure review_panel contains 3 genuinely distinct model_family values, with at least one family distinct from author_reasoning (cross-family invariant).",
+      "5. Run: python tools/quickstart_live.py workbench --data-root ./my_research --config ./my_live_config.json --parser-config ./parser_config.json",
+      "   or:  python tools/quickstart_live.py run --workspace-root ./runs --config ./my_live_config.json --parser-config ./parser_config.json --topic \"Your research topic\""
+    ],
+    "recommended_env_vars": [
+      "AUTODL_API_KEY (or your chosen credential_env, e.g. OPENAI_API_KEY / DEEPSEEK_API_KEY / DASHSCOPE_API_KEY)",
+      "SEMANTIC_SCHOLAR_API_KEY (optional, raises Semantic Scholar rate limit)",
+      "OPENALEX_MAILTO=you@example.org (recommended for OpenAlex polite pool)",
+      "CROSSREF_MAILTO=you@example.org (recommended for Crossref polite pool)",
+      "EDARA_PARSER_SLOTS=3 (default warm Docling pool concurrency)"
+    ]
+  },
+  "profile_name": "edara-v22-verified-live",
+  "mode": "live",
+  "engine": "tree",
+  "policy_protocol": "tree-pipeline/v2",
+  "execution_profile": "linear_fast",
+  "authorization_scope": "research_plan",
+  "budget_microusd": 1500000,
+  "min_papers": 4,
+  "max_papers": 6,
+  "max_sections": 3,
+  "initial_ideas": 3,
+  "max_local_stage_revisions": 3,
+  "supplement_source": "arxiv,openalex,crossref,semantic_scholar",
+  "supplement_admission_mode": "live",
+  "review_panel_resilience": "panel-resilience/v1",
+  "final_plan_review_required": true,
+  "plan_closeout_policy": "budget-reserve/v1",
+  "research_tree": {
+    "protocol": "tree-pipeline/v2",
+    "execution_profile": "linear_fast",
+    "completion_target": "plan_delivered"
+  },
+  "models": {
+    "author_reasoning": {
+      "profile_id": "v22-author-reasoning",
+      "account_id": "acct-author",
+      "rate_group": "primary-gateway",
+      "base_url": "https://www.autodl.art/api/v1",
+      "model": "DeepSeek-V4.1-Flash-1017",
+      "credential_env": "AUTODL_API_KEY",
+      "context_window": 1000000,
+      "max_output_tokens": 32768,
+      "context_margin": 4096,
+      "capability_source": "https://www.autodl.art/api/v1/models",
+      "capability_verified": true,
+      "capability_basis": "endpoint",
+      "pricing": {
+        "version": "v22-author-pricing-v1",
+        "input_microusd_per_million": 300000,
+        "output_microusd_per_million": 1200000,
+        "cached_input_microusd_per_million": 150000,
+        "source_url": "https://www.autodl.art/",
+        "checked_on": "2026-11-28",
+        "verified": true,
+        "currency_basis": "USD",
+        "conversion": null
+      },
+      "parameters": {
+        "max_tokens": 24576,
+        "reasoning_effort": "low",
+        "temperature": 0,
+        "thinking": {
+          "type": "enabled"
+        }
+      },
+      "timeout_seconds": 240.0,
+      "model_family": "deepseek",
+      "tool_protocol": "native",
+      "reasoning_in_output": true,
+      "structured_output": {
+        "mode": "json_object",
+        "endpoint": "https://www.autodl.art/api/v1/chat/completions",
+        "evidence": "Verified live closed-loop author configuration (thinking enabled + json_object)",
+        "verified": true
+      }
+    },
+    "fast_extract": {
+      "profile_id": "v22-fast-extract",
+      "account_id": "acct-extract",
+      "rate_group": "primary-gateway",
+      "base_url": "https://www.autodl.art/api/v1",
+      "model": "DeepSeek-V4.1-Flash-1017",
+      "credential_env": "AUTODL_API_KEY",
+      "context_window": 1000000,
+      "max_output_tokens": 32768,
+      "context_margin": 4096,
+      "capability_source": "https://www.autodl.art/api/v1/models",
+      "capability_verified": true,
+      "capability_basis": "endpoint",
+      "pricing": {
+        "version": "v22-extract-pricing-v1",
+        "input_microusd_per_million": 300000,
+        "output_microusd_per_million": 1200000,
+        "cached_input_microusd_per_million": 150000,
+        "source_url": "https://www.autodl.art/",
+        "checked_on": "2026-11-28",
+        "verified": true,
+        "currency_basis": "USD",
+        "conversion": null
+      },
+      "parameters": {
+        "max_tokens": 12288,
+        "temperature": 0,
+        "thinking": {
+          "type": "disabled"
+        }
+      },
+      "timeout_seconds": 240.0,
+      "model_family": "deepseek",
+      "tool_protocol": "native",
+      "reasoning_in_output": false,
+      "structured_output": {
+        "mode": "json_schema",
+        "endpoint": "https://www.autodl.art/api/v1/chat/completions",
+        "evidence": "Verified live structured extraction configuration (thinking disabled + json_schema)",
+        "verified": true
+      }
+    },
+    "verifier": {
+      "profile_id": "v22-entailment-verifier",
+      "account_id": "acct-verifier",
+      "rate_group": "primary-gateway",
+      "base_url": "https://www.autodl.art/api/v1",
+      "model": "GLM-5.3-flash",
+      "credential_env": "AUTODL_API_KEY",
+      "context_window": 1000000,
+      "max_output_tokens": 131072,
+      "context_margin": 4096,
+      "capability_source": "https://www.autodl.art/api/v1/models",
+      "capability_verified": true,
+      "capability_basis": "endpoint",
+      "pricing": {
+        "version": "v22-verifier-pricing-v1",
+        "input_microusd_per_million": 118961,
+        "output_microusd_per_million": 416364,
+        "cached_input_microusd_per_million": 34202,
+        "source_url": "https://www.autodl.art/",
+        "checked_on": "2026-11-28",
+        "verified": true,
+        "currency_basis": "USD",
+        "conversion": null
+      },
+      "parameters": {
+        "max_tokens": 16384,
+        "temperature": 0.1,
+        "reasoning_effort": "none",
+        "thinking": {
+          "type": "disabled"
+        }
+      },
+      "timeout_seconds": 240.0,
+      "model_family": "glm",
+      "tool_protocol": "native",
+      "reasoning_in_output": false,
+      "structured_output": {
+        "mode": "json_object",
+        "endpoint": "https://www.autodl.art/api/v1/chat/completions",
+        "evidence": "Verified live cross-family entailment verifier configuration",
+        "verified": true
+      }
+    },
+    "review_panel": [
+      {
+        "profile_id": "v22-reviewer-seat1-novelty",
+        "account_id": "acct-rev-1",
+        "rate_group": "primary-gateway",
+        "base_url": "https://www.autodl.art/api/v1",
+        "model": "GLM-5.3-flash",
+        "credential_env": "AUTODL_API_KEY",
+        "context_window": 1000000,
+        "max_output_tokens": 131072,
+        "context_margin": 4096,
+        "capability_source": "https://www.autodl.art/api/v1/models",
+        "capability_verified": true,
+        "capability_basis": "endpoint",
+        "pricing": {
+          "version": "v22-rev1-pricing-v1",
+          "input_microusd_per_million": 118961,
+          "output_microusd_per_million": 416364,
+          "cached_input_microusd_per_million": 34202,
+          "source_url": "https://www.autodl.art/",
+          "checked_on": "2026-11-28",
+          "verified": true,
+          "currency_basis": "USD",
+          "conversion": null
+        },
+        "parameters": {
+          "max_tokens": 16384,
+          "reasoning_effort": "none",
+          "temperature": 0.1,
+          "thinking": {
+            "type": "disabled"
+          }
+        },
+        "timeout_seconds": 240.0,
+        "model_family": "glm",
+        "tool_protocol": "native",
+        "reasoning_in_output": false,
+        "structured_output": {
+          "mode": "json_schema",
+          "endpoint": "https://www.autodl.art/api/v1/chat/completions",
+          "evidence": "Verified live seat-1 reviewer (novelty_advocate)",
+          "verified": true
+        }
+      },
+      {
+        "profile_id": "v22-reviewer-seat2-rigor",
+        "account_id": "acct-rev-2",
+        "rate_group": "primary-gateway",
+        "base_url": "https://www.autodl.art/api/v1",
+        "model": "Kimi-K2.6",
+        "credential_env": "AUTODL_API_KEY",
+        "context_window": 262144,
+        "max_output_tokens": 32768,
+        "context_margin": 4096,
+        "capability_source": "https://www.autodl.art/api/v1/models",
+        "capability_verified": true,
+        "capability_basis": "endpoint",
+        "pricing": {
+          "version": "v22-rev2-pricing-v1",
+          "input_microusd_per_million": 300000,
+          "output_microusd_per_million": 1200000,
+          "cached_input_microusd_per_million": 75000,
+          "source_url": "https://www.autodl.art/",
+          "checked_on": "2026-11-28",
+          "verified": true,
+          "currency_basis": "USD",
+          "conversion": null
+        },
+        "parameters": {
+          "max_tokens": 16384,
+          "temperature": 0.6,
+          "thinking": {
+            "type": "disabled"
+          }
+        },
+        "timeout_seconds": 240.0,
+        "model_family": "moonshot",
+        "tool_protocol": "native",
+        "reasoning_in_output": false,
+        "structured_output": {
+          "mode": "json_schema",
+          "endpoint": "https://www.autodl.art/api/v1/chat/completions",
+          "evidence": "Verified live seat-2 reviewer (rigor_falsifiability)",
+          "verified": true
+        }
+      },
+      {
+        "profile_id": "v22-reviewer-seat3-feasibility",
+        "account_id": "acct-rev-3",
+        "rate_group": "primary-gateway",
+        "base_url": "https://www.autodl.art/api/v1",
+        "model": "Qwen3.5-397B-A17B",
+        "credential_env": "AUTODL_API_KEY",
+        "context_window": 262144,
+        "max_output_tokens": 32768,
+        "context_margin": 4096,
+        "capability_source": "https://www.autodl.art/api/v1/models",
+        "capability_verified": true,
+        "capability_basis": "endpoint",
+        "pricing": {
+          "version": "v22-rev3-pricing-v1",
+          "input_microusd_per_million": 250000,
+          "output_microusd_per_million": 1000000,
+          "cached_input_microusd_per_million": 60000,
+          "source_url": "https://www.autodl.art/",
+          "checked_on": "2026-11-28",
+          "verified": true,
+          "currency_basis": "USD",
+          "conversion": null
+        },
+        "parameters": {
+          "max_tokens": 16384,
+          "temperature": 0,
+          "thinking": {
+            "type": "disabled"
+          }
+        },
+        "timeout_seconds": 240.0,
+        "model_family": "qwen",
+        "tool_protocol": "native",
+        "reasoning_in_output": false,
+        "structured_output": {
+          "mode": "json_schema",
+          "endpoint": "https://www.autodl.art/api/v1/chat/completions",
+          "evidence": "Verified live seat-3 reviewer (feasibility_pilot_auditor)",
+          "verified": true
+        }
+      }
+    ],
+    "standby_review_panel": [
+      {
+        "profile_id": "v22-standby-1",
+        "account_id": "acct-standby-1",
+        "rate_group": "primary-gateway",
+        "base_url": "https://www.autodl.art/api/v1",
+        "model": "gpt-5.6-luna",
+        "credential_env": "AUTODL_API_KEY",
+        "context_window": 256000,
+        "max_output_tokens": 32768,
+        "context_margin": 4096,
+        "capability_source": "https://www.autodl.art/api/v1/models",
+        "capability_verified": true,
+        "capability_basis": "endpoint",
+        "pricing": {
+          "version": "v22-standby1-pricing-v1",
+          "input_microusd_per_million": 250000,
+          "output_microusd_per_million": 1000000,
+          "cached_input_microusd_per_million": 60000,
+          "source_url": "https://www.autodl.art/",
+          "checked_on": "2026-11-28",
+          "verified": true,
+          "currency_basis": "USD",
+          "conversion": null
+        },
+        "parameters": {
+          "max_tokens": 16384,
+          "temperature": 0
+        },
+        "timeout_seconds": 240.0,
+        "model_family": "openai",
+        "tool_protocol": "native",
+        "reasoning_in_output": false,
+        "structured_output": {
+          "mode": "prompt",
+          "endpoint": "https://www.autodl.art/api/v1/chat/completions",
+          "evidence": "Verified live standby-1 reviewer",
+          "verified": true
+        }
+      },
+      {
+        "profile_id": "v22-standby-2",
+        "account_id": "acct-standby-2",
+        "rate_group": "primary-gateway",
+        "base_url": "https://www.autodl.art/api/v1",
+        "model": "Kimi-K2.5",
+        "credential_env": "AUTODL_API_KEY",
+        "context_window": 262144,
+        "max_output_tokens": 32768,
+        "context_margin": 4096,
+        "capability_source": "https://www.autodl.art/api/v1/models",
+        "capability_verified": true,
+        "capability_basis": "endpoint",
+        "pricing": {
+          "version": "v22-standby2-pricing-v1",
+          "input_microusd_per_million": 300000,
+          "output_microusd_per_million": 1200000,
+          "cached_input_microusd_per_million": 75000,
+          "source_url": "https://www.autodl.art/",
+          "checked_on": "2026-11-28",
+          "verified": true,
+          "currency_basis": "USD",
+          "conversion": null
+        },
+        "parameters": {
+          "max_tokens": 16384,
+          "temperature": 0
+        },
+        "timeout_seconds": 240.0,
+        "model_family": "moonshot",
+        "tool_protocol": "native",
+        "reasoning_in_output": false,
+        "structured_output": {
+          "mode": "json_object",
+          "endpoint": "https://www.autodl.art/api/v1/chat/completions",
+          "evidence": "Verified live standby-2 reviewer",
+          "verified": true
+        }
+      }
+    ],
+    "arbiter": {
+      "profile_id": "v22-arbiter",
+      "account_id": "acct-arbiter",
+      "rate_group": "primary-gateway",
+      "base_url": "https://www.autodl.art/api/v1",
+      "model": "GLM-5.3-flash",
+      "credential_env": "AUTODL_API_KEY",
+      "context_window": 1000000,
+      "max_output_tokens": 131072,
+      "context_margin": 4096,
+      "capability_source": "https://www.autodl.art/api/v1/models",
+      "capability_verified": true,
+      "capability_basis": "endpoint",
+      "pricing": {
+        "version": "v22-arbiter-pricing-v1",
+        "input_microusd_per_million": 118961,
+        "output_microusd_per_million": 416364,
+        "cached_input_microusd_per_million": 34202,
+        "source_url": "https://www.autodl.art/",
+        "checked_on": "2026-11-28",
+        "verified": true,
+        "currency_basis": "USD",
+        "conversion": null
+      },
+      "parameters": {
+        "max_tokens": 16384,
+        "reasoning_effort": "none",
+        "temperature": 0.1,
+        "thinking": {
+          "type": "disabled"
+        }
+      },
+      "timeout_seconds": 240.0,
+      "model_family": "glm",
+      "tool_protocol": "native",
+      "reasoning_in_output": false,
+      "structured_output": {
+        "mode": "json_schema",
+        "endpoint": "https://www.autodl.art/api/v1/chat/completions",
+        "evidence": "Verified live cross-family arbiter configuration",
+        "verified": true
+      }
+    }
+  }
+}

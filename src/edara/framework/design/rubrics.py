@@ -650,15 +650,91 @@ def _build_spec() -> dict:
 
 SPEC = _build_spec()
 
+REVIEWER_SEAT_ROLES = (
+    'novelty_advocate',
+    'rigor_falsifiability',
+    'feasibility_pilot_auditor',
+)
 
-def projection(stage: str) -> dict:
+
+def _build_v11_questions() -> dict:
+    q = deepcopy(QUESTIONS)
+    q['idea']['prb-02'] = (
+        QUESTIONS['idea']['prb-02']
+        + ' 核查所提机制或检验场景是否相对入库先行工作具备非显而易见的知识增量；'
+        '若核心主张与单篇已入库论文的核心结论或常规基线诊断高度重叠，或在修订中发生将创新机制削弱为平庸安全基线的'
+        '保守坍缩（conservative_collapse），须在 prb-02 明确指出并给出保留新颖增量的修改方向。'
+    )
+    q['proposal']['prb-02'] = (
+        QUESTIONS['proposal']['prb-02']
+        + ' 确认整合稿完整保留了上游的跨论文机制/场景增量，未在多轮修订中发生保守坍缩，并在正文中以具名第三人称引用'
+        '将本方案与最相近的已入库先行工作清晰区隔。'
+    )
+    q['experiment_plan']['dat-02'] = (
+        QUESTIONS['experiment_plan']['dat-02']
+        + ' 若附带可选探索性预实验 pilot_probe，须核验 pilot_split_id 与主验证 dataset_split_id 严格隔离，'
+        '且预实验结果不得被当作确认性主假设的实证支持。'
+    )
+    q['experiment_plan']['res-02'] = (
+        QUESTIONS['experiment_plan']['res-02']
+        + ' 核查实验计划是否清晰区分精炼的核心决定性检验（Core Decisive Test）与可选扩展消融（Optional Extended Ablations），'
+        '并确保三段 GPU-hour 账本严格在预算上限内；若附带 pilot_probe，须执行必要性反向审计：'
+        '若主假设原本即可在预算内由核心检验直接回答、或不确定性可由文献与解析推导解决，须以 unnecessary_pilot_shortcut 拒绝冗余预实验。'
+    )
+    return q
+
+
+V11_QUESTIONS = _build_v11_questions()
+
+V11_AUTHOR_GUIDANCE = {
+    **AUTHOR_GUIDANCE,
+    'idea': (
+        AUTHOR_GUIDANCE['idea']
+        + ' Contrast the mechanism explicitly against at least two distinct admitted papers when available, '
+        'and during revisions preserve the distinctive scenario/mechanism delta against conservative collapse.'
+    ),
+    'experiment_plan': (
+        AUTHOR_GUIDANCE['experiment_plan']
+        + ' Structure confirmatory work cleanly into a lean Core Decisive Test (targeting <=50-60% of compute budget) '
+        'plus conditional Optional Extended Ablations. Attach an optional bounded pilot_probe (<=15-20% budget, '
+        'strictly disjoint pilot_split_id, quantitative Go/Pivot/Kill thresholds) ONLY when a concrete, '
+        'literature-unresolvable empirical uncertainty has high Value of Information; never attach a pilot as a shortcut.'
+    ),
+}
+
+
+def _build_v11_spec() -> dict:
+    spec = deepcopy(SPEC)
+    spec.update(schema_version='edara.stage-rubrics/v11', version='v11')
+    spec['approval'] = {
+        'decision': 'role_rebalanced_panel_pilot_and_tiered_plan_v22',
+        'date': '2026-11-28',
+        'scope': (
+            'Role-balanced 3-seat blind review (novelty_advocate, rigor_falsifiability, feasibility_pilot_auditor), '
+            'anti-conservative-collapse scrutiny, embedded pilot_probe anti-shortcut audit, and tiered budget ledger.'
+        ),
+    }
+    spec['stage_policy']['acceptance_questions'] = V11_QUESTIONS
+    spec['stage_policy']['authoring_guidance'] = V11_AUTHOR_GUIDANCE
+    spec['stage_policy']['panel_role_protocol'] = 'review-panel-roles/v1'
+    spec['stage_policy']['reviewer_seat_roles'] = list(REVIEWER_SEAT_ROLES)
+    return spec
+
+
+V11_SPEC = _build_v11_spec()
+
+
+def projection(stage: str, *, version: str = 'v10') -> dict:
     """Project assigned criteria, anchors, questions, guidance and core gates for one stage."""
-    value = deepcopy(SPEC)
+    base_spec = V11_SPEC if version == 'v11' else SPEC
+    base_questions = V11_QUESTIONS if version == 'v11' else QUESTIONS
+    base_guidance = V11_AUTHOR_GUIDANCE if version == 'v11' else AUTHOR_GUIDANCE
+    value = deepcopy(base_spec)
     by_id = {item['criterion_id']: item for item in value['criteria']}
-    value['criteria'] = [by_id[key] for key in QUESTIONS[stage]]
+    value['criteria'] = [by_id[key] for key in base_questions[stage]]
     policy = value['stage_policy']
-    policy['acceptance_questions'] = {stage: deepcopy(QUESTIONS[stage])}
+    policy['acceptance_questions'] = {stage: deepcopy(base_questions[stage])}
     policy['calibration_examples'] = {stage: deepcopy(policy['calibration_examples'].get(stage, []))}
-    policy['authoring_guidance'] = {stage: AUTHOR_GUIDANCE.get(stage, CALIBRATION)}
+    policy['authoring_guidance'] = {stage: base_guidance.get(stage, CALIBRATION)}
     policy['core_criterion_ids'] = {stage: list(CORE_CRITERIA_BY_STAGE.get(stage, ()))}
     return value

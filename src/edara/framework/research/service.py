@@ -791,7 +791,7 @@ class ResearchService:
             if version["provenance"].get("core_assessment_ids"):
                 result["core_assessment_ids"] = version["provenance"]["core_assessment_ids"]
         from .rubrics import (packet as rubric_packet, PREFIX, criteria_for, active as active_rubrics,
-                             INTEGRITY_PROTOCOLS, RECOVERY_PROTOCOLS, PREFLIGHT_PROTOCOL)
+                             INTEGRITY_PROTOCOLS, RECOVERY_PROTOCOLS, PREFLIGHT_PROTOCOLS)
         active_rubric_proto = (active_rubrics(self.conn) or {}).get('protocol')
         calibration = active_rubric_proto in RECOVERY_PROTOCOLS
         if active_rubric_proto in INTEGRITY_PROTOCOLS:
@@ -816,7 +816,7 @@ class ResearchService:
             result['canonical_rubrics'] = rubric
             result['required_criteria'] = criteria_for(result, result['required_criteria'])
             result['required_criteria'].extend(PREFIX + key for key in rubric['criterion_ids'])
-        if active_rubric_proto == PREFLIGHT_PROTOCOL:
+        if active_rubric_proto in PREFLIGHT_PROTOCOLS:
             from .preflight import audit_review_packet
             result['preflight_audit'] = audit_review_packet(result)
         selected = stage_policy(version["kind"], policy_version or active_policy(self.conn))
@@ -900,7 +900,8 @@ class ResearchService:
 
     def review_policy(self, version_id, *, reviewers, arbiter=None,
                       author_model_family=None, require_cross_family=None,
-                      panel_resilience=None, standby_reviewers=None):
+                      panel_resilience=None, panel_role_protocol=None,
+                      standby_reviewers=None):
         packet = self.review_packet(version_id)
         version = self.get_version(version_id)
         strategy = stage_policy(version["kind"], active_policy(self.conn))
@@ -939,6 +940,7 @@ class ResearchService:
                 **({"required_reviewers": strategy["required_reviewers"], "auto_arbitrate": False} if is_light(strategy["policy_version"]) else {}),
                 **({"review_output_protocol": "review-delivery/v1"} if packet.get("review_output_requirements") else {}),
                 **({"panel_resilience": panel_resilience} if panel_resilience else {}),
+                **({"panel_role_protocol": panel_role_protocol} if panel_role_protocol else {}),
                 **({"standby_reviewers": list(standby_reviewers)} if standby_reviewers else {})}
 
     def _workspace_live(self):
@@ -983,6 +985,7 @@ class ResearchService:
                 author_model_family=policy.get("author_model_family"),
                 require_cross_family=policy.get("require_cross_family"),
                 panel_resilience=policy.get("panel_resilience"),
+                panel_role_protocol=policy.get("panel_role_protocol"),
                 standby_reviewers=policy.get("standby_reviewers"),
             )
             if is_light(expected_policy["policy_version"]):
@@ -992,7 +995,7 @@ class ResearchService:
                     raise FrameworkError("review_recovery_required", "Reuse the original paid review and policy assessment receipt: " + original["bundle_id"])
             for key in ("required_criteria", "author_id", "carried_limits", "policy_version", "review_purpose",
                         "rubric_protocol", "author_model_family", "require_cross_family",
-                        "panel_resilience", "standby_reviewers"):
+                        "panel_resilience", "panel_role_protocol", "standby_reviewers"):
                 if key in policy and policy[key] != expected_policy.get(key):
                     raise FrameworkError("review_policy_mismatch", f"Caller changed required {key}")
             frozen = {**expected_policy, "mode": request.mode, "budget_microusd": request.budget_microusd,

@@ -503,6 +503,7 @@ def review_policy(reviewers: Sequence[Reviewer], *, required_criteria: Sequence[
                   author_model_family: str | None = None,
                   require_cross_family: bool = False,
                   panel_resilience: str | None = None,
+                  panel_role_protocol: str | None = None,
                   standby_reviewers: Sequence[Reviewer] = ()) -> dict:
     policy = {"policy_version": policy_version, "required_criteria": list(required_criteria),
               "author_id": author_id, "reviewers": [item.descriptor() for item in reviewers],
@@ -514,6 +515,8 @@ def review_policy(reviewers: Sequence[Reviewer], *, required_criteria: Sequence[
         policy["require_cross_family"] = True
     if panel_resilience:
         policy["panel_resilience"] = panel_resilience
+    if panel_role_protocol:
+        policy["panel_role_protocol"] = panel_role_protocol
     if standby_reviewers:
         policy["standby_reviewers"] = [item.descriptor() for item in standby_reviewers]
     return policy
@@ -564,6 +567,8 @@ def _validate_policy(policy: dict, packet: dict, stage: str) -> None:
         _fail("review_configuration_missing", "The author role must be identified")
     if policy.get("panel_resilience") not in (None, PANEL_RESILIENCE_PROTOCOL):
         _fail("review_policy_invalid", "Unsupported review panel resilience protocol")
+    if policy.get("panel_role_protocol") not in (None, PANEL_ROLE_PROTOCOL):
+        _fail("review_policy_invalid", "Unsupported review panel role protocol")
     standby = policy.get("standby_reviewers")
     if standby is not None and not isinstance(standby, list):
         _fail("review_policy_invalid", "Standby reviewers must be a list of descriptors")
@@ -600,10 +605,71 @@ CANDIDATE_EVIDENCE_PROTOCOLS = frozenset({
 })
 
 
+PANEL_ROLE_PROTOCOL = "review-panel-roles/v1"
+REVIEWER_SEAT_ROLES = (
+    "novelty_advocate",
+    "rigor_falsifiability",
+    "feasibility_pilot_auditor",
+)
+REVIEWER_ROLE_DIRECTIVES: dict[str, str] = {
+    "novelty_advocate": (
+        "PANEL ROLE LENS [novelty_advocate]: You still evaluate ALL required_criteria strictly from the packet, "
+        "with primary scrutiny on non-obviousness, scenario/mechanism novelty, and anti-conservative-collapse "
+        "(prb-02, contribution_novelty, prb-01). Check whether the core claim genuinely goes beyond the nearest "
+        "admitted prior works in packet.evidence/source_library rather than repackaging a single-paper diagnostic "
+        "or trivial ablation. When change_context is present, explicitly check for conservative_collapse: if a "
+        "revision erased a distinctive mechanism or unconventional test scenario solely to look safer, flag it "
+        "with concrete required_changes that preserve the novel delta while maintaining rigor."
+    ),
+    "rigor_falsifiability": (
+        "PANEL ROLE LENS [rigor_falsifiability]: You still evaluate ALL required_criteria strictly from the packet, "
+        "with primary scrutiny on causal identifiability, confound isolation, non-circular measurement, quantitative "
+        "Popperian falsifiability, and split-leakage hygiene (att-01, att-02, mea-01, dat-01, dat-02, ana-01, "
+        "val-01, val-02). Verify that every alternative explanation has a discriminating arm or test, that "
+        "thresholds and polarities align, and that any pilot_probe split is strictly disjoint from confirmatory evaluation."
+    ),
+    "feasibility_pilot_auditor": (
+        "PANEL ROLE LENS [feasibility_pilot_auditor]: You still evaluate ALL required_criteria strictly from the "
+        "packet, with primary scrutiny on compute/VRAM realism, lean Core Decisive Test scoping, and anti-shortcut "
+        "pilot_probe auditing (res-01, res-02, bas-02, ana-02). Verify that core_decisive_test stays crisp and "
+        "within budget (separated cleanly from optional extended_ablations). If pilot_probe is attached, audit "
+        "its Value of Information: reject with 'unnecessary_pilot_shortcut' if the uncertainty is already resolvable "
+        "from literature/analysis or directly testable inside core_decisive_test within budget. Conversely, flag "
+        "when an expensive full run rests on an unverified feasibility cliff that a <=15-20% bounded pilot would de-risk."
+    ),
+}
+ROLE_BALANCED_ARBITER_CLAUSE = (
+    "\nROLE-BALANCED ARBITRATION: Reviewers hold distinct specialized lenses (novelty_advocate, "
+    "rigor_falsifiability, feasibility_pilot_auditor) over the identical blind packet. Weigh substantiated "
+    "objections symmetrically: do NOT dismiss a substantiated novelty_advocate prior-claim overlap or "
+    "conservative_collapse finding merely because the design is safe/executable, and do NOT dismiss a "
+    "substantiated unnecessary_pilot_shortcut finding merely because a pilot is inexpensive."
+)
+
+
+def seat_role_for_reviewer(policy: dict, reviewer_id: str | None) -> str | None:
+    """Deterministically map a reviewer_id to its frozen panel seat role under review-panel-roles/v1 or stage-rubrics/v11."""
+    from .rubrics import ROLE_BALANCED_PROTOCOLS
+
+    role_enabled = (
+        policy.get("panel_role_protocol") == PANEL_ROLE_PROTOCOL
+        or policy.get("rubric_protocol") in ROLE_BALANCED_PROTOCOLS
+    )
+    if not reviewer_id or not role_enabled:
+        return None
+    for idx, item in enumerate(policy.get("reviewers") or ()):
+        if isinstance(item, dict) and item.get("reviewer_id") == reviewer_id:
+            return REVIEWER_SEAT_ROLES[idx % len(REVIEWER_SEAT_ROLES)]
+    for idx, item in enumerate(policy.get("standby_reviewers") or ()):
+        if isinstance(item, dict) and item.get("reviewer_id") == reviewer_id:
+            return REVIEWER_SEAT_ROLES[idx % len(REVIEWER_SEAT_ROLES)]
+    return REVIEWER_SEAT_ROLES[0]
+
+
 def _freeze_prompts(policy: dict) -> dict:
     from .design_oversight import NOVELTY_CRITERION
     from .repair_routing import DESIGN_PROTOCOLS, DESIGN_V4, FIELD_DIRECTORY_PROTOCOLS, ROUTING_PROTOCOLS
-    from .rubrics import PROTOCOLS, STAGE_SYSTEM, STAGED_PROTOCOLS
+    from .rubrics import PROTOCOLS, ROLE_BALANCED_PROTOCOLS, STAGE_SYSTEM, STAGED_PROTOCOLS
 
     stage_duties = policy.get("rubric_protocol") in STAGED_PROTOCOLS
     if policy.get("rubric_protocol") and policy["rubric_protocol"] not in PROTOCOLS:
@@ -645,6 +711,12 @@ def _freeze_prompts(policy: dict) -> dict:
         clauses.append("Judge contribution_novelty strictly from supplied related work; misaligned only for cited duplicates.")
     if clauses:
         reviewer_system += "\n" + "\n".join(clauses)
+    role_balanced = (
+        policy.get("panel_role_protocol") == PANEL_ROLE_PROTOCOL
+        or policy.get("rubric_protocol") in ROLE_BALANCED_PROTOCOLS
+    )
+    if role_balanced:
+        arbiter_system += ROLE_BALANCED_ARBITER_CLAUSE
     if routing_proto == DESIGN_V4:
         json_footer = (
             '\nOUTPUT FORMAT: Respond with strictly one valid raw JSON object matching '
@@ -654,17 +726,35 @@ def _freeze_prompts(policy: dict) -> dict:
         reviewer_system += json_footer
         arbiter_system += json_footer
 
-    prompts = {
+    prompts: dict[str, Any] = {
         role: {"text": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
         for role, text in (("reviewer", reviewer_system), ("arbiter", arbiter_system))
     }
+    if role_balanced:
+        role_prompts: dict[str, dict[str, str]] = {}
+        for seat_role in REVIEWER_SEAT_ROLES:
+            role_text = reviewer_system + "\n" + REVIEWER_ROLE_DIRECTIVES[seat_role]
+            role_prompts[seat_role] = {
+                "text": role_text,
+                "sha256": hashlib.sha256(role_text.encode("utf-8")).hexdigest(),
+            }
+        prompts["reviewer_roles"] = role_prompts
     if "prompts" in policy and policy["prompts"] != prompts:
         _fail("review_policy_invalid", "Caller cannot replace the stage-review system instructions")
     return {**policy, "prompts": prompts}
 
 
-def _frozen_system(bundle: dict, role: str) -> str:
-    prompt = bundle["policy"].get("prompts", {}).get(role, {})
+def _frozen_system(bundle: dict, role: str, *, reviewer_id: str | None = None) -> str:
+    prompts = bundle["policy"].get("prompts", {})
+    if role == "reviewer" and reviewer_id is not None and isinstance(prompts.get("reviewer_roles"), dict):
+        seat_role = seat_role_for_reviewer(bundle["policy"], reviewer_id)
+        if seat_role is not None:
+            role_prompt = prompts["reviewer_roles"].get(seat_role, {})
+            r_text = role_prompt.get("text")
+            if not isinstance(r_text, str) or not r_text or role_prompt.get("sha256") != hashlib.sha256(r_text.encode("utf-8")).hexdigest():
+                _fail("review_policy_unbound", "The role-specific review system instructions are missing or unbound")
+            return r_text
+    prompt = prompts.get(role, {})
     text = prompt.get("text")
     if not isinstance(text, str) or not text or prompt.get("sha256") != hashlib.sha256(text.encode("utf-8")).hexdigest():
         _fail("review_policy_unbound", "The review system instructions are missing or unbound")
@@ -1307,7 +1397,7 @@ def _receipt_problem(conn, bundle: dict, attempts: list[dict]) -> str | None:
         if attempt["status"] != "complete":
             continue
         try:
-            system = _frozen_system(bundle, attempt["role"])
+            system = _frozen_system(bundle, attempt["role"], reviewer_id=attempt.get("reviewer_id"))
         except FrameworkError as error:
             return error.code
         if not attempt["call_ids"]:
@@ -1840,14 +1930,16 @@ def _perform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes: list[
         user["reviews"] = [{"reviewer_id": item["reviewer_id"], "items": item["result"]["items"]}
                            for item in _attempts(conn, bundle["bundle_id"])
                            if item["role"] == "reviewer" and item["status"] == "complete"]
-    system = _frozen_system(bundle, role)
+    system = _frozen_system(bundle, role, reviewer_id=reviewer.reviewer_id)
+    seat_role = seat_role_for_reviewer(bundle["policy"], reviewer.reviewer_id) if role == "reviewer" else None
     phase = getattr(reviewer.client, "phase", "research_review")
     request = _json(user)
     with conn:
         conn.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
                      "VALUES(?,?,?,?,?,?,?,?,?,?)", (job_id, "research", "research_" + role, phase, "running",
                      _json({"bundle_id": bundle["bundle_id"], "parent_job_id": bundle.get("execution_parent_job_id", bundle["job_id"]),
-                            "reviewer": reviewer.descriptor()}), _sha([system, user]), 1, now(), now()))
+                            "reviewer": reviewer.descriptor(), **({"seat_role": seat_role} if seat_role else {})}),
+                     _sha([system, user]), 1, now(), now()))
         conn.execute("INSERT INTO research_review_attempts(attempt_id,bundle_id,role,reviewer_id,model_family,"
                      "config_hash,job_id,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
                      (attempt_id, bundle["bundle_id"], role, reviewer.reviewer_id, reviewer.model_family,
@@ -1886,14 +1978,16 @@ async def _aperform(db, bundle: dict, reviewer: Reviewer, *, role: str, disputes
         user["reviews"] = [{"reviewer_id": item["reviewer_id"], "items": item["result"]["items"]}
                            for item in _attempts(conn, bundle["bundle_id"])
                            if item["role"] == "reviewer" and item["status"] == "complete"]
-    system = _frozen_system(bundle, role)
+    system = _frozen_system(bundle, role, reviewer_id=reviewer.reviewer_id)
+    seat_role = seat_role_for_reviewer(bundle["policy"], reviewer.reviewer_id) if role == "reviewer" else None
     phase = getattr(reviewer.client, "phase", "research_review")
     request = _json(user)
     with conn:
         conn.execute("INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at,started_at) "
                      "VALUES(?,?,?,?,?,?,?,?,?,?)", (job_id, "research", "research_" + role, phase, "running",
                      _json({"bundle_id": bundle["bundle_id"], "parent_job_id": bundle.get("execution_parent_job_id", bundle["job_id"]),
-                            "reviewer": reviewer.descriptor()}), _sha([system, user]), 1, now(), now()))
+                            "reviewer": reviewer.descriptor(), **({"seat_role": seat_role} if seat_role else {})}),
+                     _sha([system, user]), 1, now(), now()))
         conn.execute("INSERT INTO research_review_attempts(attempt_id,bundle_id,role,reviewer_id,model_family,"
                      "config_hash,job_id,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
                      (attempt_id, bundle["bundle_id"], role, reviewer.reviewer_id, reviewer.model_family,
@@ -2063,7 +2157,6 @@ def _prepare_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], 
 
     conn = db.conn
     conn.execute("PRAGMA busy_timeout=30000")
-    system = _frozen_system(bundle, role)
     criteria = bundle["policy"]["required_criteria"]
     kind = "research_" + role
     parent_job_id = bundle.get("execution_parent_job_id", bundle["job_id"])
@@ -2075,6 +2168,8 @@ def _prepare_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], 
         user = {"stage": bundle["stage"], "packet": bundle["packet"], "role": role}
         request_str = _json(user)
         phase = getattr(reviewer.client, "phase", "research_review")
+        seat_system = _frozen_system(bundle, role, reviewer_id=reviewer.reviewer_id)
+        seat_role = seat_role_for_reviewer(bundle["policy"], reviewer.reviewer_id) if role == "reviewer" else None
         seats.append({
             "reviewer": reviewer,
             "client": reviewer.client,
@@ -2082,7 +2177,8 @@ def _prepare_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], 
             "job_id": job_id,
             "kind": kind,
             "phase": phase,
-            "system": system,
+            "seat_role": seat_role,
+            "system": seat_system,
             "user": user,
             "request_str": request_str,
             "criteria": criteria,
@@ -2105,7 +2201,7 @@ def _prepare_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], 
                 "VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (seat["job_id"], "research", seat["kind"], seat["phase"], "running",
                  _json({"bundle_id": bundle["bundle_id"], "parent_job_id": parent_job_id,
-                        "reviewer": reviewer.descriptor()}),
+                        "reviewer": reviewer.descriptor(), **({"seat_role": seat["seat_role"]} if seat.get("seat_role") else {})}),
                  _sha([seat["system"], seat["user"]]), 1, stamp, stamp),
             )
             conn.execute(
@@ -2982,7 +3078,7 @@ def _prepare_never_started(db, bundle, attempt, consumer, source):
         binding = original["binding"]
         request = binding["request"]
         delivered = json.loads(request["user"])
-        if (request["system"] != _frozen_system(bundle, attempt["role"]) or delivered.get("packet") != bundle["packet"]
+        if (request["system"] != _frozen_system(bundle, attempt["role"], reviewer_id=attempt.get("reviewer_id")) or delivered.get("packet") != bundle["packet"]
                 or delivered.get("stage") != bundle["stage"] or delivered.get("role") != attempt["role"]
                 or binding["profile"] != source.client.profile.model_dump(mode="json")):
             _fail("review_request_unbound", "The original request/profile no longer matches the frozen slot")
@@ -3055,7 +3151,7 @@ def _recover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, retry_not
         if not _profile_matches_attempt(conn, attempt, operation["profile"], call=call, request=original):
             _fail("review_profile_mismatch", "The saved operation belongs to another reviewer configuration")
         delivered = json.loads(original["user"])
-        if (original.get("system") != _frozen_system(bundle, attempt["role"]) or
+        if (original.get("system") != _frozen_system(bundle, attempt["role"], reviewer_id=attempt.get("reviewer_id")) or
                 delivered.get("packet") != bundle["packet"] or delivered.get("stage") != bundle["stage"] or
                 delivered.get("role") != attempt["role"]):
             _fail("review_request_unbound", "Original review request no longer matches the packet")
@@ -3144,7 +3240,7 @@ async def _arecover_bundle(db, bundle, job_id, *, reviewers=(), arbiter=None, re
         if not _profile_matches_attempt(conn, attempt, operation["profile"], call=call, request=original):
             _fail("review_profile_mismatch", "The saved operation belongs to another reviewer configuration")
         delivered = json.loads(original["user"])
-        if (original.get("system") != _frozen_system(bundle, attempt["role"]) or
+        if (original.get("system") != _frozen_system(bundle, attempt["role"], reviewer_id=attempt.get("reviewer_id")) or
                 delivered.get("packet") != bundle["packet"] or delivered.get("stage") != bundle["stage"] or
                 delivered.get("role") != attempt["role"]):
             _fail("review_request_unbound", "Original review request no longer matches the packet")

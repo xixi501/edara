@@ -8,9 +8,12 @@ from ..design.rubrics import (
     CORE_CRITERIA_BY_STAGE,
     MERGED_CRITERIA,
     QUESTIONS,
+    REVIEWER_SEAT_ROLES,
     SPEC as STAGE_SPEC,
     SUBSTANTIVE_CRITERIA_BY_STAGE,
     V1_SPEC as SPEC,
+    V11_QUESTIONS,
+    V11_SPEC,
     projection,
     substantive_blocking_criteria,
 )
@@ -28,16 +31,19 @@ RECOVERY_PROTOCOL = 'stage-rubrics/v7'
 IDEA_SCOPE_PROTOCOL = 'stage-rubrics/v8'
 CONDITIONAL_CARRY_PROTOCOL = 'stage-rubrics/v9'
 PREFLIGHT_PROTOCOL = 'stage-rubrics/v10'
+ROLE_BALANCED_PROTOCOL = 'stage-rubrics/v11'
 
 PREFLIGHT_SPEC = STAGE_SPEC
 PREFLIGHT_QUESTIONS = QUESTIONS
 PREFLIGHT_CORE_CRITERIA = CORE_CRITERIA_BY_STAGE
 
-CONDITIONAL_CARRY_PROTOCOLS = (CONDITIONAL_CARRY_PROTOCOL, PREFLIGHT_PROTOCOL)
+PREFLIGHT_PROTOCOLS = (PREFLIGHT_PROTOCOL, ROLE_BALANCED_PROTOCOL)
+ROLE_BALANCED_PROTOCOLS = (ROLE_BALANCED_PROTOCOL,)
+CONDITIONAL_CARRY_PROTOCOLS = (CONDITIONAL_CARRY_PROTOCOL, PREFLIGHT_PROTOCOL, ROLE_BALANCED_PROTOCOL)
 STAGED_PROTOCOLS = (
     PROTOCOL, CALIBRATED_PROTOCOL, EXPLAINED_PROTOCOL, TIMED_PROTOCOL,
     INTEGRITY_PROTOCOL, RECOVERY_PROTOCOL, IDEA_SCOPE_PROTOCOL,
-    CONDITIONAL_CARRY_PROTOCOL, PREFLIGHT_PROTOCOL,
+    CONDITIONAL_CARRY_PROTOCOL, PREFLIGHT_PROTOCOL, ROLE_BALANCED_PROTOCOL,
 )
 CALIBRATED_PROTOCOLS = STAGED_PROTOCOLS[1:]
 EXPLAINED_PROTOCOLS = STAGED_PROTOCOLS[2:]
@@ -84,6 +90,8 @@ PREFLIGHT_SYSTEM = ""
 
 
 def _spec_for_protocol(protocol: str) -> dict:
+    if protocol == ROLE_BALANCED_PROTOCOL:
+        return V11_SPEC
     if protocol == PREFLIGHT_PROTOCOL:
         return STAGE_SPEC
     spec = deepcopy(STAGE_SPEC)
@@ -138,6 +146,9 @@ def _content(protocol: str, stage: str) -> dict | None:
         return {'spec': deepcopy(SPEC)} if stage in STAGES else None
     if protocol not in STAGED_PROTOCOLS or stage not in QUESTIONS:
         return None
+    if protocol == ROLE_BALANCED_PROTOCOL:
+        spec = projection(stage, version='v11')
+        return {'spec': spec, 'criterion_ids': list(V11_QUESTIONS[stage])}
     spec = projection(stage)
     if protocol != PREFLIGHT_PROTOCOL:
         spec.update(schema_version=f'edara.{protocol}', version=protocol.split('/')[-1])

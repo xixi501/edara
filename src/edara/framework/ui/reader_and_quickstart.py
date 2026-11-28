@@ -2011,7 +2011,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                             "completion_target": target_goal,
                         },
                         "policy_guidance_version": resolved_cfg.get("policy_guidance_version") or "goal-context/v8",
-                        "rubric_policy": resolved_cfg.get("rubric_policy") or ("stage-rubrics/v10" if mode == "live" else "stage-rubrics/v2"),
+                        "rubric_policy": resolved_cfg.get("rubric_policy") or ("stage-rubrics/v11" if mode == "live" else "stage-rubrics/v2"),
                         "supplement_admission_mode": "live" if mode == "live" else "fake",
                         "evidence_search_policy": ev_policy,
                         "require_supplementary_search": True,

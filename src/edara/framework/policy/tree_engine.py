@@ -4475,6 +4475,7 @@ class TreePipelineEngine:
             author_model_family=author_family or None,
             require_cross_family=True,
             panel_resilience=self.panel_resilience,
+            panel_role_protocol=self.config.get("panel_role_protocol", "review-panel-roles/v1"),
             standby_reviewers=[r.descriptor() for r in self.standby_reviewers] if self.standby_reviewers else None,
         )
         bundle = self.research.prepare_review(
@@ -4555,6 +4556,7 @@ class TreePipelineEngine:
             author_model_family=author_family or None,
             require_cross_family=True,
             panel_resilience=self.panel_resilience,
+            panel_role_protocol=self.config.get("panel_role_protocol", "review-panel-roles/v1"),
             standby_reviewers=[r.descriptor() for r in self.standby_reviewers] if self.standby_reviewers else None,
         )
         bundle = self.research.prepare_review(

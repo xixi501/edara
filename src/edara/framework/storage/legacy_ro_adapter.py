@@ -2268,11 +2268,22 @@ def _ro_summary_projection(
             highest_title = str(
                 highest_art["payload"].get("title") or highest_art["payload"].get("objective") or ""
             ).strip()
+        topic_json_title = ""
+        if workspace_path:
+            tj_path = Path(workspace_path) / "topic.json"
+            if tj_path.is_file():
+                try:
+                    tj = json.loads(tj_path.read_text(encoding="utf-8"))
+                    if isinstance(tj, dict):
+                        topic_json_title = str(tj.get("topic") or "").strip()
+                except Exception:
+                    topic_json_title = ""
         resolved_label = label or run_id
         display_title = (
             sidecar.get("title_en")
             or highest_title
             or contract_topic
+            or topic_json_title
             or (proposal or {}).get("title")
             or resolved_label
         )
@@ -2342,9 +2353,9 @@ def _ro_summary_projection(
             "label": resolved_label,
             "workspace": workspace_path or "",
             "schema_era": era,
-            "topic": (proposal or {}).get("title") or contract_topic or resolved_label,
+            "topic": (proposal or {}).get("title") or contract_topic or topic_json_title or resolved_label,
             "display_title": display_title,
-            "topic_statement": contract_topic or display_title,
+            "topic_statement": contract_topic or topic_json_title or display_title,
             "title_zh": sidecar.get("title_zh"),
             "has_zh_translation": bool(sidecar.get("has_zh_translation")),
             "alignment_passed": bool(sidecar.get("alignment_passed")),

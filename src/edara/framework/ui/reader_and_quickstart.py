@@ -1804,16 +1804,30 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                                 "seed_documents": [{"title": d.get("title"), "sha256": d["document_sha256"]} for d in doc_list],
                             },
                         )
+                        all_rq_ids = [f"rq-{i}" for i in range(1, len(plan_obj.research_questions) + 1)]
+                        scope_ids = (
+                            [f"rq-{i}" for i in plan_obj.scope_question_indices]
+                            if plan_obj.scope_question_indices
+                            else all_rq_ids
+                        )
+                        req_by_stage = (
+                            {
+                                stg: [f"rq-{i}" for i in plan_obj.required_question_indices_by_stage[stg]]
+                                for stg in ("idea", "method", "proposal")
+                            }
+                            if plan_obj.required_question_indices_by_stage
+                            else {
+                                "idea": ["rq-1"],
+                                "method": scope_ids,
+                                "proposal": scope_ids,
+                            }
+                        )
                         contract_in = {
                             "topic": clean_topic,
-                            "rq_ids": [f"rq-{i}" for i in range(1, len(plan_obj.research_questions) + 1)],
+                            "rq_ids": all_rq_ids,
                             "research_questions": list(plan_obj.research_questions),
-                            "scope_rq_ids": [f"rq-{i}" for i in range(1, len(plan_obj.research_questions) + 1)],
-                            "required_rq_ids_by_stage": {
-                                "idea": ["rq-1"],
-                                "method": [f"rq-{i}" for i in range(1, len(plan_obj.research_questions) + 1)],
-                                "proposal": [f"rq-{i}" for i in range(1, len(plan_obj.research_questions) + 1)],
-                            },
+                            "scope_rq_ids": scope_ids,
+                            "required_rq_ids_by_stage": req_by_stage,
                             "user_constraints": list(user_constraints),
                             "out_of_scope": list(out_of_scope),
                         }

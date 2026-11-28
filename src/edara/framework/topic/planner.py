@@ -98,18 +98,42 @@ class TopicPlanner:
     def plan(self, topic: str, *, job_id: str | None = None, context=None):
         if self.client is None:
             return self._fallback(topic)
+        from pydantic import ValidationError
         system, user = self.request(topic, context=context)
         raw = model_json(self.client, system, user,
                                         job_id=job_id, kind="topic_plan", phase="topic")
-        return self.parse(raw)
+        try:
+            return self.parse(raw)
+        except ValidationError as exc:
+            repair_user = (
+                user
+                + "\n\nPrevious JSON failed strict contract validation with: "
+                + str(exc)[:600]
+                + "\nReturn ONLY a corrected JSON object satisfying all schema constraints."
+            )
+            repaired = model_json(self.client, system, repair_user,
+                                  job_id=job_id, kind="topic_plan_repair", phase="topic")
+            return self.parse(repaired)
 
     async def aplan(self, topic: str, *, job_id: str | None = None, context=None):
         if self.client is None:
             return self._fallback(topic)
+        from pydantic import ValidationError
         system, user = self.request(topic, context=context)
         raw = await amodel_json(self.client, system, user,
                                 job_id=job_id, kind="topic_plan", phase="topic")
-        return self.parse(raw)
+        try:
+            return self.parse(raw)
+        except ValidationError as exc:
+            repair_user = (
+                user
+                + "\n\nPrevious JSON failed strict contract validation with: "
+                + str(exc)[:600]
+                + "\nReturn ONLY a corrected JSON object satisfying all schema constraints."
+            )
+            repaired = await amodel_json(self.client, system, repair_user,
+                                         job_id=job_id, kind="topic_plan_repair", phase="topic")
+            return self.parse(repaired)
 
     def request(self, topic: str, *, context=None):
         from ..policy.guidance import scope_prompt
@@ -129,7 +153,33 @@ class TopicPlanner:
                                   ensure_ascii=False, sort_keys=True)
 
     def parse(self, raw):
-        brief = (StartupBriefV2 if self.startup_contract_version == STARTUP_CONTRACT else TopicBrief).model_validate(raw)
+        normalized = dict(raw) if isinstance(raw, dict) else raw
+        if isinstance(normalized, dict) and self.startup_contract_version != STARTUP_CONTRACT:
+            rqs = normalized.get("research_questions")
+            req_map = normalized.get("required_question_indices_by_stage")
+            scope_idx = normalized.get("scope_question_indices")
+            if isinstance(rqs, (list, tuple)) and len(rqs) > 0 and isinstance(req_map, dict):
+                allowed = set(range(1, len(rqs) + 1))
+                # Deterministically include any valid stage-referenced RQ index into scope_question_indices
+                # so a valid multi-RQ plan does not abort merely because a later stage references an existing RQ.
+                cleaned_req: dict[str, list[int]] = {}
+                all_stage_idx: set[int] = set()
+                for stg in ("idea", "method", "proposal"):
+                    vals = req_map.get(stg)
+                    if isinstance(vals, (list, tuple)):
+                        valid_vals = list(dict.fromkeys(v for v in vals if isinstance(v, int) and not isinstance(v, bool) and v in allowed))
+                        if valid_vals:
+                            cleaned_req[stg] = valid_vals
+                            all_stage_idx.update(valid_vals)
+                if cleaned_req and len(cleaned_req) == 3:
+                    valid_scope = (
+                        [v for v in scope_idx if isinstance(v, int) and not isinstance(v, bool) and v in allowed]
+                        if isinstance(scope_idx, (list, tuple))
+                        else []
+                    )
+                    normalized["scope_question_indices"] = sorted(set(valid_scope) | all_stage_idx)
+                    normalized["required_question_indices_by_stage"] = cleaned_req
+        brief = (StartupBriefV2 if self.startup_contract_version == STARTUP_CONTRACT else TopicBrief).model_validate(normalized)
         return brief.model_copy(update={
             "min_papers": max(self.min_papers, brief.min_papers),
             "max_papers": max(self.min_papers, min(self.max_papers, brief.max_papers)),

@@ -50,6 +50,7 @@
 
 ## 2. 历史演进与 Git 归档索引
 
+- **v2.2 交接验收基线标记**：Git 标签 `v2.2-closed-loop-verified`（含三席角色平衡盲审、可选预实验门控与分层预算、第三人称内联引文、常驻 3 槽 Docling 解析池、Stage 5b `ROLE_PANEL_SCHEMA_GUARD` 修复以及交接开箱工具与双受众文档；`T1–T4` 实测 `4/4 plan_delivered`、`ClaimNov 0.6781 / 0 veto`、`AIB Feasibility 3.812/3.875`）。
 - **v2.1 闭环稳定基线标记**：Git 标签 `v2.1-closed-loop-stable` 与保存点分支 `savepoint/v2.1-closed-loop-047c504540`（`047c504540`）。
 - **v2.1 重构前基线保存点**：Git 标签 `savepoint/pre-redesign-edd33c8e2c` 与备份分支 `backup/pre-redesign-edd33c8e2c`（`edd33c8e2cc1cfb712253e843fe4ded3e91e126b`）。
 - **早期原型退休前快照**：Git 标签 `archive/pre-legacy-retirement-20261020`（可通过 `git show archive/pre-legacy-retirement-20261020:<path>` 查阅）。

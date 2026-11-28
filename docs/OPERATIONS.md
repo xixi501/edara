@@ -1,61 +1,110 @@
-# E-DARA 操作、工作台与恢复手册（Operations Manual, v2.1）
+# E-DARA 操作、工作台、实弹复现与恢复手册（Operations Manual, v2.2）
 
-本手册说明如何启动收敛后的交互式研究工作台、装配 4 层能力模型通道、使用 `edara-policy` 与 `edara-bench` 运维、对接 `/v2` 下游自动实验系统，以及在只读安全边界下处理恢复与离线诊断。
+本手册说明如何搭建双隔离环境与 Docling 权重、复现 v2.2 `4/4` 实弹闭环配模、启动收敛式研究工作台、使用 `edara-policy` 与 `edara-bench` 运维、对接 `/v2` 下游自动实验系统（含预实验 Go/Pivot/Kill 分流），以及在只读安全边界下处理恢复与故障排查。
 
 ---
 
-## 1. 交互式研究工作台（`edara-ui`）
+## 1. 环境搭建与交互式研究工作台（`edara-ui` / `quickstart_live.py`）
 
-### 1.1 启动方式
+### 1.1 双虚拟环境与 Docling 离线/在线权重绑定（首次部署必读）
+
+E-DARA 的核心依赖（`numpy==2.1.3`、`jsonschema==4.23.0`）与 PDF 解析依赖（`docling==2.113.0`、`numpy==2.5.4`）**必须隔离在两个虚拟环境中**；并且 `p1a/parser.py:DoclingParser` 会在运行时强制校验 `parser-resources/resource-manifest.json` 内的本机 Python 版本、包版本字典与全部模型文件 SHA-256（无软链接/junction）。
 
 ```bash
-# 方式 A：零参数启动（自动创建并挂载 ./workspaces 或读取 EDARA_DATA_ROOT）
-edara-ui
+# 1) 核心与工作台 venv
+python3 -m venv .venv-core
+.venv-core/bin/pip install -e ".[dev,framework,ui]"
 
-# 方式 B：指定自定义多课题数据根目录与端口（支持界面内一键配模与新建课题）
-edara-ui --data-root /path/to/workbench_data --host 127.0.0.1 --port 8765
+# 2) 独立 Docling 解析 venv（严格使用锁文件）
+python3 -m venv .venv-parser
+.venv-parser/bin/pip install -r requirements/framework-parser.lock.txt
 
-# 方式 C：挂载已有课题工作区（若位于 data_root 之外且未标记 .writable，自动以只读保护挂载）
-edara-ui --workspace /path/to/topic_run_1 --workspace /path/to/topic_run_2
+# 3) 绑定权重目录并生成本机 resource-manifest.json 与 parser_config.json
+#    - 若使用离线权重压缩包 edara-docling-weights-v2.113.0.tar.gz（401 MB），解压后加 --skip-download
+#    - 若机器可直连 HuggingFace，去掉 --skip-download 即可自动下载锁定 revision 权重
+.venv-core/bin/python tools/prepare_parser_resources.py \
+  --parser-python ./.venv-parser/bin/python \
+  --resources-dir ./parser-resources \
+  --skip-download \
+  --max-slots 3 \
+  --write-config ./parser_config.json
 ```
 
-### 1.2 收敛后的四大主视图与工作流
+> **常驻多槽解析池调优**：v2.2 默认启用常驻温热 `docling_child.py --worker` 池（`warm_pool=True`、`max_slots=3`，可通过环境变量 `EDARA_PARSER_SLOTS=1..8` 调整）。内存充裕的服务器（>=16 GB 空闲内存）推荐 `EDARA_PARSER_SLOTS=3`；小内存笔记本可设为 `EDARA_PARSER_SLOTS=1` 或 `2`。
 
-工作台已从早期碎片化审计墙收敛为 **4 个主路由**（`reader`、`process`、`batches`、`resources`；历史 `#/overview`、`#/candidates`、`#/design`、`#/reviews`、`#/runtime` 自动重定向至 `#/process?tab=...`）：
+### 1.2 启动方式
+
+```bash
+# 方式 A（推荐，接手人一键启动）：自动导入脱敏 4 层实弹配置、绑定 parser_config 并启动可写工作台
+cp tools/live_config_template.json ./my_live_config.json
+export AUTODL_API_KEY="<your-key>"        # 替换为你在 my_live_config.json 中声明的 credential_env
+export OPENALEX_MAILTO="you@example.org"
+export CROSSREF_MAILTO="you@example.org"
+.venv-core/bin/python tools/quickstart_live.py workbench \
+  --data-root ./my_research \
+  --config ./my_live_config.json \
+  --parser-config ./parser_config.json \
+  --port 8765
+
+# 方式 B：挂接离线示范课题工作区（自动严格只读保护，并预加载已对齐中文译文缓存）
+.venv-core/bin/python tools/quickstart_live.py workbench \
+  --data-root ./my_research \
+  --config ./my_live_config.json \
+  --parser-config ./parser_config.json \
+  --demo-workspace ./demo_t1/workspace \
+  --demo-translation-cache ./demo_t1/translation_cache \
+  --port 8765
+
+# 方式 C：原生 edara-ui CLI（零参数默认挂载 ./workspaces 或 EDARA_DATA_ROOT）
+edara-ui --data-root ./my_research --parser-config ./parser_config.json --p2-parser-config ./parser_config.json --port 8765
+```
+
+### 1.3 收敛后的四大主视图与工作流
+
+工作台收敛为 **4 个主路由**（`reader`、`process`、`batches`、`resources`；历史 `#/overview`、`#/candidates`、`#/design`、`#/reviews`、`#/runtime` 自动重定向至 `#/process?tab=...`）：
 
 1. **一键装配 4 层通道与执行档位（Quick Setup & Quickstart）**：
-   点击侧边栏顶部 **「🚀 快速启动研究」**，选择预设模板（`hybrid_3family` 百炼 + AutoDL 三异构跨家族组合、`dashscope_hybrid` 双家族需通过 `additional_reviewers` 补齐第 3 真实家族而不再伪造 `-ind`/`-rev2` 后缀、OpenAI 兼容网关，或**零费用离线体验模式**；所有实弹预设默认 `structured_output.mode = "json_schema"` 与 `supplement_source = "arxiv,openalex,crossref,semantic_scholar"`），并选择 `execution_profile`：
-   - **`linear_fast`**（`1/0/0` 上限）：日常单假设默认档位，在锁定 `LEGACY_POLICY`（全阶段 3 席独立盲审 + `arbiter`）与 Stage 3 定向查新下典型 `28–36` 次模型调用直达 `Proposal`（Stage 0–5 硬顶 `LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS = 64`，含 Stage 5b 额外 `6` 次总上限 `70`；历史 `24–29` / `44–48` 对应早期 `PLAN_POLICY` `1/1/3/1` 极简基线）；
+   点击侧边栏顶部 **「＋ 新建研究」**，选择预设模板或 `quickstart_live.py` 导入的 `edara-v22-verified-live` 组合，并选择 `execution_profile`：
+   - **`linear_fast`**（`1/0/0` 上限）：日常单假设默认档位，在锁定 `LEGACY_POLICY`（全阶段 3 席独立盲审 + `arbiter`）与 Stage 3 定向查新下典型 `50–65` 次总操作（Stage 0–5 硬顶 `LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS = 64`，含 Stage 5b 额外 `6` 次总上限 `70`）；
    - **`tree_research`**（`6/2/2` 上限）：开启受控跨阶段 `fork` 回溯与人工设计等待（`waiting_design`）；
    - **`rsi_closed_loop`**（默认 `6/2/2`，显式授权高预算时 `10/3/2`）：开启下游实验闭环长程等待（`waiting_downstream`）。
-   *(注：临时会话 API Key 仅驻留当前服务进程内存，绝不落盘；译文侧车缓存写往 `<data_root>/.workbench/translation_cache/` 或系统临时缓存，绝不污染 `<workspace>/deliveries/`。)*
+   *(注：临时会话 API Key 仅驻留当前服务进程内存，绝不落盘；译文侧车缓存写往 `<data_root>/.workbench/translation_cache/`，绝不污染 `<workspace>/deliveries/`。)*
 2. **「研究报告（`#/reader`）」**：
-   - 展示 5 阶段进度条、**认识论占比条（Epistemic Breakdown Bar：`[OBSERVED_DATA]` / `[CITED_LITERATURE]` / `[INTERPRETATION]`）**、`outcome_disposition`（含一等阴性结果标识）与新颖性验证徽章（`VERIFIED_NOVEL` / `UNVERIFIED_EXHAUSTION` / `DUPLICATE_FOUND`）；
-   - 点击任意文献引用芯片即时滑出原文高亮摘录抽屉；工具栏支持导出 `.md`、独立 HTML 或 `edara.downstream-experiment-handoff/v2` JSON。
+   - 展示 4 阶段交付进度条、**认识论占比条**、`outcome_disposition` 与新颖性验证徽章（`VERIFIED_NOVEL` / `UNVERIFIED_EXHAUSTION` / `DUPLICATE_FOUND`）；
+   - v2.2 在 §5 与 §7 渲染可选 **Pilot Probe 门控卡片**、**`Core` / `Extended` 实验臂徽章**、**3 段 GPU-hour 预算账本**与 `[1]..[N]` 正文内联引文抽屉；支持纯中文 / 中英对照 / English 一键切换，并支持导出 `.md`、独立 HTML 或 `edara.downstream-experiment-handoff/v2` JSON。
 3. **「树演进与过程（`#/process`）」**：
-   - 顶部呈现 **分支演进谱系（Branch Lineage Graph）**，展示 `research_tree_branches` 父子分叉关系、检查点度量、`active` / `abandoned` / `invalidated` 状态与 Tier A/B `reopen_triggers`；
-   - 对于 Tier B（未签章外部反馈）生成的 `reopen_triggers`，可通过「确认重开」按钮调用 `POST /api/runs/{run_id}/reopen-triggers/{trigger_id}/confirm` 落库不可变确认收据后触发重开；
+   - 顶部呈现 **分支演进谱系（Branch Lineage Graph）**，展示 `research_tree_branches` 父子分叉关系、检查点度量与 Tier A/B `reopen_triggers`（支持工作台人工确认 Tier B 触发器）；
    - 下方标签页分别提供候选与证据检索（`evidence`）、方案编辑（`design`）、多家族独立评审（`reviews`）与运行/预算控制（`runtime`）。
 4. **「批量执行（`#/batches`）」与「模型与资源（`#/resources`）」**：
    - 统一管理多课题受控批处理调度、4 层能力角色配置组合、资源清单登记与授权范围核验。
 
 ---
 
-## 2. 运行配置冻结、4 层路由与主线协议
+## 2. 运行配置冻结、4 层路由与实弹 `4/4` 闭环配方
+
+### 2.1 主线协议组合（v2.2）
 
 每次运行经 `edara.framework.policy.runtime.freeze_runtime_config` 校验并冻结为不可变 `execution-config/v1` 快照：
 
-- **4 层语义能力路由（`ui/profiles.py`）**：
-  - `fast_extract`：检索查询规划、PDF 段落提炼与快速结构化提取；
-  - `author_reasoning`：课题规划、Idea/Method/Proposal/Plan 撰写与实现生成；
-  - `review_panel`（`TreePipelineEngine` 实弹默认锁定 `LEGACY_POLICY` `research-stage/v1`，Stages 3/4/5/5b 全阶段需 3 席真实异构跨家族独立模型 + `arbiter`，全阶段强制 `require_cross_family=True`，禁用 1 席 `PLAN_POLICY` 拐杖与空池放行）+ 可选 `standby_review_panel`（配合 `panel-resilience/v1` 处理确定性 `401/403`/`output_contract_blocked` 故障，真超时 `status="unknown"` 严格冻结）；
-  - `arbiter`：Proposal / Plan 分歧裁决与跨家族校验后备。
-  - 通过 `resolve_legacy_roles()` 自动兼容读取历史 19+2 角色键名，标准 4 层键优先级始终高于旧键。
-- **主线协议组合**：
-  - 开题：`startup-contract/v2` + `minimal-scope-audit/v2`
-  - 证据与构思：`unified-evidence/v1`（RCS 重排 + 常驻多槽温热 Docling 解析池 `EDARA_PARSER_SLOTS=3` + `EntailmentVerifier` `p1a-entailment/v1`）+ `candidate-comparison/v2` + `preflight-audit/v3`（含预实验门控、三段预算账本与行内引用零幻觉校验）+ 3 标签认识论校验
-  - 树编排与评审：`tree-pipeline/v2` + `review-panel-roles/v1` + `stage-rubrics/v11`（兼容历史 `v1..v10` 只读回放）+ `panel-resilience/v1`
-  - 传输韧性与 RSI：`model-transport-recovery/v1`（`providers/resilience.py`）+ `edara.downstream-experiment-handoff/v2`（含 `execution_phases`）+ `edara.downstream-result-feedback/v2`（支持 `execution_phase="pilot_probe"` Go/Pivot/Kill 分流）
+- **开题**：`startup-contract/v2` + `minimal-scope-audit/v2`
+- **证据与构思**：`unified-evidence/v1`（RCS 重排 + 常驻多槽温热 Docling 解析池 `EDARA_PARSER_SLOTS=3` + 跨家族 `EntailmentVerifier` `p1a-entailment/v1`）+ `candidate-comparison/v2` + `preflight-audit/v3`（含预实验门控、三段预算账本与行内引用零幻觉校验）+ 3 标签认识论校验
+- **树编排与评审**：`tree-pipeline/v2` + `review-panel-roles/v1`（`novelty_advocate` / `rigor_falsifiability` / `feasibility_pilot_auditor` + `ROLE_PANEL_SCHEMA_GUARD`）+ `stage-rubrics/v11`（兼容历史 `v1..v10` 只读回放）+ `panel-resilience/v1` + `budget-reserve/v1`
+- **传输韧性与 RSI**：`model-transport-recovery/v1`（`providers/resilience.py`）+ `edara.downstream-experiment-handoff/v2`（含 `execution_phases`）+ `edara.downstream-result-feedback/v2`（支持 `execution_phase="pilot_probe"` Go/Pivot/Kill 分流）
+
+### 2.2 实测 `4/4` 闭环跨家族配模配方与避坑清单
+
+参考 [`tools/live_config_template.json`](../tools/live_config_template.json)，复现我们当前 `4/4 plan_delivered`、`0 outcome_unknown`、典型 `\$0.25–\$0.40/课题` 效果的关键参数如下：
+
+| 语义角色 | 推荐模型策略 | `structured_output.mode` 与 `thinking` 建议 | 原因与避坑点 |
+| :--- | :--- | :--- | :--- |
+| **`author_reasoning`** | 强推理长输出模型（如 DeepSeek / Claude / GPT / Gemini 旗舰） | `thinking: enabled` + `reasoning_in_output: true` + `json_object`（`max_tokens: 24576`） | 深度思考模型在部分 OpenAI 兼容网关上与严格 `json_schema` 冲突，改用 `json_object` + 本地 Pydantic/diff 1-shot 修复稳定率最高 |
+| **`fast_extract`** | 低延迟高吞吐结构化抽取模型 | `thinking: disabled` + `json_schema`（`max_tokens: 12288`） | 段落原子化（atomize/link）不需长思考，关闭 thinking 可提速 3–5 倍 |
+| **`verifier_model_config`** | **必须与 `fast_extract` 属于不同 `model_family`** | `thinking: disabled` + `json_object` | 严格触发跨家族蕴含核验（同家族会触发 `review_independence` 拦截） |
+| **`review_panel`（3 主席）** | **3 个真实独立 `model_family`**（至少 1 个不同于作者） | `thinking: disabled` + `json_schema`（`max_tokens: 16384`） | 依次绑定 `novelty_advocate` / `rigor_falsifiability` / `feasibility_pilot_auditor`；`1e032d3f3d` 的 `ROLE_PANEL_SCHEMA_GUARD` 已显著消除 Stage 5b `carried_limits` 枚举失误 |
+| **`standby_review_panel`（2 替补）** | 2 个不同家族备用模型 | 配合 `review_panel_resilience: "panel-resilience/v1"` | 当任一主席触发确定性 `401/403`/`output_contract_blocked` 时自动无损替补，避免单席偶发格式波动拖垮整次运行 |
+| **`arbiter`** | 低延迟强逻辑跨家族模型 | `thinking: disabled` + `json_schema` | 当 3 席对任一准则出现非全票分歧时执行对称仲裁 |
+
+> **替换为任意 OpenAI 兼容网关（OpenAI / Anthropic / Gemini / DeepSeek / OpenRouter / DashScope）**：只需修改 `my_live_config.json` 中各角色的 `base_url`、`model`、`model_family`、`credential_env` 与 `pricing` 即可，框架完全网关无关。
 
 ---
 
@@ -64,9 +113,13 @@ edara-ui --workspace /path/to/topic_run_1 --workspace /path/to/topic_run_2
 ### 3.1 树流水线运行、状态查看与交付
 
 ```bash
-# 使用 TreePipelineEngine 启动指定档位（--engine policy 已退役；默认检索源为 DEFAULT_SEARCH_SOURCES 且共享 arXiv >= 3.0s 单连接串行锁）
-edara-policy run --workspace /path/to/run_dir \
-  --engine tree --execution-profile linear_fast --supplement-source arxiv,openalex,crossref,semantic_scholar --execute
+# CLI 一键跑通单题实弹闭环（含自动 verify-ledger 与 /v2 导出）
+.venv-core/bin/python tools/quickstart_live.py run \
+  --workspace-root ./live_runs \
+  --config ./my_live_config.json \
+  --parser-config ./parser_config.json \
+  --budget-usd 1.50 \
+  --topic "Your research topic"
 
 # 查看当前工作区状态、预算与分支快照（严格只读，不改库）
 edara-policy state --workspace /path/to/run_dir
@@ -88,19 +141,44 @@ edara-policy deliver --workspace /path/to/run_dir --output /path/to/export_dir
 # 1. 只读导出合格 ExperimentPlan / Proposal 契约 (edara.downstream-experiment-handoff/v2)
 edara-policy downstream-export --workspace /path/to/run_dir --output handoff.json
 
-# 2. 回传外部实验结果 (edara.downstream-result-feedback/v2，兼容转换 v1)
-#    Tier A（宿主签章 metrics_manifest.json + Decimal 锁）自动置 empirically_validated=true 并执行 8 步唤醒；
-#    Tier B（未签章指标）隔离为 [UNVERIFIED_EXTERNAL_FEEDBACK]，写入 reopen_triggers 等待人工确认
+# 2. 回传外部实验结果 (edara.downstream-result-feedback/v2)
 edara-policy downstream-feedback \
   --workspace /path/to/run_dir \
   --feedback-file feedback.json \
   --idempotency-key exp-feedback-001
 ```
 
-### 3.3 传输恢复与预算命令
+#### v2.2 预实验门控回传示例（`execution_phase="pilot_probe"`）
+
+当导出的 `handoff.json` 中 `execution_phases.pilot_probe` 非空时，下游执行器先在隔离的 `pilot_split_id` 上跑有界预实验，并回传以下 JSON：
+
+```json
+{
+  "schema_version": "edara.downstream-result-feedback/v2",
+  "handoff_sha256": "<from handoff.json>",
+  "plan_version_id": "<from handoff.json>",
+  "execution_phase": "pilot_probe",
+  "pilot_decision": "go",
+  "status": "completed",
+  "dataset_split_id": "<pilot_split_id>",
+  "observed_metrics": {"pilot_recall_gain": 0.024, "gate_variance": 0.08},
+  "attestation": {
+    "tier": "tier_a_host_manifest",
+    "metrics_manifest_path": "/path/to/metrics_manifest.json"
+  }
+}
+```
+
+- **`pilot_decision = "go"`**：仅记录 `pilot_split_id` 已暴露并返回 `status = "pilot_passed_ready_for_core"`，**绝不将主假设提前标记为 `empirically_validated = true`**，继续解锁 `core_decisive_test`；
+- **`pilot_decision = "pivot"`**：Tier A 验真后自动 8 步唤醒上游 `method` / `experiment_plan` 分支进行受控修订（Tier B 写入 `reopen_triggers` 待人工确认）；
+- **`pilot_decision = "kill"`**：Tier A 验真后直接将归因升格至 `core_hypothesis`，唤醒上游 `idea` 阶段生成替代机制分支。
+
+*(完整端到端模拟测试见 `tests/framework/test_v22_pilot_probe_and_tiers.py` 中的 Go/Pivot/Kill 往返用例。)*
+
+### 3.3 传输恢复与预算追加命令
 
 ```bash
-# 模型传输层故障预览与恢复（仅针对确认未发送/可恢复传输错；原 technical-recovery-* 已退役）
+# 模型传输层故障预览与恢复（仅针对确认未发送/可恢复传输错）
 edara-policy model-recovery-preview --workspace /path/to/run_dir --execution-id <exec_id>
 edara-policy model-recover --workspace /path/to/run_dir --execution-id <exec_id> \
   --expected-preview-id <pid> --expected-control-revision <rev> \
@@ -115,21 +193,30 @@ edara-policy budget --workspace /path/to/run_dir --run <execution_id> \
 
 ## 4. Benchmark 受控评测（`edara-bench`）
 
-- **KDD IdeaBench**：
-  - `ideabench-prepare` / `ideabench-comparison-prepare`：从校验通过的公开数据生成严格防泄漏课题包；
-  - `ideabench-run` / `ideabench-direct` / `ideabench-import-external`：运行完整闭环臂、单轮直出基线或导入外部 Agent 结果；
-  - `ideabench-export` / `ideabench-freeze-evaluation`：只读导出产物并冻结语义与盲评报告。
-- **AI Idea Bench (`aiib`)**：
-  - `aiib-prepare` → `aiib-run-batch` → `aiib-export`：校验种子文献 SHA-256，在预算帽与受控并发下批量运行并导出脱敏账本统计。
+- **KDD IdeaBench**：`ideabench-prepare` / `ideabench-comparison-prepare` → `ideabench-run` / `ideabench-direct` / `ideabench-import-external` → `ideabench-export` / `ideabench-freeze-evaluation`。
+- **AI Idea Bench (`aiib`)**：`aiib-prepare` → `aiib-run-batch` → `aiib-export`（校验种子文献 SHA-256，支持预算帽与受控并发）。
 
 ---
 
-## 5. 只读保护、崩溃恢复边界与离线诊断
+## 5. 只读保护、崩溃恢复边界与常见问题速查
 
-1. **历史库只读防线与 `409 Conflict`**：`storage/readonly.py` 对只读/历史目录强制 `?mode=ro` + `PRAGMA query_only=ON`（含带 `-wal`/`-shm` 历史库的零写入临时快照投影），`LegacyReadOnlyAdapter` 无写入投影 `core_v2`、`r1_policy_v1`（含 `v21..v25`）与 `legacy_p3` 数据库；向只读工作区或存在 `rubric_policy_changed` 漂移的历史库发起任何 HTTP 写请求均返回 `409 Conflict`。
-2. **长程租约、安全排空与崩溃恢复**：`RuntimeService` 维持 `claim_owner(ttl_seconds=120)` + 30s 异步 `heartbeat()`；遇暂停/回溯时先进入 `draining` / `draining_backtrack` 等待在途异步 I/O 落库收据；进入 `waiting_design` / `waiting_downstream` 时释放租约；重启恢复时前置执行 `reconcile()`，`outcome_unknown` 仅冻结所属分支与未结算预占而绝不盲目重发。
-3. **离线回归与特征注册表校验**：
+### 5.1 常见部署与实弹问题排查
+
+| 报错 / 现象 | 根因 | 解决方法 |
+| :--- | :--- | :--- |
+| **`parser_environment_invalid` / `parser_resources_invalid`** | `resource-manifest.json` 绑定的 Python/包版本或文件 SHA-256 与当前机器不一致，或目录内存在软链接 | 重新执行 `tools/prepare_parser_resources.py --parser-python <local_parser_py> --resources-dir <dir> --skip-download --write-config ./parser_config.json` |
+| **`review_independence`** | `verifier` 与 `fast_extract` 同家族，或 `review_panel` 不足 3 个独立家族 | 检查 `my_live_config.json` 中各角色的 `model_family` 字段，确保跨家族隔离 |
+| **`output_contract_blocked`（审稿席）** | 部分网关在 `json_object`/`prompt` 模式下未严格约束嵌套枚举 | 确保开启 `review_panel_resilience: "panel-resilience/v1"` 并配置 2 席 `standby_review_panel`；同时确认代码包含 `1e032d3f3d`（`ROLE_PANEL_SCHEMA_GUARD`） |
+| **`outcome_unknown`** | HTTP 发出后遇真超时/断连，供应商可能已扣费 | **严禁盲目重发**；仅冻结所属分支与未结算预占，查明上游账单后使用 `model-recovery-preview` 处置 |
+| **arXiv / Semantic Scholar 检索慢或 429** | 未配置礼貌池邮箱或 S2 Key | 导出环境变量 `OPENALEX_MAILTO`、`CROSSREF_MAILTO` 与可选 `SEMANTIC_SCHOLAR_API_KEY` |
+| **单篇超长综述 PDF 解析超时（600s）** | 偶发 10MB+ 多图表综述 PDF 在 CPU 上耗时极长 | 保持 `EDARA_PARSER_SLOTS=3`（其余两槽不阻塞）；若特定超大 PDF 需放宽上限可调高 `parser_config.timeout` |
+
+### 5.2 只读保护与离线回归命令
+
+1. **历史库只读防线与 `409 Conflict`**：`storage/readonly.py` 强制 `?mode=ro` + `PRAGMA query_only=ON`，`LegacyReadOnlyAdapter` 零写入兼容历史库；对只读工作区发起写请求一律返回 `409 Conflict`。
+2. **长程租约与崩溃恢复**：`RuntimeService` 维持 `claim_owner(ttl_seconds=120)` + 30s 异步 `heartbeat()`，遇暂停/回溯先 `draining` 排空，重启前置执行 `reconcile()`。
+3. **离线回归与 CI 门禁命令**：
+   - 交接工具与闭集门禁：`python tools/test_runner.py run -- tests/framework/test_handover_tools.py tests/framework/test_feature_registry.py -q`
    - Stage 0 VCR 故障载荷回放：`python tools/test_runner.py run -- tests/framework/test_stage0_vcr_replay.py -q`
-   - 全量非浏览器回归：`python tools/test_runner.py run -- tests/ --ignore-glob="*browser*.py" --ignore=tests/framework/test_workbench_loading.py --ignore=tests/framework/test_workbench_quickstart_and_reader.py -q`
-   - 浏览器端到端回归：`python tools/test_runner.py run -- tests/framework/test_workbench_browser.py tests/framework/test_experiment_browser.py -q`
+   - 全量框架回归：`python tools/test_runner.py run -- tests/framework/ -q`
    - 特征注册表校验：`python tools/feature_registry.py validate --repo .`

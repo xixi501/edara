@@ -2999,79 +2999,116 @@ class TreePipelineEngine:
             raise_on_block=False,
         )
         preflight_failed = preflight_res.get("status") == "blocked"
+        scope_rqs = list(contract["payload"].get("scope_rq_ids") or ())
+        max_revs = max(0, int(self.config.get("max_local_stage_revisions", 1)))
+
+        async def _revise_idea_once(feedback: Mapping[str, Any], *, job_suffix: str) -> dict[str, Any]:
+            nonlocal llm_calls
+            grounding_ctx = self._authoring_grounding_context(
+                stage_kind="idea",
+                contract=contract,
+                admitted_evidence=admitted_evidence,
+                upstream_version=None,
+            )
+            idea_rev_system = (
+                authoring.GROUNDED_AUTHOR_SYSTEM
+                + "\nStage 3 (Idea Revision): Revise the candidate idea strictly to resolve every item in "
+                "review_feedback (covering all required research questions in questions and respecting "
+                "user_constraints and exclusion) while keeping gap_id and operator fixed, preserving the core "
+                "falsifiable mechanism, and citing only supplied evidence_ids."
+            )
+
+            def _validate_revised_idea(raw_out: Any) -> dict[str, Any]:
+                if not isinstance(raw_out, Mapping):
+                    raise FrameworkError("invalid_scientific_payload", "Idea revision payload must be a JSON object")
+                merged = dict(raw_out)
+                merged["gap_id"] = payload["gap_id"]
+                merged["operator"] = payload["operator"]
+                raw_rqs = list(merged.get("rq_ids") or ())
+                merged["rq_ids"] = [r for r in raw_rqs if r in set(scope_rqs)] or scope_rqs
+                merged["evidence_ids"] = self._admitted_evidence_subset(
+                    list(merged.get("evidence_ids") or ()),
+                    fallback_ids=list(payload.get("evidence_ids") or ()) + list(admitted_ids),
+                    referenced_texts=(
+                        str(merged.get("title") or ""),
+                        str(merged.get("mechanism") or ""),
+                        str(merged.get("prediction") or ""),
+                        str(merged.get("falsifier") or ""),
+                    ),
+                    limit=16,
+                )
+                validated = P2IdeaDraft.model_validate(merged).model_dump(mode="json", exclude_none=True)
+                return {
+                    "title": validated["title"],
+                    "gap_id": validated["gap_id"],
+                    "operator": validated["operator"],
+                    "mechanism": validated["mechanism"],
+                    "prediction": validated["prediction"],
+                    "falsifier": validated["falsifier"],
+                    "evidence_ids": list(validated.get("evidence_ids") or ()),
+                    "rq_ids": list(validated.get("rq_ids") or ()),
+                }
+
+            llm_calls += 1
+            return await self._invoke_author_json(
+                idea_client,
+                idea_rev_system,
+                {
+                    "stage": "idea",
+                    "topic": contract["payload"]["topic"],
+                    "idea": payload,
+                    "previous_draft": payload,
+                    "review_feedback": dict(feedback),
+                    "evidence_ids": admitted_ids,
+                    **grounding_ctx,
+                },
+                job_id=f"job-stage3-{job_suffix}-{self.execution_id}-{branch['branch_id']}",
+                kind="p2_idea_revision",
+                phase="ideation",
+                branch_id=branch["branch_id"],
+                validator=_validate_revised_idea,
+                allow_truncation_retry=True,
+            )
+
+        if preflight_failed and self.mode == "live" and max_revs > 0:
+            pf_feedback = self._format_preflight_feedback(preflight_res)
+            if self._can_local_stage_revise(
+                stage="stage_3",
+                rev={"status": "blocked", "blocking_reasons": pf_feedback["blocking_reasons"]},
+                stage_author_calls=llm_calls,
+            ):
+                revised_payload = await _revise_idea_once(pf_feedback, job_suffix="pf-1")
+                ver_pf = self._create_prospective_version(
+                    kind="idea",
+                    artifact_id=branch["artifact_id"],
+                    contract_version=contract["version_id"],
+                    dependencies=(),
+                    payload=revised_payload,
+                    exec_ctx=exec_ctx,
+                    reason="Stage 3 local preflight revision #1",
+                    admitted_evidence_ids=admitted_ids,
+                )
+                if not ver_pf.get("unchanged"):
+                    payload = revised_payload
+                    ver = ver_pf
+                    preflight_res = preflight.validate_preflight_v2(
+                        "idea",
+                        payload,
+                        packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence},
+                        raise_on_block=False,
+                    )
+                    preflight_failed = preflight_res.get("status") == "blocked"
+
         rev: dict[str, Any] = {}
         if not preflight_failed:
             rev = await self._areview_version(ver, stage="stage_3", exec_ctx=exec_ctx)
-            max_revs = max(0, int(self.config.get("max_local_stage_revisions", 1)))
             if max_revs > 0 and self._can_local_stage_revise(stage="stage_3", rev=rev, stage_author_calls=llm_calls):
-                scope_rqs = list(contract["payload"].get("scope_rq_ids") or ())
-                grounding_ctx = self._authoring_grounding_context(
-                    stage_kind="idea",
-                    contract=contract,
-                    admitted_evidence=admitted_evidence,
-                    upstream_version=None,
-                )
-                idea_rev_system = (
-                    authoring.GROUNDED_AUTHOR_SYSTEM
-                    + "\nStage 3 (Idea Revision): Revise the candidate idea strictly to resolve every item in "
-                    "review_feedback (covering all required research questions in questions and respecting "
-                    "user_constraints and exclusion) while keeping gap_id and operator fixed, preserving the core "
-                    "falsifiable mechanism, and citing only supplied evidence_ids."
-                )
-
-                def _validate_revised_idea(raw_out: Any) -> dict[str, Any]:
-                    if not isinstance(raw_out, Mapping):
-                        raise FrameworkError("invalid_scientific_payload", "Idea revision payload must be a JSON object")
-                    merged = dict(raw_out)
-                    merged["gap_id"] = payload["gap_id"]
-                    merged["operator"] = payload["operator"]
-                    raw_rqs = list(merged.get("rq_ids") or ())
-                    merged["rq_ids"] = [r for r in raw_rqs if r in set(scope_rqs)] or scope_rqs
-                    merged["evidence_ids"] = self._admitted_evidence_subset(
-                        list(merged.get("evidence_ids") or ()),
-                        fallback_ids=list(payload.get("evidence_ids") or ()) + list(admitted_ids),
-                        referenced_texts=(
-                            str(merged.get("title") or ""),
-                            str(merged.get("mechanism") or ""),
-                            str(merged.get("prediction") or ""),
-                            str(merged.get("falsifier") or ""),
-                        ),
-                        limit=16,
-                    )
-                    validated = P2IdeaDraft.model_validate(merged).model_dump(mode="json", exclude_none=True)
-                    return {
-                        "title": validated["title"],
-                        "gap_id": validated["gap_id"],
-                        "operator": validated["operator"],
-                        "mechanism": validated["mechanism"],
-                        "prediction": validated["prediction"],
-                        "falsifier": validated["falsifier"],
-                        "evidence_ids": list(validated.get("evidence_ids") or ()),
-                        "rq_ids": list(validated.get("rq_ids") or ()),
-                    }
-
                 for rev_idx in range(max_revs):
                     if not self._can_local_stage_revise(stage="stage_3", rev=rev, stage_author_calls=llm_calls):
                         break
-                    llm_calls += 1
-                    revised_payload = await self._invoke_author_json(
-                        idea_client,
-                        idea_rev_system,
-                        {
-                            "stage": "idea",
-                            "topic": contract["payload"]["topic"],
-                            "idea": payload,
-                            "previous_draft": payload,
-                            "review_feedback": self._extract_review_revision_feedback(rev),
-                            "evidence_ids": admitted_ids,
-                            **grounding_ctx,
-                        },
-                        job_id=f"job-stage3-rev-{self.execution_id}-{branch['branch_id']}-{rev_idx + 1}",
-                        kind="p2_idea_revision",
-                        phase="ideation",
-                        branch_id=branch["branch_id"],
-                        validator=_validate_revised_idea,
-                        allow_truncation_retry=True,
+                    revised_payload = await _revise_idea_once(
+                        self._extract_review_revision_feedback(rev),
+                        job_suffix=f"rev-{rev_idx + 1}",
                     )
                     ver_v2 = self._create_prospective_version(
                         kind="idea",
@@ -3212,6 +3249,31 @@ class TreePipelineEngine:
         if upcoming_requirements:
             out["upcoming_requirements"] = upcoming_requirements
         return out
+
+    @staticmethod
+    def _format_preflight_feedback(preflight_res: Mapping[str, Any]) -> dict[str, Any]:
+        """Format preflight_v2 blocking_issues into structured local author revision feedback."""
+        raw_issues = list(
+            preflight_res.get("blocking_issues")
+            or preflight_res.get("errors")
+            or preflight_res.get("blocking_reasons")
+            or ()
+        )
+        formatted = [
+            (
+                f"[{item.get('field') or item.get('kind') or 'preflight'}] "
+                f"{item.get('reason') or item.get('message') or item}"
+            )
+            if isinstance(item, Mapping)
+            else str(item)
+            for item in raw_issues
+        ]
+        blockers = formatted or ["preflight_blocked"]
+        return {
+            "status": "preflight_blocked",
+            "blocking_reasons": blockers,
+            "required_changes": [f"Fix preflight blocker: {issue}" for issue in blockers],
+        }
 
     @staticmethod
     def _extract_review_revision_feedback(rev: Mapping[str, Any]) -> dict[str, Any]:
@@ -3415,6 +3477,34 @@ class TreePipelineEngine:
             raise_on_block=False,
         )
         preflight_failed = preflight_res.get("status") == "blocked"
+        if preflight_failed and self.mode == "live" and int(self.config.get("max_local_stage_revisions", 2)) > 0:
+            pf_feedback = self._format_preflight_feedback(preflight_res)
+            if self._can_local_stage_revise(
+                stage="stage_4",
+                rev={"status": "blocked", "blocking_reasons": pf_feedback["blocking_reasons"]},
+                stage_author_calls=llm_calls,
+            ):
+                revised_payload = await _author_method(review_feedback=pf_feedback, previous_draft=payload)
+                ver_pf = self._create_prospective_version(
+                    kind="method",
+                    artifact_id=art_id,
+                    contract_version=contract["version_id"],
+                    dependencies=(idea["version_id"],),
+                    payload=revised_payload,
+                    exec_ctx=exec_ctx,
+                    reason="Stage 4 local preflight revision #1",
+                    admitted_evidence_ids=admitted_ids,
+                )
+                if not ver_pf.get("unchanged"):
+                    payload = revised_payload
+                    ver = ver_pf
+                    preflight_res = preflight.validate_preflight_v2(
+                        "method",
+                        payload,
+                        packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": [idea]},
+                        raise_on_block=False,
+                    )
+                    preflight_failed = preflight_res.get("status") == "blocked"
         rev: dict[str, Any] = {}
         if not preflight_failed:
             rev = await self._areview_version(ver, stage="stage_4", exec_ctx=exec_ctx)
@@ -3596,6 +3686,34 @@ class TreePipelineEngine:
             raise_on_block=False,
         )
         preflight_failed = preflight_res.get("status") == "blocked"
+        if preflight_failed and self.mode == "live" and int(self.config.get("max_local_stage_revisions", 2)) > 0:
+            pf_feedback = self._format_preflight_feedback(preflight_res)
+            if self._can_local_stage_revise(
+                stage="stage_5",
+                rev={"status": "blocked", "blocking_reasons": pf_feedback["blocking_reasons"]},
+                stage_author_calls=llm_calls,
+            ):
+                revised_payload = await _author_proposal(review_feedback=pf_feedback, previous_draft=payload)
+                ver_pf = self._create_prospective_version(
+                    kind="proposal",
+                    artifact_id=art_id,
+                    contract_version=contract["version_id"],
+                    dependencies=(method["version_id"],),
+                    payload=revised_payload,
+                    exec_ctx=exec_ctx,
+                    reason="Stage 5 local preflight revision #1",
+                    admitted_evidence_ids=admitted_ids,
+                )
+                if not ver_pf.get("unchanged"):
+                    payload = revised_payload
+                    ver = ver_pf
+                    preflight_res = preflight.validate_preflight_v2(
+                        "proposal",
+                        payload,
+                        packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": upstream_list},
+                        raise_on_block=False,
+                    )
+                    preflight_failed = preflight_res.get("status") == "blocked"
         rev: dict[str, Any] = {}
         if not preflight_failed:
             rev = await self._areview_version(ver, stage="stage_5", exec_ctx=exec_ctx)
@@ -3843,63 +3961,37 @@ class TreePipelineEngine:
             raise_on_block=False,
         )
         preflight_failed = preflight_res.get("status") == "blocked"
-        raw_pf_issues = list(
-            preflight_res.get("blocking_issues")
-            or preflight_res.get("errors")
-            or preflight_res.get("blocking_reasons")
-            or ()
-        )
-        formatted_pf_issues = [
-            (
-                f"[{item.get('field') or item.get('kind') or 'preflight'}] "
-                f"{item.get('reason') or item.get('message') or item}"
-            )
-            if isinstance(item, Mapping)
-            else str(item)
-            for item in raw_pf_issues
-        ]
-        if (
-            preflight_failed
-            and self.mode == "live"
-            and int(self.config.get("max_local_stage_revisions", 2)) > 0
-            and self._can_local_stage_revise(
+        if preflight_failed and self.mode == "live" and int(self.config.get("max_local_stage_revisions", 2)) > 0:
+            pf_feedback = self._format_preflight_feedback(preflight_res)
+            if self._can_local_stage_revise(
                 stage="stage_5b",
-                rev={"status": "blocked", "blocking_reasons": formatted_pf_issues or ["preflight_blocked"]},
+                rev={"status": "blocked", "blocking_reasons": pf_feedback["blocking_reasons"]},
                 stage_author_calls=llm_calls,
-            )
-        ):
-            pf_feedback = {
-                "status": "preflight_blocked",
-                "blocking_reasons": formatted_pf_issues or ["preflight_blocked"],
-                "required_changes": [
-                    f"Fix preflight blocker: {issue}"
-                    for issue in (formatted_pf_issues or ["Resolve all ExperimentPlan preflight blockers."])
-                ],
-            }
-            revised_payload = await _author_plan(
-                review_feedback=pf_feedback,
-                previous_draft=payload,
-            )
-            ver_pf = self._create_prospective_version(
-                kind="experiment_plan",
-                artifact_id=art_id,
-                contract_version=contract["version_id"],
-                dependencies=(proposal["version_id"],),
-                payload=revised_payload,
-                exec_ctx=exec_ctx,
-                reason="Stage 5b local preflight revision #1",
-                admitted_evidence_ids=admitted_ids,
-            )
-            if not ver_pf.get("unchanged"):
-                payload = revised_payload
-                ver = ver_pf
-                preflight_res = preflight.validate_preflight_v2(
-                    "experiment_plan",
-                    payload,
-                    packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": upstream_list},
-                    raise_on_block=False,
+            ):
+                revised_payload = await _author_plan(
+                    review_feedback=pf_feedback,
+                    previous_draft=payload,
                 )
-                preflight_failed = preflight_res.get("status") == "blocked"
+                ver_pf = self._create_prospective_version(
+                    kind="experiment_plan",
+                    artifact_id=art_id,
+                    contract_version=contract["version_id"],
+                    dependencies=(proposal["version_id"],),
+                    payload=revised_payload,
+                    exec_ctx=exec_ctx,
+                    reason="Stage 5b local preflight revision #1",
+                    admitted_evidence_ids=admitted_ids,
+                )
+                if not ver_pf.get("unchanged"):
+                    payload = revised_payload
+                    ver = ver_pf
+                    preflight_res = preflight.validate_preflight_v2(
+                        "experiment_plan",
+                        payload,
+                        packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": upstream_list},
+                        raise_on_block=False,
+                    )
+                    preflight_failed = preflight_res.get("status") == "blocked"
         rev: dict[str, Any] = {}
         if not preflight_failed:
             rev = await self._areview_version(ver, stage="stage_5b", exec_ctx=exec_ctx)

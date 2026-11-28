@@ -113,11 +113,30 @@ def test_consistency_checks_threshold_conflict_degenerate_falsifier_and_prospect
     )
     assert not any(item["kind"] == "unattested_process_claim" for item in audit_design_consistency("experiment_plan", prospective_plan))
 
+    # Comma/conjunction-separated phrases ('pre-registered contamination levels, and the audit split')
+    # MUST NOT bridge across clauses into a false-positive unattested_process_claim.
+    prospective_idea = {
+        "mechanism": (
+            "Boundary conditions are explicit: nominal alpha, pre-registered contamination levels, "
+            "and the audit split's ability to certify the coverage constraint; outside those conditions "
+            "the method reports low validity."
+        ),
+        "prediction": "Reduces disparity by at least 20% under 10% contamination.",
+        "falsifier": "Disconfirmed if disparity reduction is below 20% under 10% contamination.",
+    }
+    assert not any(item["kind"] == "unattested_process_claim" for item in audit_design_consistency("idea", prospective_idea))
+
     hyped_plan = _base_plan_payload(
         objective="We have already validated this method and use a pre-registered split on unseen data.",
     )
     hyped_issues = audit_design_consistency("experiment_plan", hyped_plan)
     assert any(item["kind"] == "unattested_process_claim" for item in hyped_issues)
+
+    # Real pre-registered split with intervening adjectives MUST still be flagged.
+    hyped_adj = _base_plan_payload(
+        objective="Evaluate on a pre-registered held-out validation split.",
+    )
+    assert any(item["kind"] == "unattested_process_claim" for item in audit_design_consistency("experiment_plan", hyped_adj))
 
     # Same-polarity near-duplicate falsifier flags; explicit negated opposite does not.
     deg_idea = {

@@ -68,8 +68,9 @@ _HEDGE_RE = re.compile(
 )
 
 _PREREG_PROCESS_RE = re.compile(
-    r"(?i)(?:\b(?:we\s+(?:use|have|ran|already\s+\w+)|uses?|already|was|were)\b[^.!?\n]{0,40}\bpre-?registered\b"
-    r"|\bpre-?registered\b[^.!?\n]{0,40}\b(?:split|cohort|dataset|data|sample|subset|examples?|benchmarks?)\b)"
+    r"(?i)(?:\b(?:we\s+(?:use|have|ran|already\s+\w+)|uses?|already|was|were)\b[^.!?,;:\n]{0,30}\bpre-?registered\b"
+    r"|\bpre-?registered\s+(?:(?!(?:and|or|with|for|of|in|on|at|to|from|that|which|where|when|while)\b)[a-z0-9_-]+\s+){0,3}"
+    r"(?:split|cohort|dataset|data|sample|subset|examples?|benchmarks?)\b)"
 )
 _ALREADY_EXECUTED_RE = re.compile(
     r"(?i)\b(?:we\s+have\s+already|already\s+(?:validated|calibrated|verified|benchmarked|observed|confirmed))\b"

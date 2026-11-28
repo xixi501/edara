@@ -47,7 +47,7 @@ python tools/test_runner.py run -- tests/framework/ -q
 
 ## 3. 目录资产、Feature Registry 与安全卫生清单
 
-- `evaluation/feature_registry.py`、`evaluation/registry_baseline_snapshots.py`、`evaluation/test_catalog.py`：功能契约注册表校验器、基线快照核验与测试目录生成工具（对应测试见 `tests/framework/test_feature_registry.py` 与 `tests/framework/test_registry_baseline_snapshots.py`）。
+- `evaluation/feature_registry.py`、`evaluation/registry_baseline_snapshots.py`：功能契约注册表校验器与基线快照核验工具（对应测试见 `tests/framework/test_feature_registry.py` 与 `tests/framework/test_registry_baseline_snapshots.py`）。
 - `evaluation/manifests/feature-registry-v1.json`：功能契约注册表（`edara.feature-registry/v1`，共 12 条注册项，含当前 v2.2 主线特性 `P400-X1`..`P400-X9`）。校验命令（要求退出码为 `0`）：
   ```bash
   python tools/feature_registry.py validate --repo .

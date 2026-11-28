@@ -1,8 +1,0 @@
-pytest==8.3.4
-setuptools==81.0.0
-wheel==0.45.1
-
-pluggy==1.5.0
-colorama==0.4.6
-iniconfig==1.1.1
-packaging==24.2

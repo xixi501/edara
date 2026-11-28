@@ -365,9 +365,13 @@ def _register_scout_records(
 ) -> str | None:
     if conn is None or not _has_table(conn, "scout_hits") or not _has_table(conn, "scout_queries"):
         return None
+    from ..p1a.ingest import processing_scope, scoped_source_key
+
+    scope = processing_scope(conn, writing=False)
     stamp = datetime.now(timezone.utc).isoformat()
     primary_query = queries[0] if queries else topic
-    query_id = "sq-" + hashlib.sha256(f"{topic}:{primary_query}".encode("utf-8")).hexdigest()[:20]
+    query_seed = f"{scope}:{topic}:{primary_query}" if scope else f"{topic}:{primary_query}"
+    query_id = "sq-" + hashlib.sha256(query_seed.encode("utf-8")).hexdigest()[:20]
     started_tx = not conn.in_transaction
     conn.execute(
         "INSERT OR IGNORE INTO scout_queries(query_id,topic,query,source,status,result_count,error,created_at) "
@@ -375,14 +379,30 @@ def _register_scout_records(
         (query_id, topic, primary_query, PROTOCOL, "done", len(works), None, stamp),
     )
     for work in works:
+        raw_key = str(work.get("dedupe_key") or work["hit_id"])
+        if scope:
+            try:
+                existing_binding = json.loads(raw_key)
+            except (ValueError, TypeError):
+                existing_binding = None
+            if isinstance(existing_binding, dict) and existing_binding.get("processing_scope") == scope:
+                stored_key = raw_key
+            else:
+                stored_key = scoped_source_key(raw_key, scope)
+            hit_id = "sh-" + hashlib.sha256(stored_key.encode("utf-8")).hexdigest()[:20]
+            work["dedupe_key"] = stored_key
+            work["hit_id"] = hit_id
+        else:
+            stored_key = raw_key
+            hit_id = work["hit_id"]
         conn.execute(
             "INSERT OR IGNORE INTO scout_hits(hit_id,query_id,source,external_id,title,authors,year,url,"
             "abstract,status,relevance,dedupe_key,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
-                work["hit_id"],
+                hit_id,
                 query_id,
                 str(work.get("source") or "unified_evidence"),
-                str(work.get("external_id") or work["hit_id"]),
+                str(work.get("external_id") or hit_id),
                 str(work.get("title") or ""),
                 str(work.get("authors") or ""),
                 str(work.get("year") or ""),
@@ -390,7 +410,7 @@ def _register_scout_records(
                 str(work.get("abstract") or ""),
                 "reference",
                 int(round(float(work.get("_rerank_score", 0.0)) * 100)),
-                str(work.get("dedupe_key") or work["hit_id"]),
+                stored_key,
                 stamp,
             ),
         )

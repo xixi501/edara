@@ -2871,6 +2871,30 @@ class TreePipelineEngine:
                             gap_stamp,
                         ),
                     )
+                if has_table(self.conn, "events") and self.execution_id:
+                    from . import research_rounds as _rr
+
+                    active_rid = _rr.active_id(self.conn)
+                    if active_rid:
+                        mat_hash = digest(
+                            {
+                                k: gap_dict[k]
+                                for k in ("motif", "claim", "evidence_ids", "mechanism_ids", "conditions", "reason", "rq_ids")
+                                if k in gap_dict
+                            }
+                        )
+                        motiv_payload = canonical(
+                            {
+                                "round_id": active_rid,
+                                "execution_id": self.execution_id,
+                                "job_id": self.execution_id,
+                                "material_sha256": mat_hash,
+                            }
+                        )
+                        self.conn.execute(
+                            "INSERT INTO events(paper_id, kind, reference, payload, created_at) VALUES(?,?,?,?,?)",
+                            ("research", "research_motivation_proposed", gap_id, motiv_payload, gap_stamp),
+                        )
                 if has_table(self.conn, "p2_gaps") and not row(
                     self.conn,
                     "SELECT gap_id FROM p2_gaps WHERE gap_id=?",

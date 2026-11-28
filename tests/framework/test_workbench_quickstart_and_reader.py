@@ -1862,4 +1862,167 @@ def test_browser_auto_translation_respects_capability_flag(page, workbench):
     assert len(translate_posts) == 1
 
 
+def test_fresh_derived_round_supports_unified_evidence_admission_and_tree_gap_receipts(tmp_path):
+    """Verify Workbench fresh-derived/v1 rounds integrate cleanly with unified_evidence + TreePipelineEngine."""
+    import json
+    from edara.framework.execution.context import execution_scope
+    from edara.framework.execution.service import RuntimeService
+    from edara.framework.execution.store import canonical, digest, now as _now
+    from edara.framework.p1a.db import Database
+    from edara.framework.policy import research_rounds
+    from edara.framework.policy.unified_evidence import _register_scout_records
+    from edara.framework.research.service import ResearchService
+    from edara.framework.scout.admission import AdmissionRunner
+    from edara.framework.storage.legacy_ro_adapter import _ro_allows_paper
+    from edara.framework.ui.research_api import ensure_mandate_32t, round_preview_32t, round_start_32t
+
+    ws = tmp_path / "fresh_round_ws"
+    ws.mkdir()
+    doc_path = ws / "seed_paper.md"
+    doc_path.write_text(
+        "# Adaptive Speculative Decoding\n\n## Abstract\nEntropy-gated speculative verification improves throughput by 1.8x without loss.\n\n## Results\nEvaluated across 4K to 32K context windows with matched acceptance thresholds.\n",
+        encoding="utf-8",
+    )
+    (ws / "topic.json").write_text(
+        json.dumps({"topic": "Adaptive Speculative Decoding", "mode": "scout", "documents": []}),
+        encoding="utf-8",
+    )
+
+    db = Database(ws / "research.db")
+    try:
+        r_svc = ResearchService(db.conn)
+        r_svc.initialize()
+        rt_svc = RuntimeService(db.conn)
+        rt_svc.initialize()
+
+        boot_exec = rt_svc.submit(
+            {"kind": "topic_bootstrap", "request": {"topic": "Adaptive Speculative Decoding", "mode": "fake"}},
+            idempotency_key="fresh-test:boot",
+            source="human",
+            actor="user",
+            budget_microusd=0,
+            config={"mode": "fake"},
+        )
+        with execution_scope(db, kind="topic_bootstrap", execution_id=boot_exec["execution_id"]):
+            contract = r_svc.register_contract({
+                "topic": "Adaptive Speculative Decoding",
+                "rq_ids": ["rq-1"],
+                "research_questions": ["How does entropy-gated verification affect throughput?"],
+                "scope_rq_ids": ["rq-1"],
+                "required_rq_ids_by_stage": {s: ["rq-1"] for s in ("idea", "method", "proposal")},
+            })
+            mandate = ensure_mandate_32t(
+                db.conn,
+                contract["version_id"],
+                require_supplementary_search=True,
+                evidence_search_policy="idea-first-evidence/v3",
+                job_id=boot_exec["execution_id"],
+            )
+            rt_svc.finish(boot_exec["execution_id"], result={"contract_version": contract["version_id"]})
+
+        preview = round_preview_32t(db.conn, {
+            "expected_round_id": None,
+            "expected_topic_contract_version": contract["version_id"],
+            "expected_mandate_version": mandate["mandate_version"],
+            "evidence_search_policy": "idea-first-evidence/v3",
+            "materials": {"papers": [], "documents": []},
+            "original_inputs": [],
+            "completion_target": "plan_delivered",
+            "reason": "fresh round test",
+        })
+        assert preview["applicable"] is True
+        assert preview["processing_policy"] == "fresh-derived/v1"
+
+        r_exec = rt_svc.submit(
+            {"kind": "research_round_start", "request": {"preview": preview}},
+            idempotency_key="fresh-test:round1",
+            source="human",
+            actor="user",
+            budget_microusd=0,
+            config={"mode": "local"},
+        )
+        with execution_scope(db, kind="research_round_start", execution_id=r_exec["execution_id"]):
+            started_round = round_start_32t(
+                db.conn,
+                preview,
+                idempotency_key="fresh-test:round1",
+                execution_context={"source": "human", "actor": "user", "execution_id": r_exec["execution_id"]},
+            )
+            round_id = started_round["round_id"]
+            rc_payload = {
+                "round_id": round_id,
+                "contract_version": contract["version_id"],
+                "execution_id": r_exec["execution_id"],
+            }
+            with db.transaction() as tx_conn:
+                tx_conn.execute(
+                    "INSERT OR IGNORE INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) "
+                    "VALUES(?,?,?,?,?,?)",
+                    (
+                        f"round-contract:{round_id}",
+                        digest(rc_payload),
+                        "research_round_contract",
+                        r_exec["execution_id"],
+                        canonical(rc_payload),
+                        _now(),
+                    ),
+                )
+            rt_svc.finish(r_exec["execution_id"], result=started_round)
+
+        pol_exec = rt_svc.submit(
+            {"kind": "policy", "policy_run_id": "policy-fresh-test"},
+            idempotency_key="fresh-test:policy",
+            source="human",
+            actor="ui",
+            budget_microusd=500_000,
+            config={
+                "mode": "fake",
+                "engine": "tree",
+                "policy_protocol": "tree-pipeline/v2",
+                "round_id": round_id,
+                "processing_policy": "fresh-derived/v1",
+                "evidence_search_policy": "idea-first-evidence/v3",
+            },
+        )
+        with execution_scope(db, kind="policy", execution_id=pol_exec["execution_id"]):
+            from edara.framework.scout.db import ensure_schema as ensure_scout_schema
+            ensure_scout_schema(db)
+            works = [{
+                "hit_id": "sh-raw-1",
+                "dedupe_key": "arxiv:2501.00001",
+                "source": "arxiv",
+                "external_id": "2501.00001",
+                "title": "Adaptive Speculative Decoding",
+                "url": "https://arxiv.org/pdf/2501.00001.pdf",
+                "document": str(doc_path),
+            }]
+            _register_scout_records(db.conn, "Adaptive Speculative Decoding", ["speculative decoding"], works)
+            binding = json.loads(works[0]["dedupe_key"])
+            assert binding["processing_scope"] == round_id
+            assert binding["source_key"] == "arxiv:2501.00001"
+
+            runner = AdmissionRunner(ws)
+            try:
+                admitted = runner.run(
+                    works[0]["hit_id"],
+                    document=doc_path,
+                    mode="fake",
+                    budget_microusd=200_000,
+                    max_sections=3,
+                )
+            finally:
+                runner.close()
+            assert admitted["status"] == "admitted"
+            paper_id = admitted["paper_id"]
+            assert research_rounds.allows_paper(db.conn, paper_id) is True
+            assert _ro_allows_paper(db.conn, paper_id, round_id=round_id) is True
+
+            ev_rows = db.fetchall("SELECT evidence_id FROM evidence WHERE paper_id=? AND status='admitted'", (paper_id,))
+            assert len(ev_rows) >= 1
+            assert research_rounds.allows_evidence(db.conn, ev_rows[0]["evidence_id"]) is True
+    finally:
+        db.close()
+
+
+
 

@@ -149,13 +149,14 @@ def _ro_allows_paper(conn: sqlite3.Connection, paper_id: str, *, round_id: str |
             "json_extract(j.result,'$.paper_sha256'),json_extract(j.result,'$.document_sha256')) sha "
             "FROM jobs j JOIN execution_state e ON e.execution_id=j.execution_id "
             "WHERE j.status='done' AND j.kind IN ('policy_admit_evidence','atom_evidence_source',"
-            "'core_source_batch_item','novelty_evidence_source') "
+            "'core_source_batch_item','novelty_evidence_source','entry_admission') "
             "AND json_extract(e.config_json,'$.round_id')=? AND json_extract(j.result,'$.paper_id')=?",
             (round_id, paper_id),
         ):
             if j["st"] != "admitted" or j["sp"] not in (None, paper_id) or j["sha"] != p["raw_sha256"]:
                 continue
-            if json.loads(j["config_json"]).get("mode") != p["mode"]:
+            cfg_obj = json.loads(j["config_json"])
+            if cfg_obj.get("mode") != p["mode"]:
                 continue
             if j["kind"] == "policy_admit_evidence":
                 if json.loads(j["payload"] or "{}").get("decision", {}).get("action") != "admit_evidence":
@@ -165,6 +166,18 @@ def _ro_allows_paper(conn: sqlite3.Connection, paper_id: str, *, round_id: str |
                     "SELECT 1 FROM events WHERE kind='source_action_completed' AND reference=? "
                     "AND json_extract(payload,'$.result.paper_id')=? LIMIT 1",
                     (j["job_id"], paper_id),
+                ):
+                    continue
+            elif j["kind"] == "entry_admission":
+                if not (cfg_obj.get("policy_protocol") == "tree-pipeline/v2" or cfg_obj.get("engine") == "tree"):
+                    continue
+                if not row(
+                    conn,
+                    "WITH RECURSIVE a(job_id,parent_job_id,kind,execution_id) AS ("
+                    "SELECT job_id,parent_job_id,kind,execution_id FROM jobs WHERE job_id=? "
+                    "UNION SELECT j2.job_id,j2.parent_job_id,j2.kind,j2.execution_id FROM jobs j2 JOIN a ON j2.job_id=a.parent_job_id) "
+                    "SELECT 1 FROM a WHERE kind IN ('execution_root','policy_seek_evidence','policy_organize_evidence','novelty_search') LIMIT 1",
+                    (j["parent_job_id"],),
                 ):
                     continue
             else:

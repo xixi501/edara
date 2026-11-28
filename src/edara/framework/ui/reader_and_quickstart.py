@@ -1740,15 +1740,34 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             upload_paths.append(dst)
 
         from ..p1a.db import Database
+        from ..topic import service as topic_svc
+
+        ev_policy = resolved_cfg.get("evidence_search_policy") or "idea-first-evidence/v3"
+        try:
+            created = topic_svc.create(
+                topic_root,
+                clean_topic,
+                mode="upload" if upload_paths else "scout",
+                files=upload_paths,
+                evidence_search_policy=ev_policy,
+            )
+        finally:
+            import shutil as _shutil_init
+            _shutil_init.rmtree(staged_tmp, ignore_errors=True)
+
+        doc_list = [
+            {"document_sha256": d["sha256"], "title": d.get("title"), "exists": True}
+            for d in (created.get("documents") or [])
+            if d.get("sha256")
+        ]
+
         workspace = Workspace(ws_path)
         registry[workspace.run_id] = workspace
         boot_ready = threading.Event()
 
         def _background_launch():
-            import shutil as _shutil
             from ..execution.service import RuntimeService
             from ..execution.context import execution_scope
-            from ..topic import service as topic_svc
 
             try:
                 planner_prof = (
@@ -1757,20 +1776,6 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     or resolved_cfg.get("topic_model_config")
                     or resolved_cfg.get("policy_model_config")
                 )
-                ev_policy = resolved_cfg.get("evidence_search_policy") or "idea-first-evidence/v3"
-
-                created = topic_svc.create(
-                    topic_root,
-                    clean_topic,
-                    mode="upload" if upload_paths else "scout",
-                    files=upload_paths,
-                    evidence_search_policy=ev_policy,
-                )
-                doc_list = [
-                    {"document_sha256": d["sha256"], "title": d.get("title"), "exists": True}
-                    for d in (created.get("documents") or [])
-                    if d.get("sha256")
-                ]
 
                 w_db = Database(ws_path / "research.db")
                 round_id = None
@@ -1954,8 +1959,6 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         err_db.event("workbench", "quickstart_error", workspace.run_id, {"error": str(exc)})
                     finally:
                         err_db.close()
-            finally:
-                _shutil.rmtree(staged_tmp, ignore_errors=True)
 
         if mode == "fake":
             _background_launch()

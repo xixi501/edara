@@ -778,6 +778,303 @@
       ],
       "status": "in_progress",
       "title": "[CANONICAL-STAGE-PAYLOAD-V2] Workbench UI 4-tier routing, Branch Lineage Graph & Epistemic Breakdown Bar"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_v22_pilot_probe_and_tiers.py::test_pilot_probe_and_execution_tiers_schema_invariants",
+          "tests/framework/test_v22_pilot_probe_and_tiers.py::test_preflight_v3_pilot_tiered_budget_and_inline_citations",
+          "tests/framework/test_v22_pilot_probe_and_tiers.py::test_pilot_probe_rsi_go_pivot_and_kill_roundtrips"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Verified via offline schema/preflight/RSI wakeup tests and live T1-T4 v2.2 A/B re-benchmark."
+        },
+        "metrics": [
+          {
+            "evidence_field": "pilot_and_tiers_verified",
+            "metric_id": "pilot_and_tiers_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "CHANGELOG.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "047c504540e0f60e1347e37589ce8648c7bed095",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "6d885adb8714dba1e83d905ec56e28166dc5934ad1304778acf9f1904831768b",
+        "inputs": [
+          {
+            "path": "src/edara/framework/experiments/downstream_handoff.py",
+            "sha256": "bcec27a52dab509ba2eec04ad16810e45acb6765ac1b27b9722cf535b8600b3d"
+          },
+          {
+            "path": "src/edara/framework/experiments/models.py",
+            "sha256": "c23c5d618bb8af71bb296848a839f3552d81114b1001427a8dfb3f5e5f5a7860"
+          },
+          {
+            "path": "src/edara/framework/research/preflight.py",
+            "sha256": "3bc51bf5571823f9a13801187e791c67aabe8ce4a8f79c050c9666b2c589bd59"
+          }
+        ],
+        "observation": "v2.1 closed-loop stable baseline at v2.1-closed-loop-stable before v2.2 pilot probe and tiered plan schema."
+      },
+      "consumers": [
+        "TreePipelineEngine Stage 5b",
+        "Downstream /v2 experiment executors",
+        "Human Dossier UI"
+      ],
+      "dependencies": {
+        "components": [
+          "experiments/models.py",
+          "experiments/downstream_handoff.py",
+          "research/preflight.py"
+        ],
+        "feature_ids": [
+          "P400-X2",
+          "P400-X4"
+        ]
+      },
+      "expected_behavior": "ExperimentPlan supports optional bounded PilotProbeSpec (<=20% budget, disjoint pilot_split_id, quantitative Go/Pivot/Kill) and ExperimentTiersSpec (Core Decisive Test + conditional Extended Ablations), enforced by preflight-audit/v3 and wired into downstream-result-feedback/v2 pilot Go/Pivot/Kill RSI routing.",
+      "feature_id": "P400-X7",
+      "implementation": {
+        "boundary": "Embedded pilot probe, tiered budget ledger, preflight-audit/v3, and pilot RSI feedback routing.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/experiments/models.py",
+          "src/edara/framework/experiments/downstream_handoff.py",
+          "src/edara/framework/research/preflight.py"
+        ]
+      },
+      "non_goals": [
+        "Never allow pilot_probe to substitute for a complete confirmatory ExperimentPlan or prematurely mark the main hypothesis completed."
+      ],
+      "problem": "Monolithic Stage 5b confirmatory plans lacked autonomous upfront exploratory pilots with anti-shortcut guards and conflated primary decisive tests with optional ablations.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-5",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "[PILOT-PROBE-TIERS-V1] Embedded PilotProbeSpec, ExperimentTiersSpec, preflight-audit/v3, and Pilot RSI Wakeup"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_v22_role_balanced_review.py::test_stage_rubrics_v10_invariance_and_v11_spec_projection",
+          "tests/framework/test_v22_role_balanced_review.py::test_v11_staged_rubrics_and_three_seat_role_balanced_blind_bundle",
+          "tests/framework/test_v22_grounding_and_dossier.py::test_authoring_grounding_context_joins_paper_titles_and_citation_labels",
+          "tests/framework/test_v22_grounding_and_dossier.py::test_human_dossier_renders_pilot_probe_tiered_arms_and_three_tier_budget"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Verified via offline blind-invariance/dossier tests and live T1-T4 ClaimNov/programmatic_nli A/B re-benchmark."
+        },
+        "metrics": [
+          {
+            "evidence_field": "role_balanced_review_verified",
+            "metric_id": "role_balanced_review_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "CHANGELOG.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "047c504540e0f60e1347e37589ce8648c7bed095",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "b29c38dd08176b1dc088367c7ca7fcff5c4f64b66964f3db34d3f4fa9c538451",
+        "inputs": [
+          {
+            "path": "src/edara/framework/design/rubrics.py",
+            "sha256": "9b9fb43bd12ae6a155cce33eebb49e70572d7ebf3bde28f89b1c538c6506059b"
+          },
+          {
+            "path": "src/edara/framework/policy/tree_engine.py",
+            "sha256": "12eafbd03d15eeec5253156fac29c485322677ef71ab101dd87c39cbb3970494"
+          },
+          {
+            "path": "src/edara/framework/research/reviews.py",
+            "sha256": "aff10b7515e2a8af0a7459c6ac2b9b26f4976e5633a016a315b88c1ed76dc876"
+          },
+          {
+            "path": "src/edara/framework/research/rubrics.py",
+            "sha256": "1f8194a93bdff786dc4609e5c2107b9bbac7e1b317b0a5747a355bfde9e06d6e"
+          },
+          {
+            "path": "src/edara/framework/ui/human_dossier.py",
+            "sha256": "c61ae96eb40478b2fcd7b540780cef0b0a87749dbaa48d9137aa079a089340bf"
+          }
+        ],
+        "observation": "v2.1 closed-loop stable baseline before review-panel-roles/v1 and paper-enriched inline grounding."
+      },
+      "consumers": [
+        "TreePipelineEngine Stages 3-5b",
+        "ResearchService review bundles",
+        "Human Dossier UI"
+      ],
+      "dependencies": {
+        "components": [
+          "design/rubrics.py",
+          "research/rubrics.py",
+          "research/reviews.py",
+          "policy/tree_engine.py",
+          "ui/human_dossier.py"
+        ],
+        "feature_ids": [
+          "P400-X2",
+          "P400-X6",
+          "P400-X7"
+        ]
+      },
+      "expected_behavior": "3-seat blind review deterministically binds SHA-256 frozen role lenses (novelty_advocate, rigor_falsifiability, feasibility_pilot_auditor) over identical ReviewPackets with symmetric arbitration; authoring grounding context joins papers/scout_hits for inline third-person citations and dossier rendering.",
+      "feature_id": "P400-X8",
+      "implementation": {
+        "boundary": "Role-balanced 3-seat blind review, stage-rubrics/v11, paper-enriched grounding context, and dossier views.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/design/rubrics.py",
+          "src/edara/framework/research/rubrics.py",
+          "src/edara/framework/research/reviews.py",
+          "src/edara/framework/policy/tree_engine.py",
+          "src/edara/framework/ui/human_dossier.py"
+        ]
+      },
+      "non_goals": [
+        "Never break blind review packet identity across seats or alter frozen stage-rubrics/v1..v10 historical definitions."
+      ],
+      "problem": "Homogeneous ultra-conservative 3-seat reviews caused conservative collapse and low ClaimNov, while authoring context omitted paper titles/authors/years causing sparse inline prior-work citations.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-3",
+        "stage-4",
+        "stage-5",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "[ROLE-BALANCED-PANEL-V1] stage-rubrics/v11, review-panel-roles/v1 3-Seat Blind Review & Inline Citation Grounding"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_v22_parser_pool.py::test_warm_parser_pool_rejects_invalid_max_slots",
+          "tests/framework/test_v22_parser_pool.py::test_warm_multi_slot_pool_reuses_workers_and_runs_concurrently",
+          "tests/framework/test_v22_parser_pool.py::test_docling_child_exposes_worker_loop_and_converter_helpers"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Verified via offline pool concurrency/reuse tests and live real-PDF warm Docling benchmark."
+        },
+        "metrics": [
+          {
+            "evidence_field": "warm_parser_pool_verified",
+            "metric_id": "warm_parser_pool_verified",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/CONTEXT.md",
+        "CHANGELOG.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "047c504540e0f60e1347e37589ce8648c7bed095",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "57d2c98ec0eb2fb63fd17ded40e0fd8a69e03a436788416c2670ae47be91a8c9",
+        "inputs": [
+          {
+            "path": "src/edara/framework/p1a/docling_child.py",
+            "sha256": "1acfc7977cf717fa3c8ffa56e0a6d6015a3e32e26fc5921c9d89d1fed1875064"
+          },
+          {
+            "path": "src/edara/framework/p1a/ingest.py",
+            "sha256": "1b5900cc449b502f9e24f52d2e9dadf2f6a755b120674dd801b132f73367902f"
+          },
+          {
+            "path": "src/edara/framework/p1a/parser.py",
+            "sha256": "6b773ae1ac3c8483e24d2b8589861e7380a7626d8850d9d5c414c881ffc4da2c"
+          }
+        ],
+        "observation": "v2.1 closed-loop stable single-slot cold-start Docling parser baseline."
+      },
+      "consumers": [
+        "p1a/ingest.py",
+        "scout/admission.py",
+        "policy/unified_evidence.py"
+      ],
+      "dependencies": {
+        "components": [
+          "p1a/docling_child.py",
+          "p1a/parser.py",
+          "p1a/ingest.py"
+        ],
+        "feature_ids": [
+          "P400-X1"
+        ]
+      },
+      "expected_behavior": "DoclingParser supports bounded multi-slot resident --worker subprocesses (default 3 slots in p1a/ingest.py) with per-slot OS file locks, offline resource-manifest SHA-256 verification, RuntimeService pause/timeout cancellation, and identical ParsedDocument output.",
+      "feature_id": "P400-X9",
+      "implementation": {
+        "boundary": "Warm multi-slot Docling --worker subprocess pool with identical single-shot fallback.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/p1a/docling_child.py",
+          "src/edara/framework/p1a/parser.py",
+          "src/edara/framework/p1a/ingest.py"
+        ]
+      },
+      "non_goals": [
+        "Never bypass offline resource-manifest checks, cache-first SHA-256 binding, or ParserIdentity invariants."
+      ],
+      "problem": "Single-slot file lock and cold-start Docling subprocess per PDF serialized Stage 2/3 PDF parsing and accounted for ~58% of end-to-end wall-clock runtime.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-2",
+        "stage-3"
+      ],
+      "status": "in_progress",
+      "title": "[WARM-PARSER-POOL-V1] Resident Multi-Slot Docling Worker Pool for Lossless Stage 2/3 Speedup"
     }
   ],
   "registry_id": "edara-public-features",

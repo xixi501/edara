@@ -32,8 +32,8 @@ def keep_plan_payload(value, packet):
     return value
 
 
-def _flatten_nullable_anyof(node):
-    """Replace simple Pydantic nullable anyOf schemas with Draft 2020-12 type lists."""
+def _flatten_nullable_anyof(node, *, defs=None):
+    """Replace Pydantic nullable anyOf schemas (including nullable $ref) with Draft 2020-12 type lists."""
     if isinstance(node, dict):
         if (
             "anyOf" in node
@@ -42,20 +42,77 @@ def _flatten_nullable_anyof(node):
             and {"type": "null"} in node["anyOf"]
         ):
             other = next((item for item in node["anyOf"] if item != {"type": "null"}), None)
-            if isinstance(other, dict) and "$ref" not in other and "type" in other and isinstance(other["type"], str):
-                merged = {k: _flatten_nullable_anyof(v) for k, v in node.items() if k != "anyOf"}
-                for k, v in other.items():
-                    if k == "type":
-                        merged["type"] = [v, "null"]
-                    elif k == "enum":
-                        merged["enum"] = [*v, None]
-                    else:
-                        merged[k] = _flatten_nullable_anyof(v)
-                return merged
-        return {k: _flatten_nullable_anyof(v) for k, v in node.items()}
+            if isinstance(other, dict):
+                resolved = other
+                if "$ref" in other and isinstance(defs, dict):
+                    ref = str(other["$ref"])
+                    if ref.startswith("#/$defs/"):
+                        ref_name = ref[len("#/$defs/"):]
+                        if ref_name in defs and isinstance(defs[ref_name], dict):
+                            resolved = defs[ref_name]
+                if "$ref" not in resolved and "type" in resolved and isinstance(resolved["type"], str):
+                    merged = {k: _flatten_nullable_anyof(v, defs=defs) for k, v in node.items() if k != "anyOf"}
+                    for k, v in resolved.items():
+                        if k == "type":
+                            merged["type"] = [v, "null"]
+                        elif k == "enum":
+                            merged["enum"] = [*v, None]
+                        elif k == "title" and "title" in merged:
+                            continue
+                        else:
+                            merged[k] = _flatten_nullable_anyof(v, defs=defs)
+                    return merged
+        return {k: _flatten_nullable_anyof(v, defs=defs) for k, v in node.items()}
     if isinstance(node, list):
-        return [_flatten_nullable_anyof(item) for item in node]
+        return [_flatten_nullable_anyof(item, defs=defs) for item in node]
     return node
+
+
+def _strip_schema_annotations(node, *, in_map=False):
+    """Remove verbose Pydantic title/description schema annotations while preserving property names."""
+    if isinstance(node, dict):
+        if in_map:
+            return {k: _strip_schema_annotations(v, in_map=False) for k, v in node.items()}
+        out = {}
+        for k, v in node.items():
+            if k in {"title", "description"}:
+                continue
+            out[k] = _strip_schema_annotations(v, in_map=(k in {"properties", "$defs", "definitions"}))
+        return out
+    if isinstance(node, list):
+        return [_strip_schema_annotations(item, in_map=False) for item in node]
+    return node
+
+
+def _prune_unused_defs(schema):
+    """Drop $defs entries that are no longer referenced after nullable $ref flattening."""
+    defs = schema.get("$defs")
+    if not isinstance(defs, dict) or not defs:
+        return schema
+    used: set[str] = set()
+
+    def collect(node):
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/$defs/"):
+                name = ref[len("#/$defs/"):]
+                if name not in used and name in defs:
+                    used.add(name)
+                    collect(defs[name])
+            for k, v in node.items():
+                if k != "$defs":
+                    collect(v)
+        elif isinstance(node, list):
+            for item in node:
+                collect(item)
+
+    collect(schema)
+    kept = {k: v for k, v in defs.items() if k in used}
+    if kept:
+        schema["$defs"] = kept
+    else:
+        schema.pop("$defs", None)
+    return schema
 
 
 def plan_output_schema(packet):
@@ -69,7 +126,8 @@ def plan_output_schema(packet):
             or not packet.get("mandate_version") or not selected or len(set(selected)) != len(selected)
             or not set(selected) <= set(packet.get("topic", {}).get("scope_rq_ids", []))):
         raise FrameworkError("author_contract_invalid", "Plan design requires its exact Proposal, mandate and nonempty authorized question subset")
-    schema = _flatten_nullable_anyof(ExperimentPlan.model_json_schema())
+    raw_schema = ExperimentPlan.model_json_schema()
+    schema = _flatten_nullable_anyof(raw_schema, defs=raw_schema.get("$defs"))
     # This marker is issued by the consumer, never an author-controlled field.
     schema['properties'].pop('design_contract', None)
     if version != PLAN_REVISION_CONTRACT:
@@ -145,7 +203,9 @@ def plan_output_schema(packet):
         schema['properties']['plan_version_id'] = {'const': packet['retain_plan_version']}
         schema['properties']['reason'] = {'type': 'string', 'minLength': 3}
         schema['required'] = ['reason']
-    schema = _flatten_nullable_anyof(schema)
+    schema = _flatten_nullable_anyof(schema, defs=schema.get("$defs"))
+    schema = _prune_unused_defs(schema)
+    schema = _strip_schema_annotations(schema)
     return OutputContract(role="policy_author_experiment_plan", schema=schema,
         semantic_validator=version).model_dump(mode="json", by_alias=True)["schema"]
 

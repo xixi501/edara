@@ -2,6 +2,12 @@
 
 本文记录 E-DARA 架构成型过程中的关键里程碑与协议演进。详细的提交级历史记录可通过 `git log` 查看。
 
+## 2026-11-28：v2.2 探索性预实验闭环、三席位盲审再平衡、分层主验证与无损提速
+
+- **两阶段内嵌式预实验门控与分层主验证（`P400-X7`）**：`experiments/models.py` 新增可选 `PilotProbeSpec`（VoI 论证、`pilot_split_id` 硬隔离、`<=20%` 算力占比与定量 Go/Pivot/Kill 阈值）与 `ExperimentTiersSpec`（`Core Decisive Test` + 条件触发 `Optional Extended Ablations`）；`research/preflight.py` 升级至 `preflight-audit/v3` 实施非替代性、三段算力账本与行内引用校验；`experiments/downstream_handoff.py` 导出 `execution_phases` 并支持 `execution_phase="pilot_probe"` Go/Pivot/Kill 回流与 8 步自动分叉唤醒。
+- **三席位角色化盲审与行内引用落地（`P400-X8`）**：新增 `stage-rubrics/v11`（`v1..v10` 零漂移保留）与 `review-panel-roles/v1`，为 3 席异构跨家族盲审绑定 SHA-256 冻结的 `novelty_advocate`、`rigor_falsifiability`、`feasibility_pilot_auditor` 角色透镜与对称仲裁原则；`policy/tree_engine.py:_authoring_grounding_context` 联表 `papers`/`scout_hits` 注入 `paper_directory` 与 `citation_label`，并在 `ui/human_dossier.py` 渲染预实验门控、Core/Extended 实验臂与三段算力账本。
+- **常驻多槽温热 Docling 解析池（`P400-X9`）**：`p1a/docling_child.py` 与 `p1a/parser.py` 新增 `--worker` 常驻 JSONL 协议与有界多槽复用池（`p1a/ingest.py` 默认 3 槽，`EDARA_PARSER_SLOTS` 可配），消除每篇冷启动与单槽串行排队，保持 `ParserIdentity`、SHA-256 离线清单与缓存语义完全不变。
+
 ## 2026-11-27：v2.1 Stage 0 实弹稳定性、预算重标定与 VCR 回放（D0.1–D0.6）
 
 - **Stage 2/3 实弹接线与 32 表新颖性闭环（D0.1）**：`policy/runtime.py:build_tree_engine` 显式构造并注入 `model_config`（`fast_extract`）、`parser_config`（Docling 配置）与 `AdmissionRunner`，贯通 `_run_stage_1_and_2` 与 `_default_stage_3:arun_targeted_novelty_search`（透传 `verifier_client`/`extractor_family`，绑定 `branch["lineage_id"]`，写入 `score_metrics["novelty_verified"]` 供 `experiments/downstream_handoff.py` 读取）；`policy/unified_evidence.py` 对 `model_config_required`/`parser_config_required` 等致命预检立即向上抛出，并修复 `len(selected) >= 1` 单篇异步准入工作线程调度；`research/design_oversight.py:novelty_search_count` 迁移至 32 表正式事实源（`scout_queries`/`jobs`/`events`）。

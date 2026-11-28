@@ -53,9 +53,9 @@ edara-ui --workspace /path/to/topic_run_1 --workspace /path/to/topic_run_2
   - 通过 `resolve_legacy_roles()` 自动兼容读取历史 19+2 角色键名，标准 4 层键优先级始终高于旧键。
 - **主线协议组合**：
   - 开题：`startup-contract/v2` + `minimal-scope-audit/v2`
-  - 证据与构思：`unified-evidence/v1`（RCS 重排 + `EntailmentVerifier` `p1a-entailment/v1`）+ `candidate-comparison/v2` + `preflight-audit/v2` + 3 标签认识论校验
-  - 树编排与评审：`tree-pipeline/v2` + `stage-rubrics/v10`（兼容历史 `v1..v9` 只读回放）+ `design-preservation/v1` + `panel-resilience/v1`
-  - 传输韧性与 RSI：`model-transport-recovery/v1`（`providers/resilience.py`）+ `edara.downstream-experiment-handoff/v2` + `edara.downstream-result-feedback/v2`
+  - 证据与构思：`unified-evidence/v1`（RCS 重排 + 常驻多槽温热 Docling 解析池 `EDARA_PARSER_SLOTS=3` + `EntailmentVerifier` `p1a-entailment/v1`）+ `candidate-comparison/v2` + `preflight-audit/v3`（含预实验门控、三段预算账本与行内引用零幻觉校验）+ 3 标签认识论校验
+  - 树编排与评审：`tree-pipeline/v2` + `review-panel-roles/v1` + `stage-rubrics/v11`（兼容历史 `v1..v10` 只读回放）+ `panel-resilience/v1`
+  - 传输韧性与 RSI：`model-transport-recovery/v1`（`providers/resilience.py`）+ `edara.downstream-experiment-handoff/v2`（含 `execution_phases`）+ `edara.downstream-result-feedback/v2`（支持 `execution_phase="pilot_probe"` Go/Pivot/Kill 分流）
 
 ---
 

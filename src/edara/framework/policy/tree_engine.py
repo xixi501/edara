@@ -3576,7 +3576,7 @@ class TreePipelineEngine:
             payload,
             packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": [idea]},
             raise_on_block=False,
-            enforce_inline_citations=(self.mode == "live"),
+            enforce_inline_citations=bool(self.config.get("enforce_inline_citations", False)),
         )
         preflight_failed = preflight_res.get("status") == "blocked"
         if preflight_failed and self.mode == "live" and int(self.config.get("max_local_stage_revisions", 2)) > 0:
@@ -3605,7 +3605,7 @@ class TreePipelineEngine:
                         payload,
                         packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": [idea]},
                         raise_on_block=False,
-                        enforce_inline_citations=(self.mode == "live"),
+                        enforce_inline_citations=bool(self.config.get("enforce_inline_citations", False)),
                     )
                     preflight_failed = preflight_res.get("status") == "blocked"
         rev: dict[str, Any] = {}
@@ -3638,7 +3638,7 @@ class TreePipelineEngine:
                     payload,
                     packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": [idea]},
                     raise_on_block=False,
-                    enforce_inline_citations=(self.mode == "live"),
+                    enforce_inline_citations=bool(self.config.get("enforce_inline_citations", False)),
                 )
                 preflight_failed = preflight_res.get("status") == "blocked"
                 if preflight_failed:
@@ -3790,7 +3790,7 @@ class TreePipelineEngine:
             payload,
             packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": upstream_list},
             raise_on_block=False,
-            enforce_inline_citations=(self.mode == "live"),
+            enforce_inline_citations=bool(self.config.get("enforce_inline_citations", False)),
         )
         preflight_failed = preflight_res.get("status") == "blocked"
         if preflight_failed and self.mode == "live" and int(self.config.get("max_local_stage_revisions", 2)) > 0:
@@ -3819,7 +3819,7 @@ class TreePipelineEngine:
                         payload,
                         packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": upstream_list},
                         raise_on_block=False,
-                        enforce_inline_citations=(self.mode == "live"),
+                        enforce_inline_citations=bool(self.config.get("enforce_inline_citations", False)),
                     )
                     preflight_failed = preflight_res.get("status") == "blocked"
         rev: dict[str, Any] = {}
@@ -3852,7 +3852,7 @@ class TreePipelineEngine:
                     payload,
                     packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": upstream_list},
                     raise_on_block=False,
-                    enforce_inline_citations=(self.mode == "live"),
+                    enforce_inline_citations=bool(self.config.get("enforce_inline_citations", False)),
                 )
                 preflight_failed = preflight_res.get("status") == "blocked"
                 if preflight_failed:

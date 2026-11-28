@@ -970,13 +970,13 @@ def audit_inline_citations(
         valid_cited = list(found_ev_tokens)
 
     cited_papers = sorted({ev_to_paper[eid] for eid in valid_cited if eid in ev_to_paper})
+    low_citation_advisory: list[dict[str, str]] = []
     if (
-        enforce_min_citations
-        and kind in {"method", "proposal"}
+        kind in {"method", "proposal"}
         and len(admitted_papers) >= 2
         and len(cited_papers) < 2
     ):
-        issues.append({
+        low_item = {
             "kind": "low_inline_citation_grounding",
             "field": kind,
             "reason": (
@@ -984,13 +984,18 @@ def audit_inline_citations(
                 f"out of {len(admitted_papers)} admitted papers; name prior works in third person with "
                 "inline (ev-...) markers from at least 2 distinct admitted papers."
             ),
-        })
+        }
+        if enforce_min_citations:
+            issues.append(low_item)
+        else:
+            low_citation_advisory.append(low_item)
 
     summary = {
         "cited_evidence_ids": valid_cited,
         "unknown_evidence_ids": unknown_ids,
         "cited_paper_ids": cited_papers,
         "admitted_paper_count": len(admitted_papers),
+        "advisory_issues": low_citation_advisory,
     }
     return issues, summary
 
@@ -1047,12 +1052,16 @@ def audit_artifact_payload(
         *tiered_budget_issues,
         *inline_citation_issues,
     ]
-    status = "blocked" if blocking_issues else ("advisory" if unverified_entities else "clear")
+    advisory_hints = [
+        *unverified_entities,
+        *(inline_citation_summary.get("advisory_issues") or ()),
+    ]
+    status = "blocked" if blocking_issues else ("advisory" if advisory_hints else "clear")
     return {
         "protocol": PROTOCOL,
         "status": status,
         "blocking_issues": blocking_issues,
-        "advisory_hints": unverified_entities,
+        "advisory_hints": advisory_hints,
         "unverified_entities": unverified_entities,
         "consistency_issues": consistency_issues,
         "confound_gaps": confound_gaps,

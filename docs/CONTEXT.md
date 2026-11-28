@@ -42,10 +42,15 @@
 - **决策**：将新建 `research.db` 从 148 张表收敛至 **32 张物理核心表**（含 3 张树与触发器表 `research_tree_branches`、`research_tree_checkpoints`、`reopen_triggers`，以及 2 张折叠实验表 `experiment_facts`、`experiment_resources`）；同时在 `storage/legacy_ro_adapter.py` 提供 `LegacyReadOnlyAdapter` 自动识别并零写入投影 `core_v2`、`r1_policy_v1`（含 `v21..v25`）、`survey_08_*`（`historical_rubric_drift=True`）与 `legacy_p3` 历史库，拦截全部写入口并返回 `409 Conflict`。
 - **依据**：大幅降低 Schema 表面积与连接查询税，消除新库旧表耦合，同时保证历史研究资产可永久离线审计与复现。
 
+### ADR-010：两阶段内嵌式预实验门控、三席位盲审再平衡与常驻温热解析池（v2.2）
+- **决策**：(1) 在 `ExperimentPlan` 内嵌可选 `PilotProbeSpec` 与分层 `ExperimentTiersSpec`（`Core Decisive Test` + 条件触发 `Optional Extended Ablations`），由 `preflight-audit/v3` 硬锁非替代性（`purpose="confirmatory"`）、`pilot_split_id` 划分隔离、`<=20%` 预算占比与定量 Go/Pivot/Kill 判据，并在 `downstream-result-feedback/v2` 新增 `execution_phase="pilot_probe"` 专属分流（`go` 不提前完结主假设，`pivot`/`kill` 触发 8 步自动分叉唤醒）；(2) 引入 `review-panel-roles/v1` 与 `stage-rubrics/v11`，在不改变盲审数据包与单链拓扑的前提下，为 3 席异构盲审绑定冻结的 `novelty_advocate` / `rigor_falsifiability` / `feasibility_pilot_auditor` 角色透镜与对称仲裁原则；(3) 在 `_authoring_grounding_context()` 联表注入 `paper_directory`/`citation_label` 并启用行内引用校验；(4) `DoclingParser` / `docling_child.py` 新增有界多槽常驻 `--worker` 解析池（默认 3 槽）消除逐篇冷启动瓶颈。
+- **依据**：对比评测与实测 SQLite 耗时画像表明，`v2.1` 严谨度领先但存在三类短板：缺乏自主预实验与防偷懒机制、全保守审稿导致的 `ClaimNov` 偏低、正文行内引用稀疏及单槽冷启动 Docling 占 58% 耗时；v2.2 在保持全部硬边界和 100% 闭环稳定性的前提下定点根治上述短板。
+
 ---
 
 ## 2. 历史演进与 Git 归档索引
 
+- **v2.1 闭环稳定基线标记**：Git 标签 `v2.1-closed-loop-stable` 与保存点分支 `savepoint/v2.1-closed-loop-047c504540`（`047c504540`）。
 - **v2.1 重构前基线保存点**：Git 标签 `savepoint/pre-redesign-edd33c8e2c` 与备份分支 `backup/pre-redesign-edd33c8e2c`（`edd33c8e2cc1cfb712253e843fe4ded3e91e126b`）。
 - **早期原型退休前快照**：Git 标签 `archive/pre-legacy-retirement-20261020`（可通过 `git show archive/pre-legacy-retirement-20261020:<path>` 查阅）。
 - **历史功能基线快照**：`archive/registry-*` 系列 Git 标签与 `evaluation/manifests/migration-origin-v1.json`。

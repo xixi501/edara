@@ -3204,19 +3204,92 @@ class TreePipelineEngine:
                 continue
             questions.append(dict(q))
 
+        paper_ids = sorted(
+            {
+                str(ev.get("paper_id") or "").strip()
+                for ev in list(admitted_evidence)[:24]
+                if isinstance(ev, Mapping) and str(ev.get("paper_id") or "").strip()
+            }
+        )
+        paper_meta_by_id: dict[str, dict[str, Any]] = {}
+        if paper_ids and has_table(self.conn, "papers"):
+            marks = ",".join("?" for _ in paper_ids)
+            for prow in rows(
+                self.conn,
+                f"SELECT paper_id, title FROM papers WHERE paper_id IN ({marks})",
+                tuple(paper_ids),
+            ):
+                pid = str(prow.get("paper_id") or "").strip()
+                if pid:
+                    paper_meta_by_id[pid] = {"paper_id": pid, "title": str(prow.get("title") or "").strip()}
+        if paper_ids and has_table(self.conn, "scout_hits"):
+            marks = ",".join("?" for _ in paper_ids)
+            for hrow in rows(
+                self.conn,
+                f"SELECT admitted_paper_id, title, authors, year FROM scout_hits WHERE admitted_paper_id IN ({marks})",
+                tuple(paper_ids),
+            ):
+                pid = str(hrow.get("admitted_paper_id") or "").strip()
+                if not pid:
+                    continue
+                meta = paper_meta_by_id.setdefault(pid, {"paper_id": pid, "title": ""})
+                if not meta.get("title") and hrow.get("title"):
+                    meta["title"] = str(hrow["title"]).strip()
+                if hrow.get("authors") and not meta.get("authors"):
+                    meta["authors"] = str(hrow["authors"]).strip()
+                if hrow.get("year") and not meta.get("year"):
+                    meta["year"] = hrow["year"]
+
+        paper_directory: list[dict[str, Any]] = []
+        for pid in paper_ids:
+            meta = paper_meta_by_id.get(pid) or {"paper_id": pid, "title": ""}
+            title = str(meta.get("title") or "").strip()
+            authors = str(meta.get("authors") or "").strip()
+            year = meta.get("year")
+            first_author = ""
+            if authors:
+                first_chunk = authors.split(",")[0].split(";")[0].strip()
+                parts = first_chunk.split()
+                if parts:
+                    first_author = parts[-1]
+            short_title = title[:80].rstrip(" .:") if title else pid
+            if first_author and year:
+                label = f"{first_author} et al. ({year}, {short_title})"
+            elif first_author:
+                label = f"{first_author} et al. ({short_title})"
+            elif year:
+                label = f"{short_title} ({year})"
+            else:
+                label = short_title
+            meta["citation_label"] = label
+            paper_meta_by_id[pid] = meta
+            dir_entry: dict[str, Any] = {
+                "paper_id": pid,
+                "citation_label": label,
+                "title": title or pid,
+            }
+            if authors:
+                dir_entry["authors"] = authors[:120]
+            if year:
+                dir_entry["year"] = year
+            paper_directory.append(dir_entry)
+
         compact_evidence: list[dict[str, Any]] = []
         for ev in list(admitted_evidence)[:24]:
             if not isinstance(ev, Mapping):
                 continue
             item: dict[str, Any] = {"evidence_id": str(ev.get("evidence_id") or "")}
-            if ev.get("paper_id"):
-                item["paper_id"] = str(ev["paper_id"])
+            pid = str(ev.get("paper_id") or "").strip()
+            if pid:
+                item["paper_id"] = pid
+                if pid in paper_meta_by_id:
+                    item["citation_label"] = paper_meta_by_id[pid]["citation_label"]
             if ev.get("kind"):
                 item["kind"] = str(ev["kind"])
             if ev.get("claim"):
-                item["claim"] = str(ev["claim"])[:320]
+                item["claim"] = str(ev["claim"])[:280]
             if ev.get("quote"):
-                item["quote"] = str(ev["quote"])[:280]
+                item["quote"] = str(ev["quote"])[:220]
             if item["evidence_id"]:
                 compact_evidence.append(item)
 
@@ -3266,6 +3339,8 @@ class TreePipelineEngine:
             out["user_constraints"] = list(cp["user_constraints"])
         if cp.get("exclusion"):
             out["exclusion"] = list(cp["exclusion"])
+        if paper_directory:
+            out["paper_directory"] = paper_directory
         if compact_evidence:
             out["admitted_evidence"] = compact_evidence
         if due_requirements:
@@ -3411,13 +3486,15 @@ class TreePipelineEngine:
             "every item in due_requirements, validation_requirements, questions, and user_constraints (including "
             "all hardware, GPU-hour, wall-clock, and cost envelopes). Provide exact mathematical/algorithmic "
             "definitions, calibration/parameterization details, concrete baseline/comparator implementations "
-            "grounded in admitted_evidence, and quantitative validation steps. Explicitly enumerate exact "
-            "task/benchmark populations or subsets, per-task official metrics, normalization, and composite or "
-            "confidence-interval aggregation rules so every central measure is fully identifiable. Verify "
-            "dimensional and mathematical consistency of every equation, and ensure every ablation or control arm "
-            "holds all non-target factors (such as scheduling, eviction, optimization, or sampling policy) strictly "
-            "identical to treatment so causal attribution is unconfounded. Cite only supplied evidence_ids in "
-            "required_evidence."
+            "grounded in admitted_evidence, and quantitative validation steps. Explicitly name the closest prior "
+            "works in third person inside your steps/validation prose using citation_label and (ev-...) from "
+            "paper_directory/admitted_evidence (covering at least 2 distinct paper_ids when >=2 papers are admitted). "
+            "Explicitly enumerate exact task/benchmark populations or subsets, per-task official metrics, "
+            "normalization, and composite or confidence-interval aggregation rules so every central measure is fully "
+            "identifiable. Verify dimensional and mathematical consistency of every equation, and ensure every "
+            "ablation or control arm holds all non-target factors (such as scheduling, eviction, optimization, or "
+            "sampling policy) strictly identical to treatment so causal attribution is unconfounded. Cite only "
+            "supplied evidence_ids in required_evidence."
         )
         llm_calls = 0
 
@@ -3499,6 +3576,7 @@ class TreePipelineEngine:
             payload,
             packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": [idea]},
             raise_on_block=False,
+            enforce_inline_citations=(self.mode == "live"),
         )
         preflight_failed = preflight_res.get("status") == "blocked"
         if preflight_failed and self.mode == "live" and int(self.config.get("max_local_stage_revisions", 2)) > 0:
@@ -3527,6 +3605,7 @@ class TreePipelineEngine:
                         payload,
                         packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": [idea]},
                         raise_on_block=False,
+                        enforce_inline_citations=(self.mode == "live"),
                     )
                     preflight_failed = preflight_res.get("status") == "blocked"
         rev: dict[str, Any] = {}
@@ -3559,6 +3638,7 @@ class TreePipelineEngine:
                     payload,
                     packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": [idea]},
                     raise_on_block=False,
+                    enforce_inline_citations=(self.mode == "live"),
                 )
                 preflight_failed = preflight_res.get("status") == "blocked"
                 if preflight_failed:
@@ -3615,8 +3695,10 @@ class TreePipelineEngine:
             "strictly satisfying every item in due_requirements, validation_requirements, questions, and "
             "user_constraints (including all hardware, GPU-hour, wall-clock, and cost envelopes). Cover every "
             "rq_id in scope_rq_ids inside rq_coverage, preserve all concrete mathematical/algorithmic definitions, "
-            "baselines, and resource accounting from the method, list explicit risks and unknowns, and ground "
-            "every claim strictly in supplied evidence_ids."
+            "novelty contrasts, baselines, and resource accounting from the method, list explicit risks and "
+            "unknowns, and ground every literature contrast in problem/gap/idea/method prose with explicit "
+            "third-person prior-work citations using citation_label and (ev-...) from paper_directory/admitted_evidence "
+            "(covering at least 2 distinct paper_ids when >=2 papers are admitted)."
         )
         llm_calls = 0
 
@@ -3708,6 +3790,7 @@ class TreePipelineEngine:
             payload,
             packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": upstream_list},
             raise_on_block=False,
+            enforce_inline_citations=(self.mode == "live"),
         )
         preflight_failed = preflight_res.get("status") == "blocked"
         if preflight_failed and self.mode == "live" and int(self.config.get("max_local_stage_revisions", 2)) > 0:
@@ -3736,6 +3819,7 @@ class TreePipelineEngine:
                         payload,
                         packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": upstream_list},
                         raise_on_block=False,
+                        enforce_inline_citations=(self.mode == "live"),
                     )
                     preflight_failed = preflight_res.get("status") == "blocked"
         rev: dict[str, Any] = {}
@@ -3768,6 +3852,7 @@ class TreePipelineEngine:
                     payload,
                     packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence, "upstream": upstream_list},
                     raise_on_block=False,
+                    enforce_inline_citations=(self.mode == "live"),
                 )
                 preflight_failed = preflight_res.get("status") == "blocked"
                 if preflight_failed:
@@ -3850,7 +3935,20 @@ class TreePipelineEngine:
             "(9) in protocol[], use kind='compute' for all local code, GPU, or neural-network "
             "training/inference/evaluation steps; use kind='model' ONLY for LLM API prompt calls, "
             "always provide a non-empty 'user' prompt string, and ensure max_calls >= scheduled_calls "
-            "(len(conditions) * len(seeds) unless explicitly scoped via condition_ids/per_condition/per_seed)."
+            "(len(conditions) * len(seeds) unless explicitly scoped via condition_ids/per_condition/per_seed); "
+            "(10) TIERED CONFIRMATORY STRUCTURE (execution_tiers): populate top-level 'execution_tiers' with "
+            "'core_decisive_test' ({condition_ids (>=2), protocol_node_ids, gpu_hours (targeting <=50-60% of total "
+            "compute, max <=65% when extended_ablations is present), objective_summary}) and optional "
+            "'extended_ablations' ({condition_ids, protocol_node_ids, gpu_hours, trigger_condition}) so the primary "
+            "falsifying test stays lean and focused while pilot + core + extended gpu_hours <= declared total compute; "
+            "(11) OPTIONAL BOUNDED PILOT PROBE (pilot_probe): set 'pilot_probe' to null by default; attach a "
+            "pilot_probe object ({uncertainty_target, voi_rationale, pilot_split_id, pilot_gpu_hours, "
+            "budget_share_pct (<=20.0), probe_protocol_node_ids, go_criterion, pivot_criterion, kill_criterion, "
+            "pivot_target_kind, kill_target_kind}) ONLY when a concrete, literature-unresolvable empirical uncertainty "
+            "has high Value of Information before committing full compute (requires purpose='confirmatory', "
+            "pilot_split_id strictly disjoint from dataset_split_id, quantitative Go/Pivot/Kill bounds, and "
+            "pilot_gpu_hours <= 20% of total compute; gratuitous pilots will be rejected as unnecessary_pilot_shortcut); "
+            "(12) ground baseline/metric motivations inline using citation_label and (ev-...) from paper_directory."
         )
         llm_calls = 0
 
@@ -3896,9 +3994,15 @@ class TreePipelineEngine:
                 **({"reopen_trigger": trigger_rec} if trigger_rec else {}),
             }
             if isinstance(method, Mapping) and isinstance(method.get("payload"), Mapping):
-                user_payload["method"] = method["payload"]
+                mp = method["payload"]
+                user_payload["method"] = {
+                    k: mp[k] for k in ("title", "steps", "validation", "required_evidence") if k in mp
+                }
             if isinstance(idea, Mapping) and isinstance(idea.get("payload"), Mapping):
-                user_payload["idea"] = idea["payload"]
+                ip = idea["payload"]
+                user_payload["idea"] = {
+                    k: ip[k] for k in ("title", "mechanism", "prediction", "falsifier", "rq_ids") if k in ip
+                }
             if feedback:
                 user_payload["novelty_feedback"] = feedback
             if review_feedback:

@@ -1107,11 +1107,86 @@ def assemble_canonical_dossier(
             add_block(f"s4_val_{i}", "s4_methodology", "list_item", v_item, label_en=f"Validation {i + 1}", label_zh=f"验证要点 {i + 1}")
 
     # §5 Experimental Arms & Confound Controls
+    pilot_probe_summary: dict[str, Any] | None = None
+    pilot_obj = plan_payload.get("pilot_probe")
+    if isinstance(pilot_obj, Mapping):
+        pilot_split = _clean_text(pilot_obj.get("pilot_split_id") or "")
+        pilot_gpu = pilot_obj.get("pilot_gpu_hours")
+        pilot_pct = pilot_obj.get("budget_share_pct")
+        add_block(
+            "s5_pilot_target",
+            "s5_experiments",
+            "pilot_probe",
+            (
+                f"Uncertainty target: {_clean_text(pilot_obj.get('uncertainty_target'))} | "
+                f"VoI rationale: {_clean_text(pilot_obj.get('voi_rationale'))} | "
+                f"Isolated split: {pilot_split} ({pilot_gpu} GPU-hours, {pilot_pct}% of budget)."
+            ),
+            label_en="Upfront Exploratory Pilot Probe (VoI Gate)",
+            label_zh="前置探索性预实验门控（VoI 论证）",
+            meta={"pilot_split_id": pilot_split, "pilot_gpu_hours": pilot_gpu, "budget_share_pct": pilot_pct},
+        )
+        add_block(
+            "s5_pilot_gates",
+            "s5_experiments",
+            "pilot_probe",
+            (
+                f"Go -> Core Test: {_clean_text(pilot_obj.get('go_criterion'))} | "
+                f"Pivot ({_clean_text(pilot_obj.get('pivot_target_kind') or 'method')}): {_clean_text(pilot_obj.get('pivot_criterion'))} | "
+                f"Kill ({_clean_text(pilot_obj.get('kill_target_kind') or 'idea')}): {_clean_text(pilot_obj.get('kill_criterion'))}"
+            ),
+            label_en="Pilot Go / Pivot / Kill Decision Thresholds",
+            label_zh="预实验 Go / Pivot / Kill 定量决策阈值",
+        )
+        pilot_probe_summary = dict(pilot_obj)
+
+    tiers_obj = plan_payload.get("execution_tiers")
+    core_cond_refs: tuple[str, ...] = ()
+    ext_cond_refs: tuple[str, ...] = ()
+    if isinstance(tiers_obj, Mapping):
+        core_tier = tiers_obj.get("core_decisive_test")
+        if isinstance(core_tier, Mapping):
+            core_cond_refs = tuple(str(c) for c in (core_tier.get("condition_ids") or ()) if str(c).strip())
+            add_block(
+                "s5_tier_core",
+                "s5_experiments",
+                "tier_summary",
+                f"{_clean_text(core_tier.get('objective_summary'))} (Compute: {core_tier.get('gpu_hours')} GPU-hours).",
+                label_en="Tier 1: Core Decisive Test (Mandatory)",
+                label_zh="第一层：核心决定性检验（必跑）",
+                meta={"tier": "core", "gpu_hours": core_tier.get("gpu_hours")},
+            )
+        ext_tier = tiers_obj.get("extended_ablations")
+        if isinstance(ext_tier, Mapping):
+            ext_cond_refs = tuple(str(c) for c in (ext_tier.get("condition_ids") or ()) if str(c).strip())
+            add_block(
+                "s5_tier_extended",
+                "s5_experiments",
+                "tier_summary",
+                f"Conditional trigger: {_clean_text(ext_tier.get('trigger_condition'))} (Compute: {ext_tier.get('gpu_hours')} GPU-hours).",
+                label_en="Tier 2: Optional Extended Ablations (Conditional)",
+                label_zh="第二层：可选扩展消融（核心成立后触发）",
+                meta={"tier": "extended", "gpu_hours": ext_tier.get("gpu_hours")},
+            )
+
+    def _arm_tier_tag(cond_text: str) -> str | None:
+        low = cond_text.lower()
+        for ref in core_cond_refs:
+            r = ref.strip().lower()
+            if r and (r == low or r in low or low.startswith(r)):
+                return "core"
+        for ref in ext_cond_refs:
+            r = ref.strip().lower()
+            if r and (r == low or r in low or low.startswith(r)):
+                return "extended"
+        return None
+
     for i, cond in enumerate(plan_payload.get("conditions") or []):
         cond_str = _clean_text(cond)
         if not cond_str:
             continue
         arm_name, arm_desc = _split_named_entry(cond_str, fallback_prefix="Arm", index=i + 1)
+        tier_tag = _arm_tier_tag(cond_str)
         add_block(
             f"s5_arm_{i}",
             "s5_experiments",
@@ -1119,7 +1194,7 @@ def assemble_canonical_dossier(
             arm_desc or cond_str,
             label_en=arm_name,
             label_zh=f"实验臂 {i + 1} · {arm_name}",
-            meta={"arm_index": i + 1, "arm_name": arm_name},
+            meta={"arm_index": i + 1, "arm_name": arm_name, **({"tier": tier_tag} if tier_tag else {})},
         )
     for i, alt in enumerate(plan_payload.get("alternative_explanations") or []):
         alt_str = _clean_text(alt)
@@ -1195,6 +1270,48 @@ def assemble_canonical_dossier(
         add_block(f"s6_stop_{i}", "s6_analysis", "stop_condition", stop, label_en=f"Stop Condition {i + 1}", label_zh=f"中止条件 {i + 1}")
 
     # §7 Compute Budget, Limitations & Prerequisites
+    tiered_budget_rows: list[dict[str, Any]] = []
+    if isinstance(pilot_obj, Mapping) or isinstance(tiers_obj, Mapping):
+        if isinstance(pilot_obj, Mapping):
+            tiered_budget_rows.append({
+                "phase_en": "Pilot Probe (Optional Gate)",
+                "phase_zh": "前置探索性预实验",
+                "split_id": str(pilot_obj.get("pilot_split_id") or ""),
+                "gpu_hours": pilot_obj.get("pilot_gpu_hours"),
+                "note": f"<= {pilot_obj.get('budget_share_pct')}% cap; isolated split",
+            })
+        if isinstance(tiers_obj, Mapping) and isinstance(tiers_obj.get("core_decisive_test"), Mapping):
+            ct = tiers_obj["core_decisive_test"]
+            tiered_budget_rows.append({
+                "phase_en": "Core Decisive Test (Mandatory)",
+                "phase_zh": "核心决定性主验证",
+                "split_id": str(plan_payload.get("dataset_split_id") or "default"),
+                "gpu_hours": ct.get("gpu_hours"),
+                "note": "Primary falsification & confound test",
+            })
+        if isinstance(tiers_obj, Mapping) and isinstance(tiers_obj.get("extended_ablations"), Mapping):
+            et = tiers_obj["extended_ablations"]
+            tiered_budget_rows.append({
+                "phase_en": "Extended Ablations (Conditional)",
+                "phase_zh": "条件触发扩展消融",
+                "split_id": str(plan_payload.get("dataset_split_id") or "default"),
+                "gpu_hours": et.get("gpu_hours"),
+                "note": "Executed only if Core Decisive Test passes",
+            })
+        if tiered_budget_rows:
+            ledger_summary = " + ".join(
+                f"{row_t['phase_en']}: {row_t['gpu_hours']} GPU-hours ({row_t['split_id']})"
+                for row_t in tiered_budget_rows
+            )
+            add_block(
+                "s7_tiered_budget",
+                "s7_resources",
+                "tiered_budget",
+                ledger_summary,
+                label_en="Three-Tier Compute Budget Ledger",
+                label_zh="三段式算力预算账本",
+            )
+
     resource_rows: list[dict[str, Any]] = []
     res_req = plan_payload.get("resource_requirements")
     if isinstance(res_req, dict):
@@ -1408,6 +1525,8 @@ def assemble_canonical_dossier(
         "sections": list(_SECTION_DEFS),
         "blocks": blocks,
         "resource_rows": resource_rows,
+        "tiered_budget_rows": tiered_budget_rows,
+        **({"pilot_probe_summary": pilot_probe_summary} if pilot_probe_summary is not None else {}),
         "references": references,
         "protocol_appendix": protocol_appendix,
         "translation": translation_meta,
@@ -1829,9 +1948,25 @@ def render_dossier_markdown(dossier: dict[str, Any], *, lang: Literal["bilingual
         lines.append("")
 
         if sid == "s5_experiments":
+            pilots = [b for b in s_blocks if b["kind"] == "pilot_probe"]
+            tier_summaries = [b for b in s_blocks if b["kind"] == "tier_summary"]
             arms = [b for b in s_blocks if b["kind"] == "condition"]
             confounds = [b for b in s_blocks if b["kind"] == "confound"]
-            others = [b for b in s_blocks if b["kind"] not in {"condition", "confound"}]
+            others = [b for b in s_blocks if b["kind"] not in {"pilot_probe", "tier_summary", "condition", "confound"}]
+            if pilots:
+                lines.append("### 前置探索性预实验门控 (Upfront Exploratory Pilot Probe)" if lang != "en" else "### Upfront Exploratory Pilot Probe")
+                lines.append("")
+                for pb in pilots:
+                    lbl = pb["label_en"] if lang == "en" else (pb["label_zh"] if lang == "zh" else f"{pb['label_zh']} ({pb['label_en']})")
+                    lines.append(f"- **{lbl}**: {_fmt_block_md(pb, lang)}")
+                lines.append("")
+            if tier_summaries:
+                lines.append("### 分层验证结构 (Tiered Execution Scope)" if lang != "en" else "### Tiered Execution Scope")
+                lines.append("")
+                for tb in tier_summaries:
+                    lbl = tb["label_en"] if lang == "en" else (tb["label_zh"] if lang == "zh" else f"{tb['label_zh']} ({tb['label_en']})")
+                    lines.append(f"- **{lbl}**: {_fmt_block_md(tb, lang)}")
+                lines.append("")
             if arms:
                 lines.append("### 实验对照臂与消融矩阵 (Experimental Arms)" if lang != "en" else "### Experimental Arms")
                 lines.append("")
@@ -1839,7 +1974,9 @@ def render_dossier_markdown(dossier: dict[str, Any], *, lang: Literal["bilingual
                 lines.append("|---|---|---|")
                 for idx, arm in enumerate(arms, 1):
                     arm_name = _esc_md_cell(arm.get("meta", {}).get("arm_name") or arm.get("label_en") or f"Arm {idx}")
-                    lines.append(f"| {idx} | **{arm_name}** | {_fmt_cell_md(arm, lang)} |")
+                    tier_tag = arm.get("meta", {}).get("tier")
+                    badge = " `[Core]`" if tier_tag == "core" else (" `[Extended]`" if tier_tag == "extended" else "")
+                    lines.append(f"| {idx} | **{arm_name}**{badge} | {_fmt_cell_md(arm, lang)} |")
                 lines.append("")
             if confounds:
                 lines.append("### 竞争性混淆解释与判别控制 (Alternative Explanations & Controls)" if lang != "en" else "### Alternative Explanations & Controls")
@@ -1895,6 +2032,16 @@ def render_dossier_markdown(dossier: dict[str, Any], *, lang: Literal["bilingual
             continue
 
         if sid == "s7_resources":
+            t_rows = dossier.get("tiered_budget_rows") or []
+            if t_rows:
+                lines.append("### 三段式算力预算账本 (Tiered Compute Budget Ledger)" if lang != "en" else "### Tiered Compute Budget Ledger")
+                lines.append("")
+                lines.append("| 阶段 (Phase) | 独立划分 (Split) | GPU-hours | 说明 |")
+                lines.append("|---|---|---|---|")
+                for tr in t_rows:
+                    p_lbl = tr["phase_en"] if lang == "en" else (tr["phase_zh"] if lang == "zh" else f"{tr['phase_zh']} ({tr['phase_en']})")
+                    lines.append(f"| **{p_lbl}** | `{_esc_md_cell(tr.get('split_id') or '')}` | `{tr.get('gpu_hours')}` | {_esc_md_cell(tr.get('note') or '')} |")
+                lines.append("")
             res_rows = dossier.get("resource_rows") or []
             if res_rows:
                 lines.append("### 算力与访问资源账本 (Resource Requirements)" if lang != "en" else "### Resource Requirements")
@@ -2171,15 +2318,29 @@ def render_dossier_html(dossier: dict[str, Any], *, lang: Literal["bilingual", "
         ]
 
         if sid == "s5_experiments":
+            pilots = [b for b in s_blocks if b["kind"] == "pilot_probe"]
+            tier_summaries = [b for b in s_blocks if b["kind"] == "tier_summary"]
             arms = [b for b in s_blocks if b["kind"] == "condition"]
             confounds = [b for b in s_blocks if b["kind"] == "confound"]
-            others = [b for b in s_blocks if b["kind"] not in {"condition", "confound"}]
+            others = [b for b in s_blocks if b["kind"] not in {"pilot_probe", "tier_summary", "condition", "confound"}]
+            if pilots:
+                sec_html.append('<div class="callout-pilot"><h3>前置探索性预实验门控 <small>Upfront Exploratory Pilot Probe</small></h3>')
+                for pb in pilots:
+                    sec_html.append(f'<div class="pilot-item"><strong>{_html.escape(pb["label_zh"])}</strong> {_render_block_html(pb)}</div>')
+                sec_html.append('</div>')
+            if tier_summaries:
+                sec_html.append('<h3>分层验证结构 <small>Tiered Execution Scope</small></h3><ul class="dossier-ul">')
+                for tb in tier_summaries:
+                    sec_html.append(f'<li><strong>{_html.escape(tb["label_zh"])}</strong>: {_render_block_html(tb)}</li>')
+                sec_html.append('</ul>')
             if arms:
                 sec_html.append('<h3>实验对照臂与消融矩阵 <small>Experimental Arms</small></h3>')
                 sec_html.append('<table class="dossier-table"><thead><tr><th style="width:42px">#</th><th style="width:220px">实验臂 / Arm</th><th>操作定义 / Specification</th></tr></thead><tbody>')
                 for idx, arm in enumerate(arms, 1):
                     arm_name = _html.escape(arm.get("meta", {}).get("arm_name") or arm.get("label_en") or f"Arm {idx}")
-                    sec_html.append(f"<tr><td>{idx}</td><td><strong>{arm_name}</strong></td><td>{_render_block_html(arm)}</td></tr>")
+                    tier_tag = arm.get("meta", {}).get("tier")
+                    badge = ' <span class="tier-badge core">Core</span>' if tier_tag == "core" else (' <span class="tier-badge ext">Extended</span>' if tier_tag == "extended" else "")
+                    sec_html.append(f"<tr><td>{idx}</td><td><strong>{arm_name}</strong>{badge}</td><td>{_render_block_html(arm)}</td></tr>")
                 sec_html.append("</tbody></table>")
             if confounds:
                 sec_html.append('<h3>竞争性混淆解释与判别控制 <small>Alternative Explanations &amp; Controls</small></h3>')
@@ -2217,6 +2378,18 @@ def render_dossier_html(dossier: dict[str, Any], *, lang: Literal["bilingual", "
                     sec_html.append(f"<li>{_render_block_html(st)}</li>")
                 sec_html.append("</ul>")
         elif sid == "s7_resources":
+            t_rows = dossier.get("tiered_budget_rows") or []
+            if t_rows:
+                sec_html.append('<h3>三段式算力预算账本 <small>Tiered Compute Budget Ledger</small></h3>')
+                sec_html.append('<table class="dossier-table"><thead><tr><th>阶段 / Phase</th><th style="width:180px">独立划分 / Split</th><th style="width:110px">GPU-hours</th><th>说明</th></tr></thead><tbody>')
+                for tr in t_rows:
+                    sec_html.append(
+                        f'<tr><td><strong>{_html.escape(str(tr.get("phase_zh") or ""))}</strong><div class="dim-en">{_html.escape(str(tr.get("phase_en") or ""))}</div></td>'
+                        f'<td><code>{_html.escape(str(tr.get("split_id") or ""))}</code></td>'
+                        f'<td><code>{_html.escape(str(tr.get("gpu_hours") or ""))}</code></td>'
+                        f'<td>{_html.escape(str(tr.get("note") or ""))}</td></tr>'
+                    )
+                sec_html.append("</tbody></table>")
             res_rows = dossier.get("resource_rows") or []
             if res_rows:
                 sec_html.append('<h3>算力与访问资源账本 <small>Resource Requirements</small></h3>')

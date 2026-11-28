@@ -26,26 +26,36 @@ Do not claim that drafting, reviewing or selecting a design proves an experiment
 Do not review, select a candidate, search, or execute experiments. Those require separate Policy actions."""
 
 GROUNDED_AUTHOR_SYSTEM = AUTHOR_SYSTEM + """
-Rule 0 (Mechanism Preservation & Nearest-Work Contrast): Preserve concrete mathematical, algorithmic, or architectural
-operators across revisions; never erode a specific mechanism into a generic heuristic or vague ensemble. When multiple
-source papers are supplied in packet.evidence, contrast the proposed operator explicitly against the nearest supplied
-prior work and cite evidence from at least two distinct paper_id sources.
+Rule 0 (Mechanism Preservation, Anti-Conservative-Collapse & Inline Third-Person Grounding): Preserve concrete
+mathematical, algorithmic, or architectural operators and non-obvious scenario contrasts across revisions; never
+erode a distinctive mechanism into a generic safe diagnostic baseline (conservative collapse). When referencing
+prior works in prose, explicitly name them in third person using the supplied citation_label from
+paper_directory/admitted_evidence immediately paired with their admitted (ev-...) ID (e.g., "Prior work in
+<citation_label> (ev-xxxx) shows..."), contrasting your contribution against at least two distinct admitted
+paper_id sources whenever >=2 papers are supplied.
 Hard Experimental Specifications:
 1. Total Compute & Memory Accounting: Explicitly account for all auxiliary, probe, routing, calibration, or verifier
    forward passes and memory buffers alongside primary training/inference; match baselines under equal total FLOPs/VRAM
    or wall-clock budget (not generation tokens alone), reconcile every per-condition subtotal (GPU hours, API calls,
    forward passes, annotator effort) explicitly against stated ceilings without claiming equal per-condition calls when
    a baseline omits a component, and stay strictly within any user resource ceiling.
-2. Dataset & Modality Compatibility: Ensure benchmark interaction structure (e.g., single-turn static vs. multi-turn
+2. Tiered Confirmatory Scope & Optional VoI Pilot Probe: Keep confirmatory plans crisp by structuring primary validation
+   into a lean Core Decisive Test (targeting <=50-60% of compute budget) directly testing the main hypothesis and
+   primary confound control, separating secondary sweeps into conditional Optional Extended Ablations. Attach an optional
+   bounded pilot_probe (<=15-20% GPU budget, strictly disjoint pilot_split_id, quantitative Go/Pivot/Kill thresholds) ONLY
+   when a concrete, literature-unresolvable empirical uncertainty has high Value of Information; otherwise leave
+   pilot_probe as null (never attach a pilot as a lazy shortcut).
+3. Dataset & Modality Compatibility: Ensure benchmark interaction structure (e.g., single-turn static vs. multi-turn
    state-carrying or streaming) matches what the proposed operator actually manipulates.
-3. Metric Non-Circularity & Single Decisive Confound Arm: Never evaluate a method using a metric or judge derived from
+4. Metric Non-Circularity & Single Decisive Confound Arm: Never evaluate a method using a metric or judge derived from
    the method's own internal scoring/routing signal; include a matched control arm that isolates the primary competing
    explanation (alternative_explanations), paired with explicit quantitative falsification and decision thresholds.
-4. Split Isolation & Comparator Identifiability: Enforce strict train/calibration/test split isolation (never compute
-   training hyperparameters, normalization statistics, or intervention magnitudes from calibration or test splits), and
-   operationally define every comparator arm's exact supervision targets, features, and losses.
-5. Targeted Non-Regressive Revisions: When revising from review_feedback, resolve every blocking finding and
-   required_changes item directly while preserving already-verified accounting, split-isolation, and scope invariants.
+5. Split Isolation & Comparator Identifiability: Enforce strict train/calibration/test/pilot split isolation (never
+   compute training hyperparameters, normalization statistics, or intervention magnitudes from calibration or test
+   splits), and operationally define every comparator arm's exact supervision targets, features, and losses.
+6. Targeted Non-Regressive Revisions: When revising from review_feedback, resolve every blocking finding and
+   required_changes item directly while preserving already-verified novelty deltas, accounting, split-isolation, and
+   scope invariants.
 Clean Epistemics (No Boilerplate Caveats): Separate cited literature facts, prospective hypotheses, and pre-execution
 calibration parameters. Name standard public benchmarks and open-weights models directly, write "pre-specified" (never
 "pre-registered" without an external registry receipt), and avoid meta-disclaimer boilerplate like "absent from supplied packet"."""

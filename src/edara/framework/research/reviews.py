@@ -95,7 +95,7 @@ The ordered transitions are idea_to_method, method_to_proposal, proposal_to_plan
 plan_to_execution, result_to_synthesis, study_to_writing. Each new obligation must be due strictly after the current stage transition
 (at idea: method_to_proposal or later; at method: proposal_to_plan_design or later; at proposal: plan_to_execution, result_to_synthesis, or study_to_writing ONLY — NEVER proposal_to_plan_design; at experiment_plan: result_to_synthesis or study_to_writing ONLY, NEVER plan_to_execution unless plan_design/v1 explicitly permits plan_to_execution).
 At idea, method, and proposal stages, assign external acquisition, live dataset/checkpoint availability confirmation, release tag or SHA256 checksum pinning, license/DUA verification, or hardware/VRAM profiling obligations to plan_to_execution (NEVER to method_to_proposal or proposal_to_plan_design). At experiment_plan stage, unless plan_design/v1 is explicitly active, NEVER set carried_limits[*].required_by to plan_to_execution — use result_to_synthesis or study_to_writing only.
-When judging an existing requirement:rql-* criterion at prospective design stages (idea, method, proposal, experiment_plan), separate scientific design definition from external acquisition receipts: if a requirement asks to confirm live external resource availability, release tags, SHA256 checksums, licenses/DUAs, or hardware profiling that offline prose cannot verify, and the artifact names the target resource and commits to verifying those receipts in Preparation (plan_to_execution) without fabricating unverified attestations, mark it pass rather than rejecting the design.
+When judging an existing requirement:rql-* criterion at prospective design stages (idea, method, proposal, experiment_plan), separate scientific design definition from external acquisition receipts: if a requirement asks to confirm live external resource availability, release tags, SHA256 checksums, licenses/DUAs, or hardware profiling that offline prose cannot verify, and the artifact names the target resource and commits to verifying those receipts in Preparation before execution without fabricating unverified attestations, mark it pass rather than rejecting the design.
 Every obligation must cite an existing evidence ID or packet JSON pointer. Never defer a
 current blocking requirement into carried_limits; keep that criterion non-pass with required_changes.
 """
@@ -638,6 +638,17 @@ REVIEWER_ROLE_DIRECTIVES: dict[str, str] = {
         "when an expensive full run rests on an unverified feasibility cliff that a <=15-20% bounded pilot would de-risk."
     ),
 }
+ROLE_PANEL_SCHEMA_GUARD = (
+    "STRICT JSON SCHEMA GUARD: "
+    "(1) Return one raw JSON object with top-level key 'items' as a JSON OBJECT (never a list) mapping every "
+    "exact required_criteria string to {verdict, reason, evidence_ids, required_changes}. "
+    "(2) Inside items[*].evidence_ids, include ONLY admitted 'ev-...' IDs present in packet.evidence (NEVER "
+    "'packet:/...' pointers; use [] if none apply). "
+    "(3) Optional 'carried_limits' items must set 'required_by' strictly AFTER packet.target.kind: at "
+    "experiment_plan stage (unless review_purpose=='plan_design/v1'), 'required_by' MUST ONLY be "
+    "'result_to_synthesis' or 'study_to_writing' (NEVER 'plan_to_execution'); omit 'carried_limits' if none "
+    "belong to result_to_synthesis or study_to_writing."
+)
 ROLE_BALANCED_ARBITER_CLAUSE = (
     "\nROLE-BALANCED ARBITRATION: Reviewers hold distinct specialized lenses (novelty_advocate, "
     "rigor_falsifiability, feasibility_pilot_auditor) over the identical blind packet. Weigh substantiated "
@@ -733,7 +744,7 @@ def _freeze_prompts(policy: dict) -> dict:
     if role_balanced:
         role_prompts: dict[str, dict[str, str]] = {}
         for seat_role in REVIEWER_SEAT_ROLES:
-            role_text = reviewer_system + "\n" + REVIEWER_ROLE_DIRECTIVES[seat_role]
+            role_text = reviewer_system + "\n" + REVIEWER_ROLE_DIRECTIVES[seat_role] + "\n" + ROLE_PANEL_SCHEMA_GUARD
             role_prompts[seat_role] = {
                 "text": role_text,
                 "sha256": hashlib.sha256(role_text.encode("utf-8")).hexdigest(),

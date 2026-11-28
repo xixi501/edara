@@ -1569,6 +1569,7 @@ _CONTRASTIVE_AVOIDANCE_RE = re.compile(
     r"(?:(?:making|asserting|claiming|relying\s+on|rely\s+on|introducing|using|inventing|"
     r"fabricating|assuming|including|leaving|having|exhibiting|suffering\s+from|"
     r"assert|claim|make|assume|invent|fabricate|introduce)\s+)?"
+    r"(?:(?:[a-z-]+\s+){1,4}(?:or|nor)\s+)?"
     r"(?:(?:a|an|any|the)\s+)?$",
     re.IGNORECASE,
 )

@@ -29,6 +29,7 @@ maintenance/
 /.workbench/
 .env.*
 !.env.example
+!.env.*.example
 credentials*.json
 *-credentials.json
 *.db

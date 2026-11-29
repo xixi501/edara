@@ -188,6 +188,7 @@ function runPicker(){
       h('div',{class:'topic-card-meta'},
         h('div',{class:'topic-card-badges'},
           h('span',{class:'status-badge '+st},runStatusLabel(st)),
+          run.is_public_demo?h('span',{class:'demo-tag'},'公共样例'):null,
           run.has_zh_translation?h('span',{class:'lang-tag'},'中文'):null,
           papers>0?h('span',{class:'topic-papers'},`${papers} 篇`):null
         ),
@@ -534,20 +535,211 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape')closeDrawer(
 window.addEventListener('hashchange',route);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(timer);scope.stop();closeEventStream();polling=false;}else if(!polling)refresh(true);});
 
-try{
-  [capabilities]=await Promise.all([request('/api/workbench'),loadRuns()]);
-  state.capabilities=capabilities;
-  state.readOnly=Boolean(capabilities?.read_only||(capabilities?.data_root_configured&&!capabilities?.profile_writable));
-  if(qsBtn){
-    if(state.readOnly){
-      qsBtn.hidden=true;
-    }else{
-      qsBtn.hidden=false;
-      qsBtn.disabled=!capabilities.can_create_topic;
-      qsBtn.title=capabilities.can_create_topic?'新建并启动研究':'未配置可写 data root';
+function renderBetaUserBox(){
+  const box=$('#beta-user-box');
+  if(!box)return;
+  if(!capabilities?.auth_required||!capabilities?.user){
+    box.hidden=true;
+    replace(box);
+    return;
+  }
+  box.hidden=false;
+  const uname=capabilities.user.username||'内测用户';
+  replace(box,
+    h('div',{class:'beta-user-head'},
+      h('span',{class:'beta-user-name','data-testid':'beta-username'},`👤 ${uname}`),
+      button('退出',async()=>{
+        try{await request('/api/auth/logout',{method:'POST'});}catch{}
+        location.reload();
+      },{class:'button quiet small','data-testid':'beta-logout-btn'})
+    ),
+    button('🔑 我的 API 密钥',()=>openApiVaultDrawer(),{class:'button side-vault-btn','data-testid':'open-api-vault-btn'})
+  );
+}
+
+async function openApiVaultDrawer(){
+  const host=h('div',{class:'stack'},h('p',{class:'loading'},'正在加载已加密保存的密钥列表…'));
+  openDrawer('我的 API 密钥（加密保管）',host);
+  const COMMON_ENVS=[
+    ['AUTODL_API_KEY','AutoDL 聚合网关（单 Key · DeepSeek + GLM + Kimi + Qwen + MiniMax 替补）'],
+    ['DASHSCOPE_API_KEY','阿里云百炼 DashScope（单 Key · DeepSeek + Qwen + GLM + Kimi）'],
+    ['SILICONFLOW_API_KEY','硅基流动 SiliconFlow（单 Key · DeepSeek + Qwen + GLM + Kimi + MiniMax 替补）'],
+    ['OPENROUTER_API_KEY','OpenRouter 国际聚合网关（单 Key · 多家族盲审 + 替补）'],
+    ['DEEPSEEK_API_KEY','DeepSeek 官方接口'],
+    ['OPENAI_API_KEY','OpenAI 官方接口'],
+    ['__CUSTOM__','自定义环境变量名…'],
+  ];
+  async function loadAndRender(){
+    try{
+      const data=await request('/api/auth/secrets');
+      const items=data.secrets||[];
+      const statusBox=h('div');
+      const envSelect=h('select',{'aria-label':'选择密钥类型','data-testid':'vault-env-select'},
+        ...COMMON_ENVS.map(([val,lbl])=>h('option',{value:val},lbl))
+      );
+      const customEnvInput=h('input',{placeholder:'例如 MY_GATEWAY_API_KEY','aria-label':'自定义环境变量名','data-testid':'vault-custom-env',hidden:true});
+      envSelect.addEventListener('change',()=>{customEnvInput.hidden=envSelect.value!=='__CUSTOM__';});
+      const keyInput=h('input',{type:'password',placeholder:'粘贴您的 API Key（将使用服务器主密钥加密落盘）','aria-label':'API Key 密文值','data-testid':'vault-key-input'});
+      const saveBtn=button('加密保存密钥',async event=>{
+        const btn=event.currentTarget;
+        const envName=(envSelect.value==='__CUSTOM__'?customEnvInput.value:envSelect.value).trim();
+        const apiKey=keyInput.value.trim();
+        if(!envName||!apiKey){replace(statusBox,notice('请填写环境变量名与 API Key','warning'));return;}
+        btn.disabled=true;
+        try{
+          await request('/api/auth/secrets',{method:'PUT',body:{env_name:envName,api_key:apiKey}});
+          keyInput.value='';
+          await refreshCapabilities();
+          toast(`${envName} 已加密保存`);
+          await loadAndRender();
+        }catch(err){
+          replace(statusBox,notice(err.message,'error'));
+          btn.disabled=false;
+        }
+      },{class:'button primary','data-testid':'vault-save-btn'});
+
+      const listEl=items.length
+        ? h('div',{class:'stack','data-testid':'vault-secret-list'},...items.map(item=>h('div',{class:'vault-secret-row','data-testid':'vault-item-'+item.env_name},
+            h('div',{},
+              h('strong',{},item.env_name),
+              h('div',{class:'muted small'},`已加密保存 · ${item.key_hint}`)
+            ),
+            button('删除',async()=>{
+              try{
+                await request('/api/auth/secrets/'+encodeURIComponent(item.env_name),{method:'DELETE'});
+                await refreshCapabilities();
+                toast(`已删除 ${item.env_name}`);
+                await loadAndRender();
+              }catch(err){toast(err.message);}
+            },{class:'button quiet small','data-testid':'vault-delete-'+item.env_name})
+          )))
+        : h('p',{class:'muted small'},'暂未保存任何 API Key。填入您自己的模型 Key 后即可创建研究与执行中文翻译。');
+
+      replace(host,
+        notice('密钥经 Fernet 服务端加密保管，仅用于您自己的课题与翻译，绝不与其他内测用户共享，也不会回传明文。'),
+        h('div',{class:'card compact stack'},
+          h('strong',{},'已保存的个人密钥'),
+          listEl
+        ),
+        h('div',{class:'card compact stack'},
+          h('strong',{},'新增或更新密钥'),
+          field('模型通道 / 环境变量',envSelect),
+          customEnvInput,
+          field('API Key',keyInput),
+          saveBtn,
+          statusBox
+        )
+      );
+    }catch(err){
+      replace(host,notice('无法读取密钥列表：'+err.message,'error'));
     }
   }
-  const roBadge=$('#readonly-pill');
-  if(roBadge)roBadge.hidden=!state.readOnly;
-  await route();
-}catch(error){replace($('#content'),errorView(error,()=>location.reload()));}
+  await loadAndRender();
+}
+state.openApiVault=openApiVaultDrawer;
+
+function renderAuthGate(){
+  const gate=$('#auth-gate'),appEl=$('#app');
+  if(!gate||!appEl)return;
+  appEl.hidden=true;
+  gate.hidden=false;
+  let mode='login';
+  const statusBox=h('div');
+  const unameInput=h('input',{placeholder:'3–32 位字母/数字/下划线','aria-label':'用户名','data-testid':'auth-username',autocomplete:'username'});
+  const pwdInput=h('input',{type:'password',placeholder:'至少 8 位密码','aria-label':'密码','data-testid':'auth-password',autocomplete:'current-password'});
+  const inviteInput=h('input',{placeholder:'请输入内测邀请码','aria-label':'内测邀请码','data-testid':'auth-invite-code'});
+  const inviteField=field('内测邀请码',inviteInput);
+  const tabLogin=button('账号登录',()=>{mode='login';syncMode();},{class:'mode-btn active','data-testid':'auth-tab-login'});
+  const tabReg=button('邀请码注册',()=>{mode='register';syncMode();},{class:'mode-btn','data-testid':'auth-tab-register'});
+  const submitBtn=button('登录工作台',handleSubmit,{class:'button primary',style:'width:100%;padding:11px;font-size:14.5px','data-testid':'auth-submit-btn'});
+
+  function syncMode(){
+    tabLogin.classList.toggle('active',mode==='login');
+    tabReg.classList.toggle('active',mode==='register');
+    inviteField.hidden=(mode==='login');
+    submitBtn.textContent=mode==='login'?'登录工作台':'注册并进入工作台';
+    replace(statusBox);
+  }
+  syncMode();
+
+  async function handleSubmit(ev){
+    if(ev)ev.preventDefault();
+    const username=unameInput.value.trim(),password=pwdInput.value,invite_code=inviteInput.value.trim();
+    if(!username||!password||(mode==='register'&&!invite_code)){
+      replace(statusBox,notice(mode==='register'?'请完整填写用户名、密码和内测邀请码':'请填写用户名和密码','warning'));
+      return;
+    }
+    submitBtn.disabled=true;
+    replace(statusBox);
+    try{
+      const path=mode==='register'?'/api/auth/register':'/api/auth/login';
+      const body=mode==='register'?{username,password,invite_code}:{username,password};
+      await request(path,{method:'POST',body});
+      gate.hidden=true;
+      appEl.hidden=false;
+      await bootstrapApp();
+    }catch(err){
+      replace(statusBox,notice(err.message,'error'));
+      submitBtn.disabled=false;
+    }
+  }
+
+  const form=h('form',{class:'stack',onsubmit:handleSubmit},
+    field('用户名',unameInput),
+    field('密码',pwdInput),
+    inviteField,
+    submitBtn,
+    statusBox
+  );
+
+  replace(gate,
+    h('div',{class:'auth-card'},
+      h('div',{class:'auth-brand'},
+        h('span',{class:'brand-mark'},'E'),
+        h('div',{},h('h1',{style:'margin:0;font-size:20px'},'E-DARA · 内测科研工作台'),h('p',{class:'muted small',style:'margin:2px 0 0'},'独立账号隔离 · 自带 API Key 加密保管 · 零共享付费额度'))
+      ),
+      h('div',{class:'mode-switch auth-tabs'},tabLogin,tabReg),
+      form
+    )
+  );
+}
+
+async function refreshCapabilities(){
+  capabilities=await request('/api/workbench');
+  state.capabilities=capabilities;
+  state.readOnly=Boolean(capabilities?.read_only||(capabilities?.data_root_configured&&!capabilities?.profile_writable));
+  renderBetaUserBox();
+  return capabilities;
+}
+state.refreshCapabilities=refreshCapabilities;
+
+async function bootstrapApp(){
+  try{
+    capabilities=await request('/api/workbench');
+    state.capabilities=capabilities;
+    if(capabilities?.auth_required&&!capabilities?.authenticated){
+      renderAuthGate();
+      return;
+    }
+    const gate=$('#auth-gate'),appEl=$('#app');
+    if(gate)gate.hidden=true;
+    if(appEl)appEl.hidden=false;
+    await loadRuns();
+    state.readOnly=Boolean(capabilities?.read_only||(capabilities?.data_root_configured&&!capabilities?.profile_writable));
+    renderBetaUserBox();
+    if(qsBtn){
+      if(state.readOnly){
+        qsBtn.hidden=true;
+      }else{
+        qsBtn.hidden=false;
+        qsBtn.disabled=!capabilities.can_create_topic;
+        qsBtn.title=capabilities.can_create_topic?'新建并启动研究':'未配置可写 data root';
+      }
+    }
+    const roBadge=$('#readonly-pill');
+    if(roBadge)roBadge.hidden=!state.readOnly;
+    await route();
+  }catch(error){replace($('#content'),errorView(error,()=>location.reload()));}
+}
+
+await bootstrapApp();

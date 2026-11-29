@@ -1,0 +1,36 @@
+# E-DARA Closed-Beta Multi-User Deployment (Invite Auth + Encrypted BYOK + Isolated Volumes)
+# Usage:
+#   cp deploy/.env.beta.example deploy/.env.beta
+#   # Fill EDARA_SECRET_MASTER_KEY and EDARA_INVITE_CODES in deploy/.env.beta
+#   docker compose -f deploy/docker-compose.beta.yml --env-file deploy/.env.beta up -d --build
+
+services:
+  edara-beta:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.beta
+    container_name: edara-beta-workbench
+    restart: unless-stopped
+    env_file:
+      - .env.beta
+    environment:
+      EDARA_BETA_AUTH: "1"
+      EDARA_MAX_GLOBAL_RUNS: "${EDARA_MAX_GLOBAL_RUNS:-8}"
+      EDARA_MAX_USER_RUNS: "${EDARA_MAX_USER_RUNS:-2}"
+      EDARA_MAX_UPLOAD_MB: "${EDARA_MAX_UPLOAD_MB:-30}"
+      EDARA_PARSER_SLOTS: "${EDARA_PARSER_SLOTS:-4}"
+      EDARA_COOKIE_SECURE: "${EDARA_COOKIE_SECURE:-1}"
+    ports:
+      # Bind to localhost only; expose publicly via Nginx/Caddy HTTPS reverse proxy.
+      - "127.0.0.1:${EDARA_PORT:-8765}:8765"
+    volumes:
+      # Isolated writable volume for platform_auth.db and per-user topics/profiles
+      - edara_beta_data:/data
+      # Optional: mount read-only Docling parser weights & public read-only demo workspaces
+      # - /path/to/parser-resources:/weights:ro
+      # - /path/to/public-demo-t1:/demos/t1:ro
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  edara_beta_data:

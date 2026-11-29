@@ -366,7 +366,8 @@ async def send_raw(
     except FrameworkError as error:
         raise FrameworkError("not_sent", "Prepared model call differs from its frozen request binding") from error
     wire = base64.b64decode(prepared.wire_base64, validate=True)
-    credential = os.environ.get(profile.credential_env)
+    from .credentials import resolve_credential
+    credential = resolve_credential(profile.credential_env)
     if not credential:
         raise FrameworkError("not_sent", "The explicitly referenced model credential is unavailable")
     timeout_obj = transport_timeout(timeout)

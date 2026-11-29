@@ -21,14 +21,16 @@
   - 若 `pilot_probe` 存在：先在 `pilot_split_id` 执行有界预实验 → 调用 `edara-policy downstream-feedback` 回传 `execution_phase="pilot_probe"` + `pilot_decision`（`go` / `pivot` / `kill`）→ 验证 `go` 解锁 Core、`pivot`/`kill` 经 `TreePipelineEngine` 自动 8 步分叉重开（参考 `tests/framework/test_v22_pilot_probe_and_tiers.py`）；
   - Core 执行完成后按 `extended_ablations.trigger_condition` 条件触发扩展消融，回传 `execution_phase="full_confirmatory"`。
 
-### 主线 B：闭环质量与时延持续优化
-- [ ] **B1 · 检索主题相关性过滤与巨型 PDF 尾延迟保护**：
-  - 在 `src/edara/framework/scout/` 增加入库前主题相关性阈值/重排过滤（优先锚定课题与种子论文核心邻域，防止离题文献稀释上下文聚焦度）；
-  - 在 `src/edara/framework/p1a/ingest.py` 与 `parser.py` 增加单 PDF 体积/页数守卫与超长综述保护策略，消除个别巨型 PDF 造成的长尾解析耗时，同时保持常规论文全文解析精度不变。
-- [ ] **B2 · 精简 `Core Decisive Test` 实验臂数**：
-  - 在 `src/edara/framework/policy/tree_engine.py`（Stage 5b 提示词）与 `src/edara/framework/research/preflight.py`（`audit_tiered_budget`）中引导核心确认层聚焦 **2–4 个最关键的决定性对照臂**，将次要变体与敏感性分析下沉至 `Optional Extended Ablations`，提升实验可执行性与方案清晰度。
-- [ ] **B3 · 校准 `pilot_probe` 触发灵敏度**：
-  - 在 `src/edara/framework/policy/tree_engine.py`（Stage 5b `pilot_probe` 引导条款）与 `src/edara/framework/research/reviews.py`（`feasibility_pilot_auditor` 角色提示）中微调触发判据：保持零滥用红线的同时，当方案存在无法由文献直接推断的算力吞吐或数据构造悬崖时，更稳定地建议挂载 `5–15%` 预算的预实验探针（目标健康触发率 `25–50%`）。
+### 主线 B：闭环质量、时延优化与内测平台化（已完成核心落地）
+- [x] **B1 · 检索主题相关性过滤与巨型 PDF 尾延迟保护**：
+  - 已在 `scout/rerank.py` 与 `policy/unified_evidence.py` 落地词法底线 + 1 次批量 `fast_extract` 摘要相关性筛选（剔除 `<3` 分离题命中，防止 backfill 补入跑题文献）；
+  - 已在 `p1a/pdf_guard.py` 与 `scout/admission.py` 落地检索 PDF `25MB / 55 页` 守卫（用户主动上传种子 PDF 豁免，未修改 `docling_child.py`）。
+- [x] **B2 · 精简 `Core Decisive Test` 实验臂数**：
+  - 已在 `policy/tree_engine.py`（Stage 5b）、`research/preflight.py`（`audit_tiered_budget` `core_too_many_conditions` 硬门禁 `2–4` 臂）与 `research/reviews.py` 落地，次要变体自动下沉至 `Optional Extended Ablations`。
+- [x] **B3 · 校准 `pilot_probe` 触发灵敏度**：
+  - 已在 `policy/tree_engine.py` 与 `research/reviews.py`（`feasibility_pilot_auditor`）完成对称信息价值引导校准，同时保留全部防偷懒硬红线。
+- [x] **B4 · 多用户内测隔离与加密 BYOK 平台化（`--beta-auth`）**：
+  - 已落地 `providers/credentials.py`（`ContextVar` 凭据隔离）、`ui/beta_auth.py`（邀请码注册、`bcrypt`、`Fernet` 加密金库 `platform_auth.db`、`UserScopedProfileStore`）、`PolicyWorkerManager` 并发 FIFO 队列（默认全站 `8` / 单用户 `2`）、流式 30MB + `%PDF-` 上传守卫、前端登录/密钥抽屉、静态资源缓存刷新修复与 `deploy/` 非 `root` Docker 编排模板。
 
 ### 主线 C：扩量评测与多轮实证收益验证
 - [ ] **跨领域扩量评测与真实 RSI 多轮迭代验证**：完成主线 A/B 后，在跨领域评测集上量化验证多轮真实实验反馈（Pilot Go/Pivot/Kill + Core/Extended）相较单轮生成或盲目重跑的收敛效率增益。

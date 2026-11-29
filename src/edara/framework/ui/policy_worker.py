@@ -73,10 +73,22 @@ def validate_research_preparation(config):
 
 
 class PolicyWorkerManager:
-    def __init__(self, runtime_factory=None):
+    def __init__(
+        self,
+        runtime_factory=None,
+        *,
+        max_global_concurrent: int = 0,
+        max_per_user_concurrent: int = 0,
+        secret_resolver=None,
+    ):
         self.jobs = {}
+        self._job_owners: dict[str, str] = {}
+        self._pending_queue: list[tuple[Path, str, str, str | None]] = []
         self._lock = threading.Lock()
         self.runtime_factory = runtime_factory
+        self.max_global_concurrent = max(0, int(max_global_concurrent))
+        self.max_per_user_concurrent = max(0, int(max_per_user_concurrent))
+        self.secret_resolver = secret_resolver
 
     def _build_engine(self, workspace, config, execution_id):
         if self.runtime_factory is None:
@@ -184,69 +196,156 @@ class PolicyWorkerManager:
         finally:
             db.close()
 
-    def _start_thread(self, workspace, run_id, execution_id):
+    def _prune_dead_locked(self) -> None:
+        dead = [rid for rid, th in list(self.jobs.items()) if not th.is_alive()]
+        for rid in dead:
+            self.jobs.pop(rid, None)
+            self._job_owners.pop(rid, None)
+
+    def _can_launch_locked(self, owner_key: str) -> bool:
+        self._prune_dead_locked()
+        active_global = max(len(self.jobs), len(self._job_owners))
+        if self.max_global_concurrent > 0 and active_global >= self.max_global_concurrent:
+            return False
+        if self.max_per_user_concurrent > 0:
+            user_active = sum(1 for v in self._job_owners.values() if v == owner_key)
+            if user_active >= self.max_per_user_concurrent:
+                return False
+        return True
+
+    def _drain_queue(self) -> None:
+        to_launch: list[tuple[Path, str, str, str | None]] = []
+        with self._lock:
+            self._prune_dead_locked()
+            idx = 0
+            while idx < len(self._pending_queue):
+                ws, rid, eid, owner_uid = self._pending_queue[idx]
+                owner_key = owner_uid or "__local__"
+                if self._can_launch_locked(owner_key):
+                    self._pending_queue.pop(idx)
+                    to_launch.append((ws, rid, eid, owner_uid))
+                    # Reserve slot via placeholder until thread starts below.
+                    self._job_owners[rid] = owner_key
+                else:
+                    idx += 1
+        for ws, rid, eid, owner_uid in to_launch:
+            try:
+                self._start_thread(ws, rid, eid, owner_user_id=owner_uid, _reserved=True)
+            except Exception:
+                with self._lock:
+                    self._job_owners.pop(rid, None)
+
+    def queue_status(self, owner_user_id: str | None = None) -> dict:
+        with self._lock:
+            self._prune_dead_locked()
+            global_active = len(self.jobs)
+            global_queued = len(self._pending_queue)
+            out = {
+                "global_active": global_active,
+                "global_queued": global_queued,
+                "max_global_concurrent": self.max_global_concurrent,
+                "max_per_user_concurrent": self.max_per_user_concurrent,
+            }
+            if owner_user_id is not None:
+                out["user_active"] = sum(1 for v in self._job_owners.values() if v == owner_user_id)
+                out["user_queued"] = sum(1 for item in self._pending_queue if item[3] == owner_user_id)
+            return out
+
+    def _start_thread(
+        self,
+        workspace,
+        run_id,
+        execution_id,
+        *,
+        owner_user_id: str | None = None,
+        _reserved: bool = False,
+    ):
         _ensure_writable_workspace(workspace)
         from ..execution.batch import guard_execution
+        from ..providers.credentials import active_credential_snapshot, scoped_credentials
+        from .beta_auth import current_beta_user_id
+
         with readonly_connection(Path(workspace) / 'research.db') as conn:
             guard_execution(conn, RuntimeService(conn).get_execution(execution_id))
+
+        effective_owner = owner_user_id if owner_user_id is not None else current_beta_user_id()
+        owner_key = effective_owner or "__local__"
+        captured_secrets, captured_fallback = active_credential_snapshot()
+
         with self._lock:
             if self.active(run_id):
                 return
+            if not _reserved and not self._can_launch_locked(owner_key):
+                if not any(item[1] == run_id and item[2] == execution_id for item in self._pending_queue):
+                    self._pending_queue.append((Path(workspace), run_id, execution_id, effective_owner))
+                return
 
             def work():
-                while True:
-                    db = Database(Path(workspace) / "research.db")
-                    service = RuntimeService(db.conn)
-                    try:
-                        state = service.get_execution(execution_id)
-                        if state is None or state["status"] in TERMINAL or state["desired_control"] != "run":
-                            if state:
-                                service.acknowledge(execution_id)
-                            return
-                        config = state["config"]
-                        status = state["status"]
-                    finally:
-                        db.close()
+                try:
+                    if self.secret_resolver is not None:
+                        secrets_map, allow_fb = self.secret_resolver(effective_owner)
+                    else:
+                        secrets_map, allow_fb = captured_secrets, captured_fallback
+                    with scoped_credentials(secrets_map, allow_env_fallback=allow_fb):
+                        while True:
+                            db = Database(Path(workspace) / "research.db")
+                            service = RuntimeService(db.conn)
+                            try:
+                                state = service.get_execution(execution_id)
+                                if state is None or state["status"] in TERMINAL or state["desired_control"] != "run":
+                                    if state:
+                                        service.acknowledge(execution_id)
+                                    return
+                                config = state["config"]
+                                status = state["status"]
+                            finally:
+                                db.close()
 
-                    engine = self._build_engine(workspace, config, execution_id)
-                    try:
-                        if status in {"paused", "waiting"}:
-                            result = engine.resume(execution_id)
-                        else:
-                            result = engine.run()
-                        if isinstance(result, dict) and result.get("status") == "needs_resources":
-                            self._ensure_needs_resources_request(workspace, execution_id, result)
-                            self._finish_with_lease(
-                                workspace,
-                                execution_id,
-                                status="waiting",
-                                result=result,
-                                allowed_statuses=("running", "queued"),
-                            )
-                        return
-                    except Exception as error:
-                        code = getattr(error, "code", "worker_failed")
-                        if code == "runtime_owned":
-                            time.sleep(0.1)
-                            continue
-                        self._finish_with_lease(
-                            workspace,
-                            execution_id,
-                            status="failed",
-                            error=error,
-                            allowed_statuses=("queued", "running"),
-                        )
-                        return
-                    finally:
-                        close = getattr(engine, "close", None)
-                        if callable(close):
-                            close()
+                            engine = self._build_engine(workspace, config, execution_id)
+                            try:
+                                if status in {"paused", "waiting"}:
+                                    result = engine.resume(execution_id)
+                                else:
+                                    result = engine.run()
+                                if isinstance(result, dict) and result.get("status") == "needs_resources":
+                                    self._ensure_needs_resources_request(workspace, execution_id, result)
+                                    self._finish_with_lease(
+                                        workspace,
+                                        execution_id,
+                                        status="waiting",
+                                        result=result,
+                                        allowed_statuses=("running", "queued"),
+                                    )
+                                return
+                            except Exception as error:
+                                code = getattr(error, "code", "worker_failed")
+                                if code == "runtime_owned":
+                                    time.sleep(0.1)
+                                    continue
+                                self._finish_with_lease(
+                                    workspace,
+                                    execution_id,
+                                    status="failed",
+                                    error=error,
+                                    allowed_statuses=("queued", "running"),
+                                )
+                                return
+                            finally:
+                                close = getattr(engine, "close", None)
+                                if callable(close):
+                                    close()
+                finally:
+                    with self._lock:
+                        self.jobs.pop(run_id, None)
+                        self._job_owners.pop(run_id, None)
+                    self._drain_queue()
 
             thread = threading.Thread(target=work, name=f"policy-{run_id}", daemon=True)
             self.jobs[run_id] = thread
+            self._job_owners[run_id] = owner_key
             thread.start()
 
-    def start(self, workspace: Path, config: dict, *, idempotency_key: str):
+    def start(self, workspace: Path, config: dict, *, idempotency_key: str, owner_user_id: str | None = None):
         workspace = Path(workspace)
         _ensure_writable_workspace(workspace)
         validate_research_preparation(config)
@@ -268,7 +367,10 @@ class PolicyWorkerManager:
             db.close()
         if execution["status"] not in TERMINAL:
             try:
-                self._start_thread(workspace, run_id, execution["execution_id"])
+                if owner_user_id is not None:
+                    self._start_thread(workspace, run_id, execution["execution_id"], owner_user_id=owner_user_id)
+                else:
+                    self._start_thread(workspace, run_id, execution["execution_id"])
             except FrameworkError as error:
                 if error.code != 'batch_queue_wait':
                     raise

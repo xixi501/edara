@@ -610,8 +610,9 @@ class LiveModelClient:
                 raise FrameworkError("operation_identity_conflict", "Logical messages or model profile differ from the saved operation")
             prof = matched_prof
             _ready(prof)
+        from ..providers.credentials import resolve_credential
         if (existing is None or operations.retry_state(existing['operation_id'])['status'] in
-                {'ready', 'retry_ready', 'retry_waiting'}) and not os.environ.get(prof.credential_env):
+                {'ready', 'retry_ready', 'retry_waiting'}) and not resolve_credential(prof.credential_env):
             raise FrameworkError("credential_missing", "The explicitly referenced model credential is unavailable")
         if existing:
             if output_contract is not None:
@@ -949,7 +950,8 @@ class LiveModelClient:
                     return RawModelResponse.model_validate_json(operations.get(active_call_id)["raw"]["raw_json"])
                 await _wait_if_scheduled(current_recovery, active_job_id)
                 require_job(self.db.conn, active_job_id, publish=True)
-                if not os.environ.get(prof.credential_env):
+                from ..providers.credentials import resolve_credential
+                if not resolve_credential(prof.credential_env):
                     raise FrameworkError("credential_missing", "The explicitly referenced model credential is unavailable")
                 if gate:
                     queue, binding, resources = gate

@@ -667,6 +667,34 @@ td small{display:block}
 .downstream-v2-panel{padding:14px 16px}
 .v2-manifest-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 
+/* Closed-Beta Auth Gate & Personal Encrypted API Vault */
+.auth-gate{
+  min-height:100vh;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:var(--bg);
+}
+.auth-card{
+  width:100%;max-width:420px;background:var(--surface);border:1px solid var(--border);
+  border-radius:16px;padding:26px 26px 24px;box-shadow:0 12px 32px rgba(15,23,42,.06);
+  display:flex;flex-direction:column;gap:16px;
+}
+.auth-brand{display:flex;align-items:center;gap:12px}
+.auth-tabs{width:100%;display:grid;grid-template-columns:1fr 1fr}
+.beta-user-box{
+  display:flex;flex-direction:column;gap:6px;padding:8px 10px;margin-bottom:8px;
+  border-radius:10px;background:var(--surface);border:1px solid var(--border);
+}
+.beta-user-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.beta-user-name{font-size:12.5px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-vault-btn{width:100%;justify-content:center;font-size:12.5px;padding:6px 10px}
+.demo-tag{
+  display:inline-flex;align-items:center;padding:1px 6px;border-radius:5px;
+  font-size:11px;font-weight:580;background:#EEF2FF;color:#4338CA;border:1px solid #C7D2FE;
+}
+.vault-secret-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 11px;border-radius:9px;background:var(--bg);border:1px solid var(--border);
+}
+
 /* Responsive */
 @media(max-width:1100px){
   .workspace{padding:20px 22px 36px}

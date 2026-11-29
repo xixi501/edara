@@ -393,7 +393,13 @@ def validate_model(payload):
         errors.append(_error("invalid_credential_reference", "credential_env", "Name exactly one environment variable."))
     if not set(profile.parameters) <= PARAMETERS:
         errors.append(_error("unsupported_model_parameters", "parameters", "One or more parameters are unsupported by the existing provider protocol."))
-    configured = bool(os.getenv(profile.credential_env)) if ENV_PATTERN.fullmatch(profile.credential_env) else False
+    from ..providers.credentials import env_fallback_allowed, resolve_credential
+    if not ENV_PATTERN.fullmatch(profile.credential_env):
+        configured = False
+    elif not env_fallback_allowed():
+        configured = bool(resolve_credential(profile.credential_env))
+    else:
+        configured = bool(os.getenv(profile.credential_env) or resolve_credential(profile.credential_env))
     readiness = []
     try:
         _ready(profile)

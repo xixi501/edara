@@ -1271,10 +1271,11 @@ export async function openQuickStartWizard(onLaunched){
     const autoStartCheck=h('input',{type:'checkbox',checked:true});
     const profileSelect=h('select',{'aria-label':'用于本次研究的执行配置'});
 
-    const presetSelect=h('select',{'aria-label':'选择模型预设模板'},
+    const presetSelect=h('select',{'aria-label':'选择模型预设模板','data-testid':'quickstart-preset-select'},
       ...(info.presets||[]).map(p=>{
         const envReady=!p.credential_env||info.env_configured?.[p.credential_env];
-        return h('option',{value:p.preset_id},`${p.title}${p.credential_env?(envReady?' [已就绪 ✓]':' [需填密钥]'):''}`);
+        const hint=p.credential_env&&info.secret_hints?.[p.credential_env]?` ${info.secret_hints[p.credential_env]}`:'';
+        return h('option',{value:p.preset_id},`${p.title}${p.credential_env?(envReady?` [已就绪${hint} ✓]`:' [需填密钥]'):''}`);
       })
     );
     const primaryModelSelect=h('select',{'aria-label':'主模型选择','data-testid':'primary-model-select'},
@@ -1292,7 +1293,12 @@ export async function openQuickStartWizard(onLaunched){
 
     const customUrl=h('input',{placeholder:'留空使用模板默认地址','aria-label':'自定义 Base URL'});
     const customModel=h('input',{placeholder:'留空使用模板推荐主模型','aria-label':'自定义主模型名称'});
-    const sessionKey=h('input',{type:'password',placeholder:'若环境变量已配置可留空；仅存内存不落盘','aria-label':'当前会话临时 API Key'});
+    const sessionKey=h('input',{
+      type:'password',
+      placeholder:info.beta_auth?'若已在「我的 API 密钥」加密保存可留空；填入将加密保存至您的专属金库':'若环境变量已配置可留空；仅存内存不落盘',
+      'aria-label':'当前会话临时 API Key',
+      'data-testid':'quickstart-api-key',
+    });
 
     const refreshProfileSelect=(selectedVersion=null)=>{
       replace(profileSelect,...(readyProfiles.length
@@ -1324,7 +1330,8 @@ export async function openQuickStartWizard(onLaunched){
         readyProfiles=[{profile_id:ep.profile_id,version_id:ep.version_id,mode:res.mode,ready:true},...readyProfiles.filter(x=>x.version_id!==ep.version_id)];
         refreshProfileSelect(ep.version_id);
         sessionKey.value='';
-        toast('模型与三评委配置已就绪！');
+        state.refreshCapabilities?.().catch(()=>{});
+        toast(info.beta_auth?'个人 API 密钥已加密保存，三评委配置就绪！':'模型与三评委配置已就绪！');
       }catch(err){
         replace(statusBox,notice(err.message,'error'));
       }finally{btn.disabled=false;}
@@ -1343,7 +1350,7 @@ export async function openQuickStartWizard(onLaunched){
           h('div',{style:'margin-top:10px'},
             field('模型通道预设',presetSelect),
             primaryFieldWrap,
-            field('临时会话 API Key（可选，不落盘）',sessionKey),
+            field(info.beta_auth?'个人 API Key（加密保存至专属金库，已保存可留空）':'临时会话 API Key（可选，不落盘）',sessionKey),
             h('details',{class:'disclosure'},h('summary',{},'自定义网关地址或模型名'),field('API Base URL',customUrl),field('主模型名称',customModel)),
             applyPresetBtn
           )

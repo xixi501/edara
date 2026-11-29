@@ -13,9 +13,14 @@
 
 ## 2. 系统安全、只读防线与可信隔离边界
 
-1. **本地工作台与网络绑定边界（`edara-ui`）**：
-   - `edara-ui` 设计定位为**单机/受信任内网研究工作台**，默认仅绑定回环地址 `127.0.0.1:8765`，不包含面向公网的多租户身份认证。请勿在无反向代理鉴权的情况下将其直接暴露至公网。
-   - **密钥零落盘原则**：持久化模型配置（`.workbench/model-profiles/*.json`）仅记录环境变量名（如 `DASHSCOPE_API_KEY`），并主动拦截 URL 内嵌口令与秘密字段；通过「一键配置向导」输入的临时会话 API Key 仅驻留当前 Python 进程内存环境变量，**绝不写入 SQLite 数据库、配置文件或日志**。
+1. **本地工作台与内测多用户隔离边界（`edara-ui` / `--beta-auth`）**：
+   - 默认单机模式（未启用 `--beta-auth`）定位为**单机/受信任内网研究工作台**，仅绑定 `127.0.0.1:8765`，持久化模型配置（`.workbench/model-profiles/*.json`）仅记录环境变量名，临时会话 API Key 仅驻留内存不落盘。
+   - **内测多用户模式（`--beta-auth` / `EDARA_BETA_AUTH=1`）**：
+     - 开启邀请码自助注册 + `bcrypt` 密码哈希 + `HttpOnly; SameSite=Lax` 随机高熵会话 Cookie（仅落 SHA-256 哈希）；
+     - 用户自带模型 API Key（BYOK）经环境变量 `EDARA_SECRET_MASTER_KEY` 派生的 **`cryptography.fernet.Fernet`** 密钥对称加密后独立存放在 `<data_root>/.workbench/platform_auth.db`（权限 `0600`），**严禁写入任何 32 表 `research.db` 或模型配置 JSON**，前端仅返回脱敏尾号（如 `sk-****a1b2`），永不回传明文；
+     - 所有 LLM 推理、文献抽取、独立盲审与中英翻译均经线程/协程级 `ContextVar`（`providers/credentials.py`）显式隔离当前登录用户的解密密钥并强制 `allow_env_fallback=False`，**绝不读写全局 `os.environ`，也绝不回退消耗宿主机付费额度**；
+     - 每个用户的课题与模型配置独立存储于 `<data_root>/users/<user_id>/`，跨用户访问 `run_id` 返回 `403 Forbidden`，公共 `--workspace` 强制只读展示；配合全局/单用户并发排队与流式 PDF 体积/魔数校验（默认 `<= 30MB` + `%PDF-`）。
+   - 公开/内网部署务必使用独立非 `root` 容器（参考 `deploy/docker-compose.beta.yml`）并前置 HTTPS 反向代理（参考 `deploy/nginx.beta.conf.example`），切勿直接将开发工作区容器暴露至公网。
 2. **只读 SQLite 防线与历史工作区写保护（`storage/readonly.py`, `LegacyReadOnlyAdapter`）**：
    - 读取只读或历史研究工作区时，统一通过 `open_readonly_sqlite` 强制使用 `?mode=ro` URI 与 `PRAGMA query_only=ON`（带 `-wal`/`-shm` 的只读静态库自动经由隔离临时快照读取，源目录零字节、零时间戳修改）；
    - `LegacyReadOnlyAdapter` 为纯 `SELECT` 只读投影，任何针对 `.readonly` 标记工作区、未授权外部工作区或存在 `rubric_policy_changed` 漂移的历史库的写请求均由服务端统一拦截并返回 **`409 Conflict`**；

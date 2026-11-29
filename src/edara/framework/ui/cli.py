@@ -32,6 +32,17 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--max-papers", type=int, default=12)
     p.add_argument("--readonly", "--read-only", dest="readonly", action="store_true",
                    help="Mount all workspaces strictly read-only")
+    p.add_argument("--beta-auth", action="store_true",
+                   default=os.environ.get("EDARA_BETA_AUTH", "").strip() in {"1", "true", "TRUE", "yes"},
+                   help="Enable multi-user invite-code authentication, encrypted BYOK vault, and per-user isolation")
+    p.add_argument("--invite-code", dest="invite_codes", action="append",
+                   help="Seed closed-beta invite code (repeatable; optional :max_uses suffix, e.g. LAB2026:20)")
+    p.add_argument("--max-global-runs", type=int, default=None,
+                   help="Maximum simultaneous active research runs across all users (default 8 in beta mode)")
+    p.add_argument("--max-user-runs", type=int, default=None,
+                   help="Maximum simultaneous active research runs per user (default 2 in beta mode)")
+    p.add_argument("--max-upload-mb", type=int, default=None,
+                   help="Maximum PDF size in MB per uploaded seed paper (default 30)")
     return p
 
 
@@ -59,6 +70,11 @@ def main(argv=None) -> int:
         "policy_defaults": defaults,
         "data_root": args.data_root,
         "warmup_workspaces": True,
+        "beta_auth": bool(args.beta_auth),
+        "invite_codes": args.invite_codes,
+        "max_global_runs": args.max_global_runs,
+        "max_user_runs": args.max_user_runs,
+        "max_upload_mb": args.max_upload_mb,
     }
     if args.readonly:
         app_kwargs["read_only"] = True

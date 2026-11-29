@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from contextvars import copy_context
 from dataclasses import dataclass
 from pathlib import Path
 import threading
@@ -66,7 +67,7 @@ def run_bounded(conn, tasks, *, max_workers=3):
                 database.conn.close()
 
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="edara-worker") as pool:
-        futures = [(item.key, pool.submit(execute, item)) for item in values]
+        futures = [(item.key, pool.submit(copy_context().run, execute, item)) for item in values]
         ordered = {key: future.result() for key, future in futures}
     return {"max_workers": workers, "results": ordered}
 
@@ -104,7 +105,7 @@ async def arun_bounded(conn, tasks, *, max_workers=3):
 
     loop = asyncio.get_running_loop()
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="edara-worker") as pool:
-        async_tasks = [(item.key, loop.run_in_executor(pool, execute, item)) for item in values]
+        async_tasks = [(item.key, loop.run_in_executor(pool, copy_context().run, execute, item)) for item in values]
         results_list = await asyncio.gather(*(fut for _, fut in async_tasks))
         ordered = {key: res for (key, _), res in zip(async_tasks, results_list)}
     return {"max_workers": workers, "results": ordered}

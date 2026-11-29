@@ -1545,7 +1545,8 @@ def _call_openai_json(
     """Minimal zero-dependency OpenAI-compatible JSON call for read-only Layer B translation."""
     base_url = str(profile["base_url"]).rstrip("/")
     cred_env = str(profile.get("credential_env") or "")
-    api_key = profile.get("api_key") or (os.environ.get(cred_env, "").strip() if cred_env else "")
+    from ..providers.credentials import resolve_credential
+    api_key = profile.get("api_key") or (resolve_credential(cred_env) or "" if cred_env else "")
     if not api_key:
         raise RuntimeError(f"Missing API key in environment variable {cred_env or '<unset>'}")
     params = dict(profile.get("parameters") or {})
@@ -1586,6 +1587,11 @@ def _call_openai_json(
             f"HTTP {exc.code} {exc.reason}: {detail}" if detail else f"HTTP {exc.code} {exc.reason}"
         ) from exc
     content = (((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+    while content[:7].casefold() == "<think>":
+        end_idx = content.casefold().find("</think>", 7)
+        if end_idx == -1:
+            break
+        content = content[end_idx + len("</think>") :].strip()
     if content.startswith("```"):
         content = re.sub(r"^```(?:json)?\s*", "", content)
         content = re.sub(r"\s*```$", "", content)
@@ -1606,9 +1612,11 @@ Rules (NON-NEGOTIABLE):
 
 
 def default_translation_profiles() -> list[dict[str, Any]]:
-    """Resolve all available fast OpenAI-compatible profiles from environment variables for Layer B."""
+    """Resolve all available fast OpenAI-compatible profiles from scoped credentials or environment for Layer B."""
+    from ..providers.credentials import credential_configured
+
     profiles: list[dict[str, Any]] = []
-    if os.environ.get("AUTODL_API_KEY", "").strip():
+    if credential_configured("AUTODL_API_KEY"):
         profiles.append(
             {
                 "model": "GLM-5.3-flash",
@@ -1622,7 +1630,7 @@ def default_translation_profiles() -> list[dict[str, Any]]:
                 },
             }
         )
-    if os.environ.get("DASHSCOPE_API_KEY", "").strip():
+    if credential_configured("DASHSCOPE_API_KEY"):
         profiles.append(
             {
                 "model": "qwen-plus",
@@ -1631,7 +1639,25 @@ def default_translation_profiles() -> list[dict[str, Any]]:
                 "parameters": {"temperature": 0, "max_tokens": 16384},
             }
         )
-    if os.environ.get("DEEPSEEK_API_KEY", "").strip():
+    if credential_configured("SILICONFLOW_API_KEY"):
+        profiles.append(
+            {
+                "model": "Qwen/Qwen2.5-72B-Instruct",
+                "base_url": "https://api.siliconflow.cn/v1",
+                "credential_env": "SILICONFLOW_API_KEY",
+                "parameters": {"temperature": 0, "max_tokens": 16384},
+            }
+        )
+    if credential_configured("OPENROUTER_API_KEY"):
+        profiles.append(
+            {
+                "model": "openai/gpt-4o-mini",
+                "base_url": "https://openrouter.ai/api/v1",
+                "credential_env": "OPENROUTER_API_KEY",
+                "parameters": {"temperature": 0, "max_tokens": 16384},
+            }
+        )
+    if credential_configured("DEEPSEEK_API_KEY"):
         profiles.append(
             {
                 "model": "deepseek-chat",
@@ -1640,7 +1666,7 @@ def default_translation_profiles() -> list[dict[str, Any]]:
                 "parameters": {"temperature": 0, "max_tokens": 8192},
             }
         )
-    if os.environ.get("OPENAI_API_KEY", "").strip():
+    if credential_configured("OPENAI_API_KEY"):
         profiles.append(
             {
                 "model": "gpt-4o-mini",
@@ -1671,6 +1697,7 @@ def translate_dossier_blocks(
 ) -> dict[str, Any]:
     """Translate canonical blocks 1:1 into Chinese, verify zero-drift alignment, retry drifted blocks once, and cache."""
     from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
 
     call_fn = caller or _call_openai_json
     blocks = dossier.get("blocks") or []
@@ -1700,8 +1727,9 @@ def translate_dossier_blocks(
             workers = min(max(1, int(max_workers)), len(remaining)) if caller is None else 1
             if workers > 1:
                 with ThreadPoolExecutor(max_workers=workers) as pool:
-                    for part in pool.map(_translate_chunk, remaining):
-                        translations.update(part)
+                    futures = [pool.submit(copy_context().run, _translate_chunk, chunk) for chunk in remaining]
+                    for fut in futures:
+                        translations.update(fut.result())
             else:
                 for chunk in remaining:
                     translations.update(_translate_chunk(chunk))

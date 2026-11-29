@@ -54,6 +54,323 @@ STAGE_LABELS = {
 
 QUICK_PRESETS: tuple[dict[str, Any], ...] = (
     {
+        "preset_id": "autodl_single_key",
+        "title": "AutoDL 聚合网关（单 Key · DeepSeek + GLM + Kimi + Qwen + MiniMax 替补）",
+        "description": "推荐（已实测单题约 $0.33）：仅需 1 个 AUTODL_API_KEY 一键配齐 DeepSeek 作者 + 三独立家族盲审 + MiniMax 第四家族替补席与 panel-resilience/v1。",
+        "mode": "live",
+        "credential_env": "AUTODL_API_KEY",
+        "models": [
+            {
+                "slug": "qs-autodl-deepseek",
+                "model": "DeepSeek-V4.1-Flash-1017",
+                "model_family": "deepseek",
+                "base_url": "https://www.autodl.art/api/v1",
+                "credential_env": "AUTODL_API_KEY",
+                "account_id": "autodl-deepseek",
+                "rate_group": "autodl",
+                "context_window": 1000000,
+                "max_output_tokens": 32768,
+                "input_microusd": 300_000,
+                "output_microusd": 1_200_000,
+                "cached_input_microusd": 150_000,
+                "structured_mode": "json_object",
+                "fast_structured_mode": "json_schema",
+                "parameters": {"max_tokens": 24576, "reasoning_effort": "low", "temperature": 0, "thinking": {"type": "enabled"}},
+                "deep_parameters": {"max_tokens": 24576, "reasoning_effort": "low", "temperature": 0, "thinking": {"type": "enabled"}},
+                "fast_parameters": {"max_tokens": 12288, "temperature": 0, "thinking": {"type": "disabled"}},
+            },
+            {
+                "slug": "qs-autodl-glm",
+                "model": "GLM-5.3-flash",
+                "model_family": "glm",
+                "base_url": "https://www.autodl.art/api/v1",
+                "credential_env": "AUTODL_API_KEY",
+                "account_id": "autodl-glm",
+                "rate_group": "autodl",
+                "context_window": 1000000,
+                "max_output_tokens": 131072,
+                "input_microusd": 118_961,
+                "output_microusd": 416_364,
+                "cached_input_microusd": 34_202,
+                "reasoning_in_output": True,
+                "parameters": {"max_tokens": 16384, "reasoning_effort": "none", "temperature": 0.1, "thinking": {"type": "disabled"}},
+                "fast_parameters": {"max_tokens": 16384, "reasoning_effort": "none", "temperature": 0.1, "thinking": {"type": "disabled"}},
+            },
+            {
+                "slug": "qs-autodl-kimi",
+                "model": "Kimi-K2.6",
+                "model_family": "moonshot",
+                "base_url": "https://www.autodl.art/api/v1",
+                "credential_env": "AUTODL_API_KEY",
+                "account_id": "autodl-kimi",
+                "rate_group": "autodl",
+                "context_window": 262144,
+                "max_output_tokens": 32768,
+                "input_microusd": 300_000,
+                "output_microusd": 1_200_000,
+                "cached_input_microusd": 75_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0.6, "thinking": {"type": "disabled"}},
+            },
+            {
+                "slug": "qs-autodl-qwen",
+                "model": "Qwen3.5-397B-A17B",
+                "model_family": "qwen",
+                "base_url": "https://www.autodl.art/api/v1",
+                "credential_env": "AUTODL_API_KEY",
+                "account_id": "autodl-qwen",
+                "rate_group": "autodl",
+                "context_window": 262144,
+                "max_output_tokens": 32768,
+                "input_microusd": 250_000,
+                "output_microusd": 1_000_000,
+                "cached_input_microusd": 60_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0, "thinking": {"type": "disabled"}},
+            },
+            {
+                "slug": "qs-autodl-minimax-standby",
+                "model": "MiniMax-M3.1-Flash",
+                "model_family": "minimax",
+                "base_url": "https://www.autodl.art/api/v1",
+                "credential_env": "AUTODL_API_KEY",
+                "account_id": "autodl-minimax",
+                "rate_group": "autodl",
+                "context_window": 1000000,
+                "max_output_tokens": 131072,
+                "input_microusd": 150_000,
+                "output_microusd": 600_000,
+                "cached_input_microusd": 15_000,
+                "reasoning_in_output": True,
+                "parameters": {"max_tokens": 16384, "temperature": 0.1, "thinking": {"type": "disabled"}},
+            },
+        ],
+    },
+    {
+        "preset_id": "dashscope_single_key",
+        "title": "阿里云百炼 DashScope（单 Key · DeepSeek + Qwen + GLM + Kimi 跨家族）",
+        "description": "国内高校最常用：仅需 1 个 DASHSCOPE_API_KEY，一键配齐百炼托管的 DeepSeek 作者 + [Qwen, GLM, Kimi] 三独立家族盲审（支持自定义替换模型名）。",
+        "mode": "live",
+        "credential_env": "DASHSCOPE_API_KEY",
+        "models": [
+            {
+                "slug": "qs-ds-deepseek",
+                "model": "deepseek-v3",
+                "model_family": "deepseek",
+                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "credential_env": "DASHSCOPE_API_KEY",
+                "account_id": "dashscope-main",
+                "rate_group": "dashscope",
+                "context_window": 131072,
+                "max_output_tokens": 16384,
+                "input_microusd": 280_000,
+                "output_microusd": 1_100_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0},
+            },
+            {
+                "slug": "qs-ds-qwen",
+                "model": "qwen-plus",
+                "model_family": "qwen",
+                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "credential_env": "DASHSCOPE_API_KEY",
+                "account_id": "dashscope-main",
+                "rate_group": "dashscope",
+                "context_window": 131072,
+                "max_output_tokens": 16384,
+                "input_microusd": 200_000,
+                "output_microusd": 800_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0},
+            },
+            {
+                "slug": "qs-ds-glm",
+                "model": "glm-4.5",
+                "model_family": "glm",
+                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "credential_env": "DASHSCOPE_API_KEY",
+                "account_id": "dashscope-main",
+                "rate_group": "dashscope",
+                "context_window": 131072,
+                "max_output_tokens": 16384,
+                "input_microusd": 200_000,
+                "output_microusd": 800_000,
+                "reasoning_in_output": True,
+                "parameters": {"max_tokens": 16384, "temperature": 0.1},
+            },
+            {
+                "slug": "qs-ds-kimi",
+                "model": "Moonshot-Kimi-K2-Instruct",
+                "model_family": "moonshot",
+                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "credential_env": "DASHSCOPE_API_KEY",
+                "account_id": "dashscope-main",
+                "rate_group": "dashscope",
+                "context_window": 131072,
+                "max_output_tokens": 16384,
+                "input_microusd": 300_000,
+                "output_microusd": 1_200_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0.3},
+            },
+        ],
+    },
+    {
+        "preset_id": "siliconflow_single_key",
+        "title": "硅基流动 SiliconFlow（单 Key · DeepSeek + Qwen + GLM + Kimi + MiniMax 替补）",
+        "description": "国内科研圈高普及率：仅需 1 个 SILICONFLOW_API_KEY 一键配齐 DeepSeek 作者 + 三独立家族盲审 + 第四家族替补席。",
+        "mode": "live",
+        "credential_env": "SILICONFLOW_API_KEY",
+        "models": [
+            {
+                "slug": "qs-sf-deepseek",
+                "model": "deepseek-ai/DeepSeek-V3",
+                "model_family": "deepseek",
+                "base_url": "https://api.siliconflow.cn/v1",
+                "credential_env": "SILICONFLOW_API_KEY",
+                "account_id": "siliconflow-main",
+                "rate_group": "siliconflow",
+                "context_window": 131072,
+                "max_output_tokens": 16384,
+                "input_microusd": 280_000,
+                "output_microusd": 1_100_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0},
+            },
+            {
+                "slug": "qs-sf-qwen",
+                "model": "Qwen/Qwen2.5-72B-Instruct",
+                "model_family": "qwen",
+                "base_url": "https://api.siliconflow.cn/v1",
+                "credential_env": "SILICONFLOW_API_KEY",
+                "account_id": "siliconflow-main",
+                "rate_group": "siliconflow",
+                "context_window": 131072,
+                "max_output_tokens": 16384,
+                "input_microusd": 250_000,
+                "output_microusd": 1_000_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0},
+            },
+            {
+                "slug": "qs-sf-glm",
+                "model": "THUDM/GLM-4-32B-0414",
+                "model_family": "glm",
+                "base_url": "https://api.siliconflow.cn/v1",
+                "credential_env": "SILICONFLOW_API_KEY",
+                "account_id": "siliconflow-main",
+                "rate_group": "siliconflow",
+                "context_window": 131072,
+                "max_output_tokens": 16384,
+                "input_microusd": 180_000,
+                "output_microusd": 700_000,
+                "reasoning_in_output": True,
+                "parameters": {"max_tokens": 16384, "temperature": 0.1},
+            },
+            {
+                "slug": "qs-sf-kimi",
+                "model": "moonshotai/Kimi-K2-Instruct",
+                "model_family": "moonshot",
+                "base_url": "https://api.siliconflow.cn/v1",
+                "credential_env": "SILICONFLOW_API_KEY",
+                "account_id": "siliconflow-main",
+                "rate_group": "siliconflow",
+                "context_window": 131072,
+                "max_output_tokens": 16384,
+                "input_microusd": 300_000,
+                "output_microusd": 1_200_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0.3},
+            },
+            {
+                "slug": "qs-sf-minimax-standby",
+                "model": "MiniMaxAI/MiniMax-M1-80k",
+                "model_family": "minimax",
+                "base_url": "https://api.siliconflow.cn/v1",
+                "credential_env": "SILICONFLOW_API_KEY",
+                "account_id": "siliconflow-main",
+                "rate_group": "siliconflow",
+                "context_window": 131072,
+                "max_output_tokens": 16384,
+                "input_microusd": 200_000,
+                "output_microusd": 800_000,
+                "reasoning_in_output": True,
+                "parameters": {"max_tokens": 16384, "temperature": 0.1},
+            },
+        ],
+    },
+    {
+        "preset_id": "openrouter_single_key",
+        "title": "OpenRouter 国际聚合网关（单 Key · DeepSeek + Gemini + Claude + OpenAI + Qwen 替补）",
+        "description": "海外或国际模型用户：仅需 1 个 OPENROUTER_API_KEY 一键配齐四大家族盲审与替补席。",
+        "mode": "live",
+        "credential_env": "OPENROUTER_API_KEY",
+        "models": [
+            {
+                "slug": "qs-or-deepseek",
+                "model": "deepseek/deepseek-chat",
+                "model_family": "deepseek",
+                "base_url": "https://openrouter.ai/api/v1",
+                "credential_env": "OPENROUTER_API_KEY",
+                "account_id": "openrouter-main",
+                "rate_group": "openrouter",
+                "context_window": 131072,
+                "max_output_tokens": 16384,
+                "input_microusd": 280_000,
+                "output_microusd": 1_100_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0},
+            },
+            {
+                "slug": "qs-or-gemini",
+                "model": "google/gemini-2.5-flash",
+                "model_family": "gemini",
+                "base_url": "https://openrouter.ai/api/v1",
+                "credential_env": "OPENROUTER_API_KEY",
+                "account_id": "openrouter-main",
+                "rate_group": "openrouter",
+                "context_window": 1000000,
+                "max_output_tokens": 32768,
+                "input_microusd": 150_000,
+                "output_microusd": 600_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0.1},
+            },
+            {
+                "slug": "qs-or-claude",
+                "model": "anthropic/claude-3.5-haiku",
+                "model_family": "anthropic",
+                "base_url": "https://openrouter.ai/api/v1",
+                "credential_env": "OPENROUTER_API_KEY",
+                "account_id": "openrouter-main",
+                "rate_group": "openrouter",
+                "context_window": 200000,
+                "max_output_tokens": 8192,
+                "input_microusd": 800_000,
+                "output_microusd": 4_000_000,
+                "parameters": {"max_tokens": 8192, "temperature": 0.1},
+            },
+            {
+                "slug": "qs-or-openai",
+                "model": "openai/gpt-4o-mini",
+                "model_family": "openai",
+                "base_url": "https://openrouter.ai/api/v1",
+                "credential_env": "OPENROUTER_API_KEY",
+                "account_id": "openrouter-main",
+                "rate_group": "openrouter",
+                "context_window": 128000,
+                "max_output_tokens": 16384,
+                "input_microusd": 150_000,
+                "output_microusd": 600_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0.1},
+            },
+            {
+                "slug": "qs-or-qwen-standby",
+                "model": "qwen/qwen-2.5-72b-instruct",
+                "model_family": "qwen",
+                "base_url": "https://openrouter.ai/api/v1",
+                "credential_env": "OPENROUTER_API_KEY",
+                "account_id": "openrouter-main",
+                "rate_group": "openrouter",
+                "context_window": 131072,
+                "max_output_tokens": 16384,
+                "input_microusd": 250_000,
+                "output_microusd": 1_000_000,
+                "parameters": {"max_tokens": 16384, "temperature": 0},
+            },
+        ],
+    },
+    {
         "preset_id": "hybrid_3family",
         "title": "阿里云百炼 + AutoDL 真·三异构跨家族（DeepSeek + GLM + Qwen + MiniMax）",
         "description": "使用 DASHSCOPE_API_KEY 与 AUTODL_API_KEY：DeepSeek-v4.1 作者/策略 + AutoDL GLM-5.3 审计/仲裁 + [GLM, Qwen3.8, MiniMax-M3.1-Flash] 百万上下文低成本三异构评审团。",
@@ -939,11 +1256,12 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 if isinstance(vid, str) and vid not in seen_vers:
                     seen_vers.add(vid)
                     ordered_models.append(m)
+            from ..providers.credentials import credential_configured
             out: list[dict[str, Any]] = []
             for m in ordered_models:
                 payload = m.get("payload") or {}
                 cenv = str(payload.get("credential_env") or "")
-                if payload.get("base_url") and payload.get("model") and (not cenv or os.environ.get(cenv, "").strip()):
+                if payload.get("base_url") and payload.get("model") and (not cenv or credential_configured(cenv)):
                     src_params = payload.get("parameters") if isinstance(payload.get("parameters"), dict) else {}
                     t_params: dict[str, Any] = {
                         "temperature": src_params.get("temperature", 0),
@@ -987,11 +1305,16 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 candidates.append(cand)
 
         if not candidates:
+            is_beta = bool(getattr(app.state, "beta_auth", False))
             raise HTTPException(
                 422,
                 {
                     "code": "translation_model_unavailable",
-                    "message": "未检测到可用翻译模型密钥（需 AUTODL_API_KEY / DASHSCOPE_API_KEY / DEEPSEEK_API_KEY / OPENAI_API_KEY 之一）",
+                    "message": (
+                        "请先在左侧「我的 API 密钥」中配置您自己的模型 Key 后再执行中文翻译（内测模式不共享平台额度）。"
+                        if is_beta
+                        else "未检测到可用翻译模型密钥（需 AUTODL_API_KEY / DASHSCOPE_API_KEY / OPENROUTER_API_KEY / DEEPSEEK_API_KEY / OPENAI_API_KEY 之一）"
+                    ),
                 },
             )
         errors: list[str] = []
@@ -1116,8 +1439,25 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
 
     @app.get("/api/quick-setup/presets")
     def quick_setup_presets():
-        env_keys = ("DASHSCOPE_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "AUTODL_API_KEY")
-        env_status = {k: bool(os.environ.get(k, "").strip()) for k in env_keys}
+        from ..providers.credentials import credential_configured
+        from .beta_auth import current_beta_user_id
+
+        env_keys = (
+            "AUTODL_API_KEY",
+            "DASHSCOPE_API_KEY",
+            "SILICONFLOW_API_KEY",
+            "OPENROUTER_API_KEY",
+            "OPENAI_API_KEY",
+            "DEEPSEEK_API_KEY",
+        )
+        env_status = {k: credential_configured(k) for k in env_keys}
+        secret_hints: dict[str, str] = {}
+        auth_store = getattr(app.state, "beta_auth_store", None)
+        uid = current_beta_user_id()
+        if auth_store is not None and uid:
+            for item in auth_store.list_secrets(uid):
+                env_status[item["env_name"]] = True
+                secret_hints[item["env_name"]] = item["key_hint"]
         exec_profiles = []
         if store.writable:
             try:
@@ -1140,8 +1480,10 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 exec_profiles = []
         return {
             "writable": False if read_only is True else bool(store.writable),
-            "can_create_topic": False if read_only is True else (topic_root is not None),
+            "can_create_topic": False if read_only is True else (data_root is not None),
+            "beta_auth": bool(getattr(app.state, "beta_auth", False)),
             "env_configured": env_status,
+            "secret_hints": secret_hints,
             "presets": list(QUICK_PRESETS),
             "existing_execution_profiles": exec_profiles,
         }
@@ -1239,7 +1581,14 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 model_cred_env = req.credential_env.strip()
             else:
                 model_cred_env = spec_cred_env or cred_env
-            thinking_enabled = (parameters.get("thinking") or {}).get("type") == "enabled" or bool(parameters.get("reasoning_effort"))
+            thinking_enabled = (parameters.get("thinking") or {}).get("type") == "enabled" or (
+                bool(parameters.get("reasoning_effort")) and str(parameters.get("reasoning_effort")).strip().lower() != "none"
+            )
+            structured_mode = (
+                str(spec.get("fast_structured_mode") or "json_schema")
+                if not thinking_enabled and spec.get("fast_structured_mode")
+                else str(spec.get("structured_mode") or "json_schema")
+            )
             payload: dict[str, Any] = {
                 "profile_id": profile_id,
                 "account_id": spec["account_id"],
@@ -1265,13 +1614,13 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 },
                 "parameters": dict(parameters),
                 "structured_output": {
-                    "mode": "json_schema",
+                    "mode": structured_mode,
                     "endpoint": base_url.rstrip("/") + "/chat/completions",
                     "evidence": "workbench-preset/v2",
                     "verified": True,
                 },
             }
-            if thinking_enabled:
+            if thinking_enabled or spec.get("reasoning_in_output") is True:
                 payload["reasoning_in_output"] = True
             return payload
 
@@ -1571,13 +1920,15 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             for norm_fam, _, _, m_idem in planned_extra_writes
         )
         panel_versions: list[str] = []
+        standby_versions: list[str] = []
         seen_panel_families: set[str] = set()
         for norm_fam, ver_id in planned_reviewer_entries:
             if norm_fam and norm_fam != canon_author and norm_fam not in seen_panel_families:
                 seen_panel_families.add(norm_fam)
-                panel_versions.append(ver_id)
-                if len(panel_versions) == 3:
-                    break
+                if len(panel_versions) < 3:
+                    panel_versions.append(ver_id)
+                else:
+                    standby_versions.append(ver_id)
 
         rev_deep_v = panel_versions[0]
         has_independent_comparator = len(panel_versions) >= 1
@@ -1585,6 +1936,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             "fast_extract": planned_primary_fast_v,
             "author_reasoning": planned_primary_deep_v,
             "review_panel": panel_versions,
+            **({"standby_review_panel": standby_versions} if standby_versions else {}),
             "arbiter": rev_deep_v,
         }
 
@@ -1646,26 +1998,49 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 prev_exec = store._view(store._read(prev_vid, "execution", store_index), store_index)
             except FrameworkError as error:
                 raise _http_error(error) from error
+            from ..providers.credentials import credential_configured, scoped_credentials
+            from .beta_auth import current_beta_user_id
+
+            is_beta = bool(getattr(app.state, "beta_auth", False))
+            auth_store = getattr(app.state, "beta_auth_store", None)
+            uid = current_beta_user_id()
+
             if (
                 prev_exec["profile_id"] == req.profile_name
                 and prev_exec["payload"] == normalized_exec
                 and existing_model_cmds == planned_model_versions
             ):
-                if req.session_api_key and req.session_api_key.strip() and cred_env:
-                    os.environ[cred_env] = req.session_api_key.strip()
-                for extra in req.additional_reviewers:
-                    extra_cenv = extra.credential_env.strip()
-                    if extra.session_api_key and extra.session_api_key.strip() and extra_cenv:
-                        os.environ[extra_cenv] = extra.session_api_key.strip()
-                try:
-                    fresh_idx = store._index()
-                    refreshed_exec = store._view(store._read(prev_vid, "execution", fresh_idx), fresh_idx)
-                except FrameworkError as error:
-                    raise _http_error(error) from error
+                if is_beta and auth_store is not None and uid:
+                    if req.session_api_key and req.session_api_key.strip() and cred_env:
+                        auth_store.put_secret(uid, cred_env, req.session_api_key.strip())
+                    for extra in req.additional_reviewers:
+                        extra_cenv = extra.credential_env.strip()
+                        if extra.session_api_key and extra.session_api_key.strip() and extra_cenv:
+                            auth_store.put_secret(uid, extra_cenv, extra.session_api_key.strip())
+                    with scoped_credentials(auth_store.decrypt_user_secrets(uid), allow_env_fallback=False):
+                        try:
+                            fresh_idx = store._index()
+                            refreshed_exec = store._view(store._read(prev_vid, "execution", fresh_idx), fresh_idx)
+                        except FrameworkError as error:
+                            raise _http_error(error) from error
+                        cred_ok = bool(cred_env and credential_configured(cred_env))
+                else:
+                    if req.session_api_key and req.session_api_key.strip() and cred_env:
+                        os.environ[cred_env] = req.session_api_key.strip()
+                    for extra in req.additional_reviewers:
+                        extra_cenv = extra.credential_env.strip()
+                        if extra.session_api_key and extra.session_api_key.strip() and extra_cenv:
+                            os.environ[extra_cenv] = extra.session_api_key.strip()
+                    try:
+                        fresh_idx = store._index()
+                        refreshed_exec = store._view(store._read(prev_vid, "execution", fresh_idx), fresh_idx)
+                    except FrameworkError as error:
+                        raise _http_error(error) from error
+                    cred_ok = bool(cred_env and credential_configured(cred_env))
                 return {
                     "status": "ok",
                     "mode": "live",
-                    "credential_configured": bool(cred_env and os.environ.get(cred_env, "").strip()),
+                    "credential_configured": cred_ok,
                     "execution_profile": refreshed_exec,
                 }
             raise _http_error(FrameworkError("idempotency_conflict", "The command key already belongs to another profile write"))
@@ -1692,7 +2067,56 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         except FrameworkError as error:
             raise _http_error(error) from error
 
-        # All models persisted cleanly; now inject session-only in-memory secrets with rollback protection on save_execution failure
+        # All models persisted cleanly; store per-user encrypted secrets in beta mode, or session env in single-user mode
+        from ..providers.credentials import credential_configured, scoped_credentials
+        from .beta_auth import current_beta_user_id
+
+        is_beta = bool(getattr(app.state, "beta_auth", False))
+        auth_store = getattr(app.state, "beta_auth_store", None)
+        uid = current_beta_user_id()
+
+        if is_beta and auth_store is not None and uid:
+            prev_secrets = auth_store.decrypt_user_secrets(uid)
+            touched_envs: set[str] = set()
+            try:
+                if req.session_api_key and req.session_api_key.strip() and cred_env:
+                    auth_store.put_secret(uid, cred_env, req.session_api_key.strip())
+                    touched_envs.add(cred_env)
+                for extra in req.additional_reviewers:
+                    extra_cenv = extra.credential_env.strip()
+                    if extra.session_api_key and extra.session_api_key.strip() and extra_cenv:
+                        auth_store.put_secret(uid, extra_cenv, extra.session_api_key.strip())
+                        touched_envs.add(extra_cenv)
+                with scoped_credentials(auth_store.decrypt_user_secrets(uid), allow_env_fallback=False):
+                    prev_e = existing_execs.get(req.profile_name)
+                    saved_exec = store.save_execution(
+                        req.profile_name,
+                        exec_payload,
+                        expected_version=(prev_e or {}).get("version_id"),
+                        idempotency_key=exec_idem,
+                    )
+                    cred_ok = bool(cred_env and credential_configured(cred_env))
+            except FrameworkError as error:
+                for k in touched_envs:
+                    if k in prev_secrets:
+                        auth_store.put_secret(uid, k, prev_secrets[k])
+                    else:
+                        auth_store.delete_secret(uid, k)
+                raise _http_error(error) from error
+            except Exception:
+                for k in touched_envs:
+                    if k in prev_secrets:
+                        auth_store.put_secret(uid, k, prev_secrets[k])
+                    else:
+                        auth_store.delete_secret(uid, k)
+                raise
+            return {
+                "status": "ok",
+                "mode": "live",
+                "credential_configured": cred_ok,
+                "execution_profile": saved_exec,
+            }
+
         env_backup: dict[str, str | None] = {}
         try:
             if req.session_api_key and req.session_api_key.strip() and cred_env:
@@ -1729,15 +2153,22 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         return {
             "status": "ok",
             "mode": "live",
-            "credential_configured": bool(cred_env and os.environ.get(cred_env, "").strip()),
+            "credential_configured": bool(cred_env and credential_configured(cred_env)),
             "execution_profile": saved_exec,
         }
 
     @app.post("/api/quick-start-topic", status_code=202)
     async def quick_start_topic(request: Request):
+        from contextvars import copy_context
+        from .beta_auth import current_beta_user_id, read_validated_pdf_uploads
+
         require_writable_app_or_workspace(app_readonly=read_only)
-        if topic_root is None:
+        resolver = getattr(app.state, "resolve_topic_root", None)
+        eff_topic_root = resolver() if callable(resolver) else topic_root
+        if eff_topic_root is None:
             raise HTTPException(422, {"code": "data_root_required", "message": "需要可写 --data-root 才能创建并启动课题"})
+        owner_uid = current_beta_user_id() if getattr(app.state, "beta_auth", False) else None
+        max_upload_bytes = int(getattr(app.state, "max_upload_bytes", 30 * 1024 * 1024))
         content_type = (request.headers.get("content-type") or "").lower()
         upload_items: list[Any] = []
         if "application/json" in content_type:
@@ -1778,20 +2209,23 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
 
         from ..topic.service import slug as topic_slug
         from .server import Workspace
-        ws_path = (topic_root / topic_slug(clean_topic)).resolve()
+        ws_path = (eff_topic_root / topic_slug(clean_topic)).resolve()
         if ws_path.exists():
             raise HTTPException(409, {"code": "topic_exists", "message": "同名课题已存在，请直接在左侧课题列表中切换或微调标题"})
 
-        topic_root.mkdir(parents=True, exist_ok=True)
+        eff_topic_root.mkdir(parents=True, exist_ok=True)
         staged_tmp = Path(tempfile.mkdtemp(prefix="edara-qs-"))
-        upload_paths: list[Path] = []
-        for upload in upload_items:
-            name = Path(getattr(upload, "filename", None) or "paper.pdf").name
-            if not name.lower().endswith(".pdf"):
-                continue
-            dst = staged_tmp / name
-            dst.write_bytes(await upload.read())
-            upload_paths.append(dst)
+        try:
+            upload_paths = await read_validated_pdf_uploads(
+                upload_items,
+                staged_tmp,
+                max_bytes=max_upload_bytes,
+                ignore_non_pdf=True,
+            )
+        except Exception:
+            import shutil as _shutil_err
+            _shutil_err.rmtree(staged_tmp, ignore_errors=True)
+            raise
 
         from ..p1a.db import Database
         from ..topic import service as topic_svc
@@ -1799,7 +2233,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         ev_policy = resolved_cfg.get("evidence_search_policy") or "idea-first-evidence/v3"
         try:
             created = topic_svc.create(
-                topic_root,
+                eff_topic_root,
                 clean_topic,
                 mode="upload" if upload_paths else "scout",
                 files=upload_paths,
@@ -1815,7 +2249,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             if d.get("sha256")
         ]
 
-        workspace = Workspace(ws_path)
+        workspace = Workspace(ws_path, translation_cache_root=cache_root, owner_user_id=owner_uid)
         registry[workspace.run_id] = workspace
         boot_ready = threading.Event()
 
@@ -1913,12 +2347,14 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     )
                     with execution_scope(w_db, kind="topic_bootstrap", execution_id=boot_exec["execution_id"]):
                         contract = r_svc.register_contract(contract_in)
+                        # TreePipelineEngine (tree-pipeline/v2) natively performs ContraCrow + Pairwise Elo +
+                        # targeted novelty search + 3-seat blind review without legacy candidate-comparison/v2 locks.
                         mandate = ensure_mandate_32t(
                             w_db.conn,
                             contract["version_id"],
                             require_supplementary_search=True,
                             evidence_search_policy=ev_policy,
-                            idea_portfolio=resolved_cfg.get("idea_portfolio"),
+                            idea_portfolio=None,
                             job_id=boot_exec["execution_id"],
                         )
                         rt_svc.finish(
@@ -1928,8 +2364,6 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     boot_ready.set()
 
                     effective_scope = resolved_cfg.get("research_scope")
-                    if effective_scope is None and resolved_cfg.get("idea_portfolio"):
-                        effective_scope = {"max_core_sources": 4, "max_parallel_tasks": 3}
                     target_goal = (resolved_cfg.get("research_tree") or {}).get("completion_target", "plan_delivered")
                     round_req = {
                         "expected_round_id": active_round_id_32t(w_db.conn),
@@ -2018,7 +2452,10 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                         **({"research_scope": started_scope} if started_scope is not None else {}),
                     })
                     start_cfg.pop("author_review_routing", None)
-                    app.state.policy_workers.start(ws_path, start_cfg, idempotency_key=f"{idem}:policy")
+                    start_kwargs = {"idempotency_key": f"{idem}:policy"}
+                    if owner_uid is not None:
+                        start_kwargs["owner_user_id"] = owner_uid
+                    app.state.policy_workers.start(ws_path, start_cfg, **start_kwargs)
             except Exception as exc:
                 boot_ready.set()
                 if (ws_path / "research.db").exists():
@@ -2031,7 +2468,13 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         if mode == "fake":
             _background_launch()
         else:
-            threading.Thread(target=_background_launch, name=f"edara-qs-{workspace.run_id}", daemon=True).start()
+            launch_ctx = copy_context()
+            threading.Thread(
+                target=launch_ctx.run,
+                args=(_background_launch,),
+                name=f"edara-qs-{workspace.run_id}",
+                daemon=True,
+            ).start()
             boot_ready.wait(timeout=0.35)
 
         return {

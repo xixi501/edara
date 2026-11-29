@@ -537,9 +537,10 @@ def preflight_admission(conn, *, mode, model_config=None, parser_config=None, bu
             profile = _profile(model_config if isinstance(model_config, dict) else Path(model_config))
         except (OSError, ValueError, TypeError) as error:
             raise FrameworkError("model_config_required", "The source model profile is invalid or unavailable") from error
+        from ..providers.credentials import resolve_credential
         from ..providers.live import _ready
         _ready(profile)
-        if not os.environ.get(profile.credential_env):
+        if not resolve_credential(profile.credential_env):
             raise FrameworkError("credential_missing", "The explicitly configured source model credential is unavailable")
     path = Path(document) if document is not None else None
     if path is not None and not path.is_file():
@@ -1061,6 +1062,11 @@ class AdmissionRunner:
                             paper_id=state["paper_id"] if state["parsed"] else None, source_ref=hit_id,
                             document_sha256=state.get("document_sha256"))
         if document is None:
+            from ..p1a.pdf_guard import (
+                DEFAULT_SCOUT_PDF_MAX_BYTES,
+                DEFAULT_SCOUT_PDF_MAX_PAGES,
+                screen_pdf_limits,
+            )
             target = self.workspace / "scout_pdfs" / f"{hit_id}.pdf"
             job = start_job(self.db, kind="admission_download", phase="scout", payload={"url": hit["url"], "target": str(target)},
                             paper_id="scout", reuse_terminal=True)
@@ -1072,15 +1078,26 @@ class AdmissionRunner:
                 self.db.event('scout','public_source_http_receipt',job,captured)
                 receipts.append(captured)
             try:
-                target = download_pdf(hit["url"], target, receipt_sink=record_http,
-                                      **({"source_boundary": boundary} if boundary else {}))
+                target = download_pdf(
+                    hit["url"],
+                    target,
+                    max_bytes=DEFAULT_SCOUT_PDF_MAX_BYTES,
+                    receipt_sink=record_http,
+                    **({"source_boundary": boundary} if boundary else {}),
+                )
+                guard_info = screen_pdf_limits(
+                    target,
+                    max_bytes=DEFAULT_SCOUT_PDF_MAX_BYTES,
+                    max_pages=DEFAULT_SCOUT_PDF_MAX_PAGES,
+                    parser_python=(parser_config or {}).get("python") if isinstance(parser_config, dict) else None,
+                )
             except FrameworkError as error:
                 saved = receipts[-1] if receipts else getattr(error,'public_source_receipt',None)
                 if saved is not None:
                     error.public_source_receipt = saved
                 finish_job(self.db,job,status='blocked',result={'public_source_receipt':saved,'scientific_acceptance':False},error=error)
                 raise
-            finish_job(self.db, job, result={"path": str(target),
+            finish_job(self.db, job, result={"path": str(target), **guard_info,
                        **({'public_source_receipt':receipts[-1]} if receipts else {})})
         else:
             target = Path(document)

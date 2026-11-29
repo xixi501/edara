@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -101,6 +101,7 @@ class Workspace:
         *,
         translation_cache_root: Path | None = None,
         read_only: bool | None = None,
+        owner_user_id: str | None = None,
     ):
         self.path = path.resolve()
         self.db_path = self.path / "research.db"
@@ -109,6 +110,7 @@ class Workspace:
         )
         self._explicit_read_only = read_only
         self.read_only = bool(read_only) if read_only is not None else is_readonly_workspace(self.path)
+        self.owner_user_id = owner_user_id
         self.run_id = _run_id(self.path)
         self._cache_lock = threading.RLock()
         self._summary_cache: tuple[tuple, dict] | None = None
@@ -308,6 +310,9 @@ class Workspace:
                     run_tag=run_tag,
                     sidecar_meta=sidecar_meta,
                 )
+                result["read_only"] = self.is_readonly()
+                result["owner_user_id"] = self.owner_user_id
+                result["is_public_demo"] = bool(self.owner_user_id is None and self.is_readonly())
                 self._summary_cache = (cache_fp, copy.deepcopy(result))
                 return result
             finally:
@@ -505,36 +510,104 @@ def start_workspace_warmup(registry: dict[str, Workspace]) -> threading.Thread |
 def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                research_review_factory=None, data_root: Path | None = None,
                experiment_clients_factory=None, experiment_backend=None, experiment_transport=None,
-               warmup_workspaces: bool = False, read_only: bool | None = None) -> FastAPI:
+               warmup_workspaces: bool = False, read_only: bool | None = None,
+               beta_auth: bool = False, invite_codes: list[str] | str | None = None,
+               secret_master_key: str | None = None, max_global_runs: int | None = None,
+               max_user_runs: int | None = None, max_upload_mb: int | None = None) -> FastAPI:
     if not workspaces and data_root is None:
         raise ValueError("Configure --data-root or mount at least one --workspace")
+    import os
     from .human_dossier import translation_cache_root
+    from .beta_auth import (
+        BetaAuthStore,
+        DEFAULT_MAX_UPLOAD_MB,
+        SESSION_COOKIE_NAME,
+        UserScopedProfileStore,
+        current_beta_user,
+        current_beta_user_id,
+        parse_invite_specs,
+        read_validated_pdf_uploads,
+        register_beta_auth_routes,
+        reset_current_beta_user,
+        set_current_beta_user,
+    )
+    from ..providers.credentials import scoped_credentials
 
     data_root = Path(data_root).resolve() if data_root is not None else None
+    if beta_auth and data_root is None:
+        raise ValueError("--beta-auth requires --data-root for platform_auth.db and per-user workspaces")
     topic_root = data_root / "topics" if data_root is not None else None
     cache_root = translation_cache_root(data_root)
     if cache_root is None:
         cache_root = (Path(tempfile.gettempdir()) / "edara-workbench-cache" / "translation_cache").resolve()
+
+    auth_store: BetaAuthStore | None = None
+    if beta_auth:
+        assert data_root is not None
+        master_key = (secret_master_key if secret_master_key is not None else os.environ.get("EDARA_SECRET_MASTER_KEY", "")).strip()
+        raw_invites = invite_codes if invite_codes is not None else os.environ.get("EDARA_INVITE_CODES", "")
+        auth_store = BetaAuthStore(
+            data_root / ".workbench" / "platform_auth.db",
+            master_key=master_key,
+            invite_specs=parse_invite_specs(raw_invites),
+        )
+
+    eff_upload_mb = int(max_upload_mb if max_upload_mb is not None else os.environ.get("EDARA_MAX_UPLOAD_MB", str(DEFAULT_MAX_UPLOAD_MB)) or DEFAULT_MAX_UPLOAD_MB)
+    eff_upload_bytes = max(1, eff_upload_mb) * 1024 * 1024
+    eff_global_runs = int(
+        max_global_runs
+        if max_global_runs is not None
+        else (os.environ.get("EDARA_MAX_GLOBAL_RUNS") or ("8" if beta_auth else "0"))
+    )
+    eff_user_runs = int(
+        max_user_runs
+        if max_user_runs is not None
+        else (os.environ.get("EDARA_MAX_USER_RUNS") or ("2" if beta_auth else "0"))
+    )
+
     mounted = [Path(p).resolve() for p in workspaces]
-    if topic_root is not None and topic_root.is_dir():
-        mounted.extend(p for p in sorted(topic_root.iterdir()) if p.is_dir()
-                       and (p / "topic.json").is_file() and (p / "research.db").is_file())
     data_root_exists = data_root is not None and data_root.exists()
 
-    def _build_workspace(ws_path: Path) -> Workspace:
-        external_ro = bool(
-            data_root_exists
-            and not ws_path.is_relative_to(data_root)
-            and not (ws_path / ".writable").exists()
-        )
-        effective_ro = True if (read_only is True or external_ro) else read_only
+    def _build_workspace(ws_path: Path, *, owner_user_id: str | None = None, force_ro: bool | None = None) -> Workspace:
+        if force_ro is not None:
+            effective_ro: bool | None = force_ro
+        else:
+            external_ro = bool(
+                data_root_exists
+                and not ws_path.is_relative_to(data_root)
+                and not (ws_path / ".writable").exists()
+            )
+            effective_ro = True if (read_only is True or external_ro) else read_only
         return Workspace(
             ws_path,
             translation_cache_root=cache_root,
             read_only=effective_ro,
+            owner_user_id=owner_user_id,
         )
 
-    registry = {w.run_id: w for w in (_build_workspace(p) for p in dict.fromkeys(mounted))}
+    registry: dict[str, Workspace] = {}
+    for p in dict.fromkeys(mounted):
+        ws_obj = _build_workspace(p, owner_user_id=None, force_ro=True if beta_auth else None)
+        registry[ws_obj.run_id] = ws_obj
+
+    if not beta_auth:
+        if topic_root is not None and topic_root.is_dir():
+            for p in sorted(topic_root.iterdir()):
+                if p.is_dir() and (p / "topic.json").is_file() and (p / "research.db").is_file():
+                    ws_obj = _build_workspace(p)
+                    registry.setdefault(ws_obj.run_id, ws_obj)
+    elif data_root is not None:
+        users_root = data_root / "users"
+        if users_root.is_dir():
+            for user_dir in sorted(users_root.iterdir()):
+                u_topics = user_dir / "topics"
+                if not user_dir.is_dir() or not u_topics.is_dir():
+                    continue
+                uid = user_dir.name
+                for p in sorted(u_topics.iterdir()):
+                    if p.is_dir() and (p / "topic.json").is_file() and (p / "research.db").is_file():
+                        ws_obj = _build_workspace(p, owner_user_id=uid, force_ro=True if read_only is True else False)
+                        registry.setdefault(ws_obj.run_id, ws_obj)
 
     def _batch_readonly_checker(ws_path: Path | str) -> bool:
         if read_only is True:
@@ -551,8 +624,31 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
         ):
             return True
         return False
+
     app = FastAPI(title="E-DARA Research Workbench", version="0.2.0")
     app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+    if beta_auth and auth_store is not None:
+        @app.middleware("http")
+        async def beta_auth_context(request, call_next):
+            path = request.url.path
+            raw_tok = request.cookies.get(SESSION_COOKIE_NAME)
+            user = auth_store.verify_session(raw_tok)
+            user_tok = set_current_beta_user(user)
+            try:
+                is_api = path.startswith("/api/")
+                is_public_api = path in {"/api/health", "/api/workbench"} or path.startswith("/api/auth/")
+                if is_api and not is_public_api and user is None:
+                    return JSONResponse(
+                        status_code=401,
+                        content={"detail": {"code": "authentication_required", "message": "请先登录内测账号"}},
+                    )
+                user_secrets = auth_store.decrypt_user_secrets(user["user_id"]) if user is not None else {}
+                with scoped_credentials(user_secrets, allow_env_fallback=False):
+                    return await call_next(request)
+            finally:
+                reset_current_beta_user(user_tok)
+
     @app.middleware("http")
     async def selected_read_round(request, call_next):
         from .research_api import read_round_selector
@@ -562,14 +658,31 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
             return await call_next(request)
         finally:
             read_round_selector.reset(token)
+
     from .profiles import ProfileStore
     from .profile_api import register_profile_routes
-    app.state.profile_store = ProfileStore(data_root)
+    app.state.beta_auth = bool(beta_auth)
+    app.state.beta_auth_store = auth_store
+    app.state.max_upload_mb = eff_upload_mb
+    app.state.max_upload_bytes = eff_upload_bytes
+    app.state.profile_store = UserScopedProfileStore(data_root) if (beta_auth and data_root is not None) else ProfileStore(data_root)
     app.state.data_root = data_root
     app.state.translation_cache_root = cache_root
     app.state.read_only = read_only
+    if beta_auth and auth_store is not None:
+        register_beta_auth_routes(app, auth_store)
     register_profile_routes(app, app.state.profile_store, read_only=read_only)
-    app.state.policy_workers = PolicyWorkerManager()
+
+    def _worker_secret_resolver(owner_uid: str | None):
+        if beta_auth and auth_store is not None:
+            return (auth_store.decrypt_user_secrets(owner_uid) if owner_uid else {}), False
+        return None, True
+
+    app.state.policy_workers = PolicyWorkerManager(
+        max_global_concurrent=eff_global_runs,
+        max_per_user_concurrent=eff_user_runs,
+        secret_resolver=_worker_secret_resolver if beta_auth else None,
+    )
     app.state.policy_defaults = policy_defaults or {}
     app.state.research_review_factory = research_review_factory
     app.state.experiment_clients_factory = experiment_clients_factory
@@ -577,10 +690,33 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     app.state.experiment_transport = experiment_transport
     app.state.execution_submitters = {}
 
+    def _active_topic_root() -> Path | None:
+        if beta_auth and data_root is not None:
+            uid = current_beta_user_id()
+            if not uid:
+                raise HTTPException(401, {"code": "authentication_required", "message": "请先登录内测账号"})
+            user_topics = (data_root / "users" / uid / "topics").resolve()
+            user_topics.mkdir(parents=True, exist_ok=True)
+            return user_topics
+        return topic_root
+
+    app.state.resolve_topic_root = _active_topic_root
+
+    def _visible_to_current_user(ws: Workspace) -> bool:
+        if not beta_auth:
+            return True
+        if ws.owner_user_id is None:
+            return True
+        uid = current_beta_user_id()
+        return bool(uid and ws.owner_user_id == uid)
+
     def get(run_id: str) -> Workspace:
         if run_id not in registry:
             raise HTTPException(404, "unknown run")
-        return registry[run_id]
+        ws = registry[run_id]
+        if not _visible_to_current_user(ws):
+            raise HTTPException(403, {"code": "forbidden_workspace", "message": "无权访问其他用户的研究课题"})
+        return ws
 
     @app.get("/favicon.ico")
     def favicon():
@@ -588,21 +724,29 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "runs": len(registry)}
+        return {"status": "ok", "runs": len(registry), "beta_auth": bool(beta_auth)}
 
     @app.get("/api/workbench")
     def workbench_capabilities():
         from .human_dossier import default_translation_profile
 
+        cur_user = current_beta_user() if beta_auth else None
+        is_authed = (cur_user is not None) if beta_auth else True
+        can_write = (False if read_only is True else (data_root is not None)) and is_authed
         return {
             "data_root_configured": data_root is not None,
-            "can_create_topic": False if read_only is True else (topic_root is not None),
-            "profile_writable": False if read_only is True else (data_root is not None),
+            "can_create_topic": can_write,
+            "profile_writable": can_write,
             "read_only": bool(read_only is True),
-            "translation_configured": default_translation_profile() is not None,
+            "auth_required": bool(beta_auth),
+            "authenticated": is_authed,
+            "user": cur_user,
+            "translation_configured": (default_translation_profile() is not None) if is_authed else False,
             "default_config_available": bool(app.state.policy_defaults),
             "schema_version": "research-workbench/v1",
             "default_evidence_search_policy": "idea-first-evidence/v3",
+            "max_upload_mb": eff_upload_mb,
+            "queue": app.state.policy_workers.queue_status(cur_user["user_id"] if cur_user else None) if is_authed else None,
         }
 
     @app.get("/api/policy-defaults")
@@ -615,27 +759,27 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
                            evidence_search_policy: Literal["topic-first-atom/v1", "topic-core-first-atom/v2", "idea-first-evidence/v3"] = Form("idea-first-evidence/v3"),
                            files: list[UploadFile] = File(default=[])):
         require_writable_app_or_workspace(app_readonly=read_only)
-        if topic_root is None:
+        eff_topic_root = _active_topic_root()
+        if eff_topic_root is None:
             raise HTTPException(422, {"code": "data_root_required", "message": "Configure --data-root before creating a topic"})
         if mode not in {"scout", "upload"}:
             raise HTTPException(400, "mode must be scout or upload")
         if mode == "upload" and not files:
             raise HTTPException(400, "upload mode requires at least one PDF")
         with tempfile.TemporaryDirectory() as temporary:
-            paths = []
-            for upload in files:
-                name = Path(upload.filename or "paper.pdf").name
-                if not name.lower().endswith(".pdf"):
-                    raise HTTPException(400, f"unsupported file: {name}")
-                target = Path(temporary) / name
-                target.write_bytes(await upload.read())
-                paths.append(target)
+            paths = await read_validated_pdf_uploads(
+                files,
+                Path(temporary),
+                max_bytes=eff_upload_bytes,
+                ignore_non_pdf=False,
+            )
             try:
-                result = topic_service.create(topic_root, topic, mode=mode, files=paths,
+                result = topic_service.create(eff_topic_root, topic, mode=mode, files=paths,
                                               evidence_search_policy=evidence_search_policy)
             except Exception as error:
                 raise HTTPException(400, str(error)) from error
-        workspace = Workspace(Path(result["workspace"]), translation_cache_root=cache_root)
+        owner_uid = current_beta_user_id() if beta_auth else None
+        workspace = Workspace(Path(result["workspace"]), translation_cache_root=cache_root, owner_user_id=owner_uid)
         from ..p1a.db import Database
         db = Database(workspace.db_path)
         try:
@@ -648,7 +792,11 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.get("/api/runs")
     def runs():
-        return {"runs": [w.summary() for w in list(registry.values())]}
+        visible = [w for w in list(registry.values()) if _visible_to_current_user(w)]
+        if beta_auth:
+            # Show user's own topics first, then public read-only demos.
+            visible.sort(key=lambda w: (1 if w.owner_user_id is None else 0))
+        return {"runs": [w.summary() for w in visible]}
 
     @app.get("/api/comparison")
     def comparison():

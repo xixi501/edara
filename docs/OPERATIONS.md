@@ -58,7 +58,20 @@ export CROSSREF_MAILTO="you@example.org"
 
 # 方式 C：原生 edara-ui CLI（默认挂载 ./workspaces 或 EDARA_DATA_ROOT）
 edara-ui --data-root ./my_research --parser-config ./parser_config.json --p2-parser-config ./parser_config.json --port 8765
+
+# 方式 D：内测多用户平台模式（邀请码注册 + 加密 BYOK 金库 + 跨用户隔离 + 并发排队）
+export EDARA_SECRET_MASTER_KEY="<at-least-16-char-random-master-key>"
+export EDARA_INVITE_CODES="EDARA-LAB-2026:25"
+edara-ui \
+  --host 127.0.0.1 --port 8765 \
+  --data-root ./beta_data \
+  --workspace ./demo_t1/workspace \
+  --parser-config ./parser_config.json --p2-parser-config ./parser_config.json \
+  --beta-auth \
+  --max-global-runs 8 --max-user-runs 2 --max-upload-mb 30
 ```
+
+> **独立容器化内测部署**：仓库根 `deploy/` 提供非 `root` 容器与编排模板（`deploy/Dockerfile.beta`、`deploy/docker-compose.beta.yml`、`deploy/nginx.beta.conf.example`、`deploy/.env.beta.example`），支持将内测工作台与日常开发工作区彻底物理隔离；默认开启 `EDARA_MAX_GLOBAL_RUNS=8`、`EDARA_MAX_USER_RUNS=2`、`EDARA_PARSER_SLOTS=4`（可按显存与内存灵活调整）。
 
 ### 1.3 四大主视图与工作流
 

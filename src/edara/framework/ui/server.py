@@ -914,11 +914,33 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     register_reader_and_quickstart_routes(app, registry, get, read_only=read_only)
 
     if STATIC.exists():
-        app.mount("/static", StaticFiles(directory=STATIC), name="static")
+        class _RevalidatingStaticFiles(StaticFiles):
+            async def get_response(self, path: str, scope):  # type: ignore[override]
+                response = await super().get_response(path, scope)
+                response.headers["Cache-Control"] = "no-cache"
+                return response
+
+        def _static_asset_version() -> str:
+            digest = hashlib.sha256()
+            for asset in sorted(STATIC.iterdir()):
+                if asset.is_file() and asset.suffix in {".js", ".css"}:
+                    st = asset.stat()
+                    digest.update(f"{asset.name}:{st.st_mtime_ns}:{st.st_size}\n".encode("utf-8"))
+            return digest.hexdigest()[:12]
+
+        app.mount("/static", _RevalidatingStaticFiles(directory=STATIC), name="static")
 
         @app.get("/")
         def index():
-            return FileResponse(STATIC / "index.html")
+            ver = _static_asset_version()
+            html = (STATIC / "index.html").read_text(encoding="utf-8")
+            html = html.replace('href="/static/styles.css"', f'href="/static/styles.css?v={ver}"')
+            html = html.replace('src="/static/app.js"', f'src="/static/app.js?v={ver}"')
+            return Response(
+                content=html,
+                media_type="text/html; charset=utf-8",
+                headers={"Cache-Control": "no-cache"},
+            )
 
     app.state.start_warmup = lambda: start_workspace_warmup(registry)
     if warmup_workspaces:

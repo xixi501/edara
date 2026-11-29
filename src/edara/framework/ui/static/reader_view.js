@@ -293,6 +293,8 @@ function openStageReviewDrawer(stageMeta, review, stageItem){
 }
 
 export async function readerView(ctx){
+  state.autoTranslatedRuns ||= new Set();
+  state.translatingRuns ||= new Set();
   const [bundle, initialDossier]=await Promise.all([
     ctx.get('/reader-bundle'),
     ctx.get('/human-dossier?lang=bilingual&format=json').catch(()=>null)

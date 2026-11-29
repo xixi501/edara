@@ -9,6 +9,17 @@ import {profileView} from './profiles.js';
 import {resourcesView} from './resources.js';
 import {batchesView} from './batches.js';
 
+// Defensive bootstrap: heal shared state singleton even if a browser held a cached older state.js
+state.compare ||= new Set();
+state.pendingControls ||= new Map();
+state.inflightCommands ||= new Set();
+state.capabilities ||= {};
+state.readOnly ??= false;
+state.autoTranslatedRuns ||= new Set();
+state.translatingRuns ||= new Set();
+state.topicQuery ??= '';
+state.topicFilter ||= 'all';
+
 const writeLocks=new WeakMap();
 function lockWrites(value){
   for(const element of document.querySelectorAll('[data-write]')){

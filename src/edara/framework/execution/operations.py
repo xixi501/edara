@@ -265,10 +265,25 @@ def confirmed_not_sent(error) -> dict | None:
     return None
 
 
+def _strip_leading_think_blocks(content: str) -> str:
+    """Strip one or more leading, explicitly closed <think>...</think> reasoning envelopes.
+
+    Unclosed <think> blocks (e.g., truncated responses) are left untouched so downstream
+    parsing still rejects them cleanly without salvaging partial output.
+    """
+    value = content.strip()
+    while value[:7].casefold() == "<think>":
+        end = value.casefold().find("</think>", 7)
+        if end == -1:
+            return value
+        value = value[end + len("</think>") :].strip()
+    return value
+
+
 def parse_json_object(content: str) -> dict:
     """A complete object or one complete JSON fence; never salvage an arbitrary substring."""
     from ..providers.live import _json
-    value = content.strip()
+    value = _strip_leading_think_blocks(content)
     if value.startswith("```"):
         lines = value.splitlines()
         if len(lines) < 3 or lines[0].strip().casefold() not in {"```", "```json"} or lines[-1].strip() != "```":

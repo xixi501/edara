@@ -2989,15 +2989,34 @@ class TreePipelineEngine:
                         "version_id": ver["version_id"],
                     },
                 )
+            novelty_rel_client = self.fast_extract_client if self.mode == "live" else None
+            novelty_rel_job_id = f"job-novelty-rel-{self.execution_id}-{branch['branch_id']}"
+            has_rel_db = novelty_rel_client is not None and getattr(novelty_rel_client, "db", None) is not None
+            if has_rel_db:
+                self._ensure_stage_job(
+                    novelty_rel_job_id,
+                    kind="scout_abstract_relevance",
+                    phase="ideation",
+                    payload={"branch_id": branch["branch_id"], "version_id": ver["version_id"]},
+                )
             try:
+                novelty_max_papers = int(
+                    self.config.get(
+                        "novelty_max_papers",
+                        1 if self.execution_profile == "linear_fast" else 2,
+                    )
+                )
                 novelty_res = await arun_targeted_novelty_search(
                     self.conn,
                     top_idea,
+                    max_papers=max(1, novelty_max_papers),
                     search_client=novelty_client,
                     admission_runner=self.admission_runner,
                     model_config=self.model_config,
                     parser_config=self.parser_config,
                     verifier_client=self.verifier_client,
+                    relevance_client=novelty_rel_client,
+                    relevance_job_id=novelty_rel_job_id,
                     extractor_family=extractor_family,
                     mode=self.mode,
                     budget_microusd=self.budget_microusd,
@@ -3009,9 +3028,17 @@ class TreePipelineEngine:
                     version_id=ver["version_id"],
                 )
             except Exception as exc:
+                if has_rel_db:
+                    self._finish_stage_job(novelty_rel_job_id, status="failed", error=exc)
                 if has_verifier_db:
                     self._finish_stage_job(novelty_job_id, status="failed", error=exc)
                 raise
+            if has_rel_db:
+                self._finish_stage_job(
+                    novelty_rel_job_id,
+                    status="done",
+                    result={"excluded": len((novelty_res or {}).get("relevance_exclusions") or ())},
+                )
             if has_verifier_db:
                 self._finish_stage_job(novelty_job_id, status="done", result=novelty_res.get("entailment"))
             llm_calls += int((novelty_res or {}).get("llm_calls", 0))
@@ -3493,7 +3520,10 @@ class TreePipelineEngine:
             "normalization, and composite or confidence-interval aggregation rules so every central measure is fully "
             "identifiable. Verify dimensional and mathematical consistency of every equation, and ensure every "
             "ablation or control arm holds all non-target factors (such as scheduling, eviction, optimization, or "
-            "sampling policy) strictly identical to treatment so causal attribution is unconfounded. Cite only "
+            "sampling policy) strictly identical to treatment so causal attribution is unconfounded. Structure the "
+            "evaluation into a lean Core Decisive Test of 2-4 decisive arms (primary method, strongest baseline, and "
+            "1-2 direct mechanism or failure-mode ablations), deferring secondary sweeps or auxiliary comparators to "
+            "conditional extended ablations so downstream Stage 5b experiment plans remain consistent. Cite only "
             "supplied evidence_ids in required_evidence."
         )
         llm_calls = 0
@@ -3698,7 +3728,9 @@ class TreePipelineEngine:
             "novelty contrasts, baselines, and resource accounting from the method, list explicit risks and "
             "unknowns, and ground every literature contrast in problem/gap/idea/method prose with explicit "
             "third-person prior-work citations using citation_label and (ev-...) from paper_directory/admitted_evidence "
-            "(covering at least 2 distinct paper_ids when >=2 papers are admitted)."
+            "(covering at least 2 distinct paper_ids when >=2 papers are admitted). Keep the Core Decisive Test "
+            "lean at 2-4 decisive arms (primary method, strongest baseline, and 1-2 direct mechanism ablations) and "
+            "assign secondary sensitivity sweeps or auxiliary baselines to conditional extended ablations."
         )
         llm_calls = 0
 
@@ -3937,17 +3969,22 @@ class TreePipelineEngine:
             "always provide a non-empty 'user' prompt string, and ensure max_calls >= scheduled_calls "
             "(len(conditions) * len(seeds) unless explicitly scoped via condition_ids/per_condition/per_seed); "
             "(10) TIERED CONFIRMATORY STRUCTURE (execution_tiers): populate top-level 'execution_tiers' with "
-            "'core_decisive_test' ({condition_ids (>=2), protocol_node_ids, gpu_hours (targeting <=50-60% of total "
-            "compute, max <=65% when extended_ablations is present), objective_summary}) and optional "
-            "'extended_ablations' ({condition_ids, protocol_node_ids, gpu_hours, trigger_condition}) so the primary "
-            "falsifying test stays lean and focused while pilot + core + extended gpu_hours <= declared total compute; "
-            "(11) OPTIONAL BOUNDED PILOT PROBE (pilot_probe): set 'pilot_probe' to null by default; attach a "
-            "pilot_probe object ({uncertainty_target, voi_rationale, pilot_split_id, pilot_gpu_hours, "
-            "budget_share_pct (<=20.0), probe_protocol_node_ids, go_criterion, pivot_criterion, kill_criterion, "
-            "pivot_target_kind, kill_target_kind}) ONLY when a concrete, literature-unresolvable empirical uncertainty "
-            "has high Value of Information before committing full compute (requires purpose='confirmatory', "
-            "pilot_split_id strictly disjoint from dataset_split_id, quantitative Go/Pivot/Kill bounds, and "
-            "pilot_gpu_hours <= 20% of total compute; gratuitous pilots will be rejected as unnecessary_pilot_shortcut); "
+            "'core_decisive_test' ({condition_ids (STRICTLY 2-4 crisp decisive arms: primary method, strongest "
+            "baseline, and essential confound/attribution control; NEVER >4), protocol_node_ids, gpu_hours "
+            "(targeting <=50-60% of total compute, max <=65% when extended_ablations is present), objective_summary}) "
+            "and optional 'extended_ablations' ({condition_ids, protocol_node_ids, gpu_hours, trigger_condition}) "
+            "for all secondary variants, sensitivity sweeps, or cross-domain stress tests so the primary falsifying "
+            "test stays razor-sharp while pilot + core + extended gpu_hours <= declared total compute; "
+            "(11) OPTIONAL BOUNDED PILOT PROBE (pilot_probe): explicitly evaluate whether the confirmatory plan "
+            "depends on a concrete, literature-unresolvable empirical uncertainty or feasibility cliff (e.g., "
+            "calibration stability, synthetic/dataset construction SNR, verifier signal separation, or small-scale "
+            "compute/VRAM throughput boundary). When such a high Value-of-Information uncertainty exists, proactively "
+            "attach a compact pilot_probe object ({uncertainty_target, voi_rationale, pilot_split_id, "
+            "pilot_gpu_hours, budget_share_pct (typically 5.0-15.0, hard max <=20.0), probe_protocol_node_ids, "
+            "go_criterion, pivot_criterion, kill_criterion, pivot_target_kind, kill_target_kind}) with "
+            "purpose='confirmatory', pilot_split_id strictly disjoint from dataset_split_id, and explicit "
+            "quantitative Go/Pivot/Kill bounds; otherwise set 'pilot_probe' to null (do NOT attach gratuitous "
+            "pilots for trivially known setups, which will be rejected as unnecessary_pilot_shortcut); "
             "(12) ground baseline/metric motivations inline using citation_label and (ev-...) from paper_directory."
         )
         llm_calls = 0
@@ -4335,7 +4372,19 @@ class TreePipelineEngine:
                         "Explicitly narrow existing experimental authority before DFS",
                     )
                 policy = {k: mandate[k] for k in _MANDATE_POLICY_FIELDS if k in mandate}
-                requested_portfolio = self.config.get("idea_portfolio") or mandate.get("idea_portfolio")
+                is_tree_v2 = (
+                    self.config.get("policy_protocol") == PROTOCOL
+                    or (self.config.get("research_tree") or {}).get("protocol") == PROTOCOL
+                )
+                # TreePipelineEngine (tree-pipeline/v2) owns Stage 3 ideation, cross-family review,
+                # and targeted novelty search per branch; inheriting legacy research/v1
+                # candidate-comparison/v2 idea_portfolio into the mandate would deadlock Stage 4 on
+                # require_contrast (which expects a multi-artifact compare_candidates receipt).
+                requested_portfolio = (
+                    None
+                    if is_tree_v2
+                    else (self.config.get("idea_portfolio") or mandate.get("idea_portfolio"))
+                )
                 policy.update(
                     authorization_scope=self.authorization_scope,
                     research_tree=self.config.get("research_tree"),
@@ -4442,22 +4491,41 @@ class TreePipelineEngine:
         verifier_job_id = f"job-entailment-{self.execution_id}"
         if self.verifier_client is not None and getattr(self.verifier_client, "db", None) is not None:
             self._ensure_stage_job(verifier_job_id, kind="entailment_verify", phase="entailment")
+        relevance_client = self.fast_extract_client if self.mode == "live" else None
+        relevance_job_id = f"job-relevance-{self.execution_id}"
+        if relevance_client is not None and getattr(relevance_client, "db", None) is not None:
+            self._ensure_stage_job(relevance_job_id, kind="scout_abstract_relevance", phase="scout")
+        cfg_min_papers = int(self.config.get("min_papers", 4))
+        cfg_max_papers = int(self.config.get("max_papers", 6))
+        if self.execution_profile == "linear_fast":
+            # linear_fast enforces a strict 64-call Stage 0->5 cap; cap Stage 2 intake to <=6 papers
+            # even when a shared Workbench profile sets max_papers=10 for tree_research.
+            cfg_max_papers = min(cfg_max_papers, 6)
+            cfg_min_papers = min(cfg_min_papers, cfg_max_papers)
         breadth = await arun_breadth_search(
             self.conn,
             contract,
-            min_papers=int(self.config.get("min_papers", 4)),
-            max_papers=int(self.config.get("max_papers", 6)),
+            min_papers=max(1, cfg_min_papers),
+            max_papers=max(1, cfg_max_papers),
             search_client=client,
             admission_runner=self.admission_runner,
             model_config=self.model_config,
             parser_config=self.parser_config,
             verifier_client=self.verifier_client,
+            relevance_client=relevance_client,
+            relevance_job_id=relevance_job_id,
             extractor_family=self._resolve_extractor_family(),
             mode=self.mode,
             budget_microusd=self.budget_microusd,
             job_id=verifier_job_id,
             workspace=self.workspace if (self.mode == "live" or self.admission_runner is not None) else None,
         )
+        if relevance_client is not None and getattr(relevance_client, "db", None) is not None:
+            self._finish_stage_job(
+                relevance_job_id,
+                status="done",
+                result={"excluded": len(breadth.get("relevance_exclusions") or ())},
+            )
         if self.verifier_client is not None and getattr(self.verifier_client, "db", None) is not None:
             self._finish_stage_job(verifier_job_id, status="done", result=breadth.get("entailment"))
         breadth_calls = int(breadth.get("llm_calls", 0))

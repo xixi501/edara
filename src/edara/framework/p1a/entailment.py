@@ -448,6 +448,61 @@ async def _invoke_verifier_async(
     return _validate_batch_output(_clean_json_payload(raw), expected_ids)
 
 
+def _ensure_sub_entailment_job(sql_conn: sqlite3.Connection | None, parent_job_id: str, sub_job_id: str) -> bool:
+    """Register and bind a halved entailment child job in the jobs table when present."""
+    if sql_conn is None or not _has_table(sql_conn, "jobs"):
+        return False
+    from ..execution.context import current_context
+    from ..execution.service import RuntimeService
+    from ..execution.store import canonical, digest, now, transaction
+
+    try:
+        if sql_conn.execute("SELECT 1 FROM jobs WHERE job_id=?", (sub_job_id,)).fetchone() is not None:
+            return True
+        if sql_conn.execute("SELECT 1 FROM jobs WHERE job_id=?", (parent_job_id,)).fetchone() is None:
+            return False
+        payload = {"entailment_split_of": parent_job_id, "sub_job_id": sub_job_id}
+        with transaction(sql_conn):
+            sql_conn.execute(
+                "INSERT OR IGNORE INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    sub_job_id,
+                    "execution",
+                    "entailment_verify",
+                    "p1a",
+                    "running",
+                    canonical(payload),
+                    digest(payload),
+                    1,
+                    now(),
+                ),
+            )
+            ctx = current_context(sql_conn)
+            if ctx is not None:
+                RuntimeService(sql_conn).bind_job(sub_job_id, ctx["execution_id"], parent_job_id=parent_job_id)
+        return True
+    except (sqlite3.Error, FrameworkError):
+        return False
+
+
+def _finish_sub_entailment_job(sql_conn: sqlite3.Connection | None, sub_job_id: str, *, failed: bool = False) -> None:
+    if sql_conn is None or not _has_table(sql_conn, "jobs"):
+        return
+    from ..execution.store import now, transaction
+
+    status = "failed" if failed else "done"
+    try:
+        with transaction(sql_conn):
+            sql_conn.execute(
+                "UPDATE jobs SET status=?, finished_at=COALESCE(finished_at, ?) "
+                "WHERE job_id=? AND status='running'",
+                (status, now(), sub_job_id),
+            )
+    except sqlite3.Error:
+        return
+
+
 class EntailmentVerifier:
     """Batch cross-family claim-to-quote entailment verifier (Stage 2b)."""
 
@@ -488,16 +543,39 @@ class EntailmentVerifier:
         try:
             output = _invoke_verifier_sync(verifier_client, prompt, expected_ids, effective_job_id)
         except FrameworkError as exc:
-            if len(normalized) > 1 and exc.code in {"output_contract_blocked", "entailment_output_invalid"}:
+            if len(normalized) > 1 and exc.code in {
+                "output_contract_blocked",
+                "entailment_output_invalid",
+                "model_output_truncated",
+            }:
                 mid = len(normalized) // 2
-                left = self.verify_batch(
-                    conn, normalized[:mid], verifier_client=verifier_client,
-                    extractor_family=extractor_family, job_id=effective_job_id,
-                )
-                right = self.verify_batch(
-                    conn, normalized[mid:], verifier_client=verifier_client,
-                    extractor_family=extractor_family, job_id=effective_job_id,
-                )
+                left_job = f"{effective_job_id}:L"
+                right_job = f"{effective_job_id}:R"
+                job_conn = sql_conn or getattr(getattr(verifier_client, "db", None), "conn", None)
+                bound_left = _ensure_sub_entailment_job(job_conn, effective_job_id, left_job)
+                try:
+                    left = self.verify_batch(
+                        conn, normalized[:mid], verifier_client=verifier_client,
+                        extractor_family=extractor_family, job_id=left_job,
+                    )
+                except BaseException:
+                    if bound_left:
+                        _finish_sub_entailment_job(job_conn, left_job, failed=True)
+                    raise
+                if bound_left:
+                    _finish_sub_entailment_job(job_conn, left_job, failed=False)
+                bound_right = _ensure_sub_entailment_job(job_conn, effective_job_id, right_job)
+                try:
+                    right = self.verify_batch(
+                        conn, normalized[mid:], verifier_client=verifier_client,
+                        extractor_family=extractor_family, job_id=right_job,
+                    )
+                except BaseException:
+                    if bound_right:
+                        _finish_sub_entailment_job(job_conn, right_job, failed=True)
+                    raise
+                if bound_right:
+                    _finish_sub_entailment_job(job_conn, right_job, failed=False)
                 merged_checks = [*left["checks"], *right["checks"]]
                 return {
                     "protocol": self.protocol,
@@ -557,16 +635,39 @@ class EntailmentVerifier:
         try:
             output = await _invoke_verifier_async(verifier_client, prompt, expected_ids, effective_job_id)
         except FrameworkError as exc:
-            if len(normalized) > 1 and exc.code in {"output_contract_blocked", "entailment_output_invalid"}:
+            if len(normalized) > 1 and exc.code in {
+                "output_contract_blocked",
+                "entailment_output_invalid",
+                "model_output_truncated",
+            }:
                 mid = len(normalized) // 2
-                left = await self.averify_batch(
-                    conn, normalized[:mid], verifier_client=verifier_client,
-                    extractor_family=extractor_family, job_id=effective_job_id,
-                )
-                right = await self.averify_batch(
-                    conn, normalized[mid:], verifier_client=verifier_client,
-                    extractor_family=extractor_family, job_id=effective_job_id,
-                )
+                left_job = f"{effective_job_id}:L"
+                right_job = f"{effective_job_id}:R"
+                job_conn = sql_conn or getattr(getattr(verifier_client, "db", None), "conn", None)
+                bound_left = _ensure_sub_entailment_job(job_conn, effective_job_id, left_job)
+                try:
+                    left = await self.averify_batch(
+                        conn, normalized[:mid], verifier_client=verifier_client,
+                        extractor_family=extractor_family, job_id=left_job,
+                    )
+                except BaseException:
+                    if bound_left:
+                        _finish_sub_entailment_job(job_conn, left_job, failed=True)
+                    raise
+                if bound_left:
+                    _finish_sub_entailment_job(job_conn, left_job, failed=False)
+                bound_right = _ensure_sub_entailment_job(job_conn, effective_job_id, right_job)
+                try:
+                    right = await self.averify_batch(
+                        conn, normalized[mid:], verifier_client=verifier_client,
+                        extractor_family=extractor_family, job_id=right_job,
+                    )
+                except BaseException:
+                    if bound_right:
+                        _finish_sub_entailment_job(job_conn, right_job, failed=True)
+                    raise
+                if bound_right:
+                    _finish_sub_entailment_job(job_conn, right_job, failed=False)
                 merged_checks = [*left["checks"], *right["checks"]]
                 return {
                     "protocol": self.protocol,

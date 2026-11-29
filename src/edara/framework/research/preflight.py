@@ -858,12 +858,23 @@ def audit_tiered_budget(
         }]
 
     core_conds = core.get("condition_ids") or ()
-    if isinstance(core_conds, (list, tuple)) and len(core_conds) < 2:
-        issues.append({
-            "kind": "core_insufficient_conditions",
-            "field": "execution_tiers.core_decisive_test.condition_ids",
-            "reason": "core_decisive_test must include at least 2 discriminating conditions.",
-        })
+    if isinstance(core_conds, (list, tuple)):
+        if len(core_conds) < 2:
+            issues.append({
+                "kind": "core_insufficient_conditions",
+                "field": "execution_tiers.core_decisive_test.condition_ids",
+                "reason": "core_decisive_test must include at least 2 discriminating conditions.",
+            })
+        elif len(core_conds) > 4:
+            issues.append({
+                "kind": "core_too_many_conditions",
+                "field": "execution_tiers.core_decisive_test.condition_ids",
+                "reason": (
+                    f"core_decisive_test has {len(core_conds)} conditions (recommended 2-4 crisp decisive arms); "
+                    "move secondary ablations, hyperparameter sweeps, or cross-dataset variants into "
+                    "execution_tiers.extended_ablations."
+                ),
+            })
 
     try:
         core_gpu_h = float(core.get("gpu_hours", 0.0))

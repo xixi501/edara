@@ -10,10 +10,26 @@ from typing import Any, Callable, Mapping, Sequence
 _TOKEN_RE = re.compile(r"[a-z0-9]+|[\u4e00-\u9fff]")
 _HASH_DIMS = 512
 _REFERENCE_YEAR = 2026
+_STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "been", "between", "by", "can", "do", "does",
+    "for", "from", "has", "have", "how", "if", "in", "into", "is", "it", "its", "may", "more",
+    "not", "of", "on", "or", "our", "over", "should", "such", "than", "that", "the", "their",
+    "them", "these", "this", "those", "through", "to", "under", "using", "via", "was", "we",
+    "were", "what", "when", "where", "which", "while", "who", "will", "with", "within", "without",
+    "的", "了", "在", "是", "和", "与", "或", "对", "及", "中", "下", "上", "为", "以", "将", "可",
+})
 
 
 def _tokenize(text: str) -> list[str]:
     return _TOKEN_RE.findall(str(text or "").casefold())
+
+
+def _content_tokens(text: str) -> set[str]:
+    return {
+        tok
+        for tok in _tokenize(text)
+        if tok not in _STOPWORDS and (len(tok) >= 2 or "\u4e00" <= tok <= "\u9fff")
+    }
 
 
 def _item_dict(item: Mapping[str, Any] | Any) -> dict[str, Any]:
@@ -39,10 +55,16 @@ def _item_tie_key(item: Mapping[str, Any]) -> str:
     return ""
 
 
-def _bm25_scores(query_tokens: list[str], docs_tokens: list[list[str]], *, k1: float = 1.5, b: float = 0.75) -> list[float]:
+def _bm25_raw_and_norm(
+    query_tokens: list[str],
+    docs_tokens: list[list[str]],
+    *,
+    k1: float = 1.5,
+    b: float = 0.75,
+) -> tuple[list[float], list[float]]:
     n_docs = len(docs_tokens)
     if n_docs == 0 or not query_tokens:
-        return [0.0] * n_docs
+        return [0.0] * n_docs, [0.0] * n_docs
 
     unique_q = list(dict.fromkeys(query_tokens))
     doc_tfs = [Counter(tokens) for tokens in docs_tokens]
@@ -71,8 +93,12 @@ def _bm25_scores(query_tokens: list[str], docs_tokens: list[list[str]], *, k1: f
 
     max_score = max(raw_scores, default=0.0)
     if max_score <= 0.0:
-        return [0.0] * n_docs
-    return [s / max_score for s in raw_scores]
+        return raw_scores, [0.0] * n_docs
+    return raw_scores, [s / max_score for s in raw_scores]
+
+
+def _bm25_scores(query_tokens: list[str], docs_tokens: list[list[str]], *, k1: float = 1.5, b: float = 0.75) -> list[float]:
+    return _bm25_raw_and_norm(query_tokens, docs_tokens, k1=k1, b=b)[1]
 
 
 def _local_hash_vector(text: str, idf_weights: Mapping[str, float] | None = None) -> list[float]:
@@ -255,19 +281,113 @@ def hybrid_rerank(
 
     query_str = str(query or "")
     query_tokens = _tokenize(query_str)
+    query_content = _content_tokens(query_str)
     doc_texts = [_item_text(item) for item in normalized]
     docs_tokens = [_tokenize(text) for text in doc_texts]
 
-    bm25 = _bm25_scores(query_tokens, docs_tokens)
+    bm25_raw, bm25 = _bm25_raw_and_norm(query_tokens, docs_tokens)
     embed = _embed_scores(query_str, doc_texts, docs_tokens, embed_fn=embed_fn)
     meta = _metadata_scores(normalized)
 
     scored: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
-    for idx, (item, b_score, e_score, m_score) in enumerate(zip(normalized, bm25, embed, meta)):
+    for idx, (item, b_raw, b_score, e_score, m_score, doc_text) in enumerate(
+        zip(normalized, bm25_raw, bm25, embed, meta, doc_texts)
+    ):
         total = float(bm25_weight) * b_score + float(embed_weight) * e_score + float(meta_weight) * m_score
-        ranked_item = {**item, "_rerank_score": round(total, 8)}
+        doc_content = _content_tokens(doc_text)
+        title_content = _content_tokens(str(item.get("title") or ""))
+        lex_overlap = len(query_content & doc_content) if query_content else 0
+        title_overlap = len(query_content & title_content) if query_content else 0
+        ranked_item = {
+            **item,
+            "_rerank_score": round(total, 8),
+            "_bm25_raw": round(float(b_raw), 6),
+            "_lexical_overlap": int(lex_overlap),
+            "_title_overlap": int(title_overlap),
+        }
         tie_key = (-round(total, 8), -round(b_score, 8), -round(e_score, 8), _item_tie_key(item), idx)
         scored.append((tie_key, ranked_item))
 
     scored.sort(key=lambda pair: pair[0])
     return [pair[1] for pair in scored]
+
+
+def filter_by_lexical_floor(
+    ranked: Sequence[Mapping[str, Any]],
+    query: str,
+    *,
+    min_overlap: int = 1,
+    min_keep: int = 0,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Drop clearly off-topic candidates with zero content-token overlap against the topic query.
+
+    For rich queries (>=4 content terms), prefers candidates with >=2 content overlaps or >=1 title
+    overlap, falling back smoothly to >=min_overlap if fewer than ``min_keep`` survive.
+    """
+    items = [dict(it) for it in ranked]
+    if not items:
+        return [], []
+    query_content = _content_tokens(query)
+    if not query_content:
+        return items, []
+
+    strict_mode = len(query_content) >= 4 and min_overlap >= 1
+    kept: list[dict[str, Any]] = []
+    soft_pool: list[dict[str, Any]] = []
+    excluded: list[dict[str, Any]] = []
+
+    for item in items:
+        lex = item.get("_lexical_overlap")
+        title_ov = item.get("_title_overlap")
+        if lex is None or title_ov is None:
+            doc_content = _content_tokens(_item_text(item))
+            title_content = _content_tokens(str(item.get("title") or ""))
+            lex = len(query_content & doc_content)
+            title_ov = len(query_content & title_content)
+            item["_lexical_overlap"] = int(lex)
+            item["_title_overlap"] = int(title_ov)
+        if strict_mode:
+            if int(lex) >= 2 or int(title_ov) >= 1:
+                kept.append(item)
+            elif int(lex) >= int(min_overlap):
+                soft_pool.append(item)
+            else:
+                excluded.append({
+                    "hit_id": item.get("hit_id") or item.get("external_id") or item.get("title"),
+                    "title": item.get("title"),
+                    "reason": "lexical_floor_zero_overlap",
+                    "lexical_overlap": int(lex),
+                })
+        else:
+            if int(lex) >= int(min_overlap):
+                kept.append(item)
+            else:
+                excluded.append({
+                    "hit_id": item.get("hit_id") or item.get("external_id") or item.get("title"),
+                    "title": item.get("title"),
+                    "reason": "lexical_floor_zero_overlap",
+                    "lexical_overlap": int(lex),
+                })
+
+    if strict_mode:
+        if min_keep > 0 and len(kept) < min_keep and soft_pool:
+            needed = min_keep - len(kept)
+            kept.extend(soft_pool[:needed])
+            for dropped in soft_pool[needed:]:
+                excluded.append({
+                    "hit_id": dropped.get("hit_id") or dropped.get("external_id") or dropped.get("title"),
+                    "title": dropped.get("title"),
+                    "reason": "lexical_floor_weak_overlap",
+                    "lexical_overlap": int(dropped.get("_lexical_overlap", 0)),
+                })
+        elif not kept and soft_pool:
+            kept.extend(soft_pool)
+        else:
+            for dropped in soft_pool:
+                excluded.append({
+                    "hit_id": dropped.get("hit_id") or dropped.get("external_id") or dropped.get("title"),
+                    "title": dropped.get("title"),
+                    "reason": "lexical_floor_weak_overlap",
+                    "lexical_overlap": int(dropped.get("_lexical_overlap", 0)),
+                })
+    return kept, excluded

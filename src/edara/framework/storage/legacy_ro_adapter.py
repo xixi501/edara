@@ -2311,15 +2311,20 @@ def _ro_summary_projection(
             cp_row = row(conn, "SELECT COUNT(*) n FROM research_tree_checkpoints")
             step_count = int(cp_row["n"]) if cp_row else 0
         exec_running = (
-            row(conn, "SELECT status FROM jobs WHERE kind='policy' AND status IN ('running','queued','draining') ORDER BY rowid DESC LIMIT 1")
+            row(conn, "SELECT status FROM jobs WHERE kind IN ('policy','execution_root') AND status IN ('running','queued','draining') ORDER BY rowid DESC LIMIT 1")
             if has_table(conn, "jobs")
             else None
         )
+        exec_tree_failed = False
+        if has_table(conn, "execution_state"):
+            es_row = row(conn, "SELECT tree_status, error FROM execution_state ORDER BY rowid DESC LIMIT 1")
+            if es_row and str(es_row.get("tree_status") or "") in ("exhausted", "failed", "stopped"):
+                exec_tree_failed = True
         if exec_running:
             display_status = "running"
         elif policy_status in ("plan_delivered", "plan_reviewed"):
             display_status = "delivered"
-        elif policy_status in ("paused", "waiting_reconciliation", "stopped", "failed"):
+        elif policy_status in ("paused", "waiting_reconciliation", "stopped", "failed") or exec_tree_failed:
             display_status = "paused"
         elif highest_stage == "experiment_plan":
             display_status = "delivered"

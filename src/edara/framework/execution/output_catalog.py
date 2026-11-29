@@ -617,6 +617,15 @@ def contract_for_call(kind: str, user: str) -> OutputContract:
             "is_cosmetic_paraphrase": {"type": "boolean"},
             "reason": {"type": "string", "minLength": 1},
         })
+    elif kind == "scout_abstract_relevance":
+        score_item = _object({
+            "idx": {"type": "integer", "minimum": 0},
+            "score": {"type": "integer", "minimum": 0, "maximum": 5},
+            "reason": {"type": "string"},
+        })
+        schema = _object({
+            "scores": {"type": "array", "items": score_item},
+        })
     else:
         raise FrameworkError("output_contract_missing", f"No explicit output contract is defined for role {kind}")
     metadata.update({key: packet[key] for key in ("packet_id", "stage", "role", "paper_id", "section_id", "section_title")

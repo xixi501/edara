@@ -630,12 +630,15 @@ REVIEWER_ROLE_DIRECTIVES: dict[str, str] = {
     ),
     "feasibility_pilot_auditor": (
         "PANEL ROLE LENS [feasibility_pilot_auditor]: You still evaluate ALL required_criteria strictly from the "
-        "packet, with primary scrutiny on compute/VRAM realism, lean Core Decisive Test scoping, and anti-shortcut "
-        "pilot_probe auditing (res-01, res-02, bas-02, ana-02). Verify that core_decisive_test stays crisp and "
-        "within budget (separated cleanly from optional extended_ablations). If pilot_probe is attached, audit "
-        "its Value of Information: reject with 'unnecessary_pilot_shortcut' if the uncertainty is already resolvable "
-        "from literature/analysis or directly testable inside core_decisive_test within budget. Conversely, flag "
-        "when an expensive full run rests on an unverified feasibility cliff that a <=15-20% bounded pilot would de-risk."
+        "packet, with primary scrutiny on compute/VRAM realism, lean Core Decisive Test scoping, and symmetric "
+        "pilot_probe auditing (res-01, res-02, bas-02, ana-02). Verify that core_decisive_test stays crisp "
+        "(2-4 decisive arms within budget, offloading secondary ablations/sweeps to optional extended_ablations). "
+        "Audit pilot_probe symmetrically on Value of Information: (a) reject with 'unnecessary_pilot_shortcut' if "
+        "an attached pilot merely tests a trivial or literature-known detail or attempts to substitute for "
+        "confirmatory evaluation; (b) conversely, when an expensive full confirmatory run rests on an unverified "
+        "empirical cliff (e.g., calibration/convergence threshold, data-construction SNR, or throughput/VRAM "
+        "scaling) that cannot be settled from literature alone, proactively recommend a bounded 5-15% (<=20%) "
+        "disjoint-split pilot_probe with quantitative Go/Pivot/Kill gates."
     ),
 }
 ROLE_PANEL_SCHEMA_GUARD = (
@@ -1669,16 +1672,18 @@ _CONTRASTIVE_AVOIDANCE_RE = re.compile(
     r"(?:does|do|did)\s+not|(?:doesn't|don't|didn't)|not|never|no)\s+"
     r"(?:(?:making|asserting|claiming|relying\s+on|rely\s+on|introducing|using|inventing|"
     r"fabricating|assuming|including|leaving|having|exhibiting|suffering\s+from|"
-    r"assert|claim|make|assume|invent|fabricate|introduce)\s+)?"
+    r"citing|referencing|adding|admitting|presenting|reporting|providing|supplying|"
+    r"emitting|outputting|generating|submitting|showing|"
+    r"assert|claim|make|assume|invent|fabricate|introduce|cite|reference|present|report|provide|supply|emit|generate)\s+)?"
     r"(?:(?:[a-z-]+\s+){1,4}(?:or|nor)\s+)?"
-    r"(?:(?:a|an|any|the)\s+)?$",
+    r"(?:(?:a|an|any|the|newer|new|future|external|additional|other|extra)\s+){0,2}$",
     re.IGNORECASE,
 )
 
 _FALSIFIER_CONTEXT_RE = re.compile(
     r"\b(?:falsif(?:ier|ication|ying|ied|y)|refut(?:e|es|ed|ation)|disconfirm(?:s|ed|ing|ation)?|"
     r"rejection|"
-    r"(?:claim|hypothesis|mechanism|method|idea)\s+(?:is|will\s+be|would\s+be|gets?)\s+rejected|"
+    r"(?:claim|hypothesis|mechanism|method|idea)\s+(?:is|will\s+be|would\s+be|to\s+be|gets?)\s+(?:[a-z]+\s+)?rejected|"
     r"reject(?:s|ed|ing)?\s+(?:the\s+)?(?:(?:central|primary|main|proposed|core|null)\s+)?(?:claim|hypothesis|mechanism|method|idea)|"
     r"stop(?:ping)?\s+(?:rule|rules|condition|conditions|criteria|criterion)|"
     r"decision\s+(?:rule|rules)|trigger(?:s|ed)?\s+when)\b",
@@ -1706,7 +1711,9 @@ _HONEST_DISCLOSURE_CONTEXT_RE = re.compile(
     r"\b(?:cited|documented|reported|known|supplied|admitted)\s+(?:limitation|limitations|gap|gaps|caveat|caveats)\s+that\b|"
     r"\b(?:grounded\s+in|motivated\s+by|evidence\s+that|shows?\s+that|notes?\s+that|acknowledges?\s+that)\b[^.;!?]{0,200}"
     r"\b(?:prior|existing|previous|earlier)\s+(?:[a-z0-9_-]+\s+){0,2}"
-    r"(?:work|works|studies|study|literature|methods?|baselines?|evaluations?|approaches?|experiments?)\b)",
+    r"(?:work|works|studies|study|literature|methods?|baselines?|evaluations?|approaches?|experiments?)\b|"
+    r"\b(?:offline\s+(?:prose|text|design|plan|review|stage)|prospective\s+(?:design|stage|stages|plan)|"
+    r"external\s+(?:acquisition|access|execution|runtime|verification)\s+(?:receipt|check|checks|attestation|requirement|step)s?)\b)",
     re.IGNORECASE,
 )
 

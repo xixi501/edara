@@ -2431,6 +2431,14 @@ def test_live_mode_build_tree_engine_stage0_to_stage5b_arun_bundle_and_stage2_te
                 "validation_independence": "",
                 "dataset_split_id": "split-dev-v1",
             }
+        elif "candidates" in payload and "topic" in payload:
+            role_tag = "scout_abstract_relevance"
+            out = {
+                "scores": [
+                    {"idx": int(c.get("idx", i)), "score": 5, "reason": "direct match"}
+                    for i, c in enumerate(payload.get("candidates") or ())
+                ]
+            }
         else:
             raise AssertionError(f"Unexpected live send_raw payload keys: {sorted(payload)}")
 
@@ -2504,6 +2512,8 @@ def test_live_mode_build_tree_engine_stage0_to_stage5b_arun_bundle_and_stage2_te
         )
         assert verifier_calls >= 2  # Stage 2 breadth + Stage 3 targeted novelty
         assert contracrow_calls == 1
+        relevance_calls = sum(1 for c in sent_calls if c["role"] == "scout_abstract_relevance")
+        assert relevance_calls == 2
         assert eng.llm_calls_by_stage["stage_2"] >= 7  # 1 triage + 5 extract + >=1 verify + 1 contracrow
         assert (
             eng.llm_calls_by_stage["stage_2"] + eng.llm_calls_by_stage["stage_3"]
@@ -2511,6 +2521,7 @@ def test_live_mode_build_tree_engine_stage0_to_stage5b_arun_bundle_and_stage2_te
             + admission_runner.extractor_calls
             + verifier_calls
             + contracrow_calls
+            + relevance_calls
             + ideation_calls
             + 3  # LEGACY_POLICY 3 review seats in Stage 3
         )

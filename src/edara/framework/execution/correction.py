@@ -12,7 +12,7 @@ from pydantic import BaseModel, ValidationError
 
 from ..domain.contracts import FrameworkError
 from .context import job_scope, require_job
-from .operations import OperationService, get_continuation, list_processing_for_operation
+from .operations import OperationService, _strip_leading_think_blocks, get_continuation, list_processing_for_operation
 from .output_contract import OutputContract, OutputIssue, decode_output
 from .read_scope import memoized_read
 from .service import RuntimeControlError, RuntimeService
@@ -37,7 +37,7 @@ _NON_REPAIRABLE_CODES = frozenset({
 
 
 def _strip_markdown_fence(raw_text: str) -> str:
-    text = raw_text.strip()
+    text = _strip_leading_think_blocks(raw_text)
     if text.startswith("```"):
         lines = text.splitlines()
         if len(lines) >= 2 and lines[0].strip().casefold() in {"```", "```json"} and lines[-1].strip() == "```":

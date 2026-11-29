@@ -928,6 +928,14 @@ def test_vcr_s3_unpatched_build_tree_engine_live_pdf_admission_and_novelty_verif
                     "validation_independence": "",
                     "dataset_split_id": "split-dev-v1",
                 }
+            elif "candidates" in payload and "topic" in payload:
+                role = "scout_abstract_relevance"
+                out = {
+                    "scores": [
+                        {"idx": int(c.get("idx", i)), "score": 5, "reason": "direct match"}
+                        for i, c in enumerate(payload.get("candidates") or ())
+                    ]
+                }
             else:
                 raise AssertionError(f"Unexpected LLM payload keys in Scenario 3: {sorted(payload)}")
 

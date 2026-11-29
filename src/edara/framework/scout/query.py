@@ -26,7 +26,11 @@ _META_STOP = STOP | frozenset({
     "review", "survey", "methods", "overview", "comprehensive", "towards", "toward",
     "beyond", "workshop", "understanding", "rethinking", "keep", "down", "up", "how",
     "what", "why", "when", "does", "do", "new", "novel", "one", "concrete", "propose",
-    "next", "step", "research", "question", "questions", "problem", "topic",
+    "next", "step", "next-step", "research", "question", "questions", "problem", "topic",
+    "synthesizes", "synthesize", "synthesizing", "neighborhood", "around", "about",
+    "test", "testing", "design", "experiment", "experiments", "experimental", "plan",
+    "evaluate", "evaluation", "investigate", "explore", "focus", "focusing", "given",
+    "following", "single", "deliver", "falsifiable", "build", "create", "develop",
 })
 
 
@@ -40,6 +44,8 @@ def _technical_terms(text: str) -> list[str]:
         cleaned = word.strip(".,;:!?()[]{}\"'")
         low = cleaned.casefold()
         if len(low) <= 1 or low in _META_STOP or low in seen:
+            continue
+        if "-" in low and all(part in _META_STOP or len(part) <= 1 for part in low.split("-") if part):
             continue
         seen.add(low)
         out.append(cleaned)
@@ -339,16 +345,23 @@ def plan_queries(text: str, max_queries: int = 4) -> list[str]:
         return list(dict.fromkeys(value for value in variants if value))[:max_queries]
 
     variants: list[str] = []
+    core_terms = _technical_terms(text)
     if ":" in text:
-        after_colon = text.split(":", 1)[1].strip()
-        sub_terms = _technical_terms(after_colon)
+        before_colon, after_colon = text.split(":", 1)
+        sub_terms = _technical_terms(after_colon.strip())
         if len(sub_terms) >= 3:
             variants.append(" ".join(sub_terms[:6]))
             if len(sub_terms) >= 4:
                 variants.append(" ".join(sub_terms[:4]))
-    core_terms = _technical_terms(text)
+        elif sub_terms:
+            pre_terms = _technical_terms(before_colon.strip())
+            combined = list(dict.fromkeys([*pre_terms[-4:], *sub_terms]))
+            if combined:
+                variants.append(" ".join(combined[:6]))
     if core_terms:
         variants.append(" ".join(core_terms[:6]))
+        if len(core_terms) > 6:
+            variants.append(" ".join(core_terms[-6:]))
         if len(core_terms) >= 4:
             variants.append(f"{' '.join(core_terms[:4])} benchmark")
     variants.append(short)

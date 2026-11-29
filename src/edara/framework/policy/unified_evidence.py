@@ -23,7 +23,7 @@ from ..p1a.entailment import EntailmentVerifier
 from ..scout.admission import AdmissionRunner, is_open_pdf_candidate
 from ..scout.boundary import filter_sources, for_workspace, identity_hashes
 from ..scout.query import plan_queries
-from ..scout.rerank import hybrid_rerank
+from ..scout.rerank import filter_by_lexical_floor, hybrid_rerank
 from ..scout.sources import build_default_multi_search_client
 
 PROTOCOL = "unified-evidence/v1"
@@ -842,6 +842,141 @@ def _count_calls_table(conn: sqlite3.Connection | None) -> int:
     return 0
 
 
+_ABSTRACT_RELEVANCE_SYSTEM = (
+    "You are a domain-agnostic scientific literature triage screener. "
+    "Given a research topic, core research questions, and a numbered list of candidate papers "
+    "(title, year, abstract snippet), rate each paper's direct topical relevance to the research problem "
+    "on an integer scale from 0 to 5:\n"
+    "  0 = completely unrelated domain or acronym collision\n"
+    "  1 = distant field with no methodological or benchmark overlap\n"
+    "  2 = tangential background only\n"
+    "  3 = directly relevant baseline, evaluation setting, or neighboring mechanism\n"
+    "  4 = highly relevant core prior work or direct competitor\n"
+    "  5 = exact core problem/mechanism match.\n"
+    "Return strictly one JSON object: {\"scores\": [{\"idx\": <int>, \"score\": <0..5>, \"reason\": \"<short phrase>\"}]} "
+    "covering every candidate idx."
+)
+
+
+async def arun_batch_abstract_relevance_screen(
+    topic: str,
+    questions: Sequence[str],
+    candidates: Sequence[dict[str, Any]],
+    *,
+    relevance_client: Any,
+    job_id: str = "job-abstract-relevance",
+    min_score: int = 3,
+    min_keep: int = 1,
+    max_screen: int = 14,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+    """Single batched fast_extract abstract relevance screen before PDF download/parsing."""
+    pool = [dict(item) for item in candidates]
+    if not pool or relevance_client is None:
+        return pool, [], 0
+    screen_slice = pool[:max(1, int(max_screen))]
+    tail_slice = pool[len(screen_slice):]
+
+    compact = [
+        {
+            "idx": idx,
+            "title": str(item.get("title") or "")[:240],
+            "year": item.get("year"),
+            "abstract": str(item.get("abstract") or "")[:500],
+        }
+        for idx, item in enumerate(screen_slice)
+    ]
+    user_payload = json.dumps(
+        {
+            "topic": str(topic or "")[:600],
+            "research_questions": [str(q)[:280] for q in list(questions or ())[:3]],
+            "candidates": compact,
+        },
+        ensure_ascii=False,
+    )
+    if hasattr(relevance_client, "acomplete_json"):
+        raw = await relevance_client.acomplete_json(
+            _ABSTRACT_RELEVANCE_SYSTEM,
+            user_payload,
+            job_id=job_id,
+            kind="scout_abstract_relevance",
+        )
+    else:
+        raw = await asyncio.to_thread(
+            relevance_client.complete_json,
+            _ABSTRACT_RELEVANCE_SYSTEM,
+            user_payload,
+            job_id=job_id,
+            kind="scout_abstract_relevance",
+        )
+    rows = raw.get("scores") if isinstance(raw, Mapping) else (raw if isinstance(raw, list) else [])
+    score_map: dict[int, tuple[int, str]] = {}
+    if isinstance(rows, list):
+        for entry in rows:
+            if not isinstance(entry, Mapping):
+                continue
+            try:
+                idx = int(entry.get("idx"))
+                sc = max(0, min(5, int(round(float(entry.get("score"))))))
+            except (TypeError, ValueError):
+                continue
+            score_map[idx] = (sc, str(entry.get("reason") or "")[:180])
+
+    if not score_map:
+        return pool, [], 1
+
+    strong: list[dict[str, Any]] = []
+    marginal: list[dict[str, Any]] = []
+    excluded: list[dict[str, Any]] = []
+    for idx, item in enumerate(screen_slice):
+        sc, reason = score_map.get(idx, (min_score, "unscored_passthrough"))
+        enriched = {
+            **item,
+            "_llm_relevance_score": sc,
+            "_llm_relevance_reason": reason,
+        }
+        if sc >= int(min_score):
+            strong.append(enriched)
+        elif sc == int(min_score) - 1 and sc >= 2:
+            marginal.append(enriched)
+        else:
+            excluded.append({
+                "hit_id": item.get("hit_id") or item.get("external_id") or item.get("title"),
+                "title": item.get("title"),
+                "score": sc,
+                "reason": reason or "llm_abstract_off_topic",
+            })
+
+    strong.sort(
+        key=lambda x: (-int(x.get("_llm_relevance_score", 0)), -float(x.get("_rerank_score", 0.0)))
+    )
+    marginal.sort(
+        key=lambda x: (-int(x.get("_llm_relevance_score", 0)), -float(x.get("_rerank_score", 0.0)))
+    )
+    kept = list(strong)
+    if len(kept) < int(min_keep) and marginal:
+        needed = int(min_keep) - len(kept)
+        kept.extend(marginal[:needed])
+        for dropped in marginal[needed:]:
+            excluded.append({
+                "hit_id": dropped.get("hit_id") or dropped.get("external_id") or dropped.get("title"),
+                "title": dropped.get("title"),
+                "score": int(dropped.get("_llm_relevance_score", 0)),
+                "reason": dropped.get("_llm_relevance_reason") or "llm_abstract_marginal",
+            })
+    else:
+        for dropped in marginal:
+            excluded.append({
+                "hit_id": dropped.get("hit_id") or dropped.get("external_id") or dropped.get("title"),
+                "title": dropped.get("title"),
+                "score": int(dropped.get("_llm_relevance_score", 0)),
+                "reason": dropped.get("_llm_relevance_reason") or "llm_abstract_marginal",
+            })
+    # Keep unscreened tail only if kept pool is still smaller than min_keep and lexical overlap is positive.
+    if len(kept) < int(min_keep) and tail_slice:
+        kept.extend(tail_slice[: max(0, int(min_keep) - len(kept))])
+    return kept, excluded, 1
+
+
 async def arun_breadth_search(
     conn: Any,
     topic_contract: Mapping[str, Any] | str,
@@ -852,6 +987,11 @@ async def arun_breadth_search(
     admission_runner: Any = None,
     entailment_verifier: EntailmentVerifier | None = None,
     verifier_client: Any = None,
+    relevance_client: Any = None,
+    relevance_job_id: str | None = None,
+    relevance_screen: bool | None = None,
+    min_relevance_score: int = 3,
+    enable_lexical_floor: bool = True,
     extractor_family: str = "",
     boundary: dict | None = None,
     embed_fn: Callable[[Any], Any] | None = None,
@@ -866,7 +1006,7 @@ async def arun_breadth_search(
     workspace: str | Path | None = None,
     concurrent_admissions: int = 4,
 ) -> dict[str, Any]:
-    """Phase 1 of unified-evidence/v1: multi-source breadth search, boundary filter, RCS rerank, Top 4-6 admission."""
+    """Phase 1 of unified-evidence/v1: multi-source breadth search, boundary filter, RCS rerank, relevance screen, Top 4-6 admission."""
     if min_papers < 1 or max_papers < min_papers:
         raise FrameworkError("unified_evidence_bounds_invalid", "Require 1 <= min_papers <= max_papers.")
 
@@ -897,13 +1037,53 @@ async def arun_breadth_search(
     rerank_query = " ".join([topic, *contract_questions[:2]]).strip() if contract_questions else topic
     ranked = hybrid_rerank(rerank_query, kept, embed_fn=embed_fn)
 
+    relevance_exclusions: list[dict[str, Any]] = []
+    relevance_calls = 0
+    screened_ranked = ranked
+    if enable_lexical_floor and ranked:
+        lex_kept, lex_excluded = filter_by_lexical_floor(
+            ranked,
+            rerank_query,
+            min_overlap=1,
+            min_keep=min_papers,
+        )
+        # Keep deterministic fallback if an entire synthetic pool has zero shared tokens.
+        if lex_kept:
+            screened_ranked = lex_kept
+            relevance_exclusions.extend(lex_excluded)
+
+    use_llm_screen = relevance_client is not None and (
+        relevance_screen is True or (relevance_screen is None and mode == "live")
+    )
+    if use_llm_screen and screened_ranked:
+        try:
+            llm_kept, llm_excluded, relevance_calls = await arun_batch_abstract_relevance_screen(
+                topic,
+                contract_questions,
+                screened_ranked,
+                relevance_client=relevance_client,
+                job_id=relevance_job_id or f"job-relevance-{contract_version or 'breadth'}",
+                min_score=min_relevance_score,
+                min_keep=min_papers,
+                max_screen=max(14, max_papers * 2 + 2),
+            )
+            if llm_kept:
+                screened_ranked = llm_kept
+                relevance_exclusions.extend(llm_excluded)
+        except Exception as err:
+            search_errors.append({
+                "source": "relevance_screen",
+                "error": str(err),
+                "code": getattr(err, "code", "relevance_screen_failed"),
+            })
+
     triage_before = int(getattr(admission_runner, "triage_calls", 0)) if isinstance(getattr(admission_runner, "triage_calls", None), int) else 0
     extractor_before = int(getattr(admission_runner, "extractor_calls", 0)) if isinstance(getattr(admission_runner, "extractor_calls", None), int) else 0
     calls_before_admit = _count_calls_table(sql_conn)
 
     selected, admitted_papers, admission_errors, _ = await _admit_with_backfill(
         sql_conn,
-        ranked,
+        screened_ranked,
         topic_label=topic,
         query_list=query_list,
         initial_limit=max_papers,
@@ -986,14 +1166,16 @@ async def arun_breadth_search(
         "evidence_items": evidence_items,
         "evidence_bundle_sha256": bundle_sha256,
         "boundary_exclusions": boundary_exclusions,
+        "relevance_exclusions": relevance_exclusions,
         "search_errors": search_errors,
         "admission_errors": admission_errors,
         "entailment": entailment_result,
-        "llm_calls": triage_calls + extractor_calls + verifier_calls,
+        "llm_calls": triage_calls + extractor_calls + verifier_calls + relevance_calls,
         "llm_calls_breakdown": {
-            "triage": triage_calls,
+            "triage": triage_calls + relevance_calls,
             "extractor": extractor_calls,
             "verifier": verifier_calls,
+            **({"relevance_screen": relevance_calls} if relevance_calls > 0 else {}),
         },
         "audit_loops": 0,
     }
@@ -1017,6 +1199,10 @@ async def arun_targeted_novelty_search(
     admission_runner: Any = None,
     entailment_verifier: EntailmentVerifier | None = None,
     verifier_client: Any = None,
+    relevance_client: Any = None,
+    relevance_screen: bool | None = None,
+    relevance_job_id: str | None = None,
+    min_relevance_score: int = 3,
     extractor_family: str = "",
     boundary: dict | None = None,
     embed_fn: Callable[[Any], Any] | None = None,
@@ -1042,6 +1228,12 @@ async def arun_targeted_novelty_search(
     sql_conn = _unwrap_conn(conn)
     idea_id, idea_query, idea_queries = _extract_idea_info(candidate_idea)
     idea_map = candidate_idea if isinstance(candidate_idea, Mapping) else {}
+    concise_seed = (
+        str(idea_map.get("search_query") or idea_map.get("title") or "").strip()
+        if isinstance(idea_map, Mapping)
+        else ""
+    )
+    query_seed = concise_seed or idea_query
     effective_version_id = version_id or (str(idea_map.get("version_id") or "") or None)
     effective_artifact_id = artifact_id or (str(idea_map.get("artifact_id") or "") or None)
     effective_branch_id = branch_id or (str(idea_map.get("branch_id") or "") or None)
@@ -1052,7 +1244,7 @@ async def arun_targeted_novelty_search(
         or effective_version_id
         or (idea_id if idea_id and idea_id != "candidate-idea" else None)
     )
-    query_list = list(dict.fromkeys(queries or idea_queries or plan_queries(idea_query, max_queries=2)))
+    query_list = list(dict.fromkeys(queries or idea_queries or plan_queries(query_seed, max_queries=2)))
     client = search_client or build_default_multi_search_client()
 
     raw_works, search_errors = await _run_queries_async(
@@ -1069,7 +1261,58 @@ async def arun_targeted_novelty_search(
     else:
         kept, boundary_exclusions = deduped, []
 
-    ranked = hybrid_rerank(idea_query, kept, embed_fn=embed_fn)
+    # Prioritize boundary-compliant papers not already admitted in Stage 2 so targeted
+    # novelty search seeks genuinely new competitors (especially when max_papers=1).
+    if sql_conn is not None and kept and _has_table(sql_conn, "papers"):
+        existing_titles = {
+            re.sub(r"[^a-z0-9]+", " ", str(row[0] or "").lower()).strip()
+            for row in sql_conn.execute("SELECT title FROM papers").fetchall()
+            if row and row[0]
+        }
+        if existing_titles:
+            unseen = [
+                w for w in kept
+                if re.sub(r"[^a-z0-9]+", " ", str(w.get("title") or "").lower()).strip() not in existing_titles
+            ]
+            if unseen:
+                kept = unseen
+
+    ranked = hybrid_rerank(query_seed, kept, embed_fn=embed_fn)
+    relevance_exclusions: list[dict[str, Any]] = []
+    relevance_calls = 0
+    screened_ranked = ranked
+    if ranked:
+        lex_kept, lex_excluded = filter_by_lexical_floor(ranked, query_seed, min_overlap=1, min_keep=max_papers)
+        if lex_kept:
+            screened_ranked = lex_kept
+            relevance_exclusions.extend(lex_excluded)
+
+    use_llm_screen = relevance_client is not None and (
+        relevance_screen is True or (relevance_screen is None and mode == "live")
+    )
+    if use_llm_screen and screened_ranked:
+        try:
+            mech = str(idea_map.get("mechanism") or "").strip() if isinstance(idea_map, Mapping) else ""
+            screen_questions = [mech[:300]] if mech else []
+            llm_kept, llm_excluded, relevance_calls = await arun_batch_abstract_relevance_screen(
+                query_seed,
+                screen_questions,
+                screened_ranked,
+                relevance_client=relevance_client,
+                job_id=relevance_job_id or f"job-novelty-rel-{idea_id}",
+                min_score=min_relevance_score,
+                min_keep=1,
+                max_screen=max(8, max_papers * 4),
+            )
+            if llm_kept:
+                screened_ranked = llm_kept
+                relevance_exclusions.extend(llm_excluded)
+        except Exception as err:
+            search_errors.append({
+                "source": "relevance_screen",
+                "error": str(err),
+                "code": getattr(err, "code", "relevance_screen_failed"),
+            })
 
     triage_before = int(getattr(admission_runner, "triage_calls", 0)) if isinstance(getattr(admission_runner, "triage_calls", None), int) else 0
     extractor_before = int(getattr(admission_runner, "extractor_calls", 0)) if isinstance(getattr(admission_runner, "extractor_calls", None), int) else 0
@@ -1077,7 +1320,7 @@ async def arun_targeted_novelty_search(
 
     selected, admitted_papers, admission_errors, query_id = await _admit_with_backfill(
         sql_conn,
-        ranked,
+        screened_ranked,
         topic_label=idea_query,
         query_list=query_list,
         initial_limit=max_papers,
@@ -1231,14 +1474,16 @@ async def arun_targeted_novelty_search(
         "admitted_evidence_ids": admitted_evidence_ids,
         "evidence_items": evidence_items,
         "boundary_exclusions": boundary_exclusions,
+        "relevance_exclusions": relevance_exclusions,
         "search_errors": search_errors,
         "admission_errors": admission_errors,
         "entailment": entailment_result,
-        "llm_calls": triage_calls + extractor_calls + verifier_calls,
+        "llm_calls": triage_calls + extractor_calls + verifier_calls + relevance_calls,
         "llm_calls_breakdown": {
-            "triage": triage_calls,
+            "triage": triage_calls + relevance_calls,
             "extractor": extractor_calls,
             "verifier": verifier_calls,
+            **({"relevance_screen": relevance_calls} if relevance_calls > 0 else {}),
         },
         "audit_loops": 0,
     }

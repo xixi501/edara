@@ -2467,10 +2467,25 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 if owner_uid is not None and src_owner is not None and src_owner != owner_uid:
                     raise HTTPException(403, {"code": "forbidden", "message": "无权复用其他用户的课题附件"})
                 src_inputs = src_ws.path / "inputs"
+                title_by_name: dict[str, str] = {}
+                src_topic_json = src_ws.path / "topic.json"
+                if src_topic_json.is_file():
+                    try:
+                        src_meta = json.loads(src_topic_json.read_text(encoding="utf-8"))
+                        for doc in (src_meta.get("documents") or ()) if isinstance(src_meta, dict) else ():
+                            if isinstance(doc, dict) and doc.get("path") and doc.get("title"):
+                                title_by_name[Path(str(doc["path"])).name] = str(doc["title"]).strip()
+                    except Exception:
+                        pass
                 if src_inputs.is_dir():
                     for pdf_file in sorted(src_inputs.iterdir()):
                         if pdf_file.is_file() and pdf_file.suffix.lower() == ".pdf":
-                            dst = staged_tmp / pdf_file.name
+                            orig_title = title_by_name.get(pdf_file.name)
+                            safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", orig_title).strip("._-")[:80] if orig_title else ""
+                            dst_name = f"{safe_stem}.pdf" if safe_stem else pdf_file.name
+                            dst = staged_tmp / dst_name
+                            if dst.exists():
+                                dst = staged_tmp / pdf_file.name
                             _shutil_reuse.copy2(pdf_file, dst)
                             upload_paths.append(dst)
         except Exception:

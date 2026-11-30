@@ -610,6 +610,31 @@ def test_review_gate_does_not_false_positive_on_defined_blocking_failure_conditi
     }
     assert _vote_concern_acceptance_conflict(bad_vote) == "misaligned"
 
+    # Praising enumerated falsification conditions or control tests for whether a premise is unsupported must pass.
+    ok_enum = {
+        "verdict": "pass",
+        "reason": "The falsifier is unusually thorough: seven enumerated falsification conditions covering regularizer failure, clean-accuracy regression, and unsupported mechanism premise.",
+        "evidence_ids": [],
+        "required_changes": [],
+    }
+    ok_probe = {
+        "verdict": "pass",
+        "reason": "It also includes control conditions to test if regularizers are unnecessary or if the mechanism premise is unsupported.",
+        "evidence_ids": [],
+        "required_changes": [],
+    }
+    assert _vote_concern_acceptance_conflict(ok_enum) is None
+    assert _vote_concern_acceptance_conflict(ok_probe) is None
+
+    # Direct accusation that the mechanism is unsupported must still be caught.
+    bad_unsup = {
+        "verdict": "pass",
+        "reason": "The mechanism premise is unsupported by any supplied evidence.",
+        "evidence_ids": [],
+        "required_changes": [],
+    }
+    assert _vote_concern_acceptance_conflict(bad_unsup) == "insufficient"
+
 
 def test_stage2_breadth_search_discovers_and_prioritizes_uploaded_seed_pdfs(tmp_path):
     """User-uploaded PDFs in workspace/inputs must always be discovered and admitted first in Stage 2."""

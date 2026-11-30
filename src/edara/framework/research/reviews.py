@@ -1699,7 +1699,17 @@ _FALSIFIER_CONTEXT_RE = re.compile(
 )
 
 _CONDITIONAL_CLAUSE_RE = re.compile(
-    r"\b(?:if|when|whenever|unless)\b",
+    r"\b(?:if|when|whenever|unless|whether)\b",
+    re.IGNORECASE,
+)
+
+_FALSIFIER_ENUM_RE = re.compile(
+    r"(?:\b(?:falsification|failure|stop(?:ping)?|rejection|refutation|disconfirmation)\s+"
+    r"(?:condition|conditions|criteria|criterion|mode|modes|rule|rules|test|tests|check|checks)\s+"
+    r"(?:covering|including|such\s+as|for|testing|checking|spanning|with|:)|"
+    r"\b(?:test|tests|testing|check|checks|checking|detect|detects|detecting|evaluate|evaluates|evaluating|"
+    r"determine|determines|determining|assess|assesses|assessing|probe|probes|probing|diagnose|diagnoses|diagnosing)\s+"
+    r"(?:if|whether)\b)",
     re.IGNORECASE,
 )
 
@@ -1730,6 +1740,8 @@ def _in_conditional_falsifier_or_disclosure(clause_before: str) -> bool:
     subclauses = _CONTRASTIVE_PIVOT_RE.split(clause_before)
     tail = subclauses[-1] if subclauses else clause_before
     if _CONDITIONAL_CLAUSE_RE.search(tail) and _FALSIFIER_CONTEXT_RE.search(tail):
+        return True
+    if _FALSIFIER_ENUM_RE.search(tail):
         return True
     if _HONEST_DISCLOSURE_CONTEXT_RE.search(tail):
         return True

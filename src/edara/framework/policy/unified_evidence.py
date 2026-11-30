@@ -1025,6 +1025,92 @@ async def arun_batch_abstract_relevance_screen(
     return kept, excluded, 1
 
 
+def _discover_uploaded_seed_works(
+    workspace: str | Path | None,
+    active_boundary: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Discover user-uploaded seed PDFs from topic.json / workspace/inputs so Stage 2 always admits them first."""
+    if not workspace:
+        return []
+    ws_path = Path(workspace)
+    if not ws_path.is_dir():
+        return []
+    candidates: list[tuple[Path, str, str | None]] = []
+    seen_paths: set[Path] = set()
+
+    topic_json = ws_path / "topic.json"
+    if topic_json.is_file():
+        try:
+            meta = json.loads(topic_json.read_text(encoding="utf-8"))
+        except Exception:
+            meta = {}
+        for doc in (meta.get("documents") or ()) if isinstance(meta, dict) else ():
+            if not isinstance(doc, Mapping):
+                continue
+            raw_path = str(doc.get("path") or "").strip()
+            if not raw_path:
+                continue
+            p = Path(raw_path)
+            if not p.is_absolute():
+                p = ws_path / p
+            if not p.is_file():
+                fallback = ws_path / "inputs" / p.name
+                if fallback.is_file():
+                    p = fallback
+                else:
+                    continue
+            resolved = p.resolve()
+            if resolved in seen_paths or resolved.suffix.lower() != ".pdf":
+                continue
+            seen_paths.add(resolved)
+            title = str(doc.get("title") or resolved.stem).strip() or resolved.stem
+            sha = str(doc.get("sha256") or "").strip() or None
+            candidates.append((resolved, title, sha))
+
+    inputs_dir = ws_path / "inputs"
+    if inputs_dir.is_dir():
+        for pdf_path in sorted(inputs_dir.iterdir()):
+            if not pdf_path.is_file() or pdf_path.suffix.lower() != ".pdf":
+                continue
+            resolved = pdf_path.resolve()
+            if resolved in seen_paths:
+                continue
+            seen_paths.add(resolved)
+            candidates.append((resolved, resolved.stem, None))
+
+    works: list[dict[str, Any]] = []
+    seen_shas: set[str] = set()
+    for pdf_path, title, declared_sha in candidates:
+        try:
+            doc_sha = declared_sha or hashlib.sha256(pdf_path.read_bytes()).hexdigest()
+        except OSError:
+            continue
+        if doc_sha in seen_shas:
+            continue
+        seen_shas.add(doc_sha)
+        work = {
+            "hit_id": "sh-" + hashlib.sha256(f"uploads:{doc_sha}".encode("utf-8")).hexdigest()[:20],
+            "source": "uploads",
+            "external_id": doc_sha,
+            "title": title,
+            "authors": "",
+            "year": "",
+            "url": "",
+            "abstract": "",
+            "dedupe_key": f"uploads:{doc_sha}",
+            "document": str(pdf_path),
+            "is_open_pdf_candidate": True,
+            "_rerank_score": 10.0,
+            "_uploaded_seed": True,
+        }
+        if active_boundary is not None:
+            kept, _ = filter_sources([work], active_boundary)
+            if not kept:
+                continue
+        works.append(work)
+    return works
+
+
 async def arun_breadth_search(
     conn: Any,
     topic_contract: Mapping[str, Any] | str,
@@ -1125,16 +1211,24 @@ async def arun_breadth_search(
                 "code": getattr(err, "code", "relevance_screen_failed"),
             })
 
+    uploaded_works = _discover_uploaded_seed_works(ws, active_boundary)
+    admission_pool = [*uploaded_works, *screened_ranked] if uploaded_works else screened_ranked
+    effective_initial_limit = (
+        max(max_papers, len(uploaded_works) + min(2, max_papers))
+        if uploaded_works
+        else max_papers
+    )
+
     triage_before = int(getattr(admission_runner, "triage_calls", 0)) if isinstance(getattr(admission_runner, "triage_calls", None), int) else 0
     extractor_before = int(getattr(admission_runner, "extractor_calls", 0)) if isinstance(getattr(admission_runner, "extractor_calls", None), int) else 0
     calls_before_admit = _count_calls_table(sql_conn)
 
     selected, admitted_papers, admission_errors, _ = await _admit_with_backfill(
         sql_conn,
-        screened_ranked,
+        admission_pool,
         topic_label=topic,
         query_list=query_list,
-        initial_limit=max_papers,
+        initial_limit=effective_initial_limit,
         target_min=min_papers,
         admission_runner=admission_runner,
         workspace=ws,

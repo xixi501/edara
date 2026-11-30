@@ -573,6 +573,99 @@ def test_reviewer_top_level_criteria_wrapped_into_items_deterministically():
     with pytest.raises(OutputIssue):
         decode_output(bad, contract)
 
+    # Echoed {'role', 'stage', 'payload': {'items': ...}} envelope unwraps cleanly with its own protocol version.
+    enveloped = {
+        "role": "research_reviewer",
+        "stage": "method",
+        "payload": {"items": decoded["payload"]["items"]},
+    }
+    decoded_env = decode_output(enveloped, contract)
+    assert set(decoded_env["payload"]["items"].keys()) == {"grounding", "alignment"}
+    assert decoded_env.get("recovery_protocol") == "output-payload-envelope/v1"
+    assert any(c.get("rule") == "unwrap_payload_envelope" for c in decoded_env["changes"])
+
+    # Envelope with unknown extra top-level keys must still be rejected.
+    with pytest.raises(OutputIssue):
+        decode_output({**enveloped, "extra_junk": 1}, contract)
+
+
+def test_review_gate_does_not_false_positive_on_defined_blocking_failure_condition():
+    """Praising a plan for defining a blocking failure condition / stop rule must not override a pass vote."""
+    from edara.framework.research.reviews import _vote_concern_acceptance_conflict
+
+    ok_vote = {
+        "verdict": "pass",
+        "reason": "The plan defines the search space for alpha, the tolerance levels, and the blocking failure condition if matching fails.",
+        "evidence_ids": [],
+        "required_changes": [],
+    }
+    assert _vote_concern_acceptance_conflict(ok_vote) is None
+
+    # A genuine accusation of a blocking failure in the artifact itself must still be caught.
+    bad_vote = {
+        "verdict": "pass",
+        "reason": "This plan suffers from a blocking failure in its control arm design.",
+        "evidence_ids": [],
+        "required_changes": [],
+    }
+    assert _vote_concern_acceptance_conflict(bad_vote) == "misaligned"
+
+
+def test_stage2_breadth_search_discovers_and_prioritizes_uploaded_seed_pdfs(tmp_path):
+    """User-uploaded PDFs in workspace/inputs must always be discovered and admitted first in Stage 2."""
+    import asyncio
+    from pathlib import Path
+    from edara.framework.policy.unified_evidence import arun_breadth_search
+    from edara.framework.topic import service as topic_svc
+
+    seed_pdf = tmp_path / "seed_uxnet.pdf"
+    seed_pdf.write_bytes(b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n")
+    created = topic_svc.create(
+        tmp_path / "topics",
+        "Volumetric medical image segmentation with large kernels",
+        mode="upload",
+        files=[seed_pdf],
+    )
+    ws_dir = Path(created["workspace"])
+
+    admitted_calls = []
+
+    class _FakeSearch:
+        def search(self, query, max_results=10):
+            return [
+                {
+                    "hit_id": "sh-online-1",
+                    "source": "arxiv",
+                    "external_id": "2301.00001",
+                    "title": "Online Large Kernel Medical Segmentation",
+                    "abstract": "Volumetric medical image segmentation with large kernels.",
+                    "url": "https://arxiv.org/pdf/2301.00001.pdf",
+                }
+            ]
+
+    class _FakeAdmit:
+        async def arun(self, hit_id, document=None, **kwargs):
+            admitted_calls.append({"hit_id": hit_id, "document": document})
+            return {"status": "admitted", "paper_id": f"paper-{len(admitted_calls)}", "evidence": []}
+
+    res = asyncio.run(
+        arun_breadth_search(
+            None,
+            "Volumetric medical image segmentation with large kernels",
+            min_papers=1,
+            max_papers=2,
+            search_client=_FakeSearch(),
+            admission_runner=_FakeAdmit(),
+            workspace=ws_dir,
+            mode="fake",
+        )
+    )
+    assert len(admitted_calls) >= 2
+    assert admitted_calls[0]["document"] is not None
+    assert Path(admitted_calls[0]["document"]).name == "paper-01.pdf"
+    assert Path(admitted_calls[0]["document"]).is_file()
+    assert len(res["admitted_papers"]) >= 2
+
 
 def test_world_state_summary_compacts_large_evidence_and_preserves_constraints():
     from edara.framework.policy.tree_engine import WORLD_STATE_MAX_BYTES, build_world_state_summary

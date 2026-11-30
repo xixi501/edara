@@ -1746,12 +1746,27 @@ def _has_unnegated_soft_defect(clause: str) -> bool:
     return False
 
 
+_STOP_CONDITION_SUFFIX_RE = re.compile(
+    r"^\s+(?:condition|conditions|mode|modes|rule|rules|criterion|criteria|"
+    r"trigger|triggers|gate|gates|threshold|thresholds|fallback|fallbacks|"
+    r"protocol|handling|policy|policies)\b",
+    re.IGNORECASE,
+)
+
+_POSITIVE_SPEC_PREFIX_RE = re.compile(
+    r"\b(?:defines?|specifies?|sets?|enforces?|includes?|commits?\s+to|"
+    r"provides?|establishes?|incorporates?|reports?|triggers?|flags?)\b",
+    re.IGNORECASE,
+)
+
+
 def _has_unnegated_match(
     pattern: re.Pattern[str],
     text: str,
     *,
     allow_negation_lookback: bool,
     allow_falsifier_or_disclosure: bool = False,
+    allow_stop_condition_spec: bool = False,
 ) -> bool:
     for match in pattern.finditer(text):
         clause_start = max(
@@ -1761,6 +1776,9 @@ def _has_unnegated_match(
             text.rfind("?", 0, match.start()),
         )
         prefix = text[clause_start + 1 : match.start()]
+        suffix = text[match.end() :]
+        if allow_stop_condition_spec and _STOP_CONDITION_SUFFIX_RE.match(suffix) and _POSITIVE_SPEC_PREFIX_RE.search(prefix):
+            continue
         if allow_falsifier_or_disclosure and _in_conditional_falsifier_or_disclosure(prefix):
             continue
         if allow_negation_lookback:
@@ -1799,7 +1817,11 @@ def _vote_concern_acceptance_conflict(vote: dict) -> str | None:
     if not reason:
         return None
     hard_match = _has_unnegated_match(
-        _HARD_DEFECT_NOUN_RE, reason, allow_negation_lookback=True
+        _HARD_DEFECT_NOUN_RE,
+        reason,
+        allow_negation_lookback=True,
+        allow_falsifier_or_disclosure=True,
+        allow_stop_condition_spec=True,
     ) or _has_unnegated_match(
         _HARD_DEFECT_ACTION_RE, reason, allow_negation_lookback=False, allow_falsifier_or_disclosure=True
     )

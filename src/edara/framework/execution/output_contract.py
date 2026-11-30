@@ -677,6 +677,41 @@ def _normalize_carried_limit_required_by(payload, errors, contract):
     return candidate, changes
 
 
+_ECHOED_ENVELOPE_METADATA_KEYS = frozenset({"role", "stage", "packet_version", "schema_version", "reviewer_id"})
+
+
+def _unwrap_payload_envelope(payload, errors, contract):
+    """Unwrap {'payload': {...}, <optional echoed role/stage>} when a reviewer echoes the transport envelope."""
+    if (
+        not errors
+        or not contract.max_format_repairs
+        or contract.role not in {"research_reviewer", "research_arbiter", "output_correction"}
+        or not isinstance(payload, dict)
+        or not isinstance(payload.get("payload"), dict)
+    ):
+        return None
+    schema = contract.output_schema if isinstance(contract.output_schema, dict) else {}
+    top_props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    if "payload" in top_props:
+        return None
+    extra_keys = set(payload.keys()) - {"payload"}
+    if not extra_keys.issubset(_ECHOED_ENVELOPE_METADATA_KEYS):
+        return None
+    candidate = deepcopy(payload["payload"])
+    changes = [{"rule": "unwrap_payload_envelope", "dropped_envelope_keys": sorted(extra_keys)}]
+    rem_errors = _errors(candidate, contract)
+    if rem_errors:
+        chained = (
+            _wrap_top_level_review_items(candidate, rem_errors, contract)
+            or _normalize_carried_limit_required_by(candidate, rem_errors, contract)
+        )
+        if chained is None:
+            return None
+        candidate, extra_changes = chained
+        changes.extend(extra_changes)
+    return candidate, changes
+
+
 def _wrap_top_level_review_items(payload, errors, contract):
     """Wrap top-level criterion dicts into {'items': {...}} when a reviewer omits the outer 'items' envelope.
 
@@ -734,6 +769,9 @@ def _candidate(payload, errors, contract):
     hoisted = _hoist_unclosed_open_dict(payload, errors, contract)
     if hoisted is not None:
         return hoisted
+    unwrapped_env = _unwrap_payload_envelope(payload, errors, contract)
+    if unwrapped_env is not None:
+        return unwrapped_env
     wrapped_items = _wrap_top_level_review_items(payload, errors, contract)
     if wrapped_items is not None:
         return wrapped_items
@@ -792,6 +830,7 @@ _REPAIR_RECOVERY_PROTOCOLS = {
     "entailment_unique_id_typo": "output-entailment-id-typo/v1",
     "carried_limit_boundary_advance": "output-carried-limit-boundary/v1",
     "wrap_top_level_review_items": "output-review-items-envelope/v1",
+    "unwrap_payload_envelope": "output-payload-envelope/v1",
 }
 
 

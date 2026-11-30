@@ -6020,6 +6020,11 @@ class TreePipelineEngine:
                 await asyncio.gather(hb_task, return_exceptions=True)
             if self._owner_token is not None:
                 try:
+                    if self.execution_id and not self._lease_lost:
+                        try:
+                            self.runtime.acknowledge(self.execution_id)
+                        except Exception:
+                            pass
                     self.runtime.release(self._owner_token)
                 finally:
                     self._owner_token = None
@@ -6170,6 +6175,11 @@ class TreePipelineEngine:
                 await asyncio.gather(hb_task, return_exceptions=True)
             if self._owner_token is not None:
                 try:
+                    if self.execution_id and not self._lease_lost:
+                        try:
+                            self.runtime.acknowledge(self.execution_id)
+                        except Exception:
+                            pass
                     self.runtime.release(self._owner_token)
                 finally:
                     self._owner_token = None

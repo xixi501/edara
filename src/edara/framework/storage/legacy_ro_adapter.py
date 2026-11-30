@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import base64
 from copy import deepcopy
+from datetime import datetime, timezone
 import hashlib
 import json
 import re
@@ -1952,6 +1953,8 @@ def _friendly_status_note(policy_status: str | None, last_step: dict | None, hig
         return f"已通过 {stage_txt}，下一阶段草稿结构校验达到纠错轮次上限而暂停，可先阅读当前已通过评审的成果。"
     if policy_status == "waiting_reconciliation":
         return "执行等待状态核对，已安全保留历史记录与阶段成果。"
+    if policy_status == "stopped":
+        return "研究已停止，已保存当前全部已入库文献与阶段成果。"
     if policy_status == "paused":
         if not err and (last_step or {}).get("action") in ("compare_candidates", "seek_evidence", "admit_evidence"):
             return "文献检索与防停滞检查触发暂停，已保存全部已入库文献与候选构想。"
@@ -1959,6 +1962,111 @@ def _friendly_status_note(policy_status: str | None, last_step: dict | None, hig
     if highest_stage:
         return f"当前已形成 {stage_names.get(highest_stage, highest_stage)}。"
     return "课题已初始化，等待启动研究。"
+
+
+def _iso_to_epoch(value: Any) -> float | None:
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return None
+
+
+def _extract_workspace_timestamps(
+    conn: sqlite3.Connection,
+    workspace_path: str | None,
+) -> tuple[str | None, str | None]:
+    """Read-only extraction of ISO UTC created_at and updated_at timestamps."""
+    created_candidates: list[tuple[float, str]] = []
+    updated_candidates: list[tuple[float, str]] = []
+
+    def _add(bucket: list[tuple[float, str]], val: Any) -> None:
+        ts = _iso_to_epoch(val)
+        if ts is not None:
+            bucket.append((ts, str(val).strip()))
+
+    tj_created: str | None = None
+    if workspace_path:
+        tj_path = Path(workspace_path) / "topic.json"
+        if tj_path.is_file():
+            try:
+                tj = json.loads(tj_path.read_text(encoding="utf-8"))
+                if isinstance(tj, dict) and _iso_to_epoch(tj.get("created_at")) is not None:
+                    tj_created = str(tj["created_at"]).strip()
+                    _add(created_candidates, tj_created)
+                    _add(updated_candidates, tj_created)
+            except Exception:
+                pass
+
+    if has_table(conn, "events"):
+        ev_row = row(conn, "SELECT MIN(created_at) AS min_t, MAX(created_at) AS max_t FROM events")
+        if ev_row:
+            _add(created_candidates, ev_row.get("min_t"))
+            _add(updated_candidates, ev_row.get("max_t"))
+    if has_table(conn, "jobs"):
+        jb_row = row(
+            conn,
+            "SELECT MIN(created_at) AS min_t, "
+            "MAX(COALESCE(finished_at, started_at, created_at)) AS max_t FROM jobs",
+        )
+        if jb_row:
+            _add(created_candidates, jb_row.get("min_t"))
+            _add(updated_candidates, jb_row.get("max_t"))
+    if has_table(conn, "research_tree_checkpoints"):
+        ck_row = row(conn, "SELECT MAX(created_at) AS max_t FROM research_tree_checkpoints")
+        if ck_row:
+            _add(updated_candidates, ck_row.get("max_t"))
+    if has_table(conn, "research_versions"):
+        rv_row = row(conn, "SELECT MAX(created_at) AS max_t FROM research_versions")
+        if rv_row:
+            _add(updated_candidates, rv_row.get("max_t"))
+
+    created_at = tj_created or (min(created_candidates, key=lambda x: x[0])[1] if created_candidates else None)
+    updated_at = max(updated_candidates, key=lambda x: x[0])[1] if updated_candidates else created_at
+
+    if not created_at and workspace_path:
+        db_file = Path(workspace_path) / "research.db"
+        if db_file.is_file():
+            try:
+                fallback = datetime.fromtimestamp(db_file.stat().st_mtime, tz=timezone.utc).isoformat()
+                created_at = fallback
+                updated_at = updated_at or fallback
+            except OSError:
+                pass
+    return created_at, updated_at
+
+
+def _is_live_draining(conn: sqlite3.Connection, owner_epoch: int | None = None) -> bool:
+    """Return False when a draining execution's worker lease has been released or expired."""
+    if not has_table(conn, "execution_owner"):
+        return True
+    owner = row(conn, "SELECT owner_id, epoch, expires_at FROM execution_owner WHERE singleton=1")
+    if not owner:
+        return True
+    if owner_epoch is not None and int(owner_epoch or 0) > 0 and owner.get("epoch") != owner_epoch:
+        return False
+    return bool(owner.get("owner_id") and float(owner.get("expires_at") or 0) > time.time())
+
+
+def _exec_is_effectively_running(execution: dict[str, Any]) -> bool:
+    st = execution.get("status")
+    if st in ("running", "queued"):
+        return True
+    if st == "draining":
+        worker = execution.get("worker")
+        if worker is not None:
+            return bool(worker.get("lease_valid"))
+        if int(execution.get("owner_epoch") or 0) > 0:
+            return False
+        return True
+    return False
 
 
 def _str_or_join_ro(val: Any) -> str:
@@ -2310,13 +2418,32 @@ def _ro_summary_projection(
         if not step_count and has_table(conn, "research_tree_checkpoints"):
             cp_row = row(conn, "SELECT COUNT(*) n FROM research_tree_checkpoints")
             step_count = int(cp_row["n"]) if cp_row else 0
-        exec_running = (
-            row(conn, "SELECT status FROM jobs WHERE kind IN ('policy','execution_root') AND status IN ('running','queued','draining') ORDER BY rowid DESC LIMIT 1")
-            if has_table(conn, "jobs")
-            else None
-        )
+        exec_running = None
+        exec_stale_control: str | None = None
+        if has_table(conn, "jobs"):
+            if has_table(conn, "execution_state"):
+                cand_run = row(
+                    conn,
+                    "SELECT j.job_id, j.status, s.desired_control, s.owner_epoch "
+                    "FROM jobs j LEFT JOIN execution_state s ON s.execution_id=j.job_id "
+                    "WHERE j.kind IN ('policy','execution_root') AND j.status IN ('running','queued','draining') "
+                    "ORDER BY j.rowid DESC LIMIT 1",
+                )
+            else:
+                cand_run = row(
+                    conn,
+                    "SELECT job_id, status FROM jobs WHERE kind IN ('policy','execution_root') "
+                    "AND status IN ('running','queued','draining') ORDER BY rowid DESC LIMIT 1",
+                )
+            if cand_run:
+                if cand_run["status"] == "draining" and not _is_live_draining(conn, cand_run.get("owner_epoch")):
+                    exec_stale_control = str(cand_run.get("desired_control") or "stop")
+                else:
+                    exec_running = cand_run
         exec_tree_failed = False
         exec_failed = False
+        exec_stopped = exec_stale_control == "stop"
+        exec_paused = exec_stale_control == "pause"
         if has_table(conn, "execution_state"):
             es_row = row(conn, "SELECT tree_status, error FROM execution_state ORDER BY rowid DESC LIMIT 1")
             if es_row:
@@ -2325,20 +2452,28 @@ def _ro_summary_projection(
                     exec_tree_failed = True
                 if t_st == "failed" or bool(str(es_row.get("error") or "").strip()):
                     exec_failed = True
-        if not exec_failed and has_table(conn, "jobs"):
+        if not exec_running and not exec_failed and not exec_stopped and has_table(conn, "jobs"):
             latest_exec_job = row(
                 conn,
                 "SELECT status FROM jobs WHERE kind IN ('policy','execution_root') ORDER BY rowid DESC LIMIT 1",
             )
-            if latest_exec_job and str(latest_exec_job.get("status") or "") == "failed":
-                exec_failed = True
+            if latest_exec_job:
+                lj_st = str(latest_exec_job.get("status") or "")
+                if lj_st == "failed":
+                    exec_failed = True
+                elif lj_st == "stopped":
+                    exec_stopped = True
+                elif lj_st == "paused":
+                    exec_paused = True
         if exec_running:
             display_status = "running"
         elif policy_status in ("plan_delivered", "plan_reviewed"):
             display_status = "delivered"
         elif policy_status == "failed" or exec_failed:
             display_status = "failed"
-        elif policy_status in ("paused", "waiting_reconciliation", "stopped") or exec_tree_failed:
+        elif policy_status == "stopped" or exec_stopped:
+            display_status = "stopped"
+        elif policy_status in ("paused", "waiting_reconciliation") or exec_paused or exec_tree_failed:
             display_status = "paused"
         elif highest_stage == "experiment_plan":
             display_status = "delivered"
@@ -2363,10 +2498,11 @@ def _ro_summary_projection(
             ) or row(conn, "SELECT model FROM calls ORDER BY rowid DESC LIMIT 1")
         primary_model = (primary_model_row or {}).get("model")
         status_note = _friendly_status_note(
-            "running" if display_status == "running" else policy_status,
+            "running" if display_status == "running" else ("stopped" if display_status == "stopped" else policy_status),
             last_step,
             highest_stage,
         )
+        created_at, updated_at = _extract_workspace_timestamps(conn, workspace_path)
         return {
             "run_id": run_id,
             "label": resolved_label,
@@ -2382,6 +2518,9 @@ def _ro_summary_projection(
             "policy_status": policy_status,
             "display_status": display_status,
             "status_note": status_note,
+            "created_at": created_at,
+            "updated_at": updated_at,
+            "_volatile_draining": bool(exec_running and exec_running.get("status") == "draining"),
             "highest_stage": highest_stage,
             "stages_present": stages_present,
             "primary_model": primary_model,
@@ -3170,7 +3309,24 @@ def _ro_reader_bundle_projection(
             )
 
     execs = (snap_state.get("runtime") or {}).get("executions") or []
-    running_exec = next((e for e in execs if e.get("status") in ("running", "queued", "draining")), None)
+    running_exec = next((e for e in execs if _exec_is_effectively_running(e)), None)
+    latest_exec = execs[-1] if execs else None
+    stale_stopped = bool(
+        not running_exec
+        and latest_exec
+        and (
+            latest_exec.get("status") == "stopped"
+            or (latest_exec.get("status") == "draining" and latest_exec.get("desired_control") == "stop")
+        )
+    )
+    stale_paused = bool(
+        not running_exec
+        and latest_exec
+        and (
+            latest_exec.get("status") == "paused"
+            or (latest_exec.get("status") == "draining" and latest_exec.get("desired_control") == "pause")
+        )
+    )
     recent_activity: list[dict[str, Any]] = _build_tree_recent_activity(
         conn,
         paper_count=int(paper_count),
@@ -3218,7 +3374,10 @@ def _ro_reader_bundle_projection(
     elif is_delivered:
         delivery_state = "delivered"
         delivery_label = "完整方案已交付"
-    elif policy_status in ("paused", "waiting_reconciliation", "stopped", "failed"):
+    elif policy_status == "stopped" or stale_stopped:
+        delivery_state = "stopped"
+        delivery_label = "已停止（保留阶段成果）"
+    elif policy_status in ("paused", "waiting_reconciliation", "failed") or stale_paused:
         delivery_state = "paused"
         delivery_label = "已暂停（保留阶段成果）"
     elif highest_kind:
@@ -3228,7 +3387,9 @@ def _ro_reader_bundle_projection(
         delivery_state = "draft"
         delivery_label = "待启动研究"
     effective_policy_status = (
-        "running" if running_exec else (policy_status or ("plan_delivered" if is_delivered else None))
+        "running"
+        if running_exec
+        else ("stopped" if delivery_state == "stopped" else (policy_status or ("plan_delivered" if is_delivered else None)))
     )
     delivery_summary = {
         "status": delivery_state,

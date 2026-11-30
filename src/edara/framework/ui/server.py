@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime, timezone
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import tempfile
@@ -79,6 +81,85 @@ class PolicyStartRequest(BaseModel):
     execution_profile: Literal["linear_fast", "tree_research", "rsi_closed_loop"] | None = None
     round_id: str | None = None
     processing_policy: str | None = None
+
+
+class ArchiveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    archived: bool = True
+
+
+def _iso_to_epoch(value: Any) -> float:
+    if not isinstance(value, str):
+        return 0.0
+    raw = value.strip()
+    if not raw:
+        return 0.0
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return 0.0
+
+
+class _ArchiveStore:
+    """Sidecar per-user archive list stored outside research.db (zero DB mutations)."""
+
+    def __init__(self, data_root: Path | None):
+        self._path: Path | None = (
+            (Path(data_root).resolve() / ".workbench" / "archived_runs.json")
+            if data_root is not None
+            else None
+        )
+        self._lock = threading.RLock()
+        self._mem: dict[str, set[str]] = {}
+        self._load_locked()
+
+    def _load_locked(self) -> None:
+        if self._path is None or not self._path.is_file():
+            return
+        try:
+            raw = json.loads(self._path.read_text(encoding="utf-8"))
+            by_user = raw.get("by_user") if isinstance(raw, dict) else None
+            if isinstance(by_user, dict):
+                self._mem = {
+                    str(k): {str(rid) for rid in v if isinstance(rid, str) and rid}
+                    for k, v in by_user.items()
+                    if isinstance(v, list)
+                }
+        except Exception:
+            pass
+
+    def _save_locked(self) -> None:
+        if self._path is None:
+            return
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "schema_version": "workbench-archives/v1",
+            "by_user": {k: sorted(v) for k, v in sorted(self._mem.items()) if v},
+        }
+        tmp = self._path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, self._path)
+
+    def archived_set(self, user_id: str | None) -> set[str]:
+        key = user_id or "__local__"
+        with self._lock:
+            self._load_locked()
+            return set(self._mem.get(key, ()))
+
+    def set_archived(self, user_id: str | None, run_id: str, archived: bool) -> bool:
+        key = user_id or "__local__"
+        with self._lock:
+            self._load_locked()
+            bucket = self._mem.setdefault(key, set())
+            if archived:
+                bucket.add(run_id)
+            else:
+                bucket.discard(run_id)
+            self._save_locked()
+            return bool(archived)
 
 
 def _run_id(path: Path) -> str:
@@ -313,7 +394,9 @@ class Workspace:
                 result["read_only"] = self.is_readonly()
                 result["owner_user_id"] = self.owner_user_id
                 result["is_public_demo"] = bool(self.owner_user_id is None and self.is_readonly())
-                self._summary_cache = (cache_fp, copy.deepcopy(result))
+                volatile_draining = bool(result.pop("_volatile_draining", False))
+                if not volatile_draining:
+                    self._summary_cache = (cache_fp, copy.deepcopy(result))
                 return result
             finally:
                 conn.close()
@@ -669,6 +752,8 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     app.state.data_root = data_root
     app.state.translation_cache_root = cache_root
     app.state.read_only = read_only
+    archive_store = _ArchiveStore(data_root)
+    app.state.archive_store = archive_store
     if beta_auth and auth_store is not None:
         register_beta_auth_routes(app, auth_store)
     register_profile_routes(app, app.state.profile_store, read_only=read_only)
@@ -820,10 +905,24 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     @app.get("/api/runs")
     def runs():
         visible = [w for w in list(registry.values()) if _visible_to_current_user(w)]
-        if beta_auth:
-            # Show user's own topics first, then public read-only demos.
-            visible.sort(key=lambda w: (1 if w.owner_user_id is None else 0))
-        return {"runs": [w.summary() for w in visible]}
+        uid = current_beta_user_id() if beta_auth else None
+        archived_ids = archive_store.archived_set(uid)
+        items: list[tuple[Workspace, dict[str, Any]]] = []
+        for w in visible:
+            summary = w.summary()
+            summary["archived"] = w.run_id in archived_ids
+            items.append((w, summary))
+
+        def _sort_key(pair: tuple[Workspace, dict[str, Any]]):
+            ws_obj, s = pair
+            demo_rank = (1 if ws_obj.owner_user_id is None else 0) if beta_auth else 0
+            ts_updated = _iso_to_epoch(s.get("updated_at"))
+            ts_created = _iso_to_epoch(s.get("created_at"))
+            primary_ts = max(ts_updated, ts_created)
+            return (demo_rank, -primary_ts, -ts_created, s.get("run_id") or "")
+
+        items.sort(key=_sort_key)
+        return {"runs": [s for _, s in items]}
 
     @app.get("/api/comparison")
     def comparison():
@@ -831,7 +930,20 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.get("/api/runs/{run_id}")
     def run_summary(run_id: str):
-        return get(run_id).summary()
+        ws = get(run_id)
+        summary = ws.summary()
+        uid = current_beta_user_id() if beta_auth else None
+        summary["archived"] = ws.run_id in archive_store.archived_set(uid)
+        return summary
+
+    @app.post("/api/runs/{run_id}/archive")
+    def set_run_archive(run_id: str, request: ArchiveRequest):
+        if read_only is True:
+            raise HTTPException(403, {"code": "readonly_app", "message": "只读工作台不支持修改归档状态"})
+        ws = get(run_id)
+        uid = current_beta_user_id() if beta_auth else None
+        archived = archive_store.set_archived(uid, ws.run_id, bool(request.archived))
+        return {"run_id": ws.run_id, "archived": archived}
 
     @app.get("/api/runs/{run_id}/pipeline")
     def run_pipeline(run_id: str):

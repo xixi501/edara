@@ -504,7 +504,19 @@ def get_cached_workbench_snapshot(
                     ],
                 }
             execs = (value.get("runtime") or {}).get("executions") or []
-            workspace._last_active_running = any(e.get("status") in ("running", "queued", "draining") for e in execs)
+            def _is_active_exec(e: dict) -> bool:
+                st = e.get("status")
+                if st in ("running", "queued"):
+                    return True
+                if st == "draining":
+                    w = e.get("worker")
+                    if w is not None:
+                        return bool(w.get("lease_valid"))
+                    if int(e.get("owner_epoch") or 0) > 0:
+                        return False
+                    return True
+                return False
+            workspace._last_active_running = any(_is_active_exec(e) for e in execs)
             if cached_map is not None:
                 if len(cached_map) > 12:
                     cached_map.clear()

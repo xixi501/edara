@@ -2256,6 +2256,144 @@ def test_quickstart_allows_duplicate_topic_name_and_reuses_uploaded_pdf(tmp_path
         assert b2["uploaded_input_count"] == 1
 
 
+def test_runs_sorted_newest_first_with_timestamps_and_sidecar_archive(tmp_path):
+    """GET /api/runs must include created_at/updated_at/archived, sort newest-first, and archive via sidecar without mutating research.db."""
+    import hashlib
+    import json
+    from edara.framework.p1a.db import Database
+
+    ws_old = _workspace(tmp_path / "old")
+    ws_new = _workspace(tmp_path / "new")
+    # Pin distinct timestamps strictly append-only (events table is immutable by trigger)
+    for ws_dir, ts_created in (
+        (ws_old, "2026-11-28T08:00:00+00:00"),
+        (ws_new, "2099-01-01T10:00:00+00:00"),
+    ):
+        tj = ws_dir / "topic.json"
+        meta = json.loads(tj.read_text(encoding="utf-8")) if tj.is_file() else {}
+        meta["created_at"] = ts_created
+        tj.write_text(json.dumps(meta), encoding="utf-8")
+    db_new = Database(ws_new / "research.db")
+    try:
+        with db_new.conn:
+            db_new.conn.execute(
+                "INSERT INTO events(paper_id, kind, reference, payload, created_at) VALUES(?,?,?,?,?)",
+                ("topic", "sort_probe", "probe", "{}", "2099-01-01T11:30:00+00:00"),
+            )
+    finally:
+        db_new.close()
+
+    old_db_hash = hashlib.sha256((ws_old / "research.db").read_bytes()).hexdigest()
+    data_root = tmp_path / "wb_data"
+    data_root.mkdir()
+
+    app = create_app([ws_old, ws_new], data_root=data_root)
+    with TestClient(app) as client:
+        runs = client.get("/api/runs").json()["runs"]
+        assert len(runs) == 2
+        assert Path(runs[0]["workspace"]).resolve() == ws_new.resolve()
+        assert Path(runs[1]["workspace"]).resolve() == ws_old.resolve()
+        assert runs[0]["created_at"] == "2099-01-01T10:00:00+00:00"
+        assert runs[0]["updated_at"] == "2099-01-01T11:30:00+00:00"
+        assert runs[1]["created_at"] == "2026-11-28T08:00:00+00:00"
+        assert runs[0]["archived"] is False
+        assert runs[1]["archived"] is False
+
+        old_id = runs[1]["run_id"]
+        res_arch = client.post(f"/api/runs/{old_id}/archive", json={"archived": True})
+        assert res_arch.status_code == 200, res_arch.text
+        assert res_arch.json() == {"run_id": old_id, "archived": True}
+
+        # Sidecar JSON created; research.db untouched byte-for-byte
+        assert (data_root / ".workbench" / "archived_runs.json").is_file()
+        assert hashlib.sha256((ws_old / "research.db").read_bytes()).hexdigest() == old_db_hash
+
+        # Persisted in GET /api/runs and GET /api/runs/{id}
+        runs_after = client.get("/api/runs").json()["runs"]
+        by_id = {r["run_id"]: r for r in runs_after}
+        assert by_id[old_id]["archived"] is True
+        assert client.get(f"/api/runs/{old_id}").json()["archived"] is True
+
+    # Persists across restart
+    app2 = create_app([ws_old, ws_new], data_root=data_root)
+    with TestClient(app2) as client2:
+        by_id2 = {r["run_id"]: r for r in client2.get("/api/runs").json()["runs"]}
+        assert by_id2[old_id]["archived"] is True
+        unarch = client2.post(f"/api/runs/{old_id}/archive", json={"archived": False})
+        assert unarch.status_code == 200 and unarch.json()["archived"] is False
+        assert client2.get(f"/api/runs/{old_id}").json()["archived"] is False
+
+    # Read-only app rejects archive mutation
+    ro_app = create_app([ws_old], data_root=data_root, read_only=True)
+    with TestClient(ro_app) as ro_client:
+        assert ro_client.post(f"/api/runs/{old_id}/archive", json={"archived": True}).status_code == 403
+
+
+def test_stale_draining_execution_projects_as_stopped_without_mutating_db(tmp_path):
+    """A stopped execution left in jobs.status='draining' after worker exit/restart must project as stopped, never stuck running."""
+    import hashlib
+    from edara.framework.execution.service import RuntimeService
+    from edara.framework.p1a.db import Database
+
+    ws_dir = _workspace(tmp_path / "stale-drain")
+    db = Database(ws_dir / "research.db")
+    try:
+        rt = RuntimeService(db.conn)
+        rt.initialize()
+        rt.open_budget(100_000, idempotency_key="open-b")
+        ex = rt.submit({"kind": "policy", "policy_run_id": "p-1"}, idempotency_key="sub-1", budget_microusd=50_000, config={"mode": "fake"})
+        eid = ex["execution_id"]
+        owner = rt.claim_owner("dead-worker", ttl_seconds=10)
+        rt.start(eid, owner)
+        # Simulate stop requested while worker died & lease expired (or owner released)
+        with db.conn:
+            db.conn.execute("UPDATE execution_state SET desired_control='stop', control_revision=1, acknowledged_revision=0 WHERE execution_id=?", (eid,))
+            db.conn.execute("UPDATE jobs SET status='draining' WHERE job_id=?", (eid,))
+            db.conn.execute("UPDATE execution_owner SET owner_id=NULL, expires_at=NULL WHERE singleton=1")
+    finally:
+        db.close()
+
+    before_hash = hashlib.sha256((ws_dir / "research.db").read_bytes()).hexdigest()
+    app = create_app([ws_dir])
+    with TestClient(app) as client:
+        runs = client.get("/api/runs").json()["runs"]
+        assert runs[0]["display_status"] == "stopped"
+        bundle = client.get(f"/api/runs/{runs[0]['run_id']}/reader-bundle").json()
+        assert bundle["delivery_summary"]["status"] == "stopped"
+    # Strictly read-only projection: DB bytes completely untouched
+    assert hashlib.sha256((ws_dir / "research.db").read_bytes()).hexdigest() == before_hash
+
+
+def test_browser_sidebar_timestamps_archive_and_always_available_rerun(page, workbench):
+    """End-to-end browser verification: sidebar timestamps, archive/unarchive filtering, and always-accessible rerun button."""
+    from playwright.sync_api import expect
+
+    page.goto(workbench.route("reader", workbench.alpha))
+    alpha_id = workbench.alpha["run"]
+    beta_id = workbench.beta["run"]
+
+    # Sidebar shows timestamps on topic cards and always-available rerun button in Reader toolbar
+    expect(page.get_by_test_id(f"topic-time-{alpha_id}")).to_be_visible()
+    expect(page.get_by_test_id("reader-rerun-btn")).to_be_visible()
+
+    # Archive beta directly from sidebar without navigating away
+    expect(page.get_by_test_id(f"topic-card-{beta_id}")).to_be_visible()
+    page.get_by_test_id(f"topic-archive-{beta_id}").click()
+    expect(page.get_by_test_id(f"topic-card-{beta_id}")).to_have_count(0)
+
+    # Switch to Archived filter -> beta appears and can be restored
+    page.get_by_test_id("topic-filter-archived").click()
+    expect(page.get_by_test_id(f"topic-card-{beta_id}")).to_be_visible()
+    page.get_by_test_id(f"topic-archive-{beta_id}").click()
+    expect(page.get_by_test_id(f"topic-card-{beta_id}")).to_have_count(0)
+
+    # Back to All -> both alpha and beta visible again
+    page.get_by_test_id("topic-filter-all").click()
+    expect(page.get_by_test_id(f"topic-card-{alpha_id}")).to_be_visible()
+    expect(page.get_by_test_id(f"topic-card-{beta_id}")).to_be_visible()
+
+
+
 
 
 

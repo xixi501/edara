@@ -314,12 +314,39 @@ export async function readerView(ctx){
   }
   syncEvMap();
 
-  // Live, Paused, or Failed human-friendly status banner
+  // Live, Stopped, Paused, or Failed human-friendly status banner
+  const isEffectivelyRunning=e=>{
+    if(!e)return false;
+    if(e.status==='running'||e.status==='queued')return true;
+    if(e.status==='draining'){
+      if(e.worker)return Boolean(e.worker.lease_valid);
+      if((e.owner_epoch||0)>0)return false;
+      return true;
+    }
+    return false;
+  };
+  const formatLocalDateTime=iso=>{
+    if(!iso)return '';
+    const d=new Date(iso);
+    if(Number.isNaN(d.getTime()))return '';
+    const p=n=>String(n).padStart(2,'0');
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
   const execList=(ctx.data?.runtime?.executions?.length?ctx.data.runtime.executions:bundle.runtime?.executions)||[];
-  const runningExec=execList.find(e=>['running','queued','draining'].includes(e.status));
+  const runningExec=execList.find(isEffectivelyRunning);
   const latestExec=execList.length?execList[execList.length-1]:null;
   const isDelivered=delivery.status==='delivered'||delivery.status==='plan_delivered'||Boolean((bundle.chain||{}).experiment_plan);
-  const isFailed=!isDelivered&&(latestExec?.status==='failed'||delivery.tree_status==='exhausted'||delivery.policy_status==='failed');
+  const isFailed=!runningExec&&!isDelivered&&(latestExec?.status==='failed'||delivery.tree_status==='exhausted'||delivery.policy_status==='failed');
+  const isStopped=!runningExec&&!isDelivered&&!isFailed&&(
+    delivery.status==='stopped'
+    ||latestExec?.status==='stopped'
+    ||(latestExec?.status==='draining'&&latestExec?.desired_control==='stop')
+  );
+  const isPaused=!runningExec&&!isDelivered&&!isFailed&&!isStopped&&(
+    delivery.status==='paused'
+    ||latestExec?.status==='paused'
+    ||(latestExec?.status==='draining'&&latestExec?.desired_control==='pause')
+  );
   const buildRerunPrefill=()=>{
     const cp=bundle.topic_contract?.payload||{};
     const prof=ctx.data?.policy?.research_tree?.execution_profile;
@@ -333,18 +360,48 @@ export async function readerView(ctx){
     };
   };
   const canRerun=!isReadOnly(ctx)&&Boolean(state.openQuickStart);
+  const canArchive=!state.readOnly&&!state.capabilities?.read_only&&Boolean(state.toggleArchiveRun);
+  const makeArchiveActionBtn=(cls='button')=>{
+    if(!canArchive)return null;
+    const isArch=Boolean(runMeta.archived);
+    return button(isArch?'↩ 取消归档':'归档',async ev=>{
+      const btn=ev.currentTarget;
+      btn.disabled=true;
+      try{
+        await state.toggleArchiveRun(ctx.run,!isArch);
+      }catch(err){
+        toast(err.message||'更新归档状态失败');
+        btn.disabled=false;
+      }
+    },{class:cls,'data-testid':'reader-archive-btn'});
+  };
+  if(runMeta.archived){
+    host.append(h('div',{class:'archive-banner','data-testid':'archived-topic-banner'},
+      h('div',{},
+        h('strong',{},'此课题已归档'),
+        h('p',{},'已从左侧默认列表中隐藏，原文献、证据与方案记录均完整保留。')
+      ),
+      makeArchiveActionBtn('button')
+    ));
+  }
   if(runningExec){
     const latestStep=(bundle.recent_activity||[])[0];
-    const stepText=latestStep
-      ? `当前进展：${latestStep.label||latestStep.action}${latestStep.detail?' · '+latestStep.detail:''}`
-      : '正在进行文献检索与方案设计，页面将自动实时更新…';
+    const isLiveDraining=runningExec.status==='draining';
+    const stepText=isLiveDraining
+      ? '已收到停止/暂停指令，等待当前在途模型请求收尾；也可以直接点击「同题重跑」在新工作区启动。'
+      : latestStep
+        ? `当前进展：${latestStep.label||latestStep.action}${latestStep.detail?' · '+latestStep.detail:''}`
+        : '正在进行文献检索与方案设计，页面将自动实时更新…';
     host.append(h('div',{class:'live-banner','data-testid':'live-run-banner'},
       h('span',{class:'pulse-dot'}),
       h('div',{},
-        h('strong',{},'研究智能体正在后台推进中'),
+        h('strong',{},isLiveDraining?'正在停止当前运行，等待在途请求收尾':'研究智能体正在后台推进中'),
         h('p',{class:'muted small',style:'margin:2px 0 0'},stepText)
       ),
-      button('查看进度',()=>navigate('process'),{class:'button'})
+      h('div',{class:'row',style:'flex-shrink:0;gap:8px'},
+        (isLiveDraining&&canRerun)?button('↻ 同题重跑',()=>state.openQuickStart(buildRerunPrefill()),{class:'button primary','data-testid':'rerun-topic-btn'}):null,
+        button('查看进度',()=>navigate('process'),{class:'button'})
+      )
     ));
   }else if(isFailed){
     const errText=String(latestExec?.error||delivery.last_error||'执行过程中发生异常，请查看运行日志。');
@@ -353,22 +410,39 @@ export async function readerView(ctx){
         h('strong',{},'本次研究运行异常中止 · 已保留此前全部已通过的文献与阶段成果'),
         h('p',{},errText.length>260?errText.slice(0,260)+'…':errText)
       ),
-      h('div',{class:'row',style:'flex-shrink:0;gap:8px'},
+      h('div',{class:'row',style:'flex-shrink:0;gap:8px;flex-wrap:wrap'},
         canRerun?button('↻ 重跑此课题',()=>state.openQuickStart(buildRerunPrefill()),{class:'button primary','data-testid':'rerun-topic-btn'}):null,
+        (!runMeta.archived)?makeArchiveActionBtn('button'):null,
         button('查看运行详情',()=>{
           state.processTab='runtime';
           navigate('process',{tab:'runtime'});
         },{class:'button'})
       )
     ));
-  }else if(delivery.status==='paused'){
+  }else if(isStopped){
+    host.append(h('div',{class:'pause-banner','data-testid':'stopped-summary-banner'},
+      h('div',{style:'min-width:0;flex:1'},
+        h('strong',{},'研究已停止 · 已保留此前全部文献与阶段成果'),
+        h('p',{},delivery.note||'当前运行已结束，点击右侧按钮可直接基于相同课题与已上传论文发起新一轮运行，或归档整理。')
+      ),
+      h('div',{class:'row',style:'flex-shrink:0;gap:8px;flex-wrap:wrap'},
+        canRerun?button('↻ 重跑此课题',()=>state.openQuickStart(buildRerunPrefill()),{class:'button primary','data-testid':'rerun-topic-btn'}):null,
+        (!runMeta.archived)?makeArchiveActionBtn('button'):null,
+        button('查看运行详情',()=>{
+          state.processTab='runtime';
+          navigate('process',{tab:'runtime'});
+        },{class:'button'})
+      )
+    ));
+  }else if(isPaused){
     host.append(h('div',{class:'pause-banner','data-testid':'pause-summary-banner'},
-      h('div',{},
+      h('div',{style:'min-width:0;flex:1'},
         h('strong',{},'课题已暂停 · 当前展示已形成的阶段成果'),
         h('p',{},delivery.note||'研究已暂停，已保留此前全部入库文献、证据与评审通过的阶段版本。')
       ),
-      h('div',{class:'row',style:'flex-shrink:0;gap:8px'},
+      h('div',{class:'row',style:'flex-shrink:0;gap:8px;flex-wrap:wrap'},
         canRerun?button('↻ 同题重跑',()=>state.openQuickStart(buildRerunPrefill()),{class:'button primary','data-testid':'rerun-topic-btn'}):null,
+        (!runMeta.archived)?makeArchiveActionBtn('button'):null,
         button('查看过程与详情',()=>navigate('process'),{class:'button'})
       )
     ));
@@ -779,6 +853,17 @@ export async function readerView(ctx){
       button(`文献库 (${refCount})`,openBibliographyDrawer,{class:'button quiet-border','data-testid':'open-bibliography-drawer'}),
       button('过程与树分支',()=>navigate('process'),{class:'button quiet-border','data-testid':'pnav-process'}),
       button('导出 / 交接',openExportAndHandoffDrawer,{class:'button quiet-border','data-testid':'open-export-drawer'}),
+      canRerun?button('↻ 同题重跑',()=>state.openQuickStart(buildRerunPrefill()),{class:'button quiet-border','data-testid':'reader-rerun-btn',title:'沿用本课题内容与已上传论文，在独立新工作区重跑'}):null,
+      canArchive?button(runMeta.archived?'↩ 取消归档':'归档',async ev=>{
+        const btn=ev.currentTarget;
+        btn.disabled=true;
+        try{
+          await state.toggleArchiveRun(ctx.run,!runMeta.archived);
+        }catch(err){
+          toast(err.message||'更新归档状态失败');
+          btn.disabled=false;
+        }
+      },{class:'button quiet','data-testid':'toolbar-archive-btn'}):null,
       hasAnyStage?button(allExpanded?'全部收起':'全部展开',()=>{
         allExpanded=!allExpanded;
         for(const el of cardsHost.querySelectorAll('details.stage-card'))el.open=allExpanded;
@@ -1011,12 +1096,16 @@ export async function readerView(ctx){
     const paperCnt=delivery.paper_count??runMeta.counts?.papers??0;
     const evCnt=delivery.evidence_count??runMeta.counts?.evidence??0;
     const costVal=bundle.budget?.settled_cost_microusd??runMeta.cost_microusd;
+    const createdStr=formatLocalDateTime(runMeta.created_at);
+    const updatedStr=formatLocalDateTime(runMeta.updated_at);
     hero.append(h('div',{class:'dossier-hero-meta'},
       h('span',{},`${paperCnt} 篇核验文献`),
       h('span',{class:'meta-sep'},'·'),
       h('span',{},`${evCnt} 条原文证据`),
       costVal!=null?h('span',{class:'meta-sep'},'·'):null,
-      costVal!=null?h('span',{},`累计费用 ${money(costVal)}`):null
+      costVal!=null?h('span',{},`累计费用 ${money(costVal)}`):null,
+      createdStr?h('span',{class:'meta-sep'},'·'):null,
+      createdStr?h('span',{title:updatedStr&&updatedStr!==createdStr?`更新于 ${updatedStr}`:''},`创建于 ${createdStr}`):null
     ));
     cardsHost.append(hero);
 

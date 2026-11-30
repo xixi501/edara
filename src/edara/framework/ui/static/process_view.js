@@ -407,9 +407,10 @@ export async function processView(ctx){
   const savedReading=readPosition(ctx.run);
   const fallbackVer=ctx.data?.policy?.focus?.version_id||ctx.data?.research?.current_selection?.version_id;
   const reading=savedReading||(fallbackVer?{page:'design',version:fallbackVer,scroll:0,title:'当前研究焦点'}:null);
-  const statusTone=delivery.status==='delivered'?'good':delivery.status==='running'?'blue':delivery.status==='paused'?'warn':'blue';
+  const statusTone=delivery.status==='delivered'?'good':delivery.status==='running'?'blue':delivery.status==='failed'?'bad':(delivery.status==='paused'||delivery.status==='stopped')?'warn':'blue';
 
-  const canRerun=!isReadOnly(ctx)&&Boolean(state.openQuickStart)&&delivery.status!=='running';
+  const canRerun=!isReadOnly(ctx)&&Boolean(state.openQuickStart);
+  const canArchive=!state.readOnly&&!state.capabilities?.read_only&&Boolean(state.toggleArchiveRun);
   const openRerun=()=>{
     const cp=bundle.topic_contract?.payload||{};
     const prof=ctx.data?.policy?.research_tree?.execution_profile;
@@ -433,6 +434,16 @@ export async function processView(ctx){
     ),
     h('div',{class:'row'},
       canRerun?button('↻ 同题重跑',openRerun,{class:'button','data-testid':'process-rerun-btn'}):null,
+      canArchive?button(runMeta.archived?'↩ 取消归档':'归档',async ev=>{
+        const btn=ev.currentTarget;
+        btn.disabled=true;
+        try{
+          await state.toggleArchiveRun(ctx.run,!runMeta.archived);
+        }catch(err){
+          toast(err.message||'更新归档状态失败');
+          btn.disabled=false;
+        }
+      },{class:'button quiet','data-testid':'process-archive-btn'}):null,
       reading?button('继续上次阅读',()=>navigate('process',{tab:reading.page==='reviews'?'reviews':'design',version:reading.version,scroll:reading.scroll}),{class:'button','data-testid':'continue-reading'}):null,
       button('⚙ 运行控制',()=>{activeTab='runtime';state.processTab='runtime';renderTab();},{class:'button quiet'})
     )

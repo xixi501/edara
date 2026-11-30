@@ -53,12 +53,23 @@ function skeletonView(){
   );
 }
 
+function isExecActivelyRunning(e){
+  if(!e)return false;
+  if(e.status==='running'||e.status==='queued')return true;
+  if(e.status==='draining'){
+    if(e.worker)return Boolean(e.worker.lease_valid);
+    if((e.owner_epoch||0)>0)return false;
+    return true;
+  }
+  return false;
+}
+
 function closeEventStream(){if(eventStream){eventStream.close();eventStream=null;eventStreamRun=null;}}
 function syncEventStream(data){
   const executions=data?.runtime?.executions||[];
   const taskExecution=data?.policy?.current_task?.execution_id;
-  const primary=executions.find(e=>e.execution_id===taskExecution)||executions.find(e=>['running','queued','draining'].includes(e.status));
-  const active=!data?.runtime?.current_execution_ambiguous&&primary&&['running','queued','draining'].includes(primary.status);
+  const primary=executions.find(e=>e.execution_id===taskExecution)||executions.find(isExecActivelyRunning);
+  const active=!data?.runtime?.current_execution_ambiguous&&isExecActivelyRunning(primary);
   if(!active||document.hidden||!state.run){closeEventStream();return;}
   if(eventStream&&eventStreamRun===state.run)return;
   closeEventStream();
@@ -78,16 +89,61 @@ function syncEventStream(data){
 }
 
 function runStatusLabel(st){
-  return ({delivered:'已交付',running:'研究中',paused:'已暂停',failed:'已失败',in_progress:'进行中',draft:'待启动'})[st]||'研究课题';
+  return ({delivered:'已交付',running:'研究中',paused:'已暂停',stopped:'已停止',failed:'已失败',in_progress:'进行中',draft:'待启动'})[st]||'研究课题';
 }
+
+function pad2(n){return String(n).padStart(2,'0');}
+function formatTopicTime(iso){
+  if(!iso)return '';
+  const d=new Date(iso);
+  if(Number.isNaN(d.getTime()))return '';
+  const now=new Date();
+  const hhmm=`${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  const startToday=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime();
+  const startTarget=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+  const dayDiff=Math.round((startToday-startTarget)/86400000);
+  if(dayDiff===0)return `今天 ${hhmm}`;
+  if(dayDiff===1)return `昨天 ${hhmm}`;
+  if(d.getFullYear()===now.getFullYear())return `${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${hhmm}`;
+  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+}
+function formatFullTime(iso){
+  if(!iso)return '';
+  const d=new Date(iso);
+  if(Number.isNaN(d.getTime()))return '';
+  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+async function toggleArchiveRun(runOrId, nextArchived){
+  const runId=typeof runOrId==='string'?runOrId:runOrId?.run_id;
+  if(!runId)return;
+  const res=await post('/api/runs/'+encodeURIComponent(runId)+'/archive',{archived:Boolean(nextArchived)});
+  const target=state.runs.find(r=>r.run_id===runId);
+  if(target)target.archived=Boolean(res.archived);
+  renderTopicFilters();
+  runPicker();
+  toast(res.archived?'已归档该课题，可在左侧「已归档」中找回':'已从归档恢复到课题列表');
+  if(res.archived&&state.run===runId&&state.topicFilter!=='archived'){
+    const nextActive=state.runs.find(r=>!r.archived&&r.run_id!==runId);
+    if(nextActive){
+      state.compare.clear();state.data=null;
+      navigate(state.page==='process'?'process':'reader',{run:nextActive.run_id});
+      return;
+    }
+  }
+  if(state.run===runId)await refresh(true);
+}
+state.toggleArchiveRun=toggleArchiveRun;
 
 function renderTopicFilters(){
   const filterBar=$('#topic-filters');
   if(!filterBar)return;
+  const archivedCnt=state.runs.filter(r=>r.archived).length;
   const defs=[
     ['all','全部'],
     ['delivered','已交付'],
     ['active','进行中'],
+    ['archived',archivedCnt>0?`归档(${archivedCnt})`:'已归档'],
   ];
   replace(filterBar,...defs.map(([id,title])=>button(
     title,
@@ -139,6 +195,12 @@ function navigation(){
 }
 
 function matchesTopicFilter(run){
+  const archived=Boolean(run.archived);
+  if(state.topicFilter==='archived'){
+    if(!archived)return false;
+  }else if(archived){
+    return false;
+  }
   const st=run.display_status||'draft';
   if(state.topicFilter==='delivered'&&st!=='delivered')return false;
   if(state.topicFilter==='active'&&st==='delivered')return false;
@@ -151,11 +213,14 @@ function matchesTopicFilter(run){
 
 function runPicker(){
   const filtered=state.runs.filter(matchesTopicFilter);
+  const archivedTotal=state.runs.filter(r=>r.archived).length;
+  const activeTotal=state.runs.length-archivedTotal;
+  const bucketTotal=state.topicFilter==='archived'?archivedTotal:activeTotal;
   const countEl=$('#topic-count');
   if(countEl){
-    countEl.textContent=filtered.length===state.runs.length
-      ? String(state.runs.length)
-      : `${filtered.length}/${state.runs.length}`;
+    countEl.textContent=filtered.length===bucketTotal
+      ? String(bucketTotal)
+      : `${filtered.length}/${bucketTotal}`;
   }
 
   const list=$('#workspace-list');
@@ -165,8 +230,11 @@ function runPicker(){
     return;
   }
   if(!filtered.length){
+    const emptyMsg=state.topicFilter==='archived'
+      ? '暂无已归档的研究课题。'
+      : (archivedTotal>0&&activeTotal===0?'所有课题均已归档，可点击上方「归档」查看。':'未找到匹配的研究课题。');
     const clearBtn=(state.topicQuery||state.topicFilter!=='all')
-      ? button('清空筛选',()=>{
+      ? button(state.topicFilter==='archived'?'返回全部课题':'清空筛选',()=>{
           state.topicQuery='';
           state.topicFilter='all';
           const inp=$('#topic-search');
@@ -175,9 +243,10 @@ function runPicker(){
           runPicker();
         },{class:'button quiet',style:'margin-top:6px;padding:4px 10px;font-size:12px','data-testid':'clear-topic-filter'})
       : null;
-    replace(list,h('div',{style:'padding:10px 6px'},h('p',{class:'muted small',style:'margin:0'},'未找到匹配的研究课题。'),clearBtn));
+    replace(list,h('div',{style:'padding:10px 6px'},h('p',{class:'muted small',style:'margin:0'},emptyMsg),clearBtn));
     return;
   }
+  const canArchive=!state.readOnly&&!capabilities?.read_only;
   const stagesOrder=['idea','method','proposal','experiment_plan'];
   replace(list,...filtered.map(run=>{
     const isActive=run.run_id===state.run;
@@ -186,11 +255,18 @@ function runPicker(){
     const present=new Set(run.stages_present||[]);
     const papers=run.total_papers??run.counts?.papers??0;
     const targetPage=state.page==='process'?'process':'reader';
-    const tooltip=[run.title_zh,run.display_title||run.topic,run.run_tag].filter(Boolean).join(' · ');
-    return h('button',{
+    const timeIso=run.updated_at||run.created_at;
+    const timeText=formatTopicTime(timeIso);
+    const fullCreated=formatFullTime(run.created_at);
+    const fullUpdated=formatFullTime(run.updated_at);
+    const timeTip=[
+      fullCreated?`创建于 ${fullCreated}`:'',
+      fullUpdated&&fullUpdated!==fullCreated?`更新于 ${fullUpdated}`:'',
+    ].filter(Boolean).join(' · ');
+    const tooltip=[run.title_zh,run.display_title||run.topic,timeTip,run.run_tag].filter(Boolean).join(' · ');
+    const cardBtn=h('button',{
       type:'button',
-      role:'listitem',
-      class:'topic-card'+(isActive?' active':''),
+      class:'topic-card'+(isActive?' active':'')+(run.archived?' is-archived':''),
       'data-testid':'topic-card-'+run.run_id,
       'data-run-id':run.run_id,
       'aria-current':isActive?'true':null,
@@ -212,8 +288,31 @@ function runPicker(){
         h('span',{class:'mini-stages',title:'阶段进度：构思 / 方法 / 提案 / 实验计划'},
           ...stagesOrder.map(k=>h('span',{class:'mini-dot '+(present.has(k)?(st==='delivered'?'done':'active'):'')}))
         )
-      )
+      ),
+      (timeText||canArchive)?h('div',{class:'topic-card-foot'},
+        h('span',{class:'topic-time','data-testid':'topic-time-'+run.run_id,title:timeTip||timeText},timeText||''),
+        canArchive?h('span',{class:'topic-archive-spacer','aria-hidden':'true'}):null
+      ):null
     );
+    const archiveBtn=canArchive?h('button',{
+      type:'button',
+      class:'topic-archive-btn'+(run.archived?' restore':''),
+      'data-testid':'topic-archive-'+run.run_id,
+      'data-archived':run.archived?'true':'false',
+      title:run.archived?'从归档恢复到默认列表':'归档此课题（不删除数据，可随时找回）',
+      onclick:async ev=>{
+        ev.stopPropagation();
+        const btn=ev.currentTarget;
+        btn.disabled=true;
+        try{
+          await toggleArchiveRun(run,!run.archived);
+        }catch(err){
+          toast(err.message||'更新归档状态失败');
+          btn.disabled=false;
+        }
+      }
+    },run.archived?'恢复':'归档'):null;
+    return h('div',{class:'topic-card-wrap',role:'listitem'},cardBtn,archiveBtn);
   }));
 }
 
@@ -242,7 +341,8 @@ function header(data){
   const executions=data?.runtime?.executions||[];
   const ambiguous=!!data?.runtime?.current_execution_ambiguous;
   const taskExecution=data?.policy?.current_task?.execution_id;
-  const active=ambiguous?null:executions.find(e=>e.execution_id===taskExecution)||executions.find(e=>['running','queued','draining'].includes(e.status))||[...executions].reverse().find(e=>['paused','waiting'].includes(e.status))||executions.at(-1);
+  const active=ambiguous?null:executions.find(e=>e.execution_id===taskExecution)||executions.find(isExecActivelyRunning)||[...executions].reverse().find(e=>['paused','waiting','stopped','draining'].includes(e.status))||executions.at(-1);
+  const activeIsStaleDraining=Boolean(active&&active.status==='draining'&&!isExecActivelyRunning(active));
   const budget=data?.budget||{};
 
   $('#topic-title').textContent=research.topic_contract?.payload?.topic||runMeta?.topic_statement||runMeta?.topic||'请选择或新建研究课题';
@@ -251,8 +351,9 @@ function header(data){
   if(roBadge)roBadge.hidden=!(state.readOnly||data?.historical);
 
   const sciTone=(isDelivered||ready||highest?.eligibility?.qualification==='eligible')?'good':'neutral';
-  const runText=ambiguous?'有多项未结束任务':active?label(active.status):(data?.runtime?.execution_count||0)>0?'当前无运行':'尚未运行';
-  const runTone=ambiguous?'warn':active?.status==='failed'?'bad':(['running','queued','draining'].includes(active?.status)?'blue':'neutral');
+  const effectiveActiveStatus=activeIsStaleDraining?(active.desired_control==='pause'?'paused':'stopped'):active?.status;
+  const runText=ambiguous?'有多项未结束任务':effectiveActiveStatus?label(effectiveActiveStatus):(data?.runtime?.execution_count||0)>0?'当前无运行':'尚未运行';
+  const runTone=ambiguous?'warn':effectiveActiveStatus==='failed'?'bad':(isExecActivelyRunning(active)?'blue':'neutral');
 
   const metaEl=$('#topbar-meta');
   if(metaEl){
@@ -266,7 +367,7 @@ function header(data){
       ),
       h('span',{class:'meta-chip tone-'+runTone,'data-testid':'runtime-status'},
         runText,
-        active?.desired_control&&active.desired_control!=='run' ? `（${label(active.desired_control)}）` : '',
+        (!activeIsStaleDraining&&active?.desired_control&&active.desired_control!=='run') ? `（${label(active.desired_control)}）` : '',
         ambiguous
           ? button('核对各执行',()=>navigate('process',{tab:'runtime'}),{class:'meta-link','data-testid':'ambiguous-executions'})
           : null
@@ -289,7 +390,7 @@ function header(data){
 function schedule(){
   clearTimeout(timer);
   if(document.hidden)return;
-  const active=(state.data?.runtime?.executions||[]).some(x=>['running','queued','draining'].includes(x.status));
+  const active=(state.data?.runtime?.executions||[]).some(isExecActivelyRunning);
   if(!active)return;
   const delayMs=eventStream?10000:5000;
   timer=setTimeout(()=>{if(!polling)refresh(false);},delayMs);
@@ -444,7 +545,7 @@ async function route(){
   rendered=null;polling=false;
   const next=parseRoute();
   const nextPage=renders[next.page]?next.page:'reader';
-  const nextRun=next.run||state.run||state.runs[0]?.run_id||null;
+  const nextRun=next.run||state.run||state.runs.find(r=>!r.archived)?.run_id||state.runs[0]?.run_id||null;
   if(next.redirected){
     const rp=new URLSearchParams();
     for(const [k,v] of Object.entries({run:nextRun,round_id:next.round_id,version:next.version,citation:next.citation,execution:next.execution,tab:next.tab,scroll:next.scroll})){
@@ -473,6 +574,7 @@ async function route(){
 async function loadRuns(){
   const data=await request('/api/runs');
   state.runs=data.runs||[];
+  renderTopicFilters();
   runPicker();
 }
 state.refreshRuns=loadRuns;

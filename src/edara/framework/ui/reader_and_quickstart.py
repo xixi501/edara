@@ -76,7 +76,7 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "structured_mode": "json_object",
                 "fast_structured_mode": "json_schema",
                 "parameters": {"max_tokens": 24576, "reasoning_effort": "low", "temperature": 0, "thinking": {"type": "enabled"}},
-                "deep_parameters": {"max_tokens": 24576, "reasoning_effort": "low", "temperature": 0, "thinking": {"type": "enabled"}},
+                "deep_parameters": {"max_tokens": 32768, "reasoning_effort": "medium", "temperature": 0, "thinking": {"type": "enabled"}},
                 "fast_parameters": {"max_tokens": 12288, "temperature": 0, "thinking": {"type": "disabled"}},
             },
             {

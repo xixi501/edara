@@ -792,19 +792,29 @@ async function openRoleConfigDrawer({onSaved=null}={}){
       const tplSelect=h('select',{'aria-label':'选择服务商模板一键填充','data-testid':'role-template-select'},
         ...templates.map(t=>h('option',{value:t.template_id},t.title))
       );
+      const tplPreview=h('div',{class:'muted small',style:'margin-top:4px;line-height:1.5','data-testid':'role-template-preview'});
+      function renderTemplatePreview(){
+        const tpl=templates.find(t=>t.template_id===tplSelect.value);
+        if(!tpl||!tpl.roles){replace(tplPreview);return;}
+        const r=tpl.roles;
+        const revModels=['reviewer_1','reviewer_2','reviewer_3'].map(k=>r[k]?.model||'—').join(' / ');
+        tplPreview.textContent=`所选模板阵容：主笔 ${r.author_reasoning?.model||'—'} · 盲审 [${revModels}] · 仲裁 ${r.arbiter?.model||'—'} · 替补 ${r.standby?.model||'—'}`;
+      }
+      tplSelect.addEventListener('change',renderTemplatePreview);
+      renderTemplatePreview();
+
       const sharedKeyInput=h('input',{
         type:'password',
         name:'edara-shared-api-key',
         autocomplete:'new-password',
         'data-lpignore':'true',
         'data-1p-ignore':'true',
-        placeholder:'粘贴单个聚合平台 API Key（可选，点击一键填充将填入下方全部 7 个角色）',
+        placeholder:'粘贴单个聚合平台 API Key（可选，已有加密密钥可留空沿用）',
         'aria-label':'统一 API Key（一键填充用）',
         'data-testid':'role-shared-key-input',
       });
-      const fillAllBtn=button('一键填充下方全部 7 个角色',()=>{
-        const tpl=templates.find(t=>t.template_id===tplSelect.value);
-        if(!tpl)return;
+      function applyTemplateToInputs(tpl){
+        if(!tpl)return false;
         const sharedKey=sharedKeyInput.value.trim();
         for(const [rid,ref]of rowRefs.entries()){
           const spec=tpl.roles?.[rid];
@@ -812,13 +822,25 @@ async function openRoleConfigDrawer({onSaved=null}={}){
             ref.url.value=spec.base_url||'';
             ref.model.value=spec.model||'';
             ref.fam.value=spec.model_family||'';
+            if(rid==='standby'&&ref.enabled&&!ref.role.required)ref.enabled.checked=true;
           }
           if(sharedKey){
             ref.key.value=sharedKey;
           }
         }
         updateCrossFamilyHint();
-        toast(sharedKey?'已按所选服务商一键填充全部 7 个角色与密钥，核对后点底部保存即可':'已按所选服务商填充全部 7 个角色的模型与地址，请填入 API Key 后保存');
+        return true;
+      }
+      const fillAllBtn=button('一键填充下方全部 7 个角色',()=>{
+        const tpl=templates.find(t=>t.template_id===tplSelect.value);
+        if(!applyTemplateToInputs(tpl))return;
+        const sharedKey=sharedKeyInput.value.trim();
+        const allSavedKeys=[...rowRefs.values()].every(ref=>Boolean(ref.role.key_configured)||Boolean(ref.key.value.trim()));
+        toast(sharedKey
+          ? '已按所选模板一键填充全部 7 个角色与密钥，点底部「加密保存」生效'
+          : (allSavedKeys
+            ? '已更新下方 7 个角色为所选模板阵容（将沿用已保存密钥），请点底部「加密保存并应用全部角色配置」生效'
+            : '已按所选模板填充全部 7 个角色的模型与地址，请填入 API Key 后保存'));
       },{class:'button','data-testid':'role-quickfill-btn'});
 
       const quickFillCard=h('div',{class:'card compact role-quickfill-card'},
@@ -830,6 +852,7 @@ async function openRoleConfigDrawer({onSaved=null}={}){
           field('推荐服务商模板',tplSelect),
           field('统一 API Key（可选）',sharedKeyInput)
         ),
+        tplPreview,
         h('div',{class:'row spread',style:'margin-top:4px'},
           h('span',{class:'muted small'},'支持混用任意 OpenAI 兼容 HTTPS 接口（GLM 官方、OpenAI gpt-5/o3/gpt-4o、DeepSeek、Kimi、百炼、OpenRouter 等），按角色独立加密保管。'),
           fillAllBtn
@@ -1103,8 +1126,41 @@ async function openRoleConfigDrawer({onSaved=null}={}){
         launchQuickStart();
       },{class:'button','data-testid':'role-config-go-quickstart-btn'}):null;
 
+      // If the user's saved roles match a preset gateway URL (e.g. AutoDL) but differ from the latest recommended preset lineup,
+      // offer a clear one-click sync+save banner so upgrading takes a single click without re-entering saved keys.
+      let upgradeBanner=null;
+      const matchedTpl=templates.find(t=>{
+        const tplUrl=(t.roles?.author_reasoning?.base_url||'').trim().replace(/\/+$/,'').toLowerCase();
+        if(!tplUrl||!roles.length)return false;
+        const allSameUrl=roles.every(r=>(r.base_url||'').trim().replace(/\/+$/,'').toLowerCase()===tplUrl);
+        if(!allSameUrl)return false;
+        return ['reviewer_1','reviewer_2','reviewer_3','arbiter','standby'].some(rid=>{
+          const cur=roles.find(x=>x.role_id===rid);
+          const rec=t.roles?.[rid];
+          return cur&&rec&&((cur.model||'').trim()!==(rec.model||'').trim());
+        });
+      });
+      if(matchedTpl&&roles.every(r=>r.key_configured)){
+        const r=matchedTpl.roles;
+        const syncNowBtn=button('一键更新并保存为推荐稳定阵容',async()=>{
+          tplSelect.value=matchedTpl.template_id;
+          renderTemplatePreview();
+          applyTemplateToInputs(matchedTpl);
+          saveBtn.click();
+        },{class:'button primary small',style:'margin-top:8px','data-testid':'role-upgrade-recommended-btn'});
+        upgradeBanner=notice(
+          h('div',{},
+            h('strong',{},'检测到推荐模板已升级（当前保存的仍是旧版阵容）'),
+            h('div',{class:'small',style:'margin-top:4px'},`最新推荐：主笔 ${r.author_reasoning?.model} · 盲审 [${r.reviewer_1?.model} / ${r.reviewer_2?.model} / ${r.reviewer_3?.model}] · 仲裁 ${r.arbiter?.model} · 替补 ${r.standby?.model}（将自动沿用已加密保存的密钥）`),
+            syncNowBtn
+          ),
+          'warning'
+        );
+      }
+
       replace(host,
         notice('所有 API Key 均经服务端 Fernet 加密并严格按账号隔离，永不回传明文，也不与其他用户共享。此处为系统唯一模型与密钥配置入口。'),
+        upgradeBanner,
         quickFillCard,
         liveCheckBox,
         h('div',{class:'stack','data-testid':'role-config-list'},...roleCards),

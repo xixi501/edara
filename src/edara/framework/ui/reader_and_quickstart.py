@@ -139,8 +139,9 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "input_microusd": 150_000,
                 "output_microusd": 600_000,
                 "cached_input_microusd": 15_000,
+                "structured_mode": "json_object",
                 "reasoning_in_output": True,
-                "parameters": {"max_tokens": 16384, "temperature": 0.1, "thinking": {"type": "disabled"}},
+                "parameters": {"max_tokens": 16384, "temperature": 0.1},
             },
         ],
     },
@@ -858,6 +859,7 @@ class RoleConfigApplyRequest(BaseModel):
 class RoleConfigTestRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     roles: list[RoleSlotInput] = Field(min_length=1, max_length=7)
+    probe_capabilities: bool = False
 
 
 def _infer_custom_model_defaults(
@@ -3038,6 +3040,26 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 reasoning_out = bool(inferred["reasoning_in_output"])
                 rate_grp = f"role-{rid}"
 
+            evidence_tag = "workbench-role-config/v1"
+            probed_caps = getattr(app.state, "_probed_role_caps", None)
+            if isinstance(probed_caps, dict):
+                pkey = (uid or "local", cfg["base_url"].casefold(), cfg["model"].casefold(), rid)
+                probed = probed_caps.get(pkey)
+                if isinstance(probed, dict):
+                    if probed.get("structured_mode") in {"json_schema", "json_object", "prompt"}:
+                        smode = str(probed["structured_mode"])
+                    probed_params = probed.get("parameters")
+                    if isinstance(probed_params, dict):
+                        # Preserve full role output token limit while adopting live-probed safe params.
+                        token_key = "max_completion_tokens" if "max_completion_tokens" in params else "max_tokens"
+                        full_limit = params.get(token_key)
+                        params = dict(probed_params)
+                        if full_limit is not None:
+                            params.pop("max_tokens", None)
+                            params.pop("max_completion_tokens", None)
+                            params[token_key] = full_limit
+                    evidence_tag = "workbench-role-config-probed/v1"
+
             payload: dict[str, Any] = {
                 "profile_id": slot["profile_id"],
                 "account_id": f"acct-{rid}",
@@ -3049,7 +3071,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 "context_window": ctx_win,
                 "max_output_tokens": max_out,
                 "context_margin": 4096,
-                "capability_source": "workbench-role-config/v1",
+                "capability_source": evidence_tag,
                 "capability_verified": True,
                 "capability_basis": "endpoint",
                 "pricing": {
@@ -3065,7 +3087,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 "structured_output": {
                     "mode": smode,
                     "endpoint": cfg["base_url"] + "/chat/completions",
-                    "evidence": "workbench-role-config/v1",
+                    "evidence": evidence_tag,
                     "verified": True,
                 },
             }
@@ -3155,7 +3177,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         import httpx
         from ..providers.credentials import resolve_credential
         from ..providers.live import _endpoint, output_token_param_name, transport_timeout
-        from ..providers.probe import _extract_error_text
+        from ..providers.probe import _adapt_parameters_on_400, _extract_content_json, _extract_error_text, _probe_body
         from .beta_auth import current_beta_user_id
 
         beta_store = getattr(app.state, "beta_auth_store", None)
@@ -3167,6 +3189,10 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         snap_by_id = {r["role_id"]: r for r in snap.get("roles") or ()}
         slot_by_id = {s["role_id"]: s for s in SYSTEM_ROLE_SLOTS}
         custom_sender = getattr(app.state, "_role_test_sender", None)
+        probed_caps = getattr(app.state, "_probed_role_caps", None)
+        if not isinstance(probed_caps, dict):
+            probed_caps = {}
+            app.state._probed_role_caps = probed_caps
 
         async def _probe_one(item: RoleSlotInput) -> dict[str, Any]:
             rid = item.role_id
@@ -3215,28 +3241,159 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 }
 
             token_param = output_token_param_name(model)
+            headers = {
+                "Authorization": f"Bearer {raw_key}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            }
+
+            async def _send(req_body: dict[str, Any]) -> tuple[int, bytes]:
+                if custom_sender is not None:
+                    return await custom_sender(endpoint, headers, req_body, 20.0)
+                async with httpx.AsyncClient(
+                    timeout=transport_timeout(20.0, max_read_seconds=20.0),
+                    trust_env=False,
+                ) as client:
+                    resp = await client.post(endpoint, headers=headers, json=req_body)
+                    return resp.status_code, resp.content
+
+            if req.probe_capabilities:
+                # Universal provider-agnostic capability auto-discovery:
+                # probe candidate wire mode (json_schema -> json_object -> prompt) and
+                # automatically strip any vendor-rejected parameter (thinking / temperature).
+                matched = _find_preset_model_spec(burl, model)
+                fam = (item.model_family or "").strip().casefold() or _infer_family(model)
+                is_fast = rid == "fast_extract"
+                is_author = rid == "author_reasoning"
+                if matched:
+                    cand_params = dict(
+                        matched.get("fast_parameters") if (is_fast and matched.get("fast_parameters"))
+                        else (matched.get("deep_parameters") if (is_author and matched.get("deep_parameters")) else matched.get("parameters") or {})
+                    )
+                    pref_mode = (
+                        str(matched.get("fast_structured_mode") or "json_schema")
+                        if (is_fast and matched.get("fast_structured_mode"))
+                        else str(matched.get("structured_mode") or "json_schema")
+                    )
+                else:
+                    inferred = _infer_custom_model_defaults(model, burl, fam, rid)
+                    cand_params = dict(inferred["parameters"])
+                    pref_mode = str(inferred["structured_mode"])
+
+                mode_chain = (
+                    ("json_schema", "json_object", "prompt")
+                    if pref_mode == "json_schema"
+                    else (("json_object", "prompt") if pref_mode == "json_object" else ("prompt",))
+                )
+                active_params = dict(cand_params)
+                adapted_notes: list[str] = []
+                last_status: int | None = None
+                last_bytes = b""
+                t0 = _time.monotonic()
+                try:
+                    for mode in mode_chain:
+                        for param_round in range(4):
+                            pbody = _probe_body(model, mode, active_params)
+                            status_code, content_bytes = await _send(pbody)
+                            last_status, last_bytes = status_code, content_bytes
+                            if status_code == 200:
+                                parsed_json = _extract_content_json(content_bytes)
+                                # Accept valid JSON object; for prompt mode also accept any OpenAI choices reply
+                                ok_payload = isinstance(parsed_json, dict) and (mode != "json_schema" or parsed_json.get("ok") is True)
+                                if not ok_payload and mode == "prompt":
+                                    try:
+                                        top = json.loads(content_bytes.decode("utf-8", errors="replace"))
+                                        ok_payload = isinstance(top, dict) and bool(top.get("choices"))
+                                    except ValueError:
+                                        ok_payload = False
+                                if ok_payload:
+                                    ms = int((_time.monotonic() - t0) * 1000)
+                                    probed_caps[(uid or "local", burl.casefold(), model.casefold(), rid)] = {
+                                        "structured_mode": mode,
+                                        "parameters": dict(active_params),
+                                        "adapted_notes": list(adapted_notes),
+                                    }
+                                    extra = f" · 协议 {mode}"
+                                    if adapted_notes or mode != pref_mode:
+                                        extra += "（已自动适配参数）"
+                                    return {
+                                        "role_id": rid,
+                                        "title": slot["title"],
+                                        "ok": True,
+                                        "http_status": 200,
+                                        "latency_ms": ms,
+                                        "token_param": token_param,
+                                        "structured_mode": mode,
+                                        "adapted_notes": adapted_notes,
+                                        "message": f"连通正常 · {ms}ms{extra}",
+                                    }
+                                break
+                            if status_code in (401, 403, 404, 429):
+                                break
+                            if status_code == 400 and param_round < 3:
+                                err_txt = _extract_error_text(content_bytes)
+                                adapted, notes = _adapt_parameters_on_400(active_params, err_txt)
+                                if notes:
+                                    active_params = adapted
+                                    adapted_notes.extend(notes)
+                                    continue
+                            break
+                        if last_status in (401, 403, 404, 429):
+                            break
+                except httpx.TimeoutException:
+                    ms = int((_time.monotonic() - t0) * 1000)
+                    return {
+                        "role_id": rid,
+                        "title": slot["title"],
+                        "ok": False,
+                        "latency_ms": ms,
+                        "token_param": token_param,
+                        "message": f"连接超时（{ms}ms），请检查服务器能否访问该接口地址",
+                    }
+                except Exception as exc:
+                    ms = int((_time.monotonic() - t0) * 1000)
+                    return {
+                        "role_id": rid,
+                        "title": slot["title"],
+                        "ok": False,
+                        "latency_ms": ms,
+                        "token_param": token_param,
+                        "message": f"网络错误：{type(exc).__name__}: {str(exc)[:180]}",
+                    }
+
+                ms = int((_time.monotonic() - t0) * 1000)
+                status_code, content_bytes = (last_status or 0), last_bytes
+                err_detail = _extract_error_text(content_bytes)
+                if status_code in (401, 403):
+                    hint = f"密钥无效或无权限（HTTP {status_code}）"
+                elif status_code == 404:
+                    hint = "接口地址或模型名称不存在（HTTP 404）"
+                elif status_code == 429:
+                    hint = "接口限流或账户余额不足（HTTP 429）"
+                elif status_code == 200:
+                    hint = "HTTP 200 但模型未按 OpenAI JSON 格式返回内容，请检查接口地址与模型名"
+                else:
+                    hint = f"接口返回错误（HTTP {status_code}）"
+                msg = f"{hint}：{err_detail}" if err_detail else hint
+                return {
+                    "role_id": rid,
+                    "title": slot["title"],
+                    "ok": False,
+                    "http_status": status_code,
+                    "latency_ms": ms,
+                    "token_param": token_param,
+                    "message": msg[:360],
+                }
+
             body: dict[str, Any] = {
                 "model": model,
                 "messages": [{"role": "user", "content": "Reply with OK."}],
                 "stream": False,
                 token_param: 256,
             }
-            headers = {
-                "Authorization": f"Bearer {raw_key}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            }
             t0 = _time.monotonic()
             try:
-                if custom_sender is not None:
-                    status_code, content_bytes = await custom_sender(endpoint, headers, body, 20.0)
-                else:
-                    async with httpx.AsyncClient(
-                        timeout=transport_timeout(20.0, max_read_seconds=20.0),
-                        trust_env=False,
-                    ) as client:
-                        resp = await client.post(endpoint, headers=headers, json=body)
-                        status_code, content_bytes = resp.status_code, resp.content
+                status_code, content_bytes = await _send(body)
             except httpx.TimeoutException:
                 ms = int((_time.monotonic() - t0) * 1000)
                 return {

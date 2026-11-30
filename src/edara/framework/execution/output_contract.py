@@ -477,6 +477,15 @@ def _hoist_unclosed_open_dict(payload, errors, contract):
 
 _PACKET_LIST_INDEX_RE = re.compile(r"^(packet:/.*)/(\d+)$")
 _REVIEW_REF_FIELD_KEYS = frozenset({"evidence_ids", "evidence_refs", "artifact_refs", "conflict_refs"})
+_STAGE_BOUNDARY_ORDER = (
+    "idea_to_method",
+    "method_to_proposal",
+    "proposal_to_plan",
+    "plan_to_execution",
+    "result_to_synthesis",
+    "study_to_writing",
+)
+_STAGE_BOUNDARY_INDEX = {name: idx for idx, name in enumerate(_STAGE_BOUNDARY_ORDER)}
 
 
 def _edit_distance_at_most(a: str, b: str, limit: int) -> int:
@@ -622,6 +631,52 @@ def _normalize_packet_list_parent_refs(payload, errors, contract):
     return candidate, changes
 
 
+def _normalize_carried_limit_required_by(payload, errors, contract):
+    """Advance an earlier canonical stage boundary in carried_limits[].required_by to the nearest
+    allowed downstream boundary for this stage (e.g. 'plan_to_execution' -> 'result_to_synthesis'
+    at experiment_plan review).
+
+    Never alters verdicts, risk, rationale, required_changes, or non-canonical values, and only
+    succeeds when the resulting object passes complete schema validation.
+    """
+    if not errors or not contract.max_format_repairs or contract.role not in {"research_reviewer", "research_arbiter", "output_correction"}:
+        return None
+    if not all(
+        err.validator == "enum"
+        and len(err.path) == 3
+        and err.path[0] == "carried_limits"
+        and isinstance(err.path[1], int)
+        and err.path[2] == "required_by"
+        and isinstance(err.validator_value, list)
+        for err in errors
+    ):
+        return None
+    candidate = deepcopy(payload)
+    changes: list[dict[str, Any]] = []
+    for err in errors:
+        idx = err.path[1]
+        entry = candidate["carried_limits"][idx]
+        val = entry.get("required_by")
+        if not isinstance(val, str) or val not in _STAGE_BOUNDARY_INDEX:
+            return None
+        val_idx = _STAGE_BOUNDARY_INDEX[val]
+        allowed_ranked = sorted(
+            (_STAGE_BOUNDARY_INDEX[a], a)
+            for a in err.validator_value
+            if isinstance(a, str) and a in _STAGE_BOUNDARY_INDEX
+        )
+        if not allowed_ranked:
+            return None
+        next_allowed = next((name for rank, name in allowed_ranked if rank >= val_idx), None)
+        if next_allowed is None:
+            return None
+        entry["required_by"] = next_allowed
+        changes.append({"rule": "carried_limit_boundary_advance", "path": list(err.path), "before": val, "after": next_allowed})
+    if not changes or _errors(candidate, contract):
+        return None
+    return candidate, changes
+
+
 def _candidate(payload, errors, contract):
     hoisted = _hoist_unclosed_open_dict(payload, errors, contract)
     if hoisted is not None:
@@ -629,6 +684,9 @@ def _candidate(payload, errors, contract):
     list_refs = _normalize_packet_list_parent_refs(payload, errors, contract)
     if list_refs is not None:
         return list_refs
+    limit_bounds = _normalize_carried_limit_required_by(payload, errors, contract)
+    if limit_bounds is not None:
+        return limit_bounds
     entailment_ids = _normalize_entailment_unique_id_typo(payload, errors, contract)
     if entailment_ids is not None:
         return entailment_ids

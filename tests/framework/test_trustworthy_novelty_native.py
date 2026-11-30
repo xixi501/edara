@@ -468,6 +468,48 @@ def test_output_correction_hoists_unclosed_open_dict_trailing_keys():
     assert any(c.get("rule") == "hoist_unclosed_open_dict" for c in decoded["changes"])
 
 
+def test_reviewer_carried_limit_earlier_stage_boundary_advances_deterministically():
+    """Earlier canonical stage boundaries in carried_limits[].required_by advance to the nearest allowed downstream boundary."""
+    import pytest
+    from edara.framework.execution.output_contract import OutputContract, OutputIssue, decode_output
+
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["verdict", "carried_limits"],
+        "properties": {
+            "verdict": {"enum": ["approve", "revise", "reject"]},
+            "carried_limits": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["text", "required_by"],
+                    "properties": {
+                        "text": {"type": "string"},
+                        "required_by": {"enum": ["result_to_synthesis", "study_to_writing"]},
+                    },
+                },
+            },
+        },
+    }
+    contract = OutputContract(role="research_reviewer", schema=schema, semantic_validator="review/v1")
+    raw = {
+        "verdict": "approve",
+        "carried_limits": [
+            {"text": "Verify GPU throughput on target cluster.", "required_by": "plan_to_execution"},
+        ],
+    }
+    decoded = decode_output(raw, contract)
+    assert decoded["payload"]["carried_limits"][0]["required_by"] == "result_to_synthesis"
+    assert any(c.get("rule") == "carried_limit_boundary_advance" for c in decoded["changes"])
+
+    # Unknown non-canonical strings must still be strictly rejected.
+    bad = {"verdict": "approve", "carried_limits": [{"text": "x", "required_by": "sometime_later"}]}
+    with pytest.raises(OutputIssue):
+        decode_output(bad, contract)
+
+
 def test_world_state_summary_compacts_large_evidence_and_preserves_constraints():
     from edara.framework.policy.tree_engine import WORLD_STATE_MAX_BYTES, build_world_state_summary
     from edara.framework.policy.unified_evidence import compute_evidence_bundle_sha256

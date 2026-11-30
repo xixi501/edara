@@ -565,3 +565,76 @@ def test_role_config_connectivity_test_endpoint(tmp_path):
     assert by_ep["https://open.bigmodel.cn/api/paas/v4/chat/completions"]["body"]["max_tokens"] == 256
 
 
+def test_role_config_capability_auto_probe_adapts_generic_400_and_persists_on_apply(tmp_path):
+    """Any arbitrary third-party provider returning generic 400 on json_schema/thinking/temp=0 is auto-probed and persisted."""
+    import json
+
+    data_root = tmp_path / "beta_probe_root"
+    data_root.mkdir()
+    app = create_app(
+        [],
+        data_root=data_root,
+        beta_auth=True,
+        invite_codes=["PROBE-2026"],
+        secret_master_key=MASTER_KEY,
+    )
+
+    async def picky_vendor_sender(endpoint: str, headers: dict, body: dict, timeout_s: float):
+        # Simulate a strict custom gateway that rejects json_schema, json_object, AND temperature=0 with a generic Chinese 400!
+        rf_type = (body.get("response_format") or {}).get("type")
+        if rf_type in {"json_schema", "json_object"} or body.get("temperature") == 0 or "thinking" in body:
+            return 400, '{"error":{"message":"[invalid_params]: 请求参数不合法，请检查后重试"}}'.encode("utf-8")
+        return 200, json.dumps({"model": body["model"], "choices": [{"message": {"content": '{"ok": true}'}}]}).encode("utf-8")
+
+    app.state._role_test_sender = picky_vendor_sender
+    alice = TestClient(app)
+    assert alice.post(
+        "/api/auth/register",
+        json={"username": "alice", "password": "AlicePass123!", "invite_code": "PROBE-2026"},
+    ).status_code == 200
+
+    # 1. Probe arbitrary non-AutoDL custom vendor endpoint
+    probe_res = alice.post(
+        "/api/role-config/test",
+        json={
+            "probe_capabilities": True,
+            "roles": [
+                {
+                    "role_id": "author_reasoning",
+                    "base_url": "https://api.custom-vendor.example/v1",
+                    "model": "vendor-alpha-70b",
+                    "model_family": "vendoralpha",
+                    "api_key": "sk-vendor-key-111",
+                }
+            ],
+        },
+    )
+    assert probe_res.status_code == 200, probe_res.text
+    r0 = probe_res.json()["results"][0]
+    assert r0["ok"] is True
+    assert r0["structured_mode"] == "prompt"
+    assert "自动适配参数" in r0["message"]
+
+    # 2. Save role config — the probed prompt mode & adapted temperature must be persisted into the saved ModelProfile!
+    apply_roles = [
+        {"role_id": "author_reasoning", "base_url": "https://api.custom-vendor.example/v1", "model": "vendor-alpha-70b", "model_family": "vendoralpha", "api_key": "sk-vendor-key-111"},
+        {"role_id": "fast_extract", "base_url": "https://api.custom-vendor.example/v1", "model": "vendor-alpha-70b", "model_family": "vendoralpha", "api_key": "sk-vendor-key-111"},
+        {"role_id": "reviewer_1", "base_url": "https://open.bigmodel.cn/api/paas/v4", "model": "glm-5", "model_family": "glm", "api_key": "sk-glm-222"},
+        {"role_id": "reviewer_2", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k2.5", "model_family": "moonshot", "api_key": "sk-kimi-333"},
+        {"role_id": "reviewer_3", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen3-max", "model_family": "qwen", "api_key": "sk-qwen-444"},
+        {"role_id": "arbiter", "base_url": "https://open.bigmodel.cn/api/paas/v4", "model": "glm-5", "model_family": "glm", "api_key": "sk-glm-222"},
+        {"role_id": "standby", "enabled": False, "base_url": "", "model": "", "model_family": "", "api_key": None},
+    ]
+    save_res = alice.post("/api/role-config/apply", json={"execution_profile": "linear_fast", "roles": apply_roles})
+    assert save_res.status_code == 200, save_res.text
+    uid = alice.get("/api/auth/me").json()["user"]["user_id"]
+    from edara.framework.ui.profiles import ProfileStore
+    user_store = ProfileStore(data_root / "users" / uid)
+    author_prof = next(m for m in user_store.list_models() if m["profile_id"] == "rc-author-reasoning" and m.get("current") is not False)
+    assert author_prof["payload"]["structured_output"]["mode"] == "prompt"
+    assert author_prof["payload"]["structured_output"]["evidence"] == "workbench-role-config-probed/v1"
+    assert author_prof["payload"]["parameters"].get("temperature") != 0
+    assert author_prof["payload"]["parameters"]["max_tokens"] == 16384
+
+
+

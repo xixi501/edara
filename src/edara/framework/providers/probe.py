@@ -117,6 +117,21 @@ def _adapt_parameters_on_400(params: dict[str, Any], err_text: str) -> tuple[dic
     if "reasoning_effort" in lower and "reasoning_effort" in updated:
         updated.pop("reasoning_effort", None)
         notes.append("stripped_reasoning_effort")
+    if not notes:
+        # Many gateways return generic/localized HTTP 400 messages (e.g. "[invalid_params]: 请求参数不合法")
+        # without naming the rejected field. Strip vendor-specific extensions first, then relax temperature.
+        if "thinking" in updated:
+            updated.pop("thinking", None)
+            notes.append("stripped_thinking_generic_400")
+        if "reasoning_effort" in updated:
+            updated.pop("reasoning_effort", None)
+            notes.append("stripped_reasoning_effort_generic_400")
+        if not notes and updated.get("temperature") == 0:
+            updated["temperature"] = 0.1
+            notes.append("temperature_adjusted_to_0.1_generic_400")
+        elif not notes and "temperature" in updated:
+            updated.pop("temperature", None)
+            notes.append("stripped_temperature_generic_400")
     return updated, notes
 
 
@@ -135,7 +150,8 @@ async def async_probe_structured_capability(
 
     profile = ModelProfile.model_validate(payload)
     endpoint = _endpoint(profile.base_url)
-    api_key = os.getenv(profile.credential_env)
+    from .credentials import resolve_credential
+    api_key = resolve_credential(profile.credential_env) or os.getenv(profile.credential_env)
     if send_fn is None and not api_key:
         raise FrameworkError(
             "credential_not_configured",

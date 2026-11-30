@@ -787,7 +787,7 @@ async function openRoleConfigDrawer({onSaved=null}={}){
           try{
             const res=await request('/api/role-config/test',{
               method:'POST',
-              body:{roles:collectRolePayload(role.role_id)},
+              body:{roles:collectRolePayload(role.role_id),probe_capabilities:true},
             });
             const item=(res.results||[])[0];
             renderRoleTestResult(role.role_id,item||{ok:false,message:'未收到测试结果'});
@@ -832,7 +832,7 @@ async function openRoleConfigDrawer({onSaved=null}={}){
         try{
           const res=await request('/api/role-config/test',{
             method:'POST',
-            body:{roles:collectRolePayload()},
+            body:{roles:collectRolePayload(),probe_capabilities:true},
           });
           for(const item of (res.results||[]))renderRoleTestResult(item.role_id,item);
           if(res.all_ok){

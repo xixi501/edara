@@ -85,7 +85,7 @@ def _probe_body(model: str, mode: str, parameters: dict[str, Any]) -> dict[str, 
     opts = {k: deepcopy(v) for k, v in parameters.items() if k not in {"response_format", "tool_choice", "parallel_tool_calls"}}
     token_param = output_token_param_name(model)
     raw_limit = opts.pop("max_completion_tokens", opts.pop("max_tokens", None))
-    opts[token_param] = min(int(raw_limit or 64), 512)
+    opts[token_param] = min(int(raw_limit or 64), 1024)
     if omits_custom_temperature(model) and opts.get("temperature") not in {None, 1, 1.0}:
         opts.pop("temperature", None)
     body: dict[str, Any] = {
@@ -108,9 +108,16 @@ def _adapt_parameters_on_400(params: dict[str, Any], err_text: str) -> tuple[dic
     lower = err_text.casefold()
     updated = deepcopy(params)
     notes: list[str] = []
-    if "temperature" in lower and updated.get("temperature") == 0:
-        updated["temperature"] = 0.1
-        notes.append("temperature_adjusted_to_0.1")
+    if "temperature" in lower:
+        if updated.get("temperature") == 0:
+            updated["temperature"] = 0.1
+            notes.append("temperature_adjusted_to_0.1")
+        elif updated.get("temperature") not in {None, 1, 1.0}:
+            updated["temperature"] = 1.0
+            notes.append("temperature_adjusted_to_1.0")
+        elif "temperature" in updated:
+            updated.pop("temperature", None)
+            notes.append("stripped_temperature")
     adaptive_required = (
         "adaptive thinking" in lower
         or ("thinking" in lower and ("disabled" in lower or "not allowed" in lower or "required" in lower))

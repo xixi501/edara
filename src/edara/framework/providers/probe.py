@@ -141,6 +141,8 @@ def _adapt_parameters_on_400(params: dict[str, Any], err_text: str) -> tuple[dic
             updated.pop("reasoning_effort", None)
             notes.append("stripped_reasoning_effort")
     if not notes:
+        if any(tok in lower for tok in ("response_format", "json_schema", "json_object")):
+            return updated, notes
         # Many gateways return generic/localized HTTP 400 messages (e.g. "[invalid_params]: 请求参数不合法")
         # without naming the rejected field. Strip vendor-specific extensions first, then relax temperature.
         if "thinking" in updated:

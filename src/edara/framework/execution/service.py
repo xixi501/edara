@@ -345,6 +345,47 @@ class RuntimeService:
                 queue.append(jrow["parent_job_id"])
         return None
 
+    def _is_panel_resilience_superseded_unknown(self, operation: dict | None) -> bool:
+        """Return True ONLY for a frozen-hold `outcome_unknown` on a `panel-resilience/v1` review/arbiter seat.
+
+        Preserves zero blind resend and full frozen billing hold (`held_microusd == quote_microusd`),
+        while preventing a single timed-out reviewer/arbiter seat from isolating the entire branch
+        against independent standby failover or conservative author revision.
+        """
+        if not isinstance(operation, dict) or (operation.get("profile") or {}).get("effect_type"):
+            return False
+        role = ((operation.get("request") or {}).get("output_contract") or {}).get("role")
+        if role not in {"research_reviewer", "research_arbiter"}:
+            return False
+        attempts = operation.get("attempts") or []
+        unknown_attempts = [a for a in attempts if a.get("transport_status") == "outcome_unknown"]
+        if not unknown_attempts:
+            return False
+        if any(
+            a.get("billing_status") != "billing_unknown"
+            or int(a.get("held_microusd") or 0) != int(a.get("quote_microusd") or 0)
+            for a in unknown_attempts
+        ):
+            return False
+        if not (has_table(self.conn, "research_review_attempts") and has_table(self.conn, "research_review_bundles")):
+            return False
+        job_id = operation.get("job_id")
+        if not job_id:
+            return False
+        rec = row(
+            self.conn,
+            "SELECT a.status, b.policy_json FROM research_review_attempts a "
+            "JOIN research_review_bundles b ON b.bundle_id=a.bundle_id WHERE a.job_id=? LIMIT 1",
+            (job_id,),
+        )
+        if not rec or rec.get("status") != "unknown":
+            return False
+        try:
+            policy = json.loads(rec.get("policy_json") or "{}")
+        except (TypeError, ValueError):
+            return False
+        return policy.get("panel_resilience") == "panel-resilience/v1"
+
     def get_execution(self, execution_id, *, _job_rows=None):
         if not has_table(self.conn, "execution_state"):
             return None
@@ -386,7 +427,7 @@ class RuntimeService:
                     from .operations import OperationService
                     from ..providers.resilience import retained_transport
                     op = OperationService(self.conn).get(op_id)
-                    if not retained_transport(self.conn, op):
+                    if not retained_transport(self.conn, op) and not self._is_panel_resilience_superseded_unknown(op):
                         seen_unknown_ops.add(op_id)
                         branch_id = self._resolve_job_branch_id(execution_id, attempt.get("job_id"), op)
                         if branch_id:
@@ -934,6 +975,8 @@ class RuntimeService:
                 for ref in refs:
                     operation = operations.get(ref["operation_id"])
                     if operation["transport_status"] in {"dispatching", "outcome_unknown"} and not operation.get("raw"):
+                        if operation["transport_status"] == "outcome_unknown" and self._is_panel_resilience_superseded_unknown(operation):
+                            continue
                         raise RuntimeControlError("outcome_unknown", "Resolve the original operation before superseding its dependent work")
             for child in descendants:
                 if child["status"] not in {"done", "partial", "failed", "completed", "stopped"}:

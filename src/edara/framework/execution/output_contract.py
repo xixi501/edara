@@ -825,6 +825,91 @@ def _wrap_top_level_review_items(payload, errors, contract):
     return candidate, changes
 
 
+def _normalize_review_unique_requirement_key_typo(payload, errors, contract):
+    """Recover a uniquely identifiable 1-2 char typo or ellipsis-truncated suffix on `requirement:rql-<24hex>` keys.
+
+    Strictly requires:
+    - Target key is missing from `payload['items']` and required by schema.
+    - Either (a) edit distance <= 2 to a UNIQUE missing `requirement:rql-` key with every other expected
+      `requirement:rql-` key at edit distance > 5, OR (b) an ellipsis-truncated key (`...` / `…`) whose
+      hex body shares >= 12 leading hex chars (48 bits) with a UNIQUE missing `requirement:rql-` key and
+      zero other expected `requirement:rql-` keys share the first 8 hex chars.
+    Never alters verdicts, reasons, evidence_ids, or required_changes.
+    """
+    if (
+        not errors
+        or not contract.max_format_repairs
+        or contract.role not in {"research_reviewer", "research_arbiter", "output_correction"}
+        or not isinstance(payload, dict)
+        or not isinstance(payload.get("items"), dict)
+    ):
+        return None
+    items_schema = ((contract.output_schema.get("properties") or {}).get("items") or {})
+    if not isinstance(items_schema, dict):
+        return None
+    expected_keys = [
+        k for k in (items_schema.get("required") or ())
+        if isinstance(k, str) and k.startswith("requirement:rql-")
+    ]
+    if not expected_keys:
+        return None
+    expected_all = set(items_schema.get("required") or ()) | set((items_schema.get("properties") or {}).keys())
+    items = payload["items"]
+    missing_rql = [k for k in expected_keys if k not in items]
+    extra_rql = [k for k in items if isinstance(k, str) and k.startswith("requirement:rql-") and k not in expected_all]
+    if not missing_rql or not extra_rql:
+        return None
+
+    prefix_tag = "requirement:rql-"
+    candidate = deepcopy(payload)
+    changes: list[dict[str, Any]] = []
+    claimed: set[str] = set()
+
+    for bad_key in extra_rql:
+        target: str | None = None
+        # Case A: Full-length key with 1-2 char typo
+        if len(bad_key) >= len(prefix_tag) + 12 and not bad_key.endswith(("...", "…")):
+            close = [m for m in missing_rql if m not in claimed and _edit_distance_at_most(bad_key, m, 2) <= 2]
+            if len(close) == 1:
+                cand = close[0]
+                if all(other == cand or _edit_distance_at_most(bad_key, other, 5) > 5 for other in expected_keys):
+                    target = cand
+        # Case B: Ellipsis-truncated key (e.g. 'requirement:rql-34aee02fd4caa05e02...')
+        if target is None and bad_key.endswith(("...", "…")):
+            stem_hex = bad_key[len(prefix_tag):].rstrip(".…")
+            if len(stem_hex) >= 12:
+                def _lcp(a: str, b: str) -> int:
+                    n = 0
+                    for ca, cb in zip(a, b):
+                        if ca != cb:
+                            break
+                        n += 1
+                    return n
+
+                matches = [
+                    m for m in missing_rql
+                    if m not in claimed and _lcp(stem_hex, m[len(prefix_tag):]) >= 12
+                ]
+                if len(matches) == 1:
+                    cand = matches[0]
+                    head8 = stem_hex[:8]
+                    if all(other == cand or not other[len(prefix_tag):].startswith(head8) for other in expected_keys):
+                        target = cand
+        if target is None:
+            continue
+        claimed.add(target)
+        candidate["items"][target] = candidate["items"].pop(bad_key)
+        changes.append({
+            "rule": "review_unique_requirement_key_typo",
+            "path": ["items", bad_key],
+            "before": bad_key,
+            "after": target,
+        })
+    if not changes:
+        return None
+    return candidate, changes
+
+
 def _candidate(payload, errors, contract):
     hoisted = _hoist_unclosed_open_dict(payload, errors, contract)
     if hoisted is not None:
@@ -836,6 +921,7 @@ def _candidate(payload, errors, contract):
         for step_fn in (
             _unwrap_payload_envelope,
             _wrap_top_level_review_items,
+            _normalize_review_unique_requirement_key_typo,
             _fill_pass_empty_review_lists,
             _normalize_review_ref_errors,
             _normalize_carried_limit_required_by,
@@ -902,6 +988,7 @@ _REPAIR_RECOVERY_PROTOCOLS = {
     "review_unique_evidence_id_typo": "output-review-id-typo/v1",
     "drop_noncatalog_topic_root_ref": "output-review-topic-root-ref/v1",
     "review_pass_empty_lists": "output-review-pass-empty-lists/v1",
+    "review_unique_requirement_key_typo": "output-review-rql-key-typo/v1",
 }
 
 

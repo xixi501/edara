@@ -1310,7 +1310,14 @@ def _dispatch_identity(conn, attempt, call, request):
 
 
 def _panel_resilience_state(bundle: dict, attempts: list[dict]) -> dict | None:
-    """Evaluate bounded panel-resilience/v1 failover or 2/3 degraded quorum."""
+    """Evaluate bounded panel-resilience/v1 failover, degraded quorum, or conservative arbiter fallback.
+
+    Preserves zero-blind-resend and frozen billing holds on `outcome_unknown` (status='unknown'):
+    an unsettled `unknown` reviewer attempt is NEVER resent, yet under panel-resilience/v1 it no
+    longer fatally blocks independent standby failover or a completed 2/3 cross-family quorum.
+    If the arbiter itself fails or times out after reviewers completed, conservatively uphold
+    non-pass reviewer findings (triggering author revision, never auto-passing).
+    """
     policy = bundle["policy"]
     version = policy.get("policy_version", POLICY_VERSION)
     required = reviewer_count(bundle["stage"], version)
@@ -1322,18 +1329,14 @@ def _panel_resilience_state(bundle: dict, attempts: list[dict]) -> dict | None:
     primary_ids = {item["reviewer_id"] for item in policy.get("reviewers", [])}
     reviewer_attempts = [row for row in attempts if row["role"] == "reviewer"]
     complete = [row for row in reviewer_attempts if row["status"] == "complete"]
-    unsettled_blocking = [
-        row for row in attempts
-        if row["status"] == "reserved"
-        or (row["status"] == "unknown" and (row["role"] != "reviewer" or row["reviewer_id"] in primary_ids))
-    ]
-    standby_unknown = [
-        row for row in reviewer_attempts
-        if row["status"] == "unknown" and row["reviewer_id"] not in primary_ids
-    ]
+    # Only genuinely in-flight `reserved` attempts block evaluation.
+    in_flight = [row for row in attempts if row["status"] == "reserved"]
+    if in_flight:
+        return None
+    reviewer_unknown = [row for row in reviewer_attempts if row["status"] == "unknown"]
     arbiter_failures = [row for row in attempts if row["role"] == "arbiter" and row["status"] not in {"complete", "reserved"}]
     failed = [row for row in reviewer_attempts if row["status"] not in {"complete", "reserved", "unknown"}]
-    if (not failed and not standby_unknown) or arbiter_failures or unsettled_blocking:
+    if not failed and not reviewer_unknown and not arbiter_failures:
         return None
     attempted_ids = {row["reviewer_id"] for row in reviewer_attempts}
     all_primary_attempted = primary_ids <= attempted_ids
@@ -1343,21 +1346,38 @@ def _panel_resilience_state(bundle: dict, attempts: list[dict]) -> dict | None:
         {"attempt_id": row["attempt_id"], "reviewer_id": row["reviewer_id"],
          "model_family": row["model_family"], "status": row["status"],
          "error_code": row["error_code"]}
-        for row in [*failed, *standby_unknown]
+        for row in [*failed, *reviewer_unknown]
     ]
+    failed_arbiter = [
+        {"attempt_id": row["attempt_id"], "reviewer_id": row["reviewer_id"],
+         "model_family": row["model_family"], "status": row["status"],
+         "error_code": row["error_code"]}
+        for row in arbiter_failures
+    ]
+    arbiter_meta = {"arbiter_fallback": True, "failed_arbiter": failed_arbiter} if failed_arbiter else {}
     if len(complete) == required and cross_ok:
         standby_seats = [
             {"attempt_id": row["attempt_id"], "reviewer_id": row["reviewer_id"],
              "model_family": row["model_family"]}
             for row in complete if row["reviewer_id"] not in primary_ids
         ]
+        if standby_seats or failed_seats:
+            return {
+                "protocol": PANEL_RESILIENCE_PROTOCOL,
+                "mode": "standby_failover",
+                "completed_reviewers": len(complete),
+                "required_reviewers": required,
+                "failed_seats": failed_seats,
+                "standby_seats": standby_seats,
+                **arbiter_meta,
+            }
         return {
             "protocol": PANEL_RESILIENCE_PROTOCOL,
-            "mode": "standby_failover",
+            "mode": "arbiter_fallback",
             "completed_reviewers": len(complete),
             "required_reviewers": required,
-            "failed_seats": failed_seats,
-            "standby_seats": standby_seats,
+            "failed_seats": [],
+            **arbiter_meta,
         }
     if required >= 3 and len(complete) == required - 1 and len(complete) >= 2 and all_primary_attempted and cross_ok:
         return {
@@ -1366,6 +1386,7 @@ def _panel_resilience_state(bundle: dict, attempts: list[dict]) -> dict | None:
             "completed_reviewers": len(complete),
             "required_reviewers": required,
             "failed_seats": failed_seats,
+            **arbiter_meta,
         }
     remaining_primary = len(primary_ids - attempted_ids)
     standby_ids = {item["reviewer_id"] for item in standby_cfg}
@@ -1497,7 +1518,7 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
         return {**result, "blocking_reasons": [receipt_problem]}
     completed = sum(item["status"] == "complete" and item["role"] == "reviewer" for item in attempts)
     panel = _panel_resilience_state(bundle, attempts)
-    resilient_quorum = bool(panel and panel["mode"] in {"standby_failover", "degraded_quorum"})
+    resilient_quorum = bool(panel and panel["mode"] in {"standby_failover", "degraded_quorum", "arbiter_fallback"})
     result.update(completed_reviewers=completed, review_completed=(completed == required or resilient_quorum))
     if panel and panel["mode"] == "in_progress":
         return {**result, "status": "pending", "blocking_reasons": ["review_incomplete"]}
@@ -1508,6 +1529,8 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
         result["panel_resilience"] = panel
     elif panel and panel["mode"] == "degraded_quorum":
         result["panel_degradation"] = panel
+    if panel and panel.get("arbiter_fallback"):
+        result["arbiter_fallback"] = panel.get("failed_arbiter") or []
     limits = list(result["carried_limits"])
     limit_ids = {item.get("requirement_id") for item in limits}
     if panel and panel["mode"] == "degraded_quorum":
@@ -1588,7 +1611,7 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
     result["blocking_reasons"] = unresolved
     result["open_requirements"] = [criterion.removeprefix("requirement:") for criterion in unresolved
                                    if criterion.startswith("requirement:")]
-    if conflicts and not consensus and bundle["policy"].get("arbiter") and arbitration is None:
+    if conflicts and not consensus and bundle["policy"].get("arbiter") and arbitration is None and not (panel and panel.get("arbiter_fallback")):
         return {**result, "status": "pending", "blocking_reasons": ["arbitration_required", *unresolved]}
     verdicts = {vote["verdict"] for criterion in unresolved for vote in items[criterion]["votes"]}
     if any(items[key].get("arbitration", {}).get("decision") == "unresolved" for key in unresolved):
@@ -2540,7 +2563,8 @@ def _prepare_live_seats_3phase(db, bundle: dict, reviewers: Sequence[Reviewer], 
                     try:
                         for seat in claimable:
                             try:
-                                if not os.environ.get(seat["client"].profile.credential_env):
+                                from ..providers.credentials import credential_configured
+                                if not credential_configured(seat["client"].profile.credential_env):
                                     raise FrameworkError("credential_missing", "The explicitly referenced model credential is unavailable")
                                 gate = seat["gate"]
                                 if gate:
@@ -2797,7 +2821,11 @@ def _begin_bundle_execution(conn, bundle_id: str, bundle: dict, attempts: list[d
     from ..execution.context import current_context
     result = evaluate_bundle(conn, bundle_id)
     unstarted = {item.reviewer_id for item in reviewers} - {item["reviewer_id"] for item in attempts}
-    unsettled = any(item["status"] in {"reserved", "unknown"} for item in attempts)
+    unsettled = (
+        any(item["status"] == "reserved" for item in attempts)
+        if resilient
+        else any(item["status"] in {"reserved", "unknown"} for item in attempts)
+    )
     if attempts and not (light and unstarted) and not (resilient and result["status"] == "pending" and not unsettled) and (
             result["status"] != "pending" or any(item["status"] != "complete" for item in attempts)):
         if result["status"] != "pending":
@@ -2830,8 +2858,8 @@ def _begin_bundle_execution(conn, bundle_id: str, bundle: dict, attempts: list[d
 def _standby_candidates(bundle: dict, attempts: list[dict], standby_reviewers: Sequence[Reviewer]) -> list[Reviewer]:
     required = reviewer_count(bundle["stage"], bundle["policy"].get("policy_version", POLICY_VERSION))
     complete_reviewers = [a for a in attempts if a["role"] == "reviewer" and a["status"] == "complete"]
-    has_unsettled = any(a["status"] in {"reserved", "unknown"} for a in attempts if a["role"] == "reviewer")
-    if len(complete_reviewers) >= required or has_unsettled:
+    has_reserved = any(a["status"] == "reserved" for a in attempts if a["role"] == "reviewer")
+    if len(complete_reviewers) >= required or has_reserved:
         return []
     used_ids = {a["reviewer_id"] for a in attempts}
     used_families = {normalize_model_family(a["model_family"]) for a in complete_reviewers}
@@ -2855,15 +2883,22 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
         return early
     conn, bundle, light, resilient, reviewers, arbiter, standby_reviewers = prepared
     attempts = _attempts(conn, bundle_id)
+    if attempts:
+        existing_eval = evaluate_bundle(conn, bundle_id)
+        if existing_eval["status"] in {"pass", "needs_revision", "insufficient", "blocked"}:
+            _settle_parent(conn, bundle, existing_eval)
+            return existing_eval
     from ..execution.context import current_context
     if attempts and any(item["status"] != "complete" for item in attempts) and current_context(conn):
         try:
             recover_bundle(db, bundle_id, reviewers=[*reviewers, *standby_reviewers], arbiter=arbiter, retry_not_sent=True)
         except FrameworkError as error:
             from ..execution.service import RuntimeControlError
-            if isinstance(error, RuntimeControlError) or error.code in {"outcome_unknown", "budget_exceeded", "retry_waiting"}:
+            if resilient and error.code == "outcome_unknown":
+                pass
+            elif isinstance(error, RuntimeControlError) or error.code in {"outcome_unknown", "budget_exceeded", "retry_waiting"}:
                 raise
-            if not light and not resilient:
+            elif not light and not resilient:
                 return {**evaluate_bundle(conn, bundle_id), "recovery_error": {"code": error.code, "message": str(error)}}
         attempts = _attempts(conn, bundle_id)
     bundle, early = _begin_bundle_execution(conn, bundle_id, bundle, attempts, reviewers, light, resilient)
@@ -2877,6 +2912,7 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
             if not (reviewer.reviewer_id in completed or ((light or resilient) and reviewer.reviewer_id in attempted_ids))
         ]
         from ..p1a.client import LiveModelClient
+        from ..providers.credentials import credential_configured
         try:
             asyncio.get_running_loop()
             in_running_loop = True
@@ -2890,7 +2926,7 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
                 type(r.client) is LiveModelClient
                 and "complete_json" not in r.client.__dict__
                 and not getattr(r.client, "fallback_profiles", ())
-                and os.environ.get(r.client.profile.credential_env)
+                and credential_configured(r.client.profile.credential_env)
                 for r in missing_reviewers
             )
         )
@@ -2916,10 +2952,14 @@ def run_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
                 _perform(db, bundle, standby, role="reviewer")
                 attempts = _attempts(conn, bundle_id)
                 complete_reviewers = [a for a in attempts if a["role"] == "reviewer" and a["status"] == "complete"]
-                if any(a["status"] in {"reserved", "unknown"} for a in attempts if a["role"] == "reviewer"):
+                if any(a["status"] == "reserved" for a in attempts if a["role"] == "reviewer"):
                     break
         _, conflicts, consensus = _findings(bundle, attempts)
-        if not light and conflicts and not consensus and arbiter is not None and arbiter.reviewer_id not in completed:
+        arbiter_done = any(
+            a["role"] == "arbiter" and (resilient or a["status"] == "complete")
+            for a in attempts
+        )
+        if not light and conflicts and not consensus and arbiter is not None and not arbiter_done:
             _perform(db, bundle, arbiter, role="arbiter", disputes=conflicts)
         result = evaluate_bundle(conn, bundle_id)
     except Exception:
@@ -2939,15 +2979,22 @@ async def arun_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
         return early
     conn, bundle, light, resilient, reviewers, arbiter, standby_reviewers = prepared
     attempts = _attempts(conn, bundle_id)
+    if attempts:
+        existing_eval = evaluate_bundle(conn, bundle_id)
+        if existing_eval["status"] in {"pass", "needs_revision", "insufficient", "blocked"}:
+            _settle_parent(conn, bundle, existing_eval)
+            return existing_eval
     from ..execution.context import current_context
     if attempts and any(item["status"] != "complete" for item in attempts) and current_context(conn):
         try:
             await arecover_bundle(db, bundle_id, reviewers=[*reviewers, *standby_reviewers], arbiter=arbiter, retry_not_sent=True)
         except FrameworkError as error:
             from ..execution.service import RuntimeControlError
-            if isinstance(error, RuntimeControlError) or error.code in {"outcome_unknown", "budget_exceeded", "retry_waiting"}:
+            if resilient and error.code == "outcome_unknown":
+                pass
+            elif isinstance(error, RuntimeControlError) or error.code in {"outcome_unknown", "budget_exceeded", "retry_waiting"}:
                 raise
-            if not light and not resilient:
+            elif not light and not resilient:
                 return {**evaluate_bundle(conn, bundle_id), "recovery_error": {"code": error.code, "message": str(error)}}
         attempts = _attempts(conn, bundle_id)
     bundle, early = _begin_bundle_execution(conn, bundle_id, bundle, attempts, reviewers, light, resilient)
@@ -2961,6 +3008,7 @@ async def arun_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
             if not (reviewer.reviewer_id in completed or ((light or resilient) and reviewer.reviewer_id in attempted_ids))
         ]
         from ..p1a.client import LiveModelClient
+        from ..providers.credentials import credential_configured
         can_async_live = (
             (light or resilient)
             and len(missing_reviewers) > 1
@@ -2968,7 +3016,7 @@ async def arun_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
                 type(r.client) is LiveModelClient
                 and "complete_json" not in r.client.__dict__
                 and not getattr(r.client, "fallback_profiles", ())
-                and os.environ.get(r.client.profile.credential_env)
+                and credential_configured(r.client.profile.credential_env)
                 for r in missing_reviewers
             )
         )
@@ -2994,10 +3042,14 @@ async def arun_bundle(db, bundle_id: str, reviewers: Sequence[Reviewer],
                 await _aperform(db, bundle, standby, role="reviewer")
                 attempts = _attempts(conn, bundle_id)
                 complete_reviewers = [a for a in attempts if a["role"] == "reviewer" and a["status"] == "complete"]
-                if any(a["status"] in {"reserved", "unknown"} for a in attempts if a["role"] == "reviewer"):
+                if any(a["status"] == "reserved" for a in attempts if a["role"] == "reviewer"):
                     break
         _, conflicts, consensus = _findings(bundle, attempts)
-        if not light and conflicts and not consensus and arbiter is not None and arbiter.reviewer_id not in completed:
+        arbiter_done = any(
+            a["role"] == "arbiter" and (resilient or a["status"] == "complete")
+            for a in attempts
+        )
+        if not light and conflicts and not consensus and arbiter is not None and not arbiter_done:
             await _aperform(db, bundle, arbiter, role="arbiter", disputes=conflicts)
         result = evaluate_bundle(conn, bundle_id)
     except Exception:

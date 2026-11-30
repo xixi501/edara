@@ -389,7 +389,13 @@ def test_design_oversight_32_table_novelty_count_and_lineage_reconciliation(tmp_
 def test_panel_resilience_dichotomy_deterministic_failures_vs_true_unknown(tmp_path, monkeypatch):
     monkeypatch.setenv("M3A_TEST_KEY", "offline-secret")
 
-    def _run_case(case_name: str, seat3_behavior: str, *, with_standby: bool):
+    def _run_case(
+        case_name: str,
+        seat3_behavior: str,
+        *,
+        with_standby: bool,
+        panel_resilience: str | None = PANEL_RESILIENCE_PROTOCOL,
+    ):
         db = Database(tmp_path / f"{case_name}.db")
         try:
             packet, binding, criteria = _review_packet(version_id=f"ver-{case_name}")
@@ -416,7 +422,7 @@ def test_panel_resilience_dichotomy_deterministic_failures_vs_true_unknown(tmp_p
                 arbiter=arb,
                 author_model_family="deepseek",
                 require_cross_family=True,
-                panel_resilience=PANEL_RESILIENCE_PROTOCOL,
+                panel_resilience=panel_resilience,
                 standby_reviewers=standby,
             )
             policy["mode"] = "live"
@@ -474,13 +480,19 @@ def test_panel_resilience_dichotomy_deterministic_failures_vs_true_unknown(tmp_p
     assert res_cb_deg["status"] == "pass"
     assert res_cb_deg["panel_degradation"]["mode"] == "degraded_quorum"
 
-    # 3. True ReadTimeout -> MUST remain status="unknown" and freeze panel (NO standby_failover / degraded_quorum)
+    # 3. True ReadTimeout under panel-resilience/v1 preserves unknown seat + frozen hold and completes via standby/degraded;
+    #    under strict non-resilient policy (panel_resilience=None) it still freezes panel as unavailable.
     res_to_sb = _run_case("to_sb", "read_timeout", with_standby=True)
-    assert res_to_sb["status"] == "unavailable"
-    assert res_to_sb["review_completed"] is False
-    assert res_to_sb["blocking_reasons"] == ["review_call_unsettled"]
-    assert "panel_resilience" not in res_to_sb
-    assert "panel_degradation" not in res_to_sb
+    assert res_to_sb["status"] == "pass"
+    assert res_to_sb["panel_resilience"]["mode"] == "standby_failover"
+    assert res_to_sb["panel_resilience"]["failed_seats"][0]["status"] == "unknown"
+
+    res_to_strict = _run_case("to_strict", "read_timeout", with_standby=False, panel_resilience=None)
+    assert res_to_strict["status"] == "unavailable"
+    assert res_to_strict["review_completed"] is False
+    assert res_to_strict["blocking_reasons"] == ["review_call_unsettled"]
+    assert "panel_resilience" not in res_to_strict
+    assert "panel_degradation" not in res_to_strict
 
 
 def test_panel_resilience_pre_claim_and_multi_attempt_unknown_guard(tmp_path, monkeypatch):
@@ -1580,24 +1592,27 @@ def test_reviews_arun_bundle_and_run_bundle_compose_with_fallback_profiles(tmp_p
         cfg_unk = {"model_profiles": [p.model_dump(mode="json") for p in (p1, p1_fb, p2, p3, p_sb)]}
         with execution_scope(db_unk, kind="review", budget_microusd=500_000, config=cfg_unk):
             res_unk = asyncio.run(arun_bundle(db_unk, bundle_unk, [r1, r2, r3], standby_reviewers=[sb]))
-        assert res_unk["status"] == "unavailable"
-        assert res_unk["review_completed"] is False
-        assert res_unk["blocking_reasons"] == ["review_call_unsettled"]
-        assert "panel_resilience" not in res_unk
-        assert "panel_degradation" not in res_unk
-        assert "unk-sb" not in unk_sends
+        # Under panel-resilience/v1: rev-1 fallback ReadTimeout stays status="unknown" with ZERO resend
+        # and full frozen billing hold, while independent standby completes the 3/3 panel cleanly.
+        assert res_unk["status"] == "pass"
+        assert res_unk["panel_resilience"]["mode"] == "standby_failover"
+        assert "unk-sb" in unk_sends
+        assert unk_sends.count("unk-p1-fb") == 1  # ZERO blind resend!
         rev1_attempt = next(a for a in get_bundle(db_unk.conn, bundle_unk)["attempts"] if a["reviewer_id"] == "rev-1")
         assert rev1_attempt["status"] == "unknown"
+        unk_holds = db_unk.fetchall(
+            "SELECT billing_status, quote_microusd, held_microusd FROM execution_attempts WHERE transport_status='outcome_unknown'"
+        )
+        assert len(unk_holds) == 1 and unk_holds[0]["billing_status"] == "billing_unknown"
+        assert unk_holds[0]["held_microusd"] == unk_holds[0]["quote_microusd"] > 0
         sends_before_replay = list(unk_sends)
-        # Replay MUST raise outcome_unknown and never resend
+        # Replay returns settled pass verdict with ZERO extra model sends
         with execution_scope(db_unk, kind="review", budget_microusd=500_000, config=cfg_unk):
-            with pytest.raises(RuntimeControlError) as replay_exc:
-                asyncio.run(arun_bundle(db_unk, bundle_unk, [r1, r2, r3], standby_reviewers=[sb]))
-        assert replay_exc.value.code == "outcome_unknown"
+            res_replay = asyncio.run(arun_bundle(db_unk, bundle_unk, [r1, r2, r3], standby_reviewers=[sb]))
+        assert res_replay["status"] == "pass"
         assert unk_sends == sends_before_replay
         eval_unk = evaluate_bundle(db_unk.conn, bundle_unk)
-        assert eval_unk["status"] == "unavailable"
-        assert eval_unk["blocking_reasons"] == ["review_call_unsettled"]
+        assert eval_unk["status"] == "pass"
     finally:
         DEFAULT_CIRCUIT_BREAKER.reset()
         db_unk.close()

@@ -1260,10 +1260,12 @@ def test_vcr_s5_bad_scientist_and_dual_track_401_vs_read_timeout_unknown(
         seat1_bad_scientist: bool = False,
         seat3_mode: str = "ok",
         with_standby: bool = True,
+        panel_resilience: str | None = PANEL_RESILIENCE_PROTOCOL,
     ) -> dict[str, Any]:
         reset_provider_registry()
         db = Database(vcr_harness.tmp_path / f"s5_{case_name}.db")
         standby_calls = 0
+        seat3_calls = 0
         try:
             packet, binding, criteria = _review_packet(f"ver-{case_name}")
             p1 = _live_profile("p1", "glm", base_url="https://api.glm.example.invalid/v1", model="glm-vcr")
@@ -1287,19 +1289,20 @@ def test_vcr_s5_bad_scientist_and_dual_track_401_vs_read_timeout_unknown(
                 arbiter=arb,
                 author_model_family="deepseek",
                 require_cross_family=True,
-                panel_resilience=PANEL_RESILIENCE_PROTOCOL,
+                panel_resilience=panel_resilience,
                 standby_reviewers=standby,
             )
             policy["mode"] = "live"
             bundle_id = create_bundle(db.conn, binding=binding, packet=packet, stage="proposal", policy=policy)
 
             def handler(request: httpx.Request) -> httpx.Response:
-                nonlocal standby_calls
+                nonlocal standby_calls, seat3_calls
                 host = request.url.host
                 if host == "api.claude.example.invalid":
                     standby_calls += 1
                     return _chat_completion_response(p_sb.model, _valid_review_payload(packet))
                 if host == "api.minimax.example.invalid":
+                    seat3_calls += 1
                     if seat3_mode == "http_401":
                         return _chat_completion_response(p3.model, None, status_code=401)
                     if seat3_mode == "contract_blocked":
@@ -1327,16 +1330,30 @@ def test_vcr_s5_bad_scientist_and_dual_track_401_vs_read_timeout_unknown(
                         (bundle_id,),
                     )
                 ]
+                unknown_holds = [
+                    dict(row)
+                    for row in db.fetchall(
+                        "SELECT transport_status, billing_status, quote_microusd, held_microusd "
+                        "FROM execution_attempts WHERE transport_status='outcome_unknown'",
+                    )
+                ]
                 replay_exc = None
+                replay_res = None
                 if seat3_mode == "read_timeout":
-                    with pytest.raises(FrameworkError) as exc_replay:
-                        asyncio.run(arun_bundle(db, bundle_id, [r1, r2, r3], arbiter=arb, standby_reviewers=standby))
-                    replay_exc = exc_replay.value.code
+                    if panel_resilience is None:
+                        with pytest.raises(FrameworkError) as exc_replay:
+                            asyncio.run(arun_bundle(db, bundle_id, [r1, r2, r3], arbiter=arb, standby_reviewers=standby))
+                        replay_exc = exc_replay.value.code
+                    else:
+                        replay_res = asyncio.run(arun_bundle(db, bundle_id, [r1, r2, r3], arbiter=arb, standby_reviewers=standby))
             return {
                 "result": res,
                 "attempts": attempts,
+                "unknown_holds": unknown_holds,
                 "standby_calls": standby_calls,
+                "seat3_calls": seat3_calls,
                 "replay_exc": replay_exc,
+                "replay_res": replay_res,
             }
         finally:
             db.close()
@@ -1369,14 +1386,37 @@ def test_vcr_s5_bad_scientist_and_dual_track_401_vs_read_timeout_unknown(
     assert res_cb_deg["result"]["status"] == "pass"
     assert res_cb_deg["result"]["panel_degradation"]["mode"] == "degraded_quorum"
 
-    # Track B: True httpx.ReadTimeout -> status="unknown" (review_call_unsettled), NO standby call,
-    # blocks degraded_quorum, and blocks replay/bypass with outcome_unknown.
-    res_to = _run_panel_case("read_timeout", seat3_mode="read_timeout", with_standby=True)
-    assert res_to["result"]["status"] == "unavailable"
-    assert res_to["result"]["review_completed"] is False
-    assert res_to["result"]["blocking_reasons"] == ["review_call_unsettled"]
-    assert "panel_resilience" not in res_to["result"]
-    assert "panel_degradation" not in res_to["result"]
-    assert res_to["standby_calls"] == 0
-    assert any(a["reviewer_id"] == "rev-3" and a["status"] == "unknown" and a["error_code"] == "review_call_unsettled" for a in res_to["attempts"])
-    assert res_to["replay_exc"] == "outcome_unknown"
+    # Track B1 (panel-resilience/v1): True httpx.ReadTimeout on primary seat records status="unknown"
+    # (review_call_unsettled) with ZERO blind resend and FULL frozen billing hold preserved, then fails over
+    # cleanly to independent standby (or 2/3 degraded quorum) without crashing the stage.
+    res_to_sb = _run_panel_case("read_timeout_resilient", seat3_mode="read_timeout", with_standby=True)
+    assert res_to_sb["result"]["status"] == "pass"
+    assert res_to_sb["result"]["panel_resilience"]["mode"] == "standby_failover"
+    assert res_to_sb["seat3_calls"] == 1  # ZERO blind resend!
+    assert res_to_sb["standby_calls"] == 1
+    assert any(a["reviewer_id"] == "rev-3" and a["status"] == "unknown" and a["error_code"] == "review_call_unsettled" for a in res_to_sb["attempts"])
+    assert len(res_to_sb["unknown_holds"]) == 1
+    assert res_to_sb["unknown_holds"][0]["billing_status"] == "billing_unknown"
+    assert res_to_sb["unknown_holds"][0]["held_microusd"] == res_to_sb["unknown_holds"][0]["quote_microusd"] > 0
+    assert res_to_sb["replay_res"]["status"] == "pass"
+
+    res_to_deg = _run_panel_case("read_timeout_degraded", seat3_mode="read_timeout", with_standby=False)
+    assert res_to_deg["result"]["status"] == "pass"
+    assert res_to_deg["result"]["panel_degradation"]["mode"] == "degraded_quorum"
+    assert res_to_deg["seat3_calls"] == 1
+    assert res_to_deg["standby_calls"] == 0
+    assert len(res_to_deg["unknown_holds"]) == 1
+    assert res_to_deg["unknown_holds"][0]["held_microusd"] == res_to_deg["unknown_holds"][0]["quote_microusd"] > 0
+
+    # Track B2 (non-resilient bundle): True httpx.ReadTimeout still blocks as status="unavailable",
+    # makes NO standby call, preserves zero resend, and raises outcome_unknown on replay.
+    res_to_strict = _run_panel_case("read_timeout_strict", seat3_mode="read_timeout", with_standby=False, panel_resilience=None)
+    assert res_to_strict["result"]["status"] == "unavailable"
+    assert res_to_strict["result"]["review_completed"] is False
+    assert res_to_strict["result"]["blocking_reasons"] == ["review_call_unsettled"]
+    assert "panel_resilience" not in res_to_strict["result"]
+    assert "panel_degradation" not in res_to_strict["result"]
+    assert res_to_strict["seat3_calls"] == 1
+    assert res_to_strict["standby_calls"] == 0
+    assert any(a["reviewer_id"] == "rev-3" and a["status"] == "unknown" and a["error_code"] == "review_call_unsettled" for a in res_to_strict["attempts"])
+    assert res_to_strict["replay_exc"] == "outcome_unknown"

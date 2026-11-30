@@ -2005,25 +2005,32 @@ def _extract_workspace_timestamps(
             except Exception:
                 pass
 
-    if has_table(conn, "events"):
+    def _table_cols(table_name: str) -> set[str]:
+        if not has_table(conn, table_name):
+            return set()
+        return {r["name"] for r in rows(conn, f"PRAGMA table_info({table_name})")}
+
+    if "created_at" in _table_cols("events"):
         ev_row = row(conn, "SELECT MIN(created_at) AS min_t, MAX(created_at) AS max_t FROM events")
         if ev_row:
             _add(created_candidates, ev_row.get("min_t"))
             _add(updated_candidates, ev_row.get("max_t"))
-    if has_table(conn, "jobs"):
+    job_cols = _table_cols("jobs")
+    if "created_at" in job_cols:
+        max_cols = [c for c in ("finished_at", "started_at", "created_at") if c in job_cols]
+        max_expr = f"COALESCE({', '.join(max_cols)})" if len(max_cols) > 1 else max_cols[0]
         jb_row = row(
             conn,
-            "SELECT MIN(created_at) AS min_t, "
-            "MAX(COALESCE(finished_at, started_at, created_at)) AS max_t FROM jobs",
+            f"SELECT MIN(created_at) AS min_t, MAX({max_expr}) AS max_t FROM jobs",
         )
         if jb_row:
             _add(created_candidates, jb_row.get("min_t"))
             _add(updated_candidates, jb_row.get("max_t"))
-    if has_table(conn, "research_tree_checkpoints"):
+    if "created_at" in _table_cols("research_tree_checkpoints"):
         ck_row = row(conn, "SELECT MAX(created_at) AS max_t FROM research_tree_checkpoints")
         if ck_row:
             _add(updated_candidates, ck_row.get("max_t"))
-    if has_table(conn, "research_versions"):
+    if "created_at" in _table_cols("research_versions"):
         rv_row = row(conn, "SELECT MAX(created_at) AS max_t FROM research_versions")
         if rv_row:
             _add(updated_candidates, rv_row.get("max_t"))
@@ -2520,6 +2527,7 @@ def _ro_summary_projection(
             "status_note": status_note,
             "created_at": created_at,
             "updated_at": updated_at,
+            "archived": False,
             "_volatile_draining": bool(exec_running and exec_running.get("status") == "draining"),
             "highest_stage": highest_stage,
             "stages_present": stages_present,

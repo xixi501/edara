@@ -1338,6 +1338,8 @@ class TreePipelineEngine:
             )
             for att in unknown_rows:
                 op = self.operations.get(att["operation_id"])
+                if att["transport_status"] == "outcome_unknown" and self.runtime._is_panel_resilience_superseded_unknown(op):
+                    continue
                 if not op or not op.get("raw"):
                     raise RuntimeControlError(
                         "outcome_unknown",

@@ -724,19 +724,79 @@ def test_review_output_contract_recovers_unique_ev_typo_topic_root_and_pass_empt
 
 
 def test_autodl_single_key_defaults_avoid_glm_kimi_unbounded_thinking():
-    """GLM-5.3-flash and Kimi-K2.6 must default to non-thinking json_schema on AutoDL while DeepSeek author & Qwen/MiniMax stay bounded."""
+    """AutoDL preset must put zero-timeout Qwen/Kimi/MiniMax as primary panel + Qwen arbiter, and relegate GLM to standby."""
     from edara.framework.ui.reader_and_quickstart import QUICK_PRESETS
 
     preset = next(p for p in QUICK_PRESETS if p["preset_id"] == "autodl_single_key")
-    by_slug = {m["slug"]: m for m in preset["models"]}
+    models = preset["models"]
+    assert [m["model_family"] for m in models] == ["deepseek", "qwen", "moonshot", "minimax", "glm"]
+    by_slug = {m["slug"]: m for m in models}
     assert by_slug["qs-autodl-deepseek"]["deep_parameters"]["reasoning_effort"] == "medium"
-    assert by_slug["qs-autodl-glm"]["parameters"]["thinking"] == {"type": "disabled"}
-    assert by_slug["qs-autodl-glm"]["structured_mode"] == "json_schema"
+    assert by_slug["qs-autodl-qwen"]["parameters"]["reasoning_effort"] == "low"
     assert by_slug["qs-autodl-kimi"]["parameters"]["thinking"] == {"type": "disabled"}
     assert by_slug["qs-autodl-kimi"]["parameters"]["temperature"] == 0.6
     assert by_slug["qs-autodl-kimi"]["structured_mode"] == "json_schema"
-    assert by_slug["qs-autodl-qwen"]["parameters"]["reasoning_effort"] == "low"
     assert by_slug["qs-autodl-minimax-standby"]["parameters"]["reasoning_effort"] == "low"
+    assert by_slug["qs-autodl-glm"]["parameters"]["thinking"] == {"type": "disabled"}
+    assert by_slug["qs-autodl-glm"]["structured_mode"] == "json_schema"
+
+
+def test_review_output_contract_recovers_unique_requirement_rql_key_typo_and_ellipsis():
+    """Recover unique 1-2 char typo or >=12-hex-char ellipsis truncation on requirement:rql-* keys without altering verdicts."""
+    from edara.framework.execution.output_contract import OutputContract, OutputIssue, decode_output
+
+    item_s = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["verdict", "reason", "evidence_ids", "required_changes"],
+        "properties": {
+            "verdict": {"enum": ["pass", "partial", "insufficient", "misaligned"]},
+            "reason": {"type": "string"},
+            "evidence_ids": {"type": "array", "items": {"type": "string"}},
+            "required_changes": {"type": "array", "items": {"type": "string"}},
+        },
+    }
+    rql_a = "requirement:rql-34aee02fd4caa05ec82f75e9"
+    rql_b = "requirement:rql-961a801ea39344d34e81a7e1"
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["items"],
+        "properties": {
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["grounding", rql_a, rql_b],
+                "properties": {"grounding": item_s, rql_a: item_s, rql_b: item_s},
+            }
+        },
+    }
+    contract = OutputContract(role="research_reviewer", schema=schema, semantic_validator="review/v1")
+
+    # Exact real-world GLM Stage 5b ellipsis truncation + 1-char typo on rql_b
+    payload = {
+        "items": {
+            "grounding": {"verdict": "pass", "reason": "Ok.", "evidence_ids": [], "required_changes": []},
+            "requirement:rql-34aee02fd4caa05e02...": {"verdict": "pass", "reason": "Addressed A.", "evidence_ids": [], "required_changes": []},
+            "requirement:rql-961a801ea39344d34e81a7e": {"verdict": "partial", "reason": "Partial B.", "evidence_ids": [], "required_changes": ["Fix B"]},
+        }
+    }
+    decoded = decode_output(payload, contract)
+    assert set(decoded["payload"]["items"].keys()) == {"grounding", rql_a, rql_b}
+    assert decoded["payload"]["items"][rql_a]["reason"] == "Addressed A."
+    assert decoded["payload"]["items"][rql_b]["verdict"] == "partial"
+    assert decoded.get("recovery_protocol") == "output-review-rql-key-typo/v1"
+
+    # Short/ambiguous ellipsis prefix (<12 hex chars) MUST still fail
+    short_ellipsis = {
+        "items": {
+            "grounding": {"verdict": "pass", "reason": "Ok.", "evidence_ids": [], "required_changes": []},
+            "requirement:rql-34aee02f...": {"verdict": "pass", "reason": "Too short.", "evidence_ids": [], "required_changes": []},
+            rql_b: {"verdict": "pass", "reason": "Ok.", "evidence_ids": [], "required_changes": []},
+        }
+    }
+    with pytest.raises(OutputIssue):
+        decode_output(short_ellipsis, contract)
 
 
 def test_review_gate_does_not_false_positive_on_defined_blocking_failure_condition():
@@ -859,9 +919,15 @@ def test_probe_400_steps_adaptive_thinking_down_to_low_instead_of_unbounded():
     assert "stripped_reasoning_effort" in notes2
 
 
-def test_panel_resilience_falls_back_to_degraded_quorum_if_optional_standby_times_out():
-    """An optional standby timeout (unknown) must not break an already-valid 2/3 primary panel, while primary unknown still blocks."""
-    from edara.framework.research.reviews import PANEL_RESILIENCE_PROTOCOL, _panel_resilience_state
+def test_panel_resilience_timeout_failover_and_conservative_arbiter_fallback(tmp_path):
+    """Under panel-resilience/v1, reviewer ReadTimeout (unknown) enables standby failover or 2/3 quorum while preserving frozen holds; arbiter timeout conservatively upholds objections (never auto-passing)."""
+    from edara.framework.execution.service import RuntimeService
+    from edara.framework.p1a.db import Database
+    from edara.framework.research.reviews import (
+        PANEL_RESILIENCE_PROTOCOL,
+        _panel_resilience_state,
+        _standby_candidates,
+    )
 
     bundle = {
         "stage": "method",
@@ -877,8 +943,10 @@ def test_panel_resilience_falls_back_to_degraded_quorum_if_optional_standby_time
             "standby_reviewers": [
                 {"reviewer_id": "standby-1", "model_family": "minimax", "config_hash": "h4"},
             ],
+            "arbiter": {"reviewer_id": "arb-1", "model_family": "qwen", "config_hash": "ha"},
         },
     }
+    # 1. Optional standby timeout still falls back monotonically to 2/3 degraded quorum
     standby_timeout_attempts = [
         {"attempt_id": "a1", "role": "reviewer", "reviewer_id": "rev-1", "model_family": "glm", "status": "complete", "error_code": None},
         {"attempt_id": "a2", "role": "reviewer", "reviewer_id": "rev-2", "model_family": "moonshot", "status": "invalid_output", "error_code": "output_contract_blocked"},
@@ -886,18 +954,234 @@ def test_panel_resilience_falls_back_to_degraded_quorum_if_optional_standby_time
         {"attempt_id": "a4", "role": "reviewer", "reviewer_id": "standby-1", "model_family": "minimax", "status": "unknown", "error_code": "review_call_unsettled"},
     ]
     res = _panel_resilience_state(bundle, standby_timeout_attempts)
-    assert res is not None
-    assert res["mode"] == "degraded_quorum"
-    assert res["completed_reviewers"] == 2
+    assert res is not None and res["mode"] == "degraded_quorum" and res["completed_reviewers"] == 2
     assert {s["reviewer_id"] for s in res["failed_seats"]} == {"rev-2", "standby-1"}
 
-    # Primary seat unknown MUST still return None (strictly preserving Hard Invariant #3 on primary seats).
-    primary_timeout_attempts = [
+    # 2. Primary reviewer timeout (unknown) allows standby dispatch + standby_failover (3/3) or 2/3 degraded quorum!
+    primary_timeout_2of3 = [
         {"attempt_id": "a1", "role": "reviewer", "reviewer_id": "rev-1", "model_family": "glm", "status": "unknown", "error_code": "review_call_unsettled"},
         {"attempt_id": "a2", "role": "reviewer", "reviewer_id": "rev-2", "model_family": "moonshot", "status": "complete", "error_code": None},
         {"attempt_id": "a3", "role": "reviewer", "reviewer_id": "rev-3", "model_family": "qwen", "status": "complete", "error_code": None},
     ]
-    assert _panel_resilience_state(bundle, primary_timeout_attempts) is None
+    res_p = _panel_resilience_state(bundle, primary_timeout_2of3)
+    assert res_p is not None and res_p["mode"] == "degraded_quorum" and res_p["completed_reviewers"] == 2
+
+    class _FakeStandby:
+        reviewer_id = "standby-1"
+        model_family = "minimax"
+
+    cands = _standby_candidates(bundle, primary_timeout_2of3, [_FakeStandby()])
+    assert [c.reviewer_id for c in cands] == ["standby-1"]
+
+    primary_timeout_standby_ok = [
+        *primary_timeout_2of3,
+        {"attempt_id": "a4", "role": "reviewer", "reviewer_id": "standby-1", "model_family": "minimax", "status": "complete", "error_code": None},
+    ]
+    res_sf = _panel_resilience_state(bundle, primary_timeout_standby_ok)
+    assert res_sf is not None and res_sf["mode"] == "standby_failover" and res_sf["completed_reviewers"] == 3
+
+    # 3. Arbiter timeout after 3/3 reviewers completed produces arbiter_fallback (never unavailable crash, never auto-pass)
+    arbiter_timeout = [
+        *primary_timeout_standby_ok,
+        {"attempt_id": "a5", "role": "arbiter", "reviewer_id": "arb-1", "model_family": "qwen", "status": "unknown", "error_code": "review_call_unsettled"},
+    ]
+    res_af = _panel_resilience_state(bundle, arbiter_timeout)
+    assert res_af is not None and res_af["arbiter_fallback"] is True and res_af["mode"] == "standby_failover"
+
+    # 4. Non-resilient bundle still strictly returns None on primary timeout; reserved in-flight still returns None
+    non_resilient = {**bundle, "policy": {**bundle["policy"], "panel_resilience": None}}
+    assert _panel_resilience_state(non_resilient, primary_timeout_2of3) is None
+    reserved_in_flight = [
+        {"attempt_id": "a1", "role": "reviewer", "reviewer_id": "rev-1", "model_family": "glm", "status": "reserved", "error_code": None},
+        {"attempt_id": "a2", "role": "reviewer", "reviewer_id": "rev-2", "model_family": "moonshot", "status": "complete", "error_code": None},
+        {"attempt_id": "a3", "role": "reviewer", "reviewer_id": "rev-3", "model_family": "qwen", "status": "complete", "error_code": None},
+    ]
+    assert _panel_resilience_state(bundle, reserved_in_flight) is None
+
+    # 5. RuntimeService._is_panel_resilience_superseded_unknown allows branch progress ONLY when hold is strictly frozen
+    from edara.framework.research.reviews import ensure_schema
+    db = Database(tmp_path / "pr_unknown_hold.db")
+    try:
+        rt = RuntimeService(db.conn)
+        rt.initialize()
+        ensure_schema(db.conn)
+        with db.conn:
+            for jid, kind in (("job-b", "research_review_bundle"), ("job-rra-1", "research_reviewer")):
+                db.conn.execute(
+                    "INSERT INTO jobs(job_id,paper_id,kind,phase,status,payload,input_sha256,attempt,created_at) "
+                    "VALUES(?,'research',?,'research_review','running','{}','sha',1,'2026-11-30T10:00:00+00:00')",
+                    (jid, kind),
+                )
+            db.conn.execute("INSERT INTO research_review_bundles(bundle_id,binding_sha256,binding_json,packet_json,stage,policy_json,job_id,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                            ("rrb-1", "sha", "{}", "{}", "method", json.dumps({"panel_resilience": PANEL_RESILIENCE_PROTOCOL}), "job-b", "2026-11-30T10:00:00+00:00"))
+            db.conn.execute("INSERT INTO research_review_attempts(attempt_id,bundle_id,role,reviewer_id,model_family,config_hash,job_id,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                            ("rra-1", "rrb-1", "reviewer", "rev-1", "glm", "h1", "job-rra-1", "unknown", "2026-11-30T10:00:01+00:00"))
+        frozen_op = {
+            "job_id": "job-rra-1",
+            "profile": {},
+            "request": {"output_contract": {"role": "research_reviewer"}},
+            "attempts": [{"transport_status": "outcome_unknown", "billing_status": "billing_unknown", "quote_microusd": 25000, "held_microusd": 25000}],
+        }
+        assert rt._is_panel_resilience_superseded_unknown(frozen_op) is True
+        # Released hold MUST NOT be exempted!
+        unheld_op = {**frozen_op, "attempts": [{**frozen_op["attempts"][0], "held_microusd": 0}]}
+        assert rt._is_panel_resilience_superseded_unknown(unheld_op) is False
+        # Author outcome_unknown MUST NOT be exempted!
+        author_op = {**frozen_op, "request": {"output_contract": {"role": "policy_author_method"}}}
+        assert rt._is_panel_resilience_superseded_unknown(author_op) is False
+    finally:
+        db.close()
+
+
+def test_end_to_end_bundle_failover_on_primary_and_arbiter_outcome_unknown(tmp_path):
+    """Real run_bundle() end-to-end test:
+    (A) Primary seat outcome_unknown triggers standby failover -> status='pass' with 0 resends of timed-out seat.
+    (B) Arbiter outcome_unknown after 2-pass/1-partial conservatively yields status='needs_revision' (never unavailable, never auto-pass).
+    (C) Non-resilient bundle with primary outcome_unknown STILL blocks as status='unavailable' (zero silent bypass).
+    """
+    import hashlib
+    from edara.framework.domain.contracts import FrameworkError
+    from edara.framework.p1a.db import Database
+    from edara.framework.research.fake import FakeStageClient
+    from edara.framework.research.reviews import (
+        PANEL_RESILIENCE_PROTOCOL,
+        POLICY_VERSION,
+        Reviewer,
+        create_bundle,
+        review_policy,
+        run_bundle,
+    )
+
+    class _TimeoutStageClient(FakeStageClient):
+        def __init__(self, db):
+            super().__init__(db)
+            self.calls = 0
+
+        def complete_json(self, system, user, *, job_id, kind):
+            self.calls += 1
+            raise FrameworkError("outcome_unknown", "Simulated 480s ReadTimeout")
+
+    def _canonical_hash(obj):
+        return hashlib.sha256(
+            json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        ).hexdigest()
+
+    db = Database(tmp_path / "e2e_failover.db")
+    try:
+        criteria = ["grounding", "alignment", "constraints", "consistency", "falsifiability", "rq:rq-1"]
+        packet = {
+            "target": {
+                "version_id": "ver-idea-1",
+                "artifact_id": "art-idea-1",
+                "kind": "idea",
+                "content_hash": "a" * 64,
+                "payload": {"title": "Idea 1", "mechanism": "M", "prediction": "P", "falsifier": "F"},
+                "dependencies": [],
+            },
+            "topic": {
+                "version_id": "topic-1",
+                "required_rq_ids": ["rq-1"],
+                "scope_rq_ids": ["rq-1"],
+                "questions": [{"rq_id": "rq-1", "question": "Q1?"}],
+            },
+            "evidence": [{"evidence_id": "ev-111111111111111111111111", "claim": "Claim 1", "quote": "Quote 1"}],
+            "required_criteria": criteria,
+            "requirements": [],
+            "carried_limits": [],
+        }
+
+        # Scenario A: Primary reviewer-1 hits outcome_unknown -> standby fills in -> 3/3 PASS!
+        c_timeout = _TimeoutStageClient(db)
+        c_ok2 = FakeStageClient(db, verdict="pass")
+        c_ok3 = FakeStageClient(db, verdict="pass")
+        c_standby = FakeStageClient(db, verdict="pass")
+        c_arb = FakeStageClient(db, arbiter_decision="dismissed")
+        revs_a = [
+            Reviewer("rev-1", "glm", "cfg-1", c_timeout),
+            Reviewer("rev-2", "moonshot", "cfg-2", c_ok2),
+            Reviewer("rev-3", "qwen", "cfg-3", c_ok3),
+        ]
+        st_a = [Reviewer("standby-1", "minimax", "cfg-s", c_standby)]
+        arb_a = Reviewer("arb-1", "qwen", "cfg-a", c_arb)
+        policy_a = review_policy(
+            revs_a,
+            required_criteria=criteria,
+            author_id="author-1",
+            arbiter=arb_a,
+            author_model_family="deepseek",
+            require_cross_family=True,
+            panel_resilience=PANEL_RESILIENCE_PROTOCOL,
+            standby_reviewers=st_a,
+        )
+        binding_a = {
+            "version_id": "ver-idea-1",
+            "content_hash": "a" * 64,
+            "topic_contract_version": "topic-1",
+            "packet_hash": _canonical_hash(packet),
+            "policy_version": POLICY_VERSION,
+            "case": "A",
+        }
+        bid_a = create_bundle(db.conn, binding=binding_a, packet=packet, stage="idea", policy=policy_a)
+        res_a = run_bundle(db, bid_a, revs_a, arbiter=arb_a, standby_reviewers=st_a)
+        assert res_a["status"] == "pass", res_a
+        assert res_a["panel_resilience"]["mode"] == "standby_failover"
+        assert c_timeout.calls == 1  # ZERO resend!
+        assert len(c_standby.requests) == 1
+        # Re-running the completed bundle reuses verdict with 0 extra calls!
+        assert run_bundle(db, bid_a, revs_a, arbiter=arb_a, standby_reviewers=st_a)["status"] == "pass"
+        assert c_timeout.calls == 1 and len(c_standby.requests) == 1
+
+        # Scenario B: 2 pass + 1 partial -> arbiter hits outcome_unknown -> conservatively returns needs_revision (NOT unavailable, NOT pass)!
+        c_b1 = FakeStageClient(db, verdict="pass")
+        c_b2 = FakeStageClient(db, verdict="pass")
+        c_b3 = FakeStageClient(db, verdict="pass", overrides={"falsifiability": "partial"})
+        c_arb_timeout = _TimeoutStageClient(db)
+        revs_b = [
+            Reviewer("rev-b1", "qwen", "cfg-b1", c_b1),
+            Reviewer("rev-b2", "moonshot", "cfg-b2", c_b2),
+            Reviewer("rev-b3", "minimax", "cfg-b3", c_b3),
+        ]
+        arb_b = Reviewer("arb-b1", "qwen", "cfg-ba", c_arb_timeout)
+        policy_b = review_policy(
+            revs_b,
+            required_criteria=criteria,
+            author_id="author-1",
+            arbiter=arb_b,
+            author_model_family="deepseek",
+            require_cross_family=True,
+            panel_resilience=PANEL_RESILIENCE_PROTOCOL,
+        )
+        binding_b = {**binding_a, "case": "B"}
+        bid_b = create_bundle(db.conn, binding=binding_b, packet=packet, stage="idea", policy=policy_b)
+        res_b = run_bundle(db, bid_b, revs_b, arbiter=arb_b)
+        assert res_b["status"] == "needs_revision", res_b
+        assert res_b.get("arbiter_fallback")
+        assert c_arb_timeout.calls == 1  # ZERO resend!
+        # Re-running returns cached needs_revision with 0 extra calls!
+        assert run_bundle(db, bid_b, revs_b, arbiter=arb_b)["status"] == "needs_revision"
+        assert c_arb_timeout.calls == 1
+
+        # Scenario C: Non-resilient bundle still strictly fails unavailable on primary timeout
+        c_nr_timeout = _TimeoutStageClient(db)
+        revs_c = [
+            Reviewer("rev-c1", "glm", "cfg-c1", c_nr_timeout),
+            Reviewer("rev-c2", "moonshot", "cfg-c2", FakeStageClient(db, verdict="pass")),
+            Reviewer("rev-c3", "qwen", "cfg-c3", FakeStageClient(db, verdict="pass")),
+        ]
+        policy_c = review_policy(
+            revs_c,
+            required_criteria=criteria,
+            author_id="author-1",
+            author_model_family="deepseek",
+            require_cross_family=True,
+            panel_resilience=None,
+        )
+        bid_c = create_bundle(db.conn, binding={**binding_a, "case": "C"}, packet=packet, stage="idea", policy=policy_c)
+        res_c = run_bundle(db, bid_c, revs_c)
+        assert res_c["status"] == "unavailable", res_c
+        assert c_nr_timeout.calls == 1
+    finally:
+        db.close()
 
 
 def test_world_state_summary_compacts_large_evidence_and_preserves_constraints():

@@ -55,8 +55,8 @@ STAGE_LABELS = {
 QUICK_PRESETS: tuple[dict[str, Any], ...] = (
     {
         "preset_id": "autodl_single_key",
-        "title": "AutoDL 聚合网关（单 Key · DeepSeek + GLM + Kimi + Qwen + MiniMax 替补）",
-        "description": "推荐（已实测单题约 $0.33）：仅需 1 个 AUTODL_API_KEY 一键配齐 DeepSeek 作者 + 三独立家族盲审 + MiniMax 第四家族替补席与 panel-resilience/v1。",
+        "title": "AutoDL 聚合网关（单 Key · DeepSeek + Qwen + Kimi + MiniMax + GLM 替补）",
+        "description": "推荐（已实测零超时稳定阵容）：仅需 1 个 AUTODL_API_KEY 一键配齐 DeepSeek 主笔 + [Qwen3.5, Kimi, MiniMax] 三独立家族盲审 + Qwen3.5 仲裁 + GLM 第四家族替补与 panel-resilience/v1。",
         "mode": "live",
         "credential_env": "AUTODL_API_KEY",
         "models": [
@@ -80,21 +80,22 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "fast_parameters": {"max_tokens": 12288, "temperature": 0, "thinking": {"type": "disabled"}},
             },
             {
-                "slug": "qs-autodl-glm",
-                "model": "GLM-5.3-flash",
-                "model_family": "glm",
+                "slug": "qs-autodl-qwen",
+                "model": "Qwen3.5-397B-A17B",
+                "model_family": "qwen",
                 "base_url": "https://www.autodl.art/api/v1",
                 "credential_env": "AUTODL_API_KEY",
-                "account_id": "autodl-glm",
+                "account_id": "autodl-qwen",
                 "rate_group": "autodl",
-                "context_window": 1000000,
-                "max_output_tokens": 131072,
-                "input_microusd": 118_961,
-                "output_microusd": 416_364,
-                "cached_input_microusd": 34_202,
-                "structured_mode": "json_schema",
-                "parameters": {"max_tokens": 16384, "reasoning_effort": "none", "temperature": 0.1, "thinking": {"type": "disabled"}},
-                "fast_parameters": {"max_tokens": 16384, "reasoning_effort": "none", "temperature": 0.1, "thinking": {"type": "disabled"}},
+                "context_window": 262144,
+                "max_output_tokens": 32768,
+                "input_microusd": 250_000,
+                "output_microusd": 1_000_000,
+                "cached_input_microusd": 60_000,
+                "structured_mode": "json_object",
+                "reasoning_in_output": True,
+                "parameters": {"max_tokens": 32768, "reasoning_effort": "low", "temperature": 0.6, "thinking": {"type": "enabled"}},
+                "fast_parameters": {"max_tokens": 16384, "temperature": 0, "thinking": {"type": "disabled"}},
             },
             {
                 "slug": "qs-autodl-kimi",
@@ -114,24 +115,6 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "fast_parameters": {"max_tokens": 16384, "temperature": 0.6, "thinking": {"type": "disabled"}},
             },
             {
-                "slug": "qs-autodl-qwen",
-                "model": "Qwen3.5-397B-A17B",
-                "model_family": "qwen",
-                "base_url": "https://www.autodl.art/api/v1",
-                "credential_env": "AUTODL_API_KEY",
-                "account_id": "autodl-qwen",
-                "rate_group": "autodl",
-                "context_window": 262144,
-                "max_output_tokens": 32768,
-                "input_microusd": 250_000,
-                "output_microusd": 1_000_000,
-                "cached_input_microusd": 60_000,
-                "structured_mode": "json_object",
-                "reasoning_in_output": True,
-                "parameters": {"max_tokens": 32768, "reasoning_effort": "low", "temperature": 0.6, "thinking": {"type": "enabled"}},
-                "fast_parameters": {"max_tokens": 16384, "temperature": 0, "thinking": {"type": "disabled"}},
-            },
-            {
                 "slug": "qs-autodl-minimax-standby",
                 "model": "MiniMax-M3.1-Flash",
                 "model_family": "minimax",
@@ -147,6 +130,23 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "structured_mode": "json_object",
                 "reasoning_in_output": True,
                 "parameters": {"max_tokens": 32768, "temperature": 0.1, "reasoning_effort": "low"},
+            },
+            {
+                "slug": "qs-autodl-glm",
+                "model": "GLM-5.3-flash",
+                "model_family": "glm",
+                "base_url": "https://www.autodl.art/api/v1",
+                "credential_env": "AUTODL_API_KEY",
+                "account_id": "autodl-glm",
+                "rate_group": "autodl",
+                "context_window": 1000000,
+                "max_output_tokens": 131072,
+                "input_microusd": 118_961,
+                "output_microusd": 416_364,
+                "cached_input_microusd": 34_202,
+                "structured_mode": "json_schema",
+                "parameters": {"max_tokens": 16384, "reasoning_effort": "none", "temperature": 0.1, "thinking": {"type": "disabled"}},
+                "fast_parameters": {"max_tokens": 16384, "reasoning_effort": "none", "temperature": 0.1, "thinking": {"type": "disabled"}},
             },
         ],
     },
@@ -2777,7 +2777,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             author_m = models[0]
             rev_ms = models[1:4]
             standby_m = models[4] if len(models) > 4 else rev_ms[0]
-            arbiter_m = rev_ms[2] if pid == "autodl_single_key" else rev_ms[0]
+            arbiter_m = rev_ms[0]
             role_map = {
                 "author_reasoning": {
                     "base_url": author_m["base_url"],

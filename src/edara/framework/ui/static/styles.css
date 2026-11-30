@@ -501,6 +501,24 @@ code{background:#F3F4F6;color:#1F2937;padding:1.5px 5px;border-radius:5px;border
 .mode-pick-card.disabled,.mode-pick-card:disabled{opacity:.68;cursor:not-allowed;background:var(--surface-soft);border-style:dashed}
 .mode-pick-top{display:flex;align-items:center;gap:7px;font-size:14px}
 .mode-pick-badge{margin-left:auto;font-size:11px;padding:1px 7px;line-height:1.5}
+
+/* Stage 3a Ideation Explorer (Option A) inside Research Tree */
+.ideation-explorer-box{
+  margin-top:14px;padding-top:14px;border-top:1px solid var(--border);
+}
+.ideation-cand-list{display:flex;flex-direction:column;gap:8px}
+.ideation-cand-row{
+  border:1px solid var(--border);border-radius:9px;padding:10px 12px;
+  background:var(--surface-soft);
+}
+.ideation-cand-row.ideation-cand-winner{
+  border-color:var(--good-border);background:#F4FBF7;
+}
+.ideation-match-item{
+  border:1px solid var(--border);border-radius:8px;padding:8px 10px;
+  background:var(--surface);
+}
+.timeline-item-detail{line-height:1.5}
 .mode-pick-icon{font-size:15px}
 .budget-slider{flex:1;accent-color:var(--accent)}
 .budget-slider-val{font-size:16px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}

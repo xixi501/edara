@@ -321,11 +321,14 @@ export async function readerView(ctx){
   const isDelivered=delivery.status==='delivered'||delivery.status==='plan_delivered'||Boolean((bundle.chain||{}).experiment_plan);
   if(runningExec){
     const latestStep=(bundle.recent_activity||[])[0];
+    const stepText=latestStep
+      ? `当前进展：${latestStep.label||latestStep.action}${latestStep.detail?' · '+latestStep.detail:''}`
+      : '正在进行文献检索与方案设计，页面将自动实时更新…';
     host.append(h('div',{class:'live-banner','data-testid':'live-run-banner'},
       h('span',{class:'pulse-dot'}),
       h('div',{},
         h('strong',{},'研究智能体正在后台推进中'),
-        h('p',{class:'muted small',style:'margin:2px 0 0'},latestStep?`最近动作：${latestStep.action} (${latestStep.status})`:'正在进行文献检索与方案设计，页面将自动实时更新…')
+        h('p',{class:'muted small',style:'margin:2px 0 0'},stepText)
       ),
       button('查看进度',()=>navigate('process'),{class:'button'})
     ));
@@ -1380,7 +1383,7 @@ export async function openQuickStartWizard(onLaunched){
 
     const advancedDetails=h('details',{class:'card compact','data-testid':'quickstart-advanced',open:!info.beta_auth&&!readyProfiles.length},
       h('summary',{style:'font-weight:600;cursor:pointer;font-size:13.5px','data-testid':'quickstart-advanced-summary'},
-        info.beta_auth?'高级选项（约束、排除范围与手动契约）':(readyProfiles.length?'高级选项（约束、模型通道与手动契约）':'高级选项 · 请先配置模型通道')),
+        info.beta_auth?'高级选项（约束、排除范围与高级表单）':(readyProfiles.length?'高级选项（约束、模型通道与高级表单）':'高级选项 · 请先配置模型通道')),
       h('div',{class:'stack',style:'margin-top:14px'},
         field('硬性约束（可选，真实生效）',constraintsInput,'例如算力上限会被后端确定性门控强制校验。'),
         field('排除范围 / 不做什么（可选）',exclusionsInput),

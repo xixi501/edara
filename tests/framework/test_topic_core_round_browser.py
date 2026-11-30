@@ -89,6 +89,7 @@ def workbench(research, tmp_path, monkeypatch):
 def test_round_switch_keeps_old_reading_and_drafts_out_of_current_round(page, workbench):
     count = workbench.db.fetchone("SELECT COUNT(*) n FROM execution_operations")["n"]
     page.goto(workbench.route())
+    page.get_by_test_id("process-audit-summary").click()
     expect(page.get_by_test_id("research-round-id")).to_have_text(workbench.record["round_id"])
     expect(page.get_by_test_id("research-round-title")).to_have_text("当前研究轮次")
     expect(page.get_by_test_id("continue-reading")).to_have_count(0)
@@ -118,6 +119,7 @@ def test_round_switch_keeps_old_reading_and_drafts_out_of_current_round(page, wo
     page.get_by_test_id("choose-round").click()
     page.get_by_label("选择研究轮次").select_option(workbench.record["round_id"])
     page.get_by_test_id("view-round").click()
+    page.get_by_test_id("process-audit-summary").click()
     expect(page.get_by_test_id("research-round-title")).to_have_text("当前研究轮次")
     expect(page.get_by_test_id("continue-reading")).to_have_count(0)
     assert "OLD_READ_MARKER" not in page.locator("#content").inner_text()

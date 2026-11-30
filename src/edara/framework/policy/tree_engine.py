@@ -3200,6 +3200,58 @@ class TreePipelineEngine:
             top_elo = tournament["rankings"][0].get("elo")
             if top_elo is not None:
                 score_metrics["elo_score"] = float(top_elo)
+        if pool:
+            _elo_by_idx = dict(tournament.get("scores_by_index") or {})
+            _wins: dict[int, int] = {}
+            _losses: dict[int, int] = {}
+            _ties: dict[int, int] = {}
+            _match_notes: list[dict[str, Any]] = []
+            for _m in (tournament.get("matches") or ()):
+                _ai = _m.get("a_index")
+                _bi = _m.get("b_index")
+                _w = _m.get("winner")
+                if _w == "A" and _ai is not None and _bi is not None:
+                    _wins[_ai] = _wins.get(_ai, 0) + 1
+                    _losses[_bi] = _losses.get(_bi, 0) + 1
+                elif _w == "B" and _ai is not None and _bi is not None:
+                    _wins[_bi] = _wins.get(_bi, 0) + 1
+                    _losses[_ai] = _losses.get(_ai, 0) + 1
+                elif _w == "tie" and _ai is not None and _bi is not None:
+                    _ties[_ai] = _ties.get(_ai, 0) + 1
+                    _ties[_bi] = _ties.get(_bi, 0) + 1
+                _match_notes.append({
+                    "a_title": str(getattr(pool[_ai], "title", "") if _ai is not None and _ai < len(pool) else "")[:140],
+                    "b_title": str(getattr(pool[_bi], "title", "") if _bi is not None and _bi < len(pool) else "")[:140],
+                    "winner": _w,
+                    "rationale": str(_m.get("rationale") or "")[:360],
+                })
+            _order = [r["index"] for r in (tournament.get("rankings") or ())] or list(range(len(pool)))
+            _cand_summaries: list[dict[str, Any]] = []
+            for _rank, _idx in enumerate(_order[:8], start=1):
+                _c = pool[_idx]
+                _cd = _c.model_dump(mode="json") if hasattr(_c, "model_dump") else dict(_c)
+                _cand_summaries.append({
+                    "rank": _rank,
+                    "selected": _rank == 1,
+                    "title": str(_cd.get("title") or "")[:200],
+                    "operator": str(_cd.get("operator") or ""),
+                    "mechanism": str(_cd.get("mechanism") or "")[:500],
+                    "prediction": str(_cd.get("prediction") or "")[:300],
+                    "falsifier": str(_cd.get("falsifier") or "")[:300],
+                    "elo": round(float(_elo_by_idx[_idx]), 1) if _idx in _elo_by_idx else None,
+                    "wins": _wins.get(_idx, 0),
+                    "losses": _losses.get(_idx, 0),
+                    "ties": _ties.get(_idx, 0),
+                })
+            score_metrics["ideation_summary"] = {
+                "generated_count": len(candidates),
+                "dedup_kept_count": len(pool),
+                "matches_count": len(tournament.get("matches") or ()),
+                "evolved": bool(self.config.get("enable_evolution", True)),
+                "promoted_title": str(payload.get("title") or "")[:200],
+                "candidates": _cand_summaries,
+                "matches": _match_notes[:12],
+            }
         return {
             "version": ver,
             "preflight": preflight_res,

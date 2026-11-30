@@ -47,6 +47,7 @@ def test_overview_never_prefetches_history_and_explicit_pages_keep_original_deta
     seen=reads(page)
     with page.expect_response(lambda response: response.url.endswith('/workbench-state')) as first:
         page.goto(workbench.route('process'))
+    page.get_by_test_id('process-audit-summary').click()
     expect(page.get_by_test_id('workbench-history')).to_be_visible()
     snapshot=first.value.json()
     assert snapshot['schema_version']=='workbench/v2'
@@ -113,6 +114,7 @@ def test_overview_never_prefetches_history_and_explicit_pages_keep_original_deta
 def test_experiment_details_are_requested_only_after_expansion(page,workbench):
     seen=reads(page)
     page.goto(workbench.route('process'))
+    page.get_by_test_id('process-audit-summary').click()
     expect(page.get_by_test_id('open-experiment-history')).to_be_visible()
     assert not any(p.endswith('/experiment-state') for p in seen)
     page.get_by_test_id('open-experiment-history').click()
@@ -121,6 +123,8 @@ def test_experiment_details_are_requested_only_after_expansion(page,workbench):
     page.locator('#drawer-close').click()
     with page.expect_response(lambda response: response.url.endswith('/workbench-state')):
         page.locator('#refresh').click()
+    if page.get_by_test_id('process-audit-details').get_attribute('open') is None:
+        page.get_by_test_id('process-audit-summary').click()
     expect(page.get_by_test_id('open-experiment-history')).to_be_visible()
     assert len([p for p in seen if p.endswith('/experiment-state')])==1
 
@@ -136,6 +140,7 @@ def test_full_diagnostic_snapshot_is_only_loaded_by_explicit_history_button(page
     assert retired.status == 410
     ledger_endpoint = workbench.url + current.value.json()['history']['ledger_url']
     assert ledger_endpoint not in requested
+    page.get_by_test_id('process-audit-summary').click()
     with page.expect_response(lambda response: response.url == ledger_endpoint) as ledger_resp:
         page.get_by_test_id('open-ledger-history').click()
     assert page.locator('#drawer-content pre').count()==0
@@ -157,6 +162,7 @@ def test_answered_request_and_contract_history_stay_available_without_prefetch(p
         'answer':'The complete original answer remains available.','actor':'fixture'})
     assert response.ok,response.text()
     seen=reads(page);page.goto(workbench.route('overview'))
+    page.get_by_test_id('process-audit-summary').click()
     expect(page.get_by_test_id('open-request-history')).to_be_visible()
     assert page.get_by_test_id('research-answer').count()==0
     assert not any(p.endswith(('/research-requests','/topic-contract/versions','/ledger')) for p in seen)

@@ -2148,6 +2148,72 @@ def test_static_assets_use_importmap_modulepreload_and_immutable_versioned_cache
         assert r_raw.headers.get("cache-control") == "no-cache"
 
 
+def test_reader_bundle_builds_tree_recent_activity_and_retroactive_ideation_explorer(tmp_path):
+    """Reader bundle must expose real checkpoint timeline and reconstruct Stage 3a divergent candidates + Elo."""
+    import base64
+    import json
+    from edara.framework.p1a.db import Database
+    from edara.framework.storage.legacy_ro_adapter import LegacyReadOnlyAdapter
+
+    ws_dir = _workspace(tmp_path)
+    db = Database(ws_dir / "research.db")
+    try:
+        with db.transaction() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS research_tree_checkpoints ("
+                "checkpoint_id TEXT PRIMARY KEY, branch_id TEXT, stage TEXT, stage_status TEXT, "
+                "version_id TEXT, score_metrics_json TEXT, created_at TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO research_tree_checkpoints VALUES "
+                "('cp-s2', 'br-1', 'stage_2', 'active', NULL, '{}', '2026-11-30T06:00:00+00:00'), "
+                "('cp-s3', 'br-1', 'stage_3', 'active', NULL, '{\"elo_score\": 1516.0, \"review_score\": 5.0}', '2026-11-30T06:03:00+00:00')"
+            )
+            def _b64_msg(obj):
+                body = json.dumps({"choices": [{"message": {"content": json.dumps(obj)}}]}).encode("utf-8")
+                return json.dumps({"body_base64": base64.b64encode(body).decode("ascii")})
+
+            c1 = {"title": "Direction Alpha", "operator": "novel", "mechanism": "Mech A", "prediction": "Pred A", "falsifier": "Fals A"}
+            c2 = {"title": "Direction Beta", "operator": "compose", "mechanism": "Mech B", "prediction": "Pred B", "falsifier": "Fals B"}
+            elo_req = json.dumps({"user": json.dumps({"candidate_A": c1, "candidate_B": c2})})
+            elo_res = {"winner": "A", "rationale": "Alpha is sharper."}
+            for idx, (oid, kind, req_j, raw_j) in enumerate([
+                ("op-i1", "divergent_ideation", "{}", _b64_msg(c1)),
+                ("op-i2", "divergent_ideation", "{}", _b64_msg(c2)),
+                ("op-e1", "pairwise_elo", elo_req, _b64_msg(elo_res)),
+            ]):
+                conn.execute(
+                    "INSERT INTO execution_operations(operation_id, job_id, execution_id, action_scope_id, work_key, request_hash, request_json, prepared_json, profile_json, recovery_policy_json, created_at, kind, provider, model) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (oid, f"job-{idx}", "exec-1", "scope-1", f"wk-{idx}", f"rh-{idx}", req_j, "{}", "{}", "{}", "2026-11-30T06:01:00+00:00", kind, "openai_compat", "test-model"),
+                )
+                conn.execute(
+                    "INSERT INTO execution_raw_responses(raw_id, operation_id, attempt_number, raw_hash, raw_json, created_at) "
+                    "VALUES(?,?,?,?,?,?)",
+                    (f"raw-{idx}", oid, 1, f"h-{idx}", raw_j, "2026-11-30T06:01:05+00:00"),
+                )
+        bundle = LegacyReadOnlyAdapter(db.conn).reader_bundle_projection("run-ideation", state_snap={})
+        acts = bundle["recent_activity"]
+        assert len(acts) == 2
+        assert acts[0]["action"] == "stage_3"
+        assert "Elo 1516" in (acts[0].get("detail") or "")
+        assert acts[1]["action"] == "stage_2"
+
+        ie = bundle["ideation_explorer"]
+        assert ie is not None
+        assert ie["generated_count"] == 2
+        assert ie["matches_count"] == 1
+        assert ie["candidates"][0]["title"] == "Direction Alpha"
+        assert ie["candidates"][0]["selected"] is True
+        assert ie["candidates"][0]["wins"] == 1
+        assert ie["candidates"][1]["title"] == "Direction Beta"
+        assert ie["candidates"][1]["losses"] == 1
+        assert ie["matches"][0]["rationale"] == "Alpha is sharper."
+    finally:
+        db.close()
+
+
+
 
 
 

@@ -113,8 +113,12 @@ function navigation(){
     )));
   }
   const settingsMenu=$('#settings-menu');
-  if(settingsMenu&&['profiles','batches','resources'].includes(state.page)){
-    settingsMenu.open=true;
+  if(settingsMenu){
+    const hideSettingsInBeta=Boolean(capabilities?.auth_required);
+    settingsMenu.hidden=hideSettingsInBeta;
+    if(!hideSettingsInBeta&&['profiles','batches','resources'].includes(state.page)){
+      settingsMenu.open=true;
+    }
   }
 
   const hideMeta=!state.run||['profiles','resources','batches'].includes(state.page);

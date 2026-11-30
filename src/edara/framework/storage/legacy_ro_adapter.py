@@ -2647,6 +2647,338 @@ def _ro_history_detail(conn: sqlite3.Connection, collection: str, identity: str)
     return {"collection": collection, "id": identity, "record": parsed_record, "stored_record": stored_record}
 
 
+def _decode_raw_llm_json(raw_json_text: str | None) -> dict[str, Any] | None:
+    if not raw_json_text:
+        return None
+    try:
+        rj = json.loads(raw_json_text)
+    except Exception:
+        return None
+    text = None
+    if isinstance(rj, dict):
+        if isinstance(rj.get("body_base64"), str):
+            try:
+                import base64
+                body = json.loads(base64.b64decode(rj["body_base64"]).decode("utf-8", errors="replace"))
+                choices = body.get("choices") if isinstance(body, dict) else None
+                if isinstance(choices, list) and choices:
+                    msg = choices[0].get("message") or {}
+                    text = msg.get("content")
+            except Exception:
+                text = None
+        if not text:
+            text = rj.get("text") or rj.get("content")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    s = text.strip()
+    if s.startswith("```"):
+        s = s.split("\n", 1)[-1]
+        if s.endswith("```"):
+            s = s[:-3]
+        s = s.strip()
+    try:
+        parsed = json.loads(s)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        start = s.find("{")
+        end = s.rfind("}")
+        if start >= 0 and end > start:
+            try:
+                parsed = json.loads(s[start : end + 1])
+                return parsed if isinstance(parsed, dict) else None
+            except Exception:
+                return None
+    return None
+
+
+def _extract_ideation_explorer(
+    conn: sqlite3.Connection,
+    hydrated_chain: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Extract Stage 3a divergent candidates + Elo tournament summary (new checkpoints & historical runs)."""
+    promoted_idea = hydrated_chain.get("idea") or {}
+    promoted_title = str(
+        (promoted_idea.get("payload") or {}).get("title")
+        or promoted_idea.get("title")
+        or ""
+    ).strip()
+
+    if has_table(conn, "research_tree_checkpoints"):
+        cp_cols = {c[1] for c in conn.execute("PRAGMA table_info(research_tree_checkpoints)")}
+        if {"stage", "score_metrics_json"}.issubset(cp_cols):
+            cp_rows = rows(
+                conn,
+                "SELECT score_metrics_json FROM research_tree_checkpoints "
+                "WHERE stage='stage_3' AND score_metrics_json IS NOT NULL ORDER BY rowid DESC LIMIT 4",
+            )
+        else:
+            cp_rows = []
+        for cp in cp_rows:
+            try:
+                sm = json.loads(cp["score_metrics_json"]) if isinstance(cp["score_metrics_json"], str) else cp["score_metrics_json"]
+            except Exception:
+                continue
+            if isinstance(sm, dict) and isinstance(sm.get("ideation_summary"), dict):
+                summary = dict(sm["ideation_summary"])
+                if promoted_title and not summary.get("promoted_title"):
+                    summary["promoted_title"] = promoted_title
+                if summary.get("candidates"):
+                    return summary
+
+    if not (has_table(conn, "execution_operations") and has_table(conn, "execution_raw_responses")):
+        return None
+    op_cols = {c[1] for c in conn.execute("PRAGMA table_info(execution_operations)")}
+    if not {"operation_id", "kind", "request_json"}.issubset(op_cols):
+        return None
+    raw_cols = {c[1] for c in conn.execute("PRAGMA table_info(execution_raw_responses)")}
+    if "raw_json" not in raw_cols:
+        return None
+
+    idea_ops = rows(
+        conn,
+        "SELECT o.operation_id, o.job_id, o.kind, o.request_json, r.raw_json "
+        "FROM execution_operations o "
+        "JOIN execution_raw_responses r ON r.operation_id = o.operation_id "
+        "WHERE o.kind IN ('divergent_ideation', 'pairwise_elo', 'evolution_refine') "
+        "ORDER BY o.rowid ASC",
+    )
+    if not idea_ops:
+        return None
+
+    cand_list: list[dict[str, Any]] = []
+    cand_by_title: dict[str, int] = {}
+    elo_ops: list[dict[str, Any]] = []
+    evolved_title: str | None = None
+    seen_op_ids: set[str] = set()
+
+    for op in idea_ops:
+        oid = str(op["operation_id"])
+        if oid in seen_op_ids:
+            continue
+        seen_op_ids.add(oid)
+        kind = op["kind"]
+        parsed = _decode_raw_llm_json(op["raw_json"])
+        if not parsed:
+            continue
+        if kind == "divergent_ideation":
+            title = str(parsed.get("title") or "").strip()
+            if not title:
+                continue
+            key = title.lower()
+            if key in cand_by_title:
+                continue
+            cand_by_title[key] = len(cand_list)
+            cand_list.append({
+                "title": title[:200],
+                "operator": str(parsed.get("operator") or ""),
+                "mechanism": str(parsed.get("mechanism") or "")[:500],
+                "prediction": str(parsed.get("prediction") or "")[:300],
+                "falsifier": str(parsed.get("falsifier") or "")[:300],
+                "elo": 1500.0,
+                "wins": 0,
+                "losses": 0,
+                "ties": 0,
+                "selected": False,
+            })
+        elif kind == "pairwise_elo":
+            elo_ops.append({"request_json": op["request_json"], "parsed": parsed})
+        elif kind == "evolution_refine":
+            et = str(parsed.get("title") or "").strip()
+            if et:
+                evolved_title = et[:200]
+
+    if not cand_list:
+        return None
+
+    def _find_cand_idx(cand_obj: Any) -> int | None:
+        if not isinstance(cand_obj, dict):
+            return None
+        t = str(cand_obj.get("title") or "").strip().lower()
+        if not t:
+            return None
+        if t in cand_by_title:
+            return cand_by_title[t]
+        for k, idx in cand_by_title.items():
+            if t in k or k in t:
+                return idx
+        return None
+
+    matches_out: list[dict[str, Any]] = []
+    k_factor = 32.0
+    for eo in elo_ops:
+        parsed = eo["parsed"]
+        winner = str(parsed.get("winner") or "").strip()
+        if winner not in ("A", "B", "tie"):
+            continue
+        try:
+            req = json.loads(eo["request_json"]) if isinstance(eo["request_json"], str) else {}
+            user_obj = json.loads(req.get("user") or "{}") if isinstance(req.get("user"), str) else {}
+        except Exception:
+            user_obj = {}
+        ca = user_obj.get("candidate_A") if isinstance(user_obj, dict) else None
+        cb = user_obj.get("candidate_B") if isinstance(user_obj, dict) else None
+        ia = _find_cand_idx(ca)
+        ib = _find_cand_idx(cb)
+        if ia is not None and ib is not None and ia != ib:
+            ra = cand_list[ia]["elo"]
+            rb = cand_list[ib]["elo"]
+            ea = 1.0 / (1.0 + 10.0 ** ((rb - ra) / 400.0))
+            eb = 1.0 - ea
+            sa = 1.0 if winner == "A" else (0.0 if winner == "B" else 0.5)
+            sb = 1.0 - sa
+            cand_list[ia]["elo"] = ra + k_factor * (sa - ea)
+            cand_list[ib]["elo"] = rb + k_factor * (sb - eb)
+            if winner == "A":
+                cand_list[ia]["wins"] += 1
+                cand_list[ib]["losses"] += 1
+            elif winner == "B":
+                cand_list[ib]["wins"] += 1
+                cand_list[ia]["losses"] += 1
+            else:
+                cand_list[ia]["ties"] += 1
+                cand_list[ib]["ties"] += 1
+            matches_out.append({
+                "a_title": cand_list[ia]["title"][:140],
+                "b_title": cand_list[ib]["title"][:140],
+                "winner": winner,
+                "rationale": str(parsed.get("rationale") or "")[:360],
+            })
+
+    cand_list.sort(key=lambda c: (-c["elo"], -c["wins"], c["losses"]))
+    for rank, item in enumerate(cand_list, start=1):
+        item["rank"] = rank
+        item["elo"] = round(float(item["elo"]), 1)
+        item["selected"] = rank == 1
+
+    return {
+        "generated_count": len(cand_list),
+        "dedup_kept_count": len(cand_list),
+        "matches_count": len(matches_out),
+        "evolved": bool(evolved_title),
+        "promoted_title": promoted_title or evolved_title or cand_list[0]["title"],
+        "candidates": cand_list[:8],
+        "matches": matches_out[:12],
+    }
+
+
+def _build_tree_recent_activity(
+    conn: sqlite3.Connection,
+    *,
+    paper_count: int,
+    admitted_ev_count: int,
+    running_exec: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Build real progression timeline from research_tree_checkpoints (+ live operation when running)."""
+    stage_labels = {
+        "stage_2": "多源文献检索与全文核验",
+        "stage_3": "发散构思、Elo 选优与盲审",
+        "stage_4": "核心方法设计与盲审",
+        "stage_5": "完整研究提案与盲审",
+        "stage_5b": "可执行实验计划与盲审",
+    }
+    op_labels = {
+        "divergent_ideation": "发散生成候选研究方向",
+        "pairwise_elo": "多候选方向 Elo 锦标赛对决",
+        "evolution_refine": "胜出构思进化精炼",
+        "author_method": "撰写核心方法设计",
+        "author_proposal": "撰写完整研究提案",
+        "author_experiment_plan": "撰写可执行实验计划",
+        "review_version": "多家族独立同行盲审",
+        "review_arbiter": "跨家族评审仲裁",
+        "output_correction": "结构化输出修复",
+        "scout_abstract_relevance": "检索文献相关性初筛",
+        "entailment_verify": "全文论断溯源蕴含核验",
+        "novelty_search": "定向查新检索",
+    }
+    items: list[dict[str, Any]] = []
+    latest_ckpt_ts = ""
+    if has_table(conn, "research_tree_checkpoints"):
+        cp_cols = {c[1] for c in conn.execute("PRAGMA table_info(research_tree_checkpoints)")}
+        if "stage" in cp_cols:
+            sel_branch = "branch_id" if "branch_id" in cp_cols else "NULL AS branch_id"
+            sel_status = "stage_status" if "stage_status" in cp_cols else "'completed' AS stage_status"
+            sel_ver = "version_id" if "version_id" in cp_cols else "NULL AS version_id"
+            sel_sm = "score_metrics_json" if "score_metrics_json" in cp_cols else "NULL AS score_metrics_json"
+            sel_ts = "created_at" if "created_at" in cp_cols else "NULL AS created_at"
+            cp_rows = rows(
+                conn,
+                f"SELECT checkpoint_id, {sel_branch}, stage, {sel_status}, {sel_ver}, {sel_sm}, {sel_ts} "
+                "FROM research_tree_checkpoints ORDER BY rowid DESC LIMIT 12",
+            )
+        else:
+            cp_rows = []
+        ver_titles: dict[str, str] = {}
+        ver_ids = [r["version_id"] for r in cp_rows if r["version_id"]]
+        if ver_ids and has_table(conn, "research_versions"):
+            placeholders = ",".join("?" for _ in ver_ids)
+            for vr in rows(
+                conn,
+                f"SELECT version_id, payload_json FROM research_versions WHERE version_id IN ({placeholders})",
+                tuple(ver_ids),
+            ):
+                try:
+                    vp = json.loads(vr["payload_json"]) if isinstance(vr["payload_json"], str) else {}
+                    t = vp.get("title") or vp.get("objective")
+                    if t:
+                        ver_titles[vr["version_id"]] = str(t)[:120]
+                except Exception:
+                    pass
+        for cp in cp_rows:
+            st = str(cp["stage"] or "")
+            ts = str(cp["created_at"] or "")
+            if ts > latest_ckpt_ts:
+                latest_ckpt_ts = ts
+            sm: dict[str, Any] = {}
+            try:
+                if cp["score_metrics_json"]:
+                    sm = json.loads(cp["score_metrics_json"])
+            except Exception:
+                sm = {}
+            detail_parts: list[str] = []
+            if st == "stage_2":
+                detail_parts.append(f"入库 {paper_count} 篇论文 · {admitted_ev_count} 条可溯源论断")
+            else:
+                if cp["version_id"] and cp["version_id"] in ver_titles:
+                    detail_parts.append(ver_titles[cp["version_id"]])
+                if sm.get("elo_score") is not None:
+                    detail_parts.append(f"Elo {round(float(sm['elo_score']))}")
+                if sm.get("review_score") is not None:
+                    detail_parts.append("独立盲审通过" if float(sm["review_score"]) > 0 else "评审待修订")
+                if sm.get("novelty_verified") is True:
+                    detail_parts.append("查新通过")
+            items.append({
+                "id": cp["checkpoint_id"],
+                "action": st,
+                "label": stage_labels.get(st, st),
+                "detail": " · ".join(detail_parts) if detail_parts else None,
+                "role": "tree_engine",
+                "status": "completed" if cp["stage_status"] in ("active", "completed") else str(cp["stage_status"] or "completed"),
+                "error": None,
+                "created_at": ts or None,
+            })
+
+    if running_exec and has_table(conn, "execution_operations"):
+        op_cols = {c[1] for c in conn.execute("PRAGMA table_info(execution_operations)")}
+        if {"operation_id", "kind", "created_at"}.issubset(op_cols):
+            op_row = row(
+                conn,
+                "SELECT operation_id, kind, model, created_at FROM execution_operations ORDER BY rowid DESC LIMIT 1",
+            )
+            if op_row and str(op_row["created_at"] or "") >= latest_ckpt_ts:
+                okind = str(op_row["kind"] or "")
+                items.insert(0, {
+                    "id": op_row["operation_id"],
+                    "action": okind,
+                    "label": op_labels.get(okind, okind),
+                    "detail": f"模型：{op_row['model']}" if op_row.get("model") else None,
+                    "role": "live_op",
+                    "status": "running",
+                    "error": None,
+                    "created_at": op_row["created_at"],
+                })
+    return items[:12]
+
+
 def _ro_reader_bundle_projection(
     conn: sqlite3.Connection,
     run_id: str,
@@ -2837,8 +3169,15 @@ def _ro_reader_bundle_projection(
                 }
             )
 
-    recent_activity: list[dict[str, Any]] = []
-    if has_table(conn, "policy_steps"):
+    execs = (snap_state.get("runtime") or {}).get("executions") or []
+    running_exec = next((e for e in execs if e.get("status") in ("running", "queued", "draining")), None)
+    recent_activity: list[dict[str, Any]] = _build_tree_recent_activity(
+        conn,
+        paper_count=int(paper_count),
+        admitted_ev_count=int(admitted_ev_count),
+        running_exec=running_exec,
+    )
+    if not recent_activity and has_table(conn, "policy_steps"):
         for s_row in rows(conn, "SELECT step_id,action,role,status,error,created_at FROM policy_steps ORDER BY rowid DESC LIMIT 12"):
             recent_activity.append(
                 {
@@ -2850,9 +3189,7 @@ def _ro_reader_bundle_projection(
                     "created_at": s_row["created_at"],
                 }
             )
-
-    execs = (snap_state.get("runtime") or {}).get("executions") or []
-    running_exec = next((e for e in execs if e.get("status") in ("running", "queued", "draining")), None)
+    ideation_explorer = _extract_ideation_explorer(conn, hydrated_chain)
     highest_kind = next((k for k in reversed(_STAGE_ORDER) if hydrated_chain.get(k)), None)
     last_act = recent_activity[0] if recent_activity else None
     primary_model_row = None
@@ -2916,7 +3253,7 @@ def _ro_reader_bundle_projection(
         f"# {topic_title}",
         "",
         f"- **工作区 ID**: `{run_id}` | **研究轮次**: `{snap_state.get('round_id') or 'default'}`",
-        f"- **入库文献与证据**: `{paper_count}` 篇论文 · `{admitted_ev_count}` 条核验原子证据",
+        f"- **入库文献与证据**: `{paper_count}` 篇论文 · `{admitted_ev_count}` 条溯源证据论断",
         "",
     ]
     if contract and contract.get("payload"):
@@ -3002,6 +3339,7 @@ def _ro_reader_bundle_projection(
         "legacy_proposal": legacy_proposal,
         "evidence_map": evidence_map,
         "recent_activity": recent_activity,
+        "ideation_explorer": ideation_explorer,
         "markdown_report": "\n".join(md_lines).strip() + "\n",
         "downstream_contract": downstream_contract,
     }

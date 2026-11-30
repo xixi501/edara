@@ -13,6 +13,26 @@ const dimensions=(plan,execution,result,conclusion)=>h('div',{class:'experiment-
 
 export async function experimentSection(ctx,area){
   const snapshot=await ctx.get('/experiment-state');if(!ctx.current())return h('div');
+  const hasRealActivity=Boolean(
+    (snapshot.preparations||[]).length
+    ||(snapshot.preparation_tasks||[]).length
+    ||(snapshot.resources||[]).length
+    ||(snapshot.resource_requests||[]).length
+    ||(snapshot.implementations||[]).length
+    ||(snapshot.validations||[]).length
+    ||(snapshot.results||[]).length
+    ||(snapshot.handoffs||[]).length
+    ||(snapshot.ui_actions||[]).some(a=>a.enabled)
+  );
+  if(area==='reviews'&&!(snapshot.validations||[]).length&&!(snapshot.results||[]).length&&!(snapshot.preparations||[]).length){
+    return h('div',{hidden:true});
+  }
+  if(area==='design'&&!hasRealActivity){
+    return h('div',{hidden:true});
+  }
+  if(area==='runtime'&&!hasRealActivity){
+    return h('div',{hidden:true});
+  }
   const host=h('section',{class:'section','data-testid':'experiment-section-'+area},h('div',{class:'section-head'},h('h2',{},area==='reviews'?'实验与结果核验':'实验研究')));
   const authorized=(snapshot.mandate?.allowed_artifact_kinds||[]).includes('experiment_plan');
   if(!authorized)host.append(notice('当前研究授权停在 Proposal。可只授权实验计划写作和单人独立评审；不会开放实现或执行。'),commandButtons(ctx,snapshot,['authorize_experiments']));

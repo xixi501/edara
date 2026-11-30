@@ -298,3 +298,98 @@ def test_quick_start_topic_with_idea_portfolio_accepts_focused_research_scope(tm
     )
     assert launched.status_code == 202, launched.text
 
+
+def test_unified_role_config_per_role_keys_validation_and_isolation(tmp_path: Path):
+    data_root = tmp_path / "role_cfg_data"
+    data_root.mkdir()
+    app = create_app(
+        [],
+        data_root=data_root,
+        beta_auth=True,
+        invite_codes=["ROLE-2026"],
+        secret_master_key=MASTER_KEY,
+    )
+    alice = TestClient(app)
+    bob = TestClient(app)
+    assert alice.post(
+        "/api/auth/register",
+        json={"username": "alice", "password": "alicepassword123", "invite_code": "ROLE-2026"},
+    ).status_code == 200
+    assert bob.post(
+        "/api/auth/register",
+        json={"username": "bob", "password": "bobpassword1234", "invite_code": "ROLE-2026"},
+    ).status_code == 200
+
+    # 1. GET /api/role-config lists all 7 explicit roles and quick-fill templates
+    init_cfg = alice.get("/api/role-config")
+    assert init_cfg.status_code == 200
+    body = init_cfg.json()
+    assert body["ready"] is False
+    assert [r["role_id"] for r in body["roles"]] == [
+        "author_reasoning",
+        "fast_extract",
+        "reviewer_1",
+        "reviewer_2",
+        "reviewer_3",
+        "arbiter",
+        "standby",
+    ]
+    assert len(body["templates"]) >= 4
+
+    # 2. Cross-family violation rejected with clear 422
+    bad_roles = [
+        {"role_id": "author_reasoning", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "model_family": "deepseek", "api_key": "sk-test-a1"},
+        {"role_id": "fast_extract", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "model_family": "deepseek", "api_key": "sk-test-a2"},
+        {"role_id": "reviewer_1", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-reasoner", "model_family": "deepseek", "api_key": "sk-test-a3"},
+        {"role_id": "reviewer_2", "base_url": "https://www.autodl.art/api/v1", "model": "Kimi-K2.6", "model_family": "moonshot", "api_key": "sk-test-a4"},
+        {"role_id": "reviewer_3", "base_url": "https://www.autodl.art/api/v1", "model": "Qwen3.5-397B-A17B", "model_family": "qwen", "api_key": "sk-test-a5"},
+        {"role_id": "arbiter", "base_url": "https://www.autodl.art/api/v1", "model": "GLM-5.3-flash", "model_family": "glm", "api_key": "sk-test-a6"},
+        {"role_id": "standby", "enabled": False, "base_url": "", "model": "", "model_family": ""},
+    ]
+    bad_res = alice.post("/api/role-config/apply", json={"execution_profile": "linear_fast", "roles": bad_roles})
+    assert bad_res.status_code == 422
+    assert bad_res.json()["detail"]["code"] == "cross_family_violation"
+
+    # 3. 7 distinct per-role keys (multi-provider mix!) save cleanly, Fernet-encrypted, zero os.environ leak
+    good_roles = [
+        {"role_id": "author_reasoning", "base_url": "https://api.openai.com/v1", "model": "gpt-5", "model_family": "openai", "api_key": "sk-alice-author-1111"},
+        {"role_id": "fast_extract", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus", "model_family": "qwen", "api_key": "sk-alice-extract-2222"},
+        {"role_id": "reviewer_1", "base_url": "https://www.autodl.art/api/v1", "model": "GLM-5.3-flash", "model_family": "glm", "api_key": "sk-alice-rev1-3333"},
+        {"role_id": "reviewer_2", "base_url": "https://www.autodl.art/api/v1", "model": "Kimi-K2.6", "model_family": "moonshot", "api_key": "sk-alice-rev2-4444"},
+        {"role_id": "reviewer_3", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "model_family": "deepseek", "api_key": "sk-alice-rev3-5555"},
+        {"role_id": "arbiter", "base_url": "https://www.autodl.art/api/v1", "model": "GLM-5.3-flash", "model_family": "glm", "api_key": "sk-alice-arb-6666"},
+        {"role_id": "standby", "enabled": True, "base_url": "https://www.autodl.art/api/v1", "model": "MiniMax-M3.1-Flash", "model_family": "minimax", "api_key": "sk-alice-std-7777"},
+    ]
+    ok_res = alice.post("/api/role-config/apply", json={"execution_profile": "linear_fast", "roles": good_roles})
+    assert ok_res.status_code == 200, ok_res.text
+    assert ok_res.json()["role_config"]["ready"] is True
+    for r in ok_res.json()["role_config"]["roles"]:
+        assert r["key_configured"] is True
+        assert "****" in r["key_hint"]
+    assert "sk-alice-author-1111" not in ok_res.text
+    assert "EDARA_KEY_AUTHOR" not in os.environ
+
+    # Verify zero plaintext in platform_auth.db
+    raw_auth_db = (data_root / ".workbench" / "platform_auth.db").read_bytes().decode("latin1")
+    for tok in ("sk-alice-author-1111", "sk-alice-extract-2222", "sk-alice-std-7777"):
+        assert tok not in raw_auth_db
+
+    # 4. Updating 1 role while leaving other 6 api_key=None preserves existing encrypted keys!
+    partial_update = [{**r, "api_key": None} for r in good_roles]
+    partial_update[0]["model"] = "gpt-5-mini"
+    upd_res = alice.post("/api/role-config/apply", json={"execution_profile": "tree_research", "roles": partial_update})
+    assert upd_res.status_code == 200, upd_res.text
+    assert upd_res.json()["role_config"]["roles"][0]["model"] == "gpt-5-mini"
+    assert upd_res.json()["role_config"]["ready"] is True
+
+    # 5. Workbench capabilities show ready & translation_configured for Alice, strictly False for Bob!
+    wb_alice = alice.get("/api/workbench").json()
+    wb_bob = bob.get("/api/workbench").json()
+    assert wb_alice["role_config_ready"] is True
+    assert wb_alice["translation_configured"] is True
+    assert wb_bob["role_config_ready"] is False
+    assert wb_bob["translation_configured"] is False
+    bob_cfg = bob.get("/api/role-config").json()
+    assert bob_cfg["ready"] is False
+    assert all(r["key_configured"] is False for r in bob_cfg["roles"])
+

@@ -103,7 +103,10 @@ function renderTopicFilters(){
 function navigation(){
   const settingsNav=$('#settings-nav');
   if(settingsNav){
-    replace(settingsNav,...settingsPages.map(([id,title,icon,testId])=>button(
+    const visibleSettings=capabilities?.auth_required
+      ? settingsPages.filter(([id])=>id!=='profiles')
+      : settingsPages;
+    replace(settingsNav,...visibleSettings.map(([id,title,icon,testId])=>button(
       h('span',{class:'snav-inner'},h('span',{class:'pnav-icon'},icon),title),
       ()=>navigate(id),
       {class:'snav-btn'+(state.page===id?' active':''),'aria-current':state.page===id?'page':null,'data-testid':testId}
@@ -545,6 +548,7 @@ function renderBetaUserBox(){
   }
   box.hidden=false;
   const uname=capabilities.user.username||'内测用户';
+  const isReady=Boolean(capabilities.role_config_ready);
   replace(box,
     h('div',{class:'beta-user-head'},
       h('span',{class:'beta-user-name','data-testid':'beta-username'},`👤 ${uname}`),
@@ -553,90 +557,263 @@ function renderBetaUserBox(){
         location.reload();
       },{class:'button quiet small','data-testid':'beta-logout-btn'})
     ),
-    button('🔑 我的 API 密钥',()=>openApiVaultDrawer(),{class:'button side-vault-btn','data-testid':'open-api-vault-btn'})
+    button(
+      h('span',{class:'side-vault-btn-inner'},
+        h('span',{},'🔑 模型与 API 配置'),
+        h('span',{class:'beta-ready-pill '+(isReady?'ok':'pending'),'data-testid':'role-config-ready-pill'},isReady?'已就绪':'待配置')
+      ),
+      ()=>openRoleConfigDrawer(),
+      {class:'button side-vault-btn','data-testid':'open-api-vault-btn'}
+    )
   );
 }
 
-async function openApiVaultDrawer(){
-  const host=h('div',{class:'stack'},h('p',{class:'loading'},'正在加载已加密保存的密钥列表…'));
-  openDrawer('我的 API 密钥（加密保管）',host);
-  const COMMON_ENVS=[
-    ['AUTODL_API_KEY','AutoDL 聚合网关（单 Key · DeepSeek + GLM + Kimi + Qwen + MiniMax 替补）'],
-    ['DASHSCOPE_API_KEY','阿里云百炼 DashScope（单 Key · DeepSeek + Qwen + GLM + Kimi）'],
-    ['SILICONFLOW_API_KEY','硅基流动 SiliconFlow（单 Key · DeepSeek + Qwen + GLM + Kimi + MiniMax 替补）'],
-    ['OPENROUTER_API_KEY','OpenRouter 国际聚合网关（单 Key · 多家族盲审 + 替补）'],
-    ['DEEPSEEK_API_KEY','DeepSeek 官方接口'],
-    ['OPENAI_API_KEY','OpenAI 官方接口'],
-    ['__CUSTOM__','自定义环境变量名…'],
-  ];
+function _inferFamilyJs(modelName){
+  const m=String(modelName||'').trim().toLowerCase();
+  if(!m)return '';
+  if(m.includes('deepseek'))return 'deepseek';
+  if(m.includes('qwen')||m.includes('qwq'))return 'qwen';
+  if(m.includes('glm')||m.includes('chatglm'))return 'glm';
+  if(m.includes('kimi')||m.includes('moonshot'))return 'moonshot';
+  if(m.includes('minimax')||m.includes('abab'))return 'minimax';
+  if(m.includes('claude'))return 'anthropic';
+  if(m.includes('gemini'))return 'gemini';
+  if(m.includes('gpt')||/^o[134](-|$)/.test(m))return 'openai';
+  if(m.includes('llama'))return 'llama';
+  if(m.includes('mistral')||m.includes('mixtral'))return 'mistral';
+  return '';
+}
+
+async function openRoleConfigDrawer({onSaved=null}={}){
+  const host=h('div',{class:'stack'},h('p',{class:'loading'},'正在加载系统角色模型与加密密钥配置…'));
+  openDrawer('模型与 API 密钥配置（按角色统一入口）',host);
+  const drawerEl=$('#drawer');
+  if(drawerEl)drawerEl.classList.add('drawer-wide');
+  const origClose=closeDrawer;
+  const restoreWidth=()=>{if(drawerEl)drawerEl.classList.remove('drawer-wide');};
+  $('#drawer-close').onclick=()=>{restoreWidth();origClose();};
+  $('#drawer-backdrop').onclick=()=>{restoreWidth();origClose();};
+
   async function loadAndRender(){
     try{
-      const data=await request('/api/auth/secrets');
-      const items=data.secrets||[];
+      const data=await request('/api/role-config');
+      const roles=data.roles||[];
+      const templates=data.templates||[];
       const statusBox=h('div');
-      const envSelect=h('select',{'aria-label':'选择密钥类型','data-testid':'vault-env-select'},
-        ...COMMON_ENVS.map(([val,lbl])=>h('option',{value:val},lbl))
+      const liveCheckBox=h('div');
+
+      // Per-role state & input refs
+      const rowRefs=new Map();
+
+      function updateCrossFamilyHint(){
+        const authorFam=(rowRefs.get('author_reasoning')?.fam.value||'').trim().toLowerCase();
+        const revFams=['reviewer_1','reviewer_2','reviewer_3'].map(id=>(rowRefs.get(id)?.fam.value||'').trim().toLowerCase());
+        const arbFam=(rowRefs.get('arbiter')?.fam.value||'').trim().toLowerCase();
+        const standbyRef=rowRefs.get('standby');
+        const standbyOn=standbyRef?standbyRef.enabled.checked:false;
+        const standbyFam=(standbyRef?.fam.value||'').trim().toLowerCase();
+        const msgs=[];
+        if(authorFam){
+          revFams.forEach((rf,i)=>{if(rf&&rf===authorFam)msgs.push(`盲审席位 ${i+1}（${rf}）不能与主笔（${authorFam}）同家族`);});
+          if(arbFam&&arbFam===authorFam)msgs.push(`仲裁官（${arbFam}）不能与主笔（${authorFam}）同家族`);
+          if(standbyOn&&standbyFam&&standbyFam===authorFam)msgs.push(`替补席（${standbyFam}）不能与主笔（${authorFam}）同家族`);
+        }
+        const filledRevs=revFams.filter(Boolean);
+        if(filledRevs.length===3&&new Set(filledRevs).size<3){
+          msgs.push(`三个盲审席位必须是 3 个互不相同的模型家族（当前：${filledRevs.join(' / ')}）`);
+        }
+        if(msgs.length){
+          replace(liveCheckBox,notice('跨家族隔离提醒：'+msgs.join('；'),'warning'));
+        }else if(authorFam&&filledRevs.length===3&&arbFam){
+          replace(liveCheckBox,h('div',{class:'role-check-ok'},`✓ 跨家族盲审校验通过：主笔 ${authorFam} ↔ 盲审 [${filledRevs.join(' / ')}] · 仲裁 ${arbFam}`));
+        }else{
+          replace(liveCheckBox);
+        }
+      }
+
+      // Quick-fill bar at the top (1-key fill for all 7 roles, still editable per role!)
+      const tplSelect=h('select',{'aria-label':'选择服务商模板一键填充','data-testid':'role-template-select'},
+        ...templates.map(t=>h('option',{value:t.template_id},t.title))
       );
-      const customEnvInput=h('input',{placeholder:'例如 MY_GATEWAY_API_KEY','aria-label':'自定义环境变量名','data-testid':'vault-custom-env',hidden:true});
-      envSelect.addEventListener('change',()=>{customEnvInput.hidden=envSelect.value!=='__CUSTOM__';});
-      const keyInput=h('input',{type:'password',placeholder:'粘贴您的 API Key（将使用服务器主密钥加密落盘）','aria-label':'API Key 密文值','data-testid':'vault-key-input'});
-      const saveBtn=button('加密保存密钥',async event=>{
+      const sharedKeyInput=h('input',{
+        type:'password',
+        placeholder:'粘贴单个聚合平台 API Key（可选，点击一键填充将填入下方全部 7 个角色）',
+        'aria-label':'统一 API Key（一键填充用）',
+        'data-testid':'role-shared-key-input',
+      });
+      const fillAllBtn=button('一键填充下方全部 7 个角色',()=>{
+        const tpl=templates.find(t=>t.template_id===tplSelect.value);
+        if(!tpl)return;
+        const sharedKey=sharedKeyInput.value.trim();
+        for(const [rid,ref]of rowRefs.entries()){
+          const spec=tpl.roles?.[rid];
+          if(spec){
+            ref.url.value=spec.base_url||'';
+            ref.model.value=spec.model||'';
+            ref.fam.value=spec.model_family||'';
+          }
+          if(sharedKey){
+            ref.key.value=sharedKey;
+          }
+        }
+        updateCrossFamilyHint();
+        toast(sharedKey?'已按所选服务商一键填充全部 7 个角色与密钥，核对后点底部保存即可':'已按所选服务商填充全部 7 个角色的模型与地址，请填入 API Key 后保存');
+      },{class:'button','data-testid':'role-quickfill-btn'});
+
+      const quickFillCard=h('div',{class:'card compact role-quickfill-card'},
+        h('div',{class:'role-qf-head'},
+          h('strong',{},'⚡ 快捷一键填充（同平台单 Key 省事通道）'),
+          h('span',{class:'muted small'},'填充后仍可单独把任意角色改成其他服务商或独立 Key')
+        ),
+        h('div',{class:'role-qf-row'},
+          field('推荐服务商模板',tplSelect),
+          field('统一 API Key（可选）',sharedKeyInput)
+        ),
+        h('div',{class:'row spread',style:'margin-top:4px'},
+          h('span',{class:'muted small'},'支持各角色混用不同平台（如 OpenAI 主笔 + 百炼抽取 + AutoDL 盲审），按各自密钥独立加密保管。'),
+          fillAllBtn
+        )
+      );
+
+      // Build all 7 explicit role cards
+      const roleCards=roles.map(role=>{
+        const urlInput=h('input',{
+          value:role.base_url||'',
+          placeholder:'https://.../v1',
+          'aria-label':`${role.title} API Base URL`,
+          'data-testid':`role-url-${role.role_id}`,
+        });
+        const modelInput=h('input',{
+          value:role.model||'',
+          placeholder:'例如 DeepSeek-V4.1-Flash-1017',
+          'aria-label':`${role.title} 模型名称`,
+          'data-testid':`role-model-${role.role_id}`,
+        });
+        const famInput=h('input',{
+          value:role.model_family||'',
+          placeholder:'如 deepseek / glm / qwen / moonshot / openai',
+          'aria-label':`${role.title} 模型家族`,
+          'data-testid':`role-family-${role.role_id}`,
+        });
+        const keyInput=h('input',{
+          type:'password',
+          value:'',
+          placeholder:role.key_configured
+            ? `已加密保存${role.key_hint?`（${role.key_hint}）`:''}，留空沿用原密钥，填入则更新`
+            : '请粘贴该角色使用的 API Key（Fernet 加密落盘）',
+          'aria-label':`${role.title} API Key`,
+          'data-testid':`role-key-${role.role_id}`,
+        });
+        const enabledCheck=h('input',{
+          type:'checkbox',
+          checked:role.enabled!==false,
+          disabled:Boolean(role.required),
+          'aria-label':`启用 ${role.title}`,
+          'data-testid':`role-enabled-${role.role_id}`,
+        });
+
+        modelInput.addEventListener('input',()=>{
+          const guessed=_inferFamilyJs(modelInput.value);
+          if(guessed){famInput.value=guessed;updateCrossFamilyHint();}
+        });
+        famInput.addEventListener('input',updateCrossFamilyHint);
+        enabledCheck.addEventListener('change',updateCrossFamilyHint);
+
+        rowRefs.set(role.role_id,{role,url:urlInput,model:modelInput,fam:famInput,key:keyInput,enabled:enabledCheck});
+
+        const keyBadge=role.key_configured
+          ? h('span',{class:'role-key-badge ok','data-testid':`role-key-badge-${role.role_id}`},`已加密保存${role.key_hint?` · ${role.key_hint}`:''}`)
+          : h('span',{class:'role-key-badge missing','data-testid':`role-key-badge-${role.role_id}`},role.required?'待填密钥':'可选');
+
+        return h('div',{class:'card compact role-config-card','data-testid':`role-card-${role.role_id}`},
+          h('div',{class:'role-card-head'},
+            h('div',{class:'role-card-title-wrap'},
+              h('span',{class:'role-order-badge'},String(role.order)),
+              h('div',{},
+                h('div',{class:'role-card-title'},
+                  h('strong',{},role.title),
+                  role.required?h('span',{class:'role-req-tag'},'必填'):h('label',{class:'check role-opt-toggle'},enabledCheck,'启用')
+                ),
+                h('div',{class:'muted small'},`${role.subtitle} · ${role.cross_family_note}`)
+              )
+            ),
+            keyBadge
+          ),
+          h('div',{class:'role-card-grid'},
+            field('接口地址（Base URL）',urlInput),
+            field('模型名称（Model）',modelInput),
+            field('模型家族（Family）',famInput),
+            field('API Key（加密保管）',keyInput)
+          )
+        );
+      });
+
+      updateCrossFamilyHint();
+
+      const saveBtn=button('加密保存并应用全部角色配置',async event=>{
         const btn=event.currentTarget;
-        const envName=(envSelect.value==='__CUSTOM__'?customEnvInput.value:envSelect.value).trim();
-        const apiKey=keyInput.value.trim();
-        if(!envName||!apiKey){replace(statusBox,notice('请填写环境变量名与 API Key','warning'));return;}
         btn.disabled=true;
+        replace(statusBox);
         try{
-          await request('/api/auth/secrets',{method:'PUT',body:{env_name:envName,api_key:apiKey}});
-          keyInput.value='';
+          const payloadRoles=[];
+          for(const [rid,ref]of rowRefs.entries()){
+            payloadRoles.push({
+              role_id:rid,
+              enabled:ref.role.required?true:Boolean(ref.enabled.checked),
+              base_url:ref.url.value.trim(),
+              model:ref.model.value.trim(),
+              model_family:ref.fam.value.trim(),
+              api_key:ref.key.value.trim()||null,
+            });
+          }
+          const res=await request('/api/role-config/apply',{
+            method:'POST',
+            body:{
+              execution_profile:data.execution_profile||'linear_fast',
+              roles:payloadRoles,
+              idempotency_key:uid(),
+            },
+          });
           await refreshCapabilities();
-          toast(`${envName} 已加密保存`);
+          toast('全部角色模型与 API 密钥已加密保存并就绪！');
+          if(onSaved){
+            restoreWidth();
+            origClose();
+            await onSaved(res);
+            return;
+          }
           await loadAndRender();
         }catch(err){
           replace(statusBox,notice(err.message,'error'));
           btn.disabled=false;
         }
-      },{class:'button primary','data-testid':'vault-save-btn'});
+      },{class:'button primary',style:'flex:1;padding:11px;font-size:14.5px','data-testid':'role-config-save-btn'});
 
-      const listEl=items.length
-        ? h('div',{class:'stack','data-testid':'vault-secret-list'},...items.map(item=>h('div',{class:'vault-secret-row','data-testid':'vault-item-'+item.env_name},
-            h('div',{},
-              h('strong',{},item.env_name),
-              h('div',{class:'muted small'},`已加密保存 · ${item.key_hint}`)
-            ),
-            button('删除',async()=>{
-              try{
-                await request('/api/auth/secrets/'+encodeURIComponent(item.env_name),{method:'DELETE'});
-                await refreshCapabilities();
-                toast(`已删除 ${item.env_name}`);
-                await loadAndRender();
-              }catch(err){toast(err.message);}
-            },{class:'button quiet small','data-testid':'vault-delete-'+item.env_name})
-          )))
-        : h('p',{class:'muted small'},'暂未保存任何 API Key。填入您自己的模型 Key 后即可创建研究与执行中文翻译。');
+      const goNewBtn=data.ready?button('去「＋ 新建研究」开始课题 →',()=>{
+        restoreWidth();
+        origClose();
+        launchQuickStart();
+      },{class:'button','data-testid':'role-config-go-quickstart-btn'}):null;
 
       replace(host,
-        notice('密钥经 Fernet 服务端加密保管，仅用于您自己的课题与翻译，绝不与其他内测用户共享，也不会回传明文。'),
-        h('div',{class:'card compact stack'},
-          h('strong',{},'已保存的个人密钥'),
-          listEl
-        ),
-        h('div',{class:'card compact stack'},
-          h('strong',{},'新增或更新密钥'),
-          field('模型通道 / 环境变量',envSelect),
-          customEnvInput,
-          field('API Key',keyInput),
+        notice('所有 API Key 均经服务端 Fernet 加密并严格按账号隔离，永不回传明文，也不与其他用户共享。此处为系统唯一模型与密钥配置入口。'),
+        quickFillCard,
+        liveCheckBox,
+        h('div',{class:'stack','data-testid':'role-config-list'},...roleCards),
+        statusBox,
+        h('div',{class:'role-sticky-bar'},
           saveBtn,
-          statusBox
+          goNewBtn
         )
       );
     }catch(err){
-      replace(host,notice('无法读取密钥列表：'+err.message,'error'));
+      replace(host,notice('无法读取角色配置：'+err.message,'error'));
     }
   }
   await loadAndRender();
 }
-state.openApiVault=openApiVaultDrawer;
+state.openApiVault=openRoleConfigDrawer;
+state.openRoleConfig=openRoleConfigDrawer;
 
 function renderAuthGate(){
   const gate=$('#auth-gate'),appEl=$('#app');

@@ -1337,20 +1337,36 @@ export async function openQuickStartWizard(onLaunched){
       }finally{btn.disabled=false;}
     },{class:'button primary','data-testid':'apply-quick-preset'});
 
-    const advancedDetails=h('details',{class:'card compact','data-testid':'quickstart-advanced',open:!readyProfiles.length},
+    const betaRoleBanner=info.beta_auth
+      ? h('div',{class:'card compact role-qs-banner '+(readyProfiles.length?'ok':'pending'),'data-testid':'quickstart-role-banner'},
+          h('div',{class:'row spread',style:'gap:10px;align-items:center'},
+            h('div',{},
+              h('strong',{},readyProfiles.length?'✓ 角色模型与 API 密钥已就绪':'⚠ 尚未配置系统角色的模型与 API 密钥'),
+              h('div',{class:'muted small'},readyProfiles.length
+                ? `当前生效配置：${readyProfiles[0].profile_id}（可在左侧「🔑 模型与 API 配置」随时修改单个角色）`
+                : '请先在统一入口中为 7 个系统角色配置模型与 API Key（支持单 Key 一键填充或分角色自定义）。')
+            ),
+            button(readyProfiles.length?'修改角色配置':'去配置角色与密钥 →',()=>{
+              state.openRoleConfig?.({onSaved:()=>openQuickStartWizard(onLaunched)});
+            },{class:readyProfiles.length?'button small':'button primary small','data-testid':'quickstart-open-role-config-btn'})
+          )
+        )
+      : null;
+
+    const advancedDetails=h('details',{class:'card compact','data-testid':'quickstart-advanced',open:!info.beta_auth&&!readyProfiles.length},
       h('summary',{style:'font-weight:600;cursor:pointer;font-size:13.5px','data-testid':'quickstart-advanced-summary'},
-        readyProfiles.length?'高级选项（约束、模型通道与手动契约）':'高级选项 · 请先配置模型通道'),
+        info.beta_auth?'高级选项（约束、排除范围与手动契约）':(readyProfiles.length?'高级选项（约束、模型通道与手动契约）':'高级选项 · 请先配置模型通道')),
       h('div',{class:'stack',style:'margin-top:14px'},
         field('硬性约束（可选，真实生效）',constraintsInput,'例如算力上限会被后端确定性门控强制校验。'),
         field('排除范围 / 不做什么（可选）',exclusionsInput),
-        field('使用模型配置',profileSelect),
+        info.beta_auth?null:field('使用模型配置',profileSelect),
         h('label',{class:'check'},autoStartCheck,'创建后立即在后台自动推进完整研究闭环'),
-        h('details',{class:'disclosure','data-testid':'quick-preset-section',open:!readyProfiles.length},
+        info.beta_auth?null:h('details',{class:'disclosure','data-testid':'quick-preset-section',open:!readyProfiles.length},
           h('summary',{},'配置或切换模型通道预设'),
           h('div',{style:'margin-top:10px'},
             field('模型通道预设',presetSelect),
             primaryFieldWrap,
-            field(info.beta_auth?'个人 API Key（加密保存至专属金库，已保存可留空）':'临时会话 API Key（可选，不落盘）',sessionKey),
+            field('临时会话 API Key（可选，不落盘）',sessionKey),
             h('details',{class:'disclosure'},h('summary',{},'自定义网关地址或模型名'),field('API Base URL',customUrl),field('主模型名称',customModel)),
             applyPresetBtn
           )
@@ -1365,7 +1381,16 @@ export async function openQuickStartWizard(onLaunched){
     const launchBtn=button('开始自动研究',async event=>{
       const btn=event.currentTarget;
       if(topicInput.value.trim().length<3){topicInput.focus();toast('请输入至少 3 个字符的研究课题');return;}
-      if(!profileSelect.value){advancedDetails.open=true;toast('请先在高级选项中生成或选择一个模型配置');return;}
+      if(!profileSelect.value){
+        if(info.beta_auth){
+          toast('请先在「🔑 模型与 API 配置」完成角色与密钥配置');
+          state.openRoleConfig?.({onSaved:()=>openQuickStartWizard(onLaunched)});
+          return;
+        }
+        advancedDetails.open=true;
+        toast('请先在高级选项中生成或选择一个模型配置');
+        return;
+      }
       btn.disabled=true;
       replace(statusBox,notice('正在初始化工作区、自动拆解研究问题并启动探索…'));
       try{
@@ -1390,6 +1415,7 @@ export async function openQuickStartWizard(onLaunched){
     },{class:'button primary',style:'width:100%;padding:11px;font-size:14.5px','data-testid':'quickstart-launch-btn'});
 
     replace(host,h('div',{class:'stack'},
+      betaRoleBanner,
       h('div',{class:'card compact'},
         field('你想研究什么问题？',topicInput,'系统会自动检索文献、拆解核心研究问题并完成多家族独立评审。'),
         field('参考论文 PDF（可选）',filesInput),

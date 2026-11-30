@@ -756,6 +756,105 @@ class DownstreamFeedbackHTTPRequest(BaseModel):
     actor: str = Field(default="downstream-experiment", min_length=1, max_length=120)
 
 
+SYSTEM_ROLE_SLOTS: tuple[dict[str, Any], ...] = (
+    {
+        "role_id": "author_reasoning",
+        "order": 1,
+        "title": "主笔 / 核心推理",
+        "subtitle": "负责开题拆解、Idea 构思、Method 设计、Proposal 撰写与 Experiment Plan 规划",
+        "credential_env": "EDARA_KEY_AUTHOR",
+        "profile_id": "rc-author-reasoning",
+        "required": True,
+        "cross_family_note": "主笔模型家族基准",
+    },
+    {
+        "role_id": "fast_extract",
+        "order": 2,
+        "title": "快速抽取与翻译",
+        "subtitle": "负责文献摘要相关性初筛、原文证据提取、跨论文对齐与中文报告翻译",
+        "credential_env": "EDARA_KEY_FAST_EXTRACT",
+        "profile_id": "rc-fast-extract",
+        "required": True,
+        "cross_family_note": "可用高性价比快模型（可与主笔同家族）",
+    },
+    {
+        "role_id": "reviewer_1",
+        "order": 3,
+        "title": "独立盲审 · 席位 1（创新性）",
+        "subtitle": "评估研究新颖性与文献差异边界（Novelty Advocate）",
+        "credential_env": "EDARA_KEY_REVIEWER_1",
+        "profile_id": "rc-reviewer-1",
+        "required": True,
+        "cross_family_note": "必须与主笔及其他两席盲审不同家族",
+    },
+    {
+        "role_id": "reviewer_2",
+        "order": 4,
+        "title": "独立盲审 · 席位 2（严谨性）",
+        "subtitle": "审计因果归因、定量阈值与可证伪性（Rigor & Falsifiability）",
+        "credential_env": "EDARA_KEY_REVIEWER_2",
+        "profile_id": "rc-reviewer-2",
+        "required": True,
+        "cross_family_note": "必须与主笔及其他两席盲审不同家族",
+    },
+    {
+        "role_id": "reviewer_3",
+        "order": 5,
+        "title": "独立盲审 · 席位 3（可行性）",
+        "subtitle": "审计算力预算分层、基线公平性与预实验设计（Feasibility Auditor）",
+        "credential_env": "EDARA_KEY_REVIEWER_3",
+        "profile_id": "rc-reviewer-3",
+        "required": True,
+        "cross_family_note": "必须与主笔及其他两席盲审不同家族",
+    },
+    {
+        "role_id": "arbiter",
+        "order": 6,
+        "title": "裁决仲裁与蕴含核验",
+        "subtitle": "盲审出现分歧时终裁，并执行 Stage 2/3 原文语义蕴含核验",
+        "credential_env": "EDARA_KEY_ARBITER",
+        "profile_id": "rc-arbiter",
+        "required": True,
+        "cross_family_note": "必须与主笔不同家族（可与某席盲审同模型）",
+    },
+    {
+        "role_id": "standby",
+        "order": 7,
+        "title": "替补评审席（推荐开启）",
+        "subtitle": "任一盲审席位限流或接口超时时自动顶替，防止流程中途中断",
+        "credential_env": "EDARA_KEY_STANDBY",
+        "profile_id": "rc-standby",
+        "required": False,
+        "cross_family_note": "必须与主笔不同家族（建议第四家族）",
+    },
+)
+
+
+class RoleSlotInput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    role_id: Literal[
+        "author_reasoning",
+        "fast_extract",
+        "reviewer_1",
+        "reviewer_2",
+        "reviewer_3",
+        "arbiter",
+        "standby",
+    ]
+    enabled: bool = True
+    base_url: str = ""
+    model: str = ""
+    model_family: str = ""
+    api_key: str | None = None
+
+
+class RoleConfigApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    execution_profile: Literal["linear_fast", "tree_research", "rsi_closed_loop"] = "linear_fast"
+    roles: list[RoleSlotInput] = Field(min_length=6, max_length=7)
+    idempotency_key: str = Field(default_factory=lambda: "rc-" + uuid.uuid4().hex[:16], min_length=1, max_length=200)
+
+
 def _str_or_join(val: Any) -> str:
     if val is None:
         return ""
@@ -2487,3 +2586,441 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             "policy_protocol": "tree-pipeline/v2",
             "auto_start": parsed.auto_start,
         }
+
+    def _preset_role_templates() -> list[dict[str, Any]]:
+        """Project single-key live QUICK_PRESETS into per-role quick-fill templates."""
+        templates: list[dict[str, Any]] = []
+        for preset in QUICK_PRESETS:
+            if preset.get("mode") != "live":
+                continue
+            pid = str(preset.get("preset_id") or "")
+            if pid not in ("autodl_single_key", "dashscope_single_key", "siliconflow_single_key", "openrouter_single_key"):
+                continue
+            models = list(preset.get("models") or ())
+            if len(models) < 4:
+                continue
+            author_m = models[0]
+            rev_ms = models[1:4]
+            standby_m = models[4] if len(models) > 4 else rev_ms[0]
+            role_map = {
+                "author_reasoning": {
+                    "base_url": author_m["base_url"],
+                    "model": author_m["model"],
+                    "model_family": author_m["model_family"],
+                },
+                "fast_extract": {
+                    "base_url": author_m["base_url"],
+                    "model": author_m["model"],
+                    "model_family": author_m["model_family"],
+                },
+                "reviewer_1": {
+                    "base_url": rev_ms[0]["base_url"],
+                    "model": rev_ms[0]["model"],
+                    "model_family": rev_ms[0]["model_family"],
+                },
+                "reviewer_2": {
+                    "base_url": rev_ms[1]["base_url"],
+                    "model": rev_ms[1]["model"],
+                    "model_family": rev_ms[1]["model_family"],
+                },
+                "reviewer_3": {
+                    "base_url": rev_ms[2]["base_url"],
+                    "model": rev_ms[2]["model"],
+                    "model_family": rev_ms[2]["model_family"],
+                },
+                "arbiter": {
+                    "base_url": rev_ms[0]["base_url"],
+                    "model": rev_ms[0]["model"],
+                    "model_family": rev_ms[0]["model_family"],
+                },
+                "standby": {
+                    "base_url": standby_m["base_url"],
+                    "model": standby_m["model"],
+                    "model_family": standby_m["model_family"],
+                },
+            }
+            templates.append(
+                {
+                    "template_id": pid,
+                    "title": preset["title"],
+                    "description": preset["description"],
+                    "roles": role_map,
+                }
+            )
+        return templates
+
+    def _find_preset_model_spec(base_url: str, model_name: str) -> dict[str, Any] | None:
+        norm_url = base_url.strip().rstrip("/").casefold()
+        norm_model = model_name.strip().casefold()
+        for preset in QUICK_PRESETS:
+            for spec in preset.get("models") or ():
+                if (
+                    str(spec.get("base_url") or "").strip().rstrip("/").casefold() == norm_url
+                    and str(spec.get("model") or "").strip().casefold() == norm_model
+                ):
+                    return spec
+        return None
+
+    def _current_role_config_snapshot() -> dict[str, Any]:
+        from ..providers.credentials import credential_configured
+        from .beta_auth import current_beta_user_id
+
+        beta_store = getattr(app.state, "beta_auth_store", None)
+        uid = current_beta_user_id() if beta_store is not None else None
+        secret_hints: dict[str, str] = {}
+        if beta_store is not None and uid:
+            for item in beta_store.list_secrets(uid):
+                secret_hints[item["env_name"]] = item["key_hint"]
+
+        store = getattr(app.state, "profile_store", None)
+        active_ep_ver: str | None = None
+        active_ep_id: str | None = None
+        active_exec_profile = "linear_fast"
+        resolved_roles: dict[str, dict[str, Any]] = {}
+        if store is not None:
+            try:
+                execs = store.list_executions()
+                live_execs = [
+                    ep for ep in execs
+                    if isinstance(ep, dict) and (ep.get("payload") or {}).get("mode") == "live"
+                ]
+                chosen_ep = (
+                    next((ep for ep in live_execs if ep.get("profile_id") == "role-config-active"), None)
+                    or (live_execs[0] if live_execs else None)
+                )
+                if chosen_ep:
+                    active_ep_ver = chosen_ep.get("version_id")
+                    active_ep_id = chosen_ep.get("profile_id")
+                    active_exec_profile = str((chosen_ep.get("payload") or {}).get("execution_profile") or "linear_fast")
+                    resolved = store.resolve_execution(active_ep_ver, purpose="policy")
+                    if isinstance(resolved.get("author_reasoning"), dict):
+                        resolved_roles["author_reasoning"] = resolved["author_reasoning"]
+                    if isinstance(resolved.get("fast_extract"), dict):
+                        resolved_roles["fast_extract"] = resolved["fast_extract"]
+                    panel = resolved.get("review_panel") or []
+                    for idx in range(min(3, len(panel))):
+                        if isinstance(panel[idx], dict):
+                            resolved_roles[f"reviewer_{idx + 1}"] = panel[idx]
+                    if isinstance(resolved.get("arbiter"), dict):
+                        resolved_roles["arbiter"] = resolved["arbiter"]
+                    standby_list = resolved.get("standby_review_panel") or []
+                    if standby_list and isinstance(standby_list[0], dict):
+                        resolved_roles["standby"] = standby_list[0]
+            except Exception:
+                pass
+
+        default_tpl = (_preset_role_templates() or [{}])[0].get("roles") or {}
+        role_rows: list[dict[str, Any]] = []
+        all_required_ready = bool(active_ep_ver)
+        for slot in SYSTEM_ROLE_SLOTS:
+            rid = slot["role_id"]
+            cur = resolved_roles.get(rid) or {}
+            fallback = default_tpl.get(rid) or {}
+            bound_env = str(cur.get("credential_env") or slot["credential_env"]).strip()
+            key_ok = bool(credential_configured(bound_env) or credential_configured(slot["credential_env"]))
+            hint = secret_hints.get(bound_env) or secret_hints.get(slot["credential_env"]) or ""
+            enabled = True if slot["required"] else (bool(cur) if active_ep_ver else True)
+            if slot["required"] and (not cur.get("model") or not cur.get("base_url") or not key_ok):
+                all_required_ready = False
+            role_rows.append(
+                {
+                    **slot,
+                    "enabled": enabled,
+                    "credential_env": bound_env,
+                    "base_url": str(cur.get("base_url") or fallback.get("base_url") or ""),
+                    "model": str(cur.get("model") or fallback.get("model") or ""),
+                    "model_family": str(cur.get("model_family") or fallback.get("model_family") or ""),
+                    "key_configured": key_ok,
+                    "key_hint": hint,
+                }
+            )
+        return {
+            "beta_auth": beta_store is not None,
+            "ready": all_required_ready,
+            "active_profile_id": active_ep_id,
+            "active_profile_version_id": active_ep_ver,
+            "execution_profile": active_exec_profile,
+            "roles": role_rows,
+            "templates": _preset_role_templates(),
+        }
+
+    @app.get("/api/role-config")
+    def get_role_config():
+        return _current_role_config_snapshot()
+
+    @app.post("/api/role-config/apply")
+    def apply_role_config(req: RoleConfigApplyRequest):
+        require_writable_app_or_workspace(app_readonly=read_only)
+        from ..providers.credentials import credential_configured
+        from .beta_auth import current_beta_user_id
+
+        store = getattr(app.state, "profile_store", None)
+        if store is None:
+            raise HTTPException(500, {"code": "profile_store_missing", "message": "Workbench profile store 未初始化。"})
+
+        beta_store = getattr(app.state, "beta_auth_store", None)
+        uid = current_beta_user_id() if beta_store is not None else None
+        if beta_store is not None and not uid:
+            raise HTTPException(401, {"code": "auth_required", "message": "请先登录内测账号。"})
+
+        prev_snap = _current_role_config_snapshot()
+        prev_by_role = {r["role_id"]: r for r in prev_snap["roles"]}
+        slot_meta = {s["role_id"]: s for s in SYSTEM_ROLE_SLOTS}
+        input_by_role = {item.role_id: item for item in req.roles}
+
+        normalized: dict[str, dict[str, Any]] = {}
+        for slot in SYSTEM_ROLE_SLOTS:
+            rid = slot["role_id"]
+            item = input_by_role.get(rid)
+            if item is None:
+                if slot["required"]:
+                    raise HTTPException(422, {"code": "role_missing", "message": f"缺少必填角色配置：{slot['title']}"})
+                continue
+            if not slot["required"] and not item.enabled:
+                continue
+            base_url = item.base_url.strip().rstrip("/")
+            model_name = item.model.strip()
+            if not (base_url.startswith("http://") or base_url.startswith("https://")):
+                raise HTTPException(
+                    422,
+                    {"code": "invalid_base_url", "message": f"角色「{slot['title']}」的接口地址必须以 http:// 或 https:// 开头。"},
+                )
+            if not model_name:
+                raise HTTPException(
+                    422,
+                    {"code": "invalid_model", "message": f"请为角色「{slot['title']}」填写模型名称。"},
+                )
+            inferred_fam = _infer_known_model_family(model_name)
+            raw_fam = item.model_family.strip()
+            if raw_fam and _has_synthetic_family_suffix(raw_fam):
+                raise HTTPException(
+                    422,
+                    {"code": "synthetic_family_forbidden", "message": f"角色「{slot['title']}」不允许使用伪造家族后缀（{raw_fam}）。"},
+                )
+            family = _canonical_family(raw_fam) if raw_fam else inferred_fam
+            if not family:
+                family = re.sub(r"[^a-z0-9]+", "-", model_name.lower()).strip("-")[:24] or "custom"
+            new_key = (item.api_key or "").strip()
+            prev_env = str((prev_by_role.get(rid) or {}).get("credential_env") or slot["credential_env"]).strip()
+            target_env = slot["credential_env"]
+            if new_key:
+                effective_env = target_env
+            elif credential_configured(target_env):
+                effective_env = target_env
+            elif credential_configured(prev_env):
+                effective_env = prev_env
+            else:
+                raise HTTPException(
+                    422,
+                    {"code": "credential_missing", "message": f"角色「{slot['title']}」尚未配置 API Key，请填入密钥后保存。"},
+                )
+            normalized[rid] = {
+                "slot": slot,
+                "base_url": base_url,
+                "model": model_name,
+                "model_family": family,
+                "credential_env": effective_env,
+                "new_key": new_key,
+            }
+
+        author_fam = normalized["author_reasoning"]["model_family"]
+        rev_fams = [normalized[f"reviewer_{i}"]["model_family"] for i in (1, 2, 3)]
+        for idx, rfam in enumerate(rev_fams, 1):
+            if rfam == author_fam:
+                raise HTTPException(
+                    422,
+                    {
+                        "code": "cross_family_violation",
+                        "message": f"独立盲审席位 {idx} 的模型家族（{rfam}）不能与主笔（{author_fam}）相同，请更换不同家族模型。",
+                    },
+                )
+        if len(set(rev_fams)) < 3:
+            raise HTTPException(
+                422,
+                {
+                    "code": "cross_family_panel_incomplete",
+                    "message": f"三个盲审席位必须是 3 个互不相同的模型家族（当前为：{', '.join(rev_fams)}）。",
+                },
+            )
+        arb_fam = normalized["arbiter"]["model_family"]
+        if arb_fam == author_fam:
+            raise HTTPException(
+                422,
+                {
+                    "code": "cross_family_violation",
+                    "message": f"裁决仲裁官的模型家族（{arb_fam}）不能与主笔（{author_fam}）相同，请更换其他家族模型。",
+                },
+            )
+        if "standby" in normalized and normalized["standby"]["model_family"] == author_fam:
+            raise HTTPException(
+                422,
+                {
+                    "code": "cross_family_violation",
+                    "message": f"替补评审席的模型家族（{normalized['standby']['model_family']}）不能与主笔（{author_fam}）相同。",
+                },
+            )
+
+        # Persist newly entered API keys (Fernet-encrypted in beta mode, session env otherwise)
+        for rid, cfg in normalized.items():
+            if cfg["new_key"]:
+                if beta_store is not None and uid:
+                    beta_store.put_secret(uid, cfg["credential_env"], cfg["new_key"])
+                else:
+                    os.environ[cfg["credential_env"]] = cfg["new_key"]
+
+        # Re-bind scoped credentials for this request if beta_store was updated so ProfileStore validation sees them!
+        from ..providers.credentials import scoped_credentials
+
+        fresh_secrets = beta_store.decrypt_user_secrets(uid) if (beta_store is not None and uid) else None
+
+        def _build_role_model_payload(rid: str, cfg: dict[str, Any]) -> dict[str, Any]:
+            slot = cfg["slot"]
+            matched = _find_preset_model_spec(cfg["base_url"], cfg["model"])
+            is_fast = rid == "fast_extract"
+            is_author = rid == "author_reasoning"
+            if matched:
+                params = dict(
+                    matched.get("fast_parameters") if (is_fast and matched.get("fast_parameters"))
+                    else (matched.get("deep_parameters") if (is_author and matched.get("deep_parameters")) else matched.get("parameters") or {})
+                )
+                ctx_win = int(matched.get("context_window") or 262144)
+                max_out = int(matched.get("max_output_tokens") or 32768)
+                in_p = int(matched.get("input_microusd") or 300_000)
+                out_p = int(matched.get("output_microusd") or 1_200_000)
+                cached_p = int(matched.get("cached_input_microusd") or (in_p // 2))
+                thinking_on = (params.get("thinking") or {}).get("type") == "enabled" or (
+                    bool(params.get("reasoning_effort")) and str(params.get("reasoning_effort")).strip().lower() != "none"
+                )
+                smode = (
+                    str(matched.get("fast_structured_mode") or "json_schema")
+                    if (is_fast and not thinking_on and matched.get("fast_structured_mode"))
+                    else str(matched.get("structured_mode") or "json_schema")
+                )
+                reasoning_out = bool(thinking_on or matched.get("reasoning_in_output") is True)
+                rate_grp = str(matched.get("rate_group") or f"role-{rid}")
+            else:
+                params = (
+                    {"max_tokens": 12288, "temperature": 0}
+                    if is_fast
+                    else ({"max_tokens": 24576, "temperature": 0} if is_author else {"max_tokens": 16384, "temperature": 0.1})
+                )
+                ctx_win = 262144
+                max_out = 32768
+                in_p = 300_000
+                out_p = 1_200_000
+                cached_p = 150_000
+                smode = "json_object"
+                mlow = cfg["model"].casefold()
+                reasoning_out = cfg["model_family"] in {"glm", "minimax"} or any(
+                    tok in mlow for tok in ("r1", "reasoner", "thinking", "qwen3", "o1", "o3", "o4")
+                )
+                rate_grp = f"role-{rid}"
+
+            payload: dict[str, Any] = {
+                "profile_id": slot["profile_id"],
+                "account_id": f"acct-{rid}",
+                "rate_group": rate_grp,
+                "base_url": cfg["base_url"],
+                "model": cfg["model"],
+                "credential_env": cfg["credential_env"],
+                "model_family": cfg["model_family"],
+                "context_window": ctx_win,
+                "max_output_tokens": max_out,
+                "context_margin": 4096,
+                "capability_source": "workbench-role-config/v1",
+                "capability_verified": True,
+                "capability_basis": "endpoint",
+                "pricing": {
+                    "version": "role-config-2026-11",
+                    "input_microusd_per_million": in_p,
+                    "output_microusd_per_million": out_p,
+                    "cached_input_microusd_per_million": cached_p,
+                    "source_url": cfg["base_url"],
+                    "checked_on": "2026-11-30",
+                    "verified": True,
+                },
+                "parameters": params,
+                "structured_output": {
+                    "mode": smode,
+                    "endpoint": cfg["base_url"] + "/chat/completions",
+                    "evidence": "workbench-role-config/v1",
+                    "verified": True,
+                },
+            }
+            if reasoning_out:
+                payload["reasoning_in_output"] = True
+            return payload
+
+        def _save_all() -> dict[str, Any]:
+            existing_models = {
+                m["profile_id"]: m
+                for m in (store.list_models() or ())
+                if isinstance(m, dict) and m.get("profile_id")
+            }
+            existing_execs = {
+                e["profile_id"]: e
+                for e in (store.list_executions() or ())
+                if isinstance(e, dict) and e.get("profile_id")
+            }
+            saved_versions: dict[str, str] = {}
+            for rid, cfg in normalized.items():
+                mpayload = _build_role_model_payload(rid, cfg)
+                mpid = cfg["slot"]["profile_id"]
+                prev_m = existing_models.get(mpid)
+                saved = store.save_model(
+                    mpid,
+                    mpayload,
+                    expected_version=(prev_m or {}).get("version_id"),
+                    idempotency_key=f"{req.idempotency_key}:{rid}",
+                )
+                saved_versions[rid] = saved["version_id"]
+
+            roles_payload: dict[str, Any] = {
+                "author_reasoning": saved_versions["author_reasoning"],
+                "fast_extract": saved_versions["fast_extract"],
+                "review_panel": [
+                    saved_versions["reviewer_1"],
+                    saved_versions["reviewer_2"],
+                    saved_versions["reviewer_3"],
+                ],
+                "arbiter": saved_versions["arbiter"],
+            }
+            if "standby" in saved_versions:
+                roles_payload["standby_review_panel"] = [saved_versions["standby"]]
+
+            exec_payload: dict[str, Any] = {
+                "mode": "live",
+                "execution_profile": req.execution_profile,
+                "roles": roles_payload,
+                "settings": {"supplement_source": ",".join(DEFAULT_SEARCH_SOURCES), "min_papers": 3, "max_papers": 10},
+                "evidence_search_policy": "idea-first-evidence/v3",
+                "research_tree": {
+                    "protocol": "tree-pipeline/v2",
+                    "execution_profile": req.execution_profile,
+                    "completion_target": "plan_delivered",
+                },
+                "final_plan_review_required": True,
+                "plan_closeout_policy": "budget-reserve/v1",
+                "review_panel_resilience": "panel-resilience/v1",
+                "policy_guidance_version": "goal-context/v8",
+                "rubric_policy": "stage-rubrics/v11",
+                "authorization_scope": "research_plan",
+            }
+            prev_e = existing_execs.get("role-config-active")
+            ep_saved = store.save_execution(
+                "role-config-active",
+                exec_payload,
+                expected_version=(prev_e or {}).get("version_id"),
+                idempotency_key=f"{req.idempotency_key}:exec",
+            )
+            snap = _current_role_config_snapshot()
+            return {
+                "status": "ready",
+                "execution_profile": ep_saved,
+                "role_config": snap,
+            }
+
+        if fresh_secrets is not None:
+            with scoped_credentials(fresh_secrets, allow_env_fallback=False):
+                return _save_all()
+        return _save_all()

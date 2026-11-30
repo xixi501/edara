@@ -728,11 +728,37 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     @app.get("/api/workbench")
     def workbench_capabilities():
+        from ..providers.credentials import credential_configured
         from .human_dossier import default_translation_profile
 
         cur_user = current_beta_user() if beta_auth else None
         is_authed = (cur_user is not None) if beta_auth else True
         can_write = (False if read_only is True else (data_root is not None)) and is_authed
+        trans_ok = False
+        role_cfg_ready = False
+        if is_authed:
+            trans_ok = default_translation_profile() is not None or credential_configured("EDARA_KEY_FAST_EXTRACT")
+            store = getattr(app.state, "profile_store", None)
+            if store is not None:
+                try:
+                    for ep in store.list_executions():
+                        if isinstance(ep, dict) and (ep.get("payload") or {}).get("mode") == "live":
+                            resolved = store.resolve_execution(ep["version_id"], purpose="policy")
+                            req_roles = [
+                                resolved.get("author_reasoning"),
+                                resolved.get("fast_extract"),
+                                resolved.get("arbiter"),
+                                *(resolved.get("review_panel") or ())[:3],
+                            ]
+                            if len(req_roles) == 6 and all(
+                                isinstance(m, dict) and m.get("credential_env") and credential_configured(m["credential_env"])
+                                for m in req_roles
+                            ):
+                                role_cfg_ready = True
+                                trans_ok = True
+                                break
+                except Exception:
+                    pass
         return {
             "data_root_configured": data_root is not None,
             "can_create_topic": can_write,
@@ -741,7 +767,8 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
             "auth_required": bool(beta_auth),
             "authenticated": is_authed,
             "user": cur_user,
-            "translation_configured": (default_translation_profile() is not None) if is_authed else False,
+            "translation_configured": trans_ok,
+            "role_config_ready": role_cfg_ready,
             "default_config_available": bool(app.state.policy_defaults),
             "schema_version": "research-workbench/v1",
             "default_evidence_search_policy": "idea-first-evidence/v3",

@@ -2,11 +2,12 @@
 
 本文记录 E-DARA 面向使用者的稳定版本发布说明与核心公开能力。详细的提交级记录可通过 `git log` 查看。
 
-## Unreleased（`main` · 质量优化与内测平台化）
+## v2.3.0（2026-11-30 · 当前稳定闭环与封闭内测版）
 
 - **检索相关性过滤与巨型 PDF 守卫（B1）**：新增词法重叠底线（`scout/rerank.py:filter_by_lexical_floor`）、入库前单次批量 `fast_extract` 摘要相关性评分（`policy/unified_evidence.py:arun_batch_abstract_relevance_screen`）以及检索 PDF `25MB / 55 页` 预解析守卫（`p1a/pdf_guard.py`，用户上传种子 PDF 豁免，零改动 `docling_child.py`）。
 - **核心验证精简与预实验触发校准（B2 / B3）**：`audit_tiered_budget` 新增 `core_too_many_conditions`（`Core Decisive Test` 收敛至 `2–4` 个决定性对照臂），并对称校准 Stage 5b 与 `feasibility_pilot_auditor` 对可选有界 `pilot_probe` 的触发灵敏度。
-- **内测多用户隔离、加密 BYOK 与部署包（`--beta-auth`）**：新增线程/协程安全 `ContextVar` 凭据隔离层（`providers/credentials.py`，内测模式禁用宿主机 `os.environ` 回退）、独立 `platform_auth.db` 邀请码登录与 `Fernet` 加密密钥金库（`ui/beta_auth.py`）、`UserScopedProfileStore` 与每用户独立工作区、`PolicyWorkerManager` 并发 FIFO 排队（默认全站 `8` / 单用户 `2`）、流式 30MB + `%PDF-` 上传校验、AutoDL/OpenRouter 单 Key 三异构预设、前端登录与个人密钥抽屉、静态资产 `Cache-Control: no-cache` 修复，以及 `deploy/` 容器化模板。
+- **内测多用户隔离、加密 BYOK 与部署包（B4, `--beta-auth`）**：新增线程/协程安全 `ContextVar` 凭据隔离层（`providers/credentials.py`，内测模式禁用宿主机 `os.environ` 回退）、独立 `platform_auth.db` 邀请码登录与 `Fernet` 加密密钥金库（`ui/beta_auth.py`）、`UserScopedProfileStore` 与每用户独立工作区、`PolicyWorkerManager` 并发 FIFO 排队（默认全站 `8` / 单用户 `2`）、流式 30MB + `%PDF-` 上传校验、静态资产 `Cache-Control: no-cache` 修复，以及 `deploy/` 非 `root` 容器化部署模板。
+- **全站唯一 7 角色模型/密钥入口与多厂商原生兼容**：内测工作台收敛为唯一配置抽屉（`GET /api/role-config`、`POST /api/role-config/apply`），逐一显式配置全部 7 个系统角色（主笔、快速抽取与翻译、盲审 1–3、仲裁、替补席）与独立 Fernet 加密密钥，并保留单 Key 服务商快捷一键填充；新增单角色与全角色并行实时连通性测试（`POST /api/role-config/test`）；在 `providers/live.py`、`capacity.py`、`probe.py` 与 `ui/human_dossier.py` 统一支持 OpenAI `gpt-5`/`o1`/`o3`/`o4` 的 `max_completion_tokens` 协议与常见官方模型（GLM / DeepSeek / GPT-4o / Qwen / Kimi / Gemini / Claude）安全输出上限自适配。
 
 ---
 

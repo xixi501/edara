@@ -1,9 +1,9 @@
-# E-DARA 编码代理规则与工程速查（AGENTS.md · v2.2）
+# E-DARA 编码代理规则与工程速查（AGENTS.md · v2.3）
 
 适用于整个仓库。面向用户默认使用简体中文；代码、命令与技术标识保留英文。使用具体、简洁的表述。
 
 > **给 Coding Agent（Codex / Claude Code / Antigravity / Cursor）的第一条指令**：
-> 本仓库默认分支 `main` 为当前稳定闭环交付版 **E-DARA v2.2**。动手修改任何代码前，请按下方 **5 分钟必读顺序**完成定位，并严格遵守 **8 条不可触碰红线** 与 **最小验证命令矩阵**。
+> 本仓库默认分支 `main`（标签 `v2.3.0`）为当前稳定闭环与封闭内测交付版 **E-DARA v2.3**。动手修改任何代码前，请按下方 **5 分钟必读顺序**完成定位，并严格遵守 **8 条不可触碰红线** 与 **最小验证命令矩阵**。
 
 ---
 
@@ -11,9 +11,9 @@
 
 ### 1. 5 分钟必读顺序
 1. **`AGENTS.md`（本文件）**：编码边界、源码模块地图、红线清单与测试命令。
-2. **`docs/ARCHITECTURE.md`**：v2.2 五层数据流、32 表 SQLite 拓扑、门禁与不变量规格。
+2. **`docs/ARCHITECTURE.md`**：v2.3 五层数据流、32 表 SQLite 拓扑、门禁、内测隔离与不变量规格。
 3. **`docs/CONTEXT.md`**：ADR-001..010 架构决策与设计依据（解释“为什么这样设计”）。
-4. **`docs/TASKS.md`**：当前闭环基线与优先开发主线（下游实验执行器 `/v2` 接入 + 闭环优化）。
+4. **`docs/TASKS.md`**：当前 v2.3 闭环基线与优先开发主线（**主线 A：下游实验执行器 `/v2` 接入**）。
 5. **`evaluation/manifests/feature-registry-v1.json`**：机器可读的功能注册表（实现路径 ↔ 固定回归测试 ↔ 权威文档）。
 
 ### 2. 核心源码地图（模块 → 文件 → 关键符号 → 定向回归测试）
@@ -21,15 +21,15 @@
 | 层级 / 领域 | 核心源码路径 | 关键类 / 函数 / 协议 | 优先定向回归测试 |
 | :--- | :--- | :--- | :--- |
 | **L1 开题契约** | `src/edara/framework/topic/`、`policy/bootstrap.py` | `startup-contract/v2`、`minimal-scope-audit/v2`、`bootstrap()` | `tests/framework/test_startup_contract_v2.py` |
-| **L2 多源检索** | `src/edara/framework/scout/` | `AsyncMultiSearchClient`、`DEFAULT_SEARCH_SOURCES`、RCS 重排、arXiv 3s 锁 | `tests/framework/test_scout_multi_transport.py` |
-| **L2 PDF 解析与准入** | `src/edara/framework/p1a/parser.py`、`docling_child.py`、`ingest.py`、`entailment.py` | `DoclingParser`、`_WarmDoclingPool`（默认 3 槽常驻）、`EntailmentVerifier` | `tests/framework/test_v22_parser_pool.py`、`tests/framework/test_parser_queue.py` |
-| **L3 构思、契约与预检** | `src/edara/framework/research/ideation.py`、`preflight.py`、`policy/author_contract.py` | `ContraCrow`/`Elo`/`preflight-audit/v3`、`plan_output_schema`（零 `anyOf`） | `tests/framework/test_v22_grounding_and_dossier.py`、`tests/framework/test_phase2_m1_schemas_and_epistemic.py` |
+| **L2 多源检索** | `src/edara/framework/scout/` | `AsyncMultiSearchClient`、`filter_by_lexical_floor`、RCS 重排、arXiv 3s 锁 | `tests/framework/test_scout_multi_transport.py` |
+| **L2 PDF 解析与准入** | `src/edara/framework/p1a/parser.py`、`pdf_guard.py`、`docling_child.py`、`entailment.py` | `DoclingParser`、`25MB/55页` 检索守卫、`_WarmDoclingPool`、`EntailmentVerifier` | `tests/framework/test_v22_parser_pool.py`、`tests/framework/test_v23_quality_upgrades.py` |
+| **L3 构思、契约与预检** | `src/edara/framework/research/ideation.py`、`preflight.py`、`policy/author_contract.py` | `ContraCrow`/`Elo`/`preflight-audit/v3`（`core_too_many_conditions` 2–4 臂）、`plan_output_schema` | `tests/framework/test_v22_grounding_and_dossier.py`、`tests/framework/test_v23_quality_upgrades.py` |
 | **L4 三席角色盲审** | `src/edara/framework/research/reviews.py`、`design/rubrics.py`、`research/service.py` | `review-panel-roles/v1`、`stage-rubrics/v11`、`ROLE_PANEL_SCHEMA_GUARD`、`panel-resilience/v1` | `tests/framework/test_v22_role_balanced_review.py`、`tests/framework/test_research_reviews.py` |
 | **L5 树引擎与账本** | `src/edara/framework/policy/tree_engine.py`、`runtime.py`、`verify_ledger.py` | `TreePipelineEngine` (`tree-pipeline/v2`)、`build_tree_engine()`、`verify_ledger()` | `tests/framework/test_tree_pipeline_engine.py`、`tests/framework/test_stage0_vcr_replay.py` |
 | **L5 实验模型与 `/v2` RSI** | `src/edara/framework/experiments/models.py`、`downstream_handoff.py`、`domain/numeric_lock.py` | `PilotProbeSpec`、`ExperimentTiersSpec`、`build_handoff()`、`ingest_feedback()`（Go/Pivot/Kill） | `tests/framework/test_v22_pilot_probe_and_tiers.py`、`tests/framework/test_downstream_handoff.py` |
-| **L5 只读防线与存储** | `src/edara/framework/storage/readonly.py`、`legacy_ro_adapter.py`、`execution/operations.py` | `open_readonly_sqlite`、32 表 + 36 触发器、`verified_receipt_sha256` | `tests/framework/test_storage_readonly.py`、`tests/framework/test_legacy_ro_adapter.py` |
-| **L5 工作台与报告** | `src/edara/framework/ui/server.py`、`profiles.py`、`human_dossier.py`、`reader_and_quickstart.py` | 4 主路由、4 层模型路由、`Human Dossier`（Pilot/Tier/内联引用/1:1 中译） | `tests/framework/test_human_dossier.py`、`tests/framework/test_workbench_quickstart_and_reader.py` |
-| **开箱与评测工具** | `tools/prepare_parser_resources.py`、`quickstart_live.py`、`live_config_template.json`、`test_runner.py` | Docling 本机指纹绑定、离线冒烟、Workbench/CLI 实弹启动 | `tests/framework/test_handover_tools.py`、`tests/framework/test_feature_registry.py` |
+| **L5 传输、凭据与存储** | `src/edara/framework/providers/live.py`、`credentials.py`、`storage/readonly.py` | `output_token_param_name`（`max_completion_tokens`）、`ContextVar` 凭据隔离、32 表只读防线 | `tests/framework/test_beta_auth_and_byok_isolation.py`、`tests/framework/test_storage_readonly.py` |
+| **L5 工作台、内测与报告** | `src/edara/framework/ui/server.py`、`beta_auth.py`、`reader_and_quickstart.py`、`human_dossier.py` | `--beta-auth` Fernet 金库、统一 7 角色配置与 `/api/role-config/test`、4 主路由、`Human Dossier` | `tests/framework/test_beta_auth_and_byok_isolation.py`、`tests/framework/test_workbench_quickstart_and_reader.py` |
+| **开箱与部署工具** | `tools/prepare_parser_resources.py`、`quickstart_live.py`、`deploy/` | Docling 本机指纹绑定、离线冒烟、Workbench/CLI 实弹启动、非 `root` Docker 模板 | `tests/framework/test_handover_tools.py`、`tests/framework/test_feature_registry.py` |
 
 ### 3. 不可触碰的 8 条红线（Hard Invariants Checklist）
 1. **32 表预算与 36 个不可变触发器**：严禁给新建 `research.db` 随意增表或移除 `BEFORE UPDATE/DELETE` 触发器；历史运行记录、响应、费用与审稿结论永不就地覆写。
@@ -69,14 +69,11 @@ python tools/test_runner.py run -- tests/framework/ -q
 ```
 
 ### 5. 后续开发入口与精确源码坐标（与 `docs/TASKS.md` 同步）
-- **主线 A — 接入真实下游实验执行器（RSI `/v2` + Pilot Gate）**：
-  - 导出端：`src/edara/framework/experiments/downstream_handoff.py:build_handoff()`（输出 `execution_phases.pilot_probe`、`execution_tiers`、`confirmatory_dataset_split_id`）；
-  - 回传端：`downstream_handoff.py:ingest_feedback()` + `domain/numeric_lock.py`（宿主签章 `metrics_manifest.json` 校验）+ `policy/tree_engine.py`（8 步自动分叉唤醒）；
-  - 参考测试：`tests/framework/test_v22_pilot_probe_and_tiers.py`（含完整 Go/Pivot/Kill 往返断言）。
-- **主线 B — 闭环质量与时延优化**：
-  1. **检索主题相关性过滤 + 巨型 PDF 保护**：`src/edara/framework/scout/`（补充相关性打分与阈值过滤）+ `src/edara/framework/p1a/ingest.py` / `parser.py`（超长/超大 PDF 页数与体积保护）；
-  2. **精简 `core_decisive_test` 臂数（目标 2–4 个核心对照臂）**：`src/edara/framework/policy/tree_engine.py`（`_default_stage_5b` 提示词）+ `src/edara/framework/research/preflight.py:audit_tiered_budget`；
-  3. **校准 `pilot_probe` 触发阈值（目标 25–50% 合理触发率）**：`src/edara/framework/policy/tree_engine.py`（`_default_stage_5b` `pilot_probe` 条款）+ `src/edara/framework/research/reviews.py`（`REVIEWER_ROLE_DIRECTIVES["feasibility_pilot_auditor"]`）。
+- **当前第一优先主线 A — 接入真实下游实验执行器（RSI `/v2` + Pilot Gate 全栈闭环）**：
+  - 导出端：`src/edara/framework/experiments/downstream_handoff.py:build_handoff()`（CLI `edara-policy downstream-export`，输出 `handoff_sha256`、`plan_version_id`、`plan`、`execution_phases.pilot_probe`、`execution_phases.execution_tiers`、`confirmatory_dataset_split_id`）；
+  - 回传端：`downstream_handoff.py:ingest_feedback()`（CLI `edara-policy downstream-feedback` 或 HTTP `POST /api/topics/{run_id}/downstream-feedback`）+ `domain/numeric_lock.py`（宿主签章 `metrics_manifest.json` 校验）+ `policy/tree_engine.py`（8 步自动分叉唤醒）；
+  - 参考测试：`tests/framework/test_v22_pilot_probe_and_tiers.py` 与 `tests/framework/test_downstream_handoff.py`（含完整 Go/Pivot/Kill 与 Tier A/B 往返断言）。
+- **主线 B（B1–B4，已在 v2.3 完成交付）**：检索相关性过滤与 PDF 守卫、Core 实验臂 `2–4` 精简、`pilot_probe` 校准、`--beta-auth` 多用户加密 BYOK 隔离、统一 7 角色配置入口与连通性测试、OpenAI `max_completion_tokens` 兼容。
 
 ---
 

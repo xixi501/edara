@@ -1,13 +1,13 @@
-# E-DARA · Evidence-Driven Autonomous Research Agent (v2.2)
+# E-DARA · Evidence-Driven Autonomous Research Agent (v2.3)
 
 <p align="left">
   <img src="https://img.shields.io/badge/python-3.10%2B-245fce?style=flat-square" alt="Python 3.10+">
-  <img src="https://img.shields.io/badge/architecture-TreePipeline%20v2.2-257452?style=flat-square" alt="TreePipeline v2.2">
+  <img src="https://img.shields.io/badge/architecture-TreePipeline%20v2.3-257452?style=flat-square" alt="TreePipeline v2.3">
   <img src="https://img.shields.io/badge/storage-32%20SQLite%20Tables-1d4aa4?style=flat-square" alt="32 SQLite Tables">
   <img src="https://img.shields.io/badge/license-MIT-5e6c82?style=flat-square" alt="MIT License">
 </p>
 
-**E-DARA**（`e-dara-autoresearch`）是一个**证据受限、跨家族角色平衡独立盲审驱动、可回溯可审计的科研设计智能体框架（v2.2）**。
+**E-DARA**（`e-dara-autoresearch`）是一个**证据受限、跨家族角色平衡独立盲审驱动、可回溯可审计的科研设计智能体框架（v2.3）**。
 
 系统基于 **有界检查点树 + 作用域受限重开 + 三档执行配置（`TreePipelineEngine`, `tree-pipeline/v2`）**，将开题范围契约、多源文献准入与常驻多槽 PDF 解析、对抗性多方向构思、三席跨家族独立盲审、可选有界预实验门控与分层确认性实验计划、微美元预占账本以及研究工作台解耦。在可控成本（典型 `$0.25–$0.40/课题`）与严格可信边界内，稳定产出人类可读、可直接交接下游实验执行器的完整科研方案（`Idea → Method → Proposal → Experiment Plan`）。
 
@@ -19,12 +19,13 @@
 
 ## 核心能力与闭环保障
 
-| 传统科研 Agent 的常见痛点 | E-DARA v2.2 的架构级解法 |
+| 传统科研 Agent 的常见痛点 | E-DARA v2.3 的架构级解法 |
 | :--- | :--- |
-| **文献幻觉与正文引用稀疏** | **统一证据准入 + 内联引文溯源（`unified-evidence/v1` + `preflight-audit/v3`）**：多源学术检索经时间截止与目标防泄漏过滤、RCS 重排与**常驻 3 槽 Docling 温热解析池**解析后，由跨家族 `EntailmentVerifier` 逐条校验；作者上下文联表注入 `paper_directory`/`citation_label`，阻断未入库 `ev-...` 幻觉引用 |
+| **文献幻觉、离题检索与大 PDF 阻塞** | **统一证据准入 + 相关性过滤 + 巨型 PDF 守卫（`unified-evidence/v1` + `pdf_guard.py` + `preflight-audit/v3`）**：四源异步学术检索经时间截止与目标防泄漏过滤、词法底线 + 批量 `fast_extract` 相关性筛选、`25MB / 55 页` 预解析守卫（种子 PDF 豁免）与**常驻多槽 Docling 温热解析池**解析后，由跨家族 `EntailmentVerifier` 逐条校验；作者上下文联表注入 `paper_directory`/`citation_label`，阻断未入库 `ev-...` 幻觉引用 |
 | **审稿同质化与保守坍缩** | **三席角色平衡跨家族盲审（`review-panel-roles/v1` + `stage-rubrics/v11`）**：3 个真实独立模型家族共享完全相同的盲审 `ReviewPacket`，分别绑定 SHA-256 冻结的 `novelty_advocate`、`rigor_falsifiability`、`feasibility_pilot_auditor` 角色透镜与对称 `Arbiter` 仲裁，兼顾创新锐度与科学严谨性 |
-| **实验计划臃肿或滥用预实验** | **分层实验计划 + 可选有界预实验门控（`ExperimentTiersSpec` + `PilotProbeSpec`）**：将精简的 `Core Decisive Test` 与条件触发的 `Optional Extended Ablations` 解耦为 3 段 GPU-hour 账本；仅在存在高信息价值不确定性时挂载 `<=20%` 预算且与主测试集严格隔离的 `pilot_probe`，支持 `/v2` 下游 `go` / `pivot` / `kill` 分流唤醒 |
+| **实验计划臃肿或滥用预实验** | **精简分层实验计划 + 校准预实验门控（`ExperimentTiersSpec` + `PilotProbeSpec`）**：将精简的 `Core Decisive Test`（硬约束 `2–4` 个核心对照臂）与条件触发的 `Optional Extended Ablations` 解耦为 3 段 GPU-hour 账本；仅在存在高信息价值不确定性时挂载 `<=20%` 预算且与主测试集严格隔离的 `pilot_probe`，支持 `/v2` 下游 `go` / `pivot` / `kill` 分流唤醒 |
 | **长程运行失控与状态不可审计** | **有界 `fork`-only 检查点树与 32 表不可变账本（`TreePipelineEngine`）**：提供 `linear_fast` / `tree_research` / `rsi_closed_loop` 三档配置与 4 维硬熔断；`panel-resilience/v1` 与 `budget-reserve/v1` 保障高完成率，`outcome_unknown` 严格冻结绝不盲重发，支持离线只读账本全量核验（`verify-ledger --full`） |
+| **多用户内测混用凭据与模型接口碎片化** | **封闭内测 BYOK 加密金库 + 统一 7 角色入口（`--beta-auth`）**：独立 `platform_auth.db`（邀请码注册、`bcrypt`、`Fernet` 按账号加密隔离、零宿主机密钥回退）、全站唯一 7 角色配置抽屉与并发连通测试（`POST /api/role-config/test`），原生兼容 OpenAI `gpt-5`/`o3`/`gpt-4o`（`max_completion_tokens`）、GLM 官方、DeepSeek、Kimi、百炼、OpenRouter 等公网 HTTPS 网关 |
 | **外部实验反馈劫持核心假设** | **双轨 RSI 信任边界（`downstream-handoff/v2` & `feedback/v2`）**：区分宿主签章 Tier A（`metrics_manifest.json` + `Decimal` 数值锁自动 8 步唤醒）与隔离 Tier B（`[UNVERIFIED_EXTERNAL_FEEDBACK]` 写入不可变 `reopen_triggers` 待人工确认） |
 
 ---
@@ -196,19 +197,20 @@ edara/
 │   ├── experiments/            # L5: PilotProbeSpec/ExperimentTiersSpec、dataset_split_id 与 downstream-handoff/v2
 │   ├── bench/                  # 评测适配器 (KDD IdeaBench, AIIB, decomposed-pairwise-eval/v1)
 │   └── ui/                     # 4 主路由 FastAPI 工作台、4 层路由 profiles.py 与 Human Dossier 分层视图
+├── deploy/                     # 封闭内测多用户容器编排模板 (Dockerfile.beta / docker-compose.beta.yml / nginx / .env.beta.example)
 ├── docs/                       # 权威架构、运维复现、ADR 决策、路线图与任务清单（docset.json 13 篇闭集）
 ├── evaluation/                 # 评测协议说明与 feature-registry-v1.json
 ├── requirements/               # 锁定依赖文件（含独立 framework-parser.lock.txt）
-├── tests/                      # 1,990+ 离线单元、VCR 回放、只读契约与 Playwright 浏览器测试
+├── tests/                      # 2,010+ 离线单元、VCR 回放、只读契约、多用户 BYOK 隔离与 Playwright 浏览器测试
 └── tools/                      # test_runner、feature_registry、prepare_parser_resources、quickstart_live 与配置模板
 ```
 
 | 文档 | 受众与内容概览 |
 | :--- | :--- |
 | **[`AGENTS.md`](AGENTS.md)** | **Coding Agent 必读**：治理规则、代码模块地图、8 条红线、验证命令与二次开发坐标 |
-| **[架构规范 (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)** | 四大核心不变量、v2.2 五层数据流、32 表收敛拓扑与门禁契约 |
-| **[操作与运维手册 (`docs/OPERATIONS.md`)](docs/OPERATIONS.md)** | Docling 绑定、实弹跨家族配模配方、Workbench 运维、排错速查与 `/v2` Pilot/Confirmatory 联调 |
-| **[能力基线与后续任务 (`docs/TASKS.md`)](docs/TASKS.md)** | v2.2 稳定闭环能力清单与下一步推荐工作主线（下游实验执行器接入 + 质量/时延优化） |
+| **[架构规范 (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)** | 四大核心不变量、v2.3 五层数据流、32 表收敛拓扑、门禁契约与封闭内测隔离边界 |
+| **[操作与运维手册 (`docs/OPERATIONS.md`)](docs/OPERATIONS.md)** | Docling 绑定、实弹跨家族配模配方、封闭内测统一 7 角色配置、Workbench 运维与 `/v2` Pilot/Confirmatory 联调 |
+| **[能力基线与后续任务 (`docs/TASKS.md`)](docs/TASKS.md)** | v2.3 稳定闭环能力清单与下一步推荐工作主线（主线 A 下游实验执行器 `/v2` 接入） |
 | **[架构决策记录 (`docs/CONTEXT.md`)](docs/CONTEXT.md)** | ADR-001..010 设计依据与版本追溯说明 |
 | **[演进路线图 (`docs/plan.md`)](docs/plan.md)** | 产品边界、演进依赖顺序、阶段门禁与长期系统不变量 |
 | **[评测协议 (`evaluation/README.md`)](evaluation/README.md)** | 离线测试矩阵、KDD IdeaBench / AIIB / 去偏成对盲评与 Feature Registry 校验 |

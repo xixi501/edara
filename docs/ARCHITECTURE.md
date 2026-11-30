@@ -99,10 +99,10 @@ flowchart LR
 - **RSI 下游联调 v2 与预实验门控回流（`experiments/downstream_handoff.py`, `domain/numeric_lock.py`）**：
   - 导出 `edara.downstream-experiment-handoff/v2`（含可选 `execution_phases` 视图），接收 `edara.downstream-result-feedback/v2`（支持 `execution_phase="pilot_probe"` 与 `pilot_decision`：`go` 登记 `pilot_split_id` 暴露并返回 `pilot_passed_ready_for_core` 而不提前完结主假设，`pivot`/`kill` 经 `reopen_triggers` 触发 8 步自动唤醒与 `fork_branch` 并跨谱系继承已暴露的 `pilot_split_id`）；
   - Tier A 验证只读 `artifact_store_root` 下的 `metrics_manifest.json`（`raw_stdout_sha256` + HMAC/RSA-2048/Ed25519 签章 + `domain/numeric_lock.py` `Decimal` 递归数值锁）后置 `empirically_validated=True` 并触发 8 步 `TreePipelineEngine` 唤醒；Tier B 隔离为 `[UNVERIFIED_EXTERNAL_FEEDBACK]`（`empirically_validated=False`），写入 `reopen_triggers(trigger_kind='user_change')` 等待人工确认；2 次连续 `execution_infra` 触发非科学熔断。
-- **收敛式工作台、4 层路由与内测多用户隔离（`ui/`, `providers/credentials.py`）**：
-  - `ui/profiles.py` 提供 `fast_extract`、`author_reasoning`、`review_panel`、`arbiter`（加可选 `standby_review_panel`）4 层语义模型路由；`providers/credentials.py` 提供线程/协程级 `ContextVar` 凭据解析（兼容单机 `os.environ` 回退，内测模式下强制禁用宿主机回退）；
+- **收敛式工作台、4 层路由、统一 7 角色配置与内测多用户隔离（`ui/`, `providers/credentials.py`, `providers/live.py`）**：
+  - `ui/profiles.py` 提供 `fast_extract`、`author_reasoning`、`review_panel`、`arbiter`（加可选 `standby_review_panel`）4 层语义模型路由；`providers/credentials.py` 提供线程/协程级 `ContextVar` 凭据解析（兼容单机 `os.environ` 回退，内测模式下强制禁用宿主机回退）；`providers/live.py` 与 `capacity.py` 通过 `output_token_param_name()` / `omits_custom_temperature()` 原生兼容 OpenAI `gpt-5`/`o1`/`o3`/`o4` 的 `max_completion_tokens` 协议并保留其余网关字节级 `max_tokens` 兼容；
   - `ui/beta_auth.py` 在启用 `--beta-auth` 时通过独立 `platform_auth.db`（`0600`，零侵入 32 表 `research.db`）提供邀请码注册、`bcrypt` 账号登录、`Fernet` 加密 BYOK 密钥金库与 `UserScopedProfileStore` 按用户隔离目录；`PolicyWorkerManager` 支持可配置全局/单用户并发 FIFO 排队与流式 PDF 上传守卫；
-  - `ui/reader_and_quickstart.py` QuickSetup 内置单 Key 三异构网关预设（AutoDL / OpenRouter）与既有组合预设，强制 3 席真实异构模型家族并直连 `TreePipelineEngine`；`ui/server.py` 为 `/static/*` 与 `/` 下发 `Cache-Control: no-cache` + 静态入口内容指纹参数，前端提供 **4 个主路由**（`reader`、`process`、`batches`、`resources`）与内测登录/个人密钥管理抽屉。
+  - `ui/reader_and_quickstart.py` 在 `--beta-auth` 模式下收敛为全站唯一 **7 角色配置与密钥入口**（`GET /api/role-config`、`POST /api/role-config/apply`、`POST /api/role-config/test`），支持单角色独立加密密钥混用任意公网 HTTPS OpenAI 兼容网关、常见官方模型安全输出上限自适配、单 Key 服务商快捷一键填充与并发连通探测；`ui/server.py` 为 `/static/*` 与 `/` 下发 `Cache-Control: no-cache` + 静态入口内容指纹参数，前端提供 **4 个主路由**（`reader`、`process`、`batches`、`resources`）。
 
 ---
 

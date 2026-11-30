@@ -1,4 +1,4 @@
-# E-DARA 操作、工作台与运维手册（Operations Manual, v2.2）
+# E-DARA 操作、工作台与运维手册（Operations Manual, v2.3）
 
 本手册说明如何完成 Docling 权重绑定与并发槽位调优、装配实弹跨家族模型配方、启动交互式研究工作台、使用 `edara-policy` 与 `edara-bench` 运维、对接 `/v2` 下游自动实验系统（含预实验 Go/Pivot/Kill 分流），以及在只读安全边界下处理恢复与故障排查。
 
@@ -71,7 +71,9 @@ edara-ui \
   --max-global-runs 8 --max-user-runs 2 --max-upload-mb 30
 ```
 
-> **独立容器化内测部署**：仓库根 `deploy/` 提供非 `root` 容器与编排模板（`deploy/Dockerfile.beta`、`deploy/docker-compose.beta.yml`、`deploy/nginx.beta.conf.example`、`deploy/.env.beta.example`），支持将内测工作台与日常开发工作区彻底物理隔离；默认开启 `EDARA_MAX_GLOBAL_RUNS=8`、`EDARA_MAX_USER_RUNS=2`、`EDARA_PARSER_SLOTS=4`（可按显存与内存灵活调整）。
+> **独立容器化内测部署与统一 7 角色配置**：
+> - 仓库根 `deploy/` 提供非 `root` 容器与编排模板（`deploy/Dockerfile.beta`、`deploy/docker-compose.beta.yml`、`deploy/nginx.beta.conf.example`、`deploy/.env.beta.example`），支持将内测工作台与日常开发工作区彻底物理隔离；默认开启 `EDARA_MAX_GLOBAL_RUNS=8`、`EDARA_MAX_USER_RUNS=2`、`EDARA_PARSER_SLOTS=4`。
+> - 在 `--beta-auth` 内测模式下，所有模型与密钥配置收敛为左侧唯一入口 **「🔑 模型与 API 配置」**（`GET /api/role-config`、`POST /api/role-config/apply`、`POST /api/role-config/test`）：逐一列出全部 7 个系统角色（主笔、快速抽取与翻译、独立盲审 1–3、仲裁与蕴含核验、替补评审席），每个角色均可混用不同厂商的公网 HTTPS OpenAI 兼容端点与各自独立 Fernet 加密密钥（支持顶部聚合商单 Key 一键填充与单角色/全角色实时连通探测）。
 
 ### 1.3 四大主视图与工作流
 
@@ -118,7 +120,7 @@ edara-ui \
 | **`standby_review_panel`（2 替补）** | 2 个不同家族备用模型 | 配合 `review_panel_resilience: "panel-resilience/v1"` | 当任一主席触发确定性 `401/403`/`output_contract_blocked` 时自动无损替补，避免单席偶发格式波动影响整体交付 |
 | **`arbiter`** | 低延迟强逻辑跨家族模型 | `thinking: disabled` + `json_schema` | 当 3 席对任一准则出现非全票分歧时执行对称仲裁 |
 
-> **替换为任意 OpenAI 兼容网关（OpenAI / Anthropic / Gemini / DeepSeek / OpenRouter / DashScope）**：只需修改 `my_live_config.json` 中各角色的 `base_url`、`model`、`model_family`、`credential_env` 与 `pricing` 即可，框架完全网关无关。
+> **替换为任意 OpenAI 兼容公网 HTTPS 网关（OpenAI / GLM 官方 / DeepSeek 官方 / Kimi 官方 / Gemini / 百炼 / 硅基流动 / OpenRouter）**：框架完全网关无关；`providers/live.py` 已自动为 OpenAI `gpt-5`/`o1`/`o3`/`o4` 系列切换 `max_completion_tokens` 并省略不兼容的自定义 `temperature`，统一角色配置入口亦为常见官方模型（`gpt-4o`、`deepseek-chat`、旧版 `glm-4-*`、`qwen-max/plus/turbo` 等）自动收敛安全输出上限。
 
 ---
 

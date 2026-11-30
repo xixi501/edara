@@ -1,6 +1,6 @@
 # E-DARA 当前能力基线与后续任务清单（Tasks & Backlog）
 
-## 1. 当前稳定闭环基线（E-DARA v2.2）
+## 1. 当前稳定闭环基线（E-DARA v2.3）
 
 以下核心能力已全部落地并通过离线回归与端到端闭环验收：
 
@@ -29,8 +29,9 @@
   - 已在 `policy/tree_engine.py`（Stage 5b）、`research/preflight.py`（`audit_tiered_budget` `core_too_many_conditions` 硬门禁 `2–4` 臂）与 `research/reviews.py` 落地，次要变体自动下沉至 `Optional Extended Ablations`。
 - [x] **B3 · 校准 `pilot_probe` 触发灵敏度**：
   - 已在 `policy/tree_engine.py` 与 `research/reviews.py`（`feasibility_pilot_auditor`）完成对称信息价值引导校准，同时保留全部防偷懒硬红线。
-- [x] **B4 · 多用户内测隔离与加密 BYOK 平台化（`--beta-auth`）**：
-  - 已落地 `providers/credentials.py`（`ContextVar` 凭据隔离）、`ui/beta_auth.py`（邀请码注册、`bcrypt`、`Fernet` 加密金库 `platform_auth.db`、`UserScopedProfileStore`）、`PolicyWorkerManager` 并发 FIFO 队列（默认全站 `8` / 单用户 `2`）、流式 30MB + `%PDF-` 上传守卫、前端登录/密钥抽屉、静态资源缓存刷新修复与 `deploy/` 非 `root` Docker 编排模板。
+- [x] **B4 · 多用户内测隔离、加密 BYOK、统一 7 角色配置与多厂商兼容（`--beta-auth`）**：
+  - 已落地 `providers/credentials.py`（`ContextVar` 凭据隔离）、`ui/beta_auth.py`（邀请码注册、`bcrypt`、`Fernet` 加密金库 `platform_auth.db`、`UserScopedProfileStore`）、`PolicyWorkerManager` 并发 FIFO 队列（默认全站 `8` / 单用户 `2`）、流式 30MB + `%PDF-` 上传守卫、静态资源缓存刷新修复与 `deploy/` 非 `root` Docker 编排模板；
+  - 已收敛为全站唯一 7 角色模型/密钥配置入口（`GET/POST /api/role-config*`）与单角色/全角色并发连通探测（`POST /api/role-config/test`），并打通 OpenAI `gpt-5`/`o1`/`o3`/`o4` `max_completion_tokens` 协议与常见官方模型安全输出上限自适配。
 
 ### 主线 C：扩量评测与多轮实证收益验证
 - [ ] **跨领域扩量评测与真实 RSI 多轮迭代验证**：完成主线 A/B 后，在跨领域评测集上量化验证多轮真实实验反馈（Pilot Go/Pivot/Kill + Core/Extended）相较单轮生成或盲目重跑的收敛效率增益。

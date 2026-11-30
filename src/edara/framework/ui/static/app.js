@@ -165,7 +165,17 @@ function runPicker(){
     return;
   }
   if(!filtered.length){
-    replace(list,h('p',{class:'muted small',style:'padding:10px 6px'},'未找到匹配的研究课题。'));
+    const clearBtn=(state.topicQuery||state.topicFilter!=='all')
+      ? button('清空筛选',()=>{
+          state.topicQuery='';
+          state.topicFilter='all';
+          const inp=$('#topic-search');
+          if(inp)inp.value='';
+          renderTopicFilters();
+          runPicker();
+        },{class:'button quiet',style:'margin-top:6px;padding:4px 10px;font-size:12px','data-testid':'clear-topic-filter'})
+      : null;
+    replace(list,h('div',{style:'padding:10px 6px'},h('p',{class:'muted small',style:'margin:0'},'未找到匹配的研究课题。'),clearBtn));
     return;
   }
   const stagesOrder=['idea','method','proposal','experiment_plan'];
@@ -535,7 +545,21 @@ window.addEventListener('scroll',()=>{
 $('.skip-link').onclick=event=>{event.preventDefault();$('#content').focus();$('#content').scrollIntoView({behavior:'smooth'});};
 const topicSearch=$('#topic-search');
 if(topicSearch){
+  // Prevent browser password managers (Edge/Chrome) from autofilling login username into the topic search bar
+  // whenever API-key password inputs appear inside the role config drawer.
+  topicSearch.value='';
+  topicSearch.readOnly=true;
+  const unlockSearch=()=>{if(topicSearch.readOnly)topicSearch.readOnly=false;};
+  topicSearch.addEventListener('pointerdown',unlockSearch);
+  topicSearch.addEventListener('focus',unlockSearch);
+  topicSearch.addEventListener('blur',()=>{if(!topicSearch.value)topicSearch.readOnly=true;});
   topicSearch.addEventListener('input',event=>{
+    if(topicSearch.readOnly){
+      topicSearch.value='';
+      state.topicQuery='';
+      runPicker();
+      return;
+    }
     state.topicQuery=event.target.value||'';
     runPicker();
   });
@@ -662,6 +686,10 @@ async function openRoleConfigDrawer({onSaved=null}={}){
       );
       const sharedKeyInput=h('input',{
         type:'password',
+        name:'edara-shared-api-key',
+        autocomplete:'new-password',
+        'data-lpignore':'true',
+        'data-1p-ignore':'true',
         placeholder:'粘贴单个聚合平台 API Key（可选，点击一键填充将填入下方全部 7 个角色）',
         'aria-label':'统一 API Key（一键填充用）',
         'data-testid':'role-shared-key-input',
@@ -767,6 +795,10 @@ async function openRoleConfigDrawer({onSaved=null}={}){
         });
         const keyInput=h('input',{
           type:'password',
+          name:`edara-role-key-${role.role_id}`,
+          autocomplete:'new-password',
+          'data-lpignore':'true',
+          'data-1p-ignore':'true',
           value:'',
           placeholder:role.key_configured
             ? `已加密保存${role.key_hint?`（${role.key_hint}）`:''}，留空沿用原密钥，填入则更新`

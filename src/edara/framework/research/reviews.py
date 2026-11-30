@@ -515,6 +515,7 @@ def review_policy(reviewers: Sequence[Reviewer], *, required_criteria: Sequence[
         policy["require_cross_family"] = True
     if panel_resilience:
         policy["panel_resilience"] = panel_resilience
+        policy["degraded_quorum_transition"] = "study_to_writing"
     if panel_role_protocol:
         policy["panel_role_protocol"] = panel_role_protocol
     if standby_reviewers:
@@ -647,10 +648,11 @@ ROLE_PANEL_SCHEMA_GUARD = (
     "exact required_criteria string to {verdict, reason, evidence_ids, required_changes}. "
     "(2) Inside items[*].evidence_ids, include ONLY admitted 'ev-...' IDs present in packet.evidence (NEVER "
     "'packet:/...' pointers; use [] if none apply). "
-    "(3) Optional 'carried_limits' items must set 'required_by' strictly AFTER packet.target.kind: at "
+    "(3) Optional 'carried_limits' items must set 'required_by' strictly AFTER packet.target.kind and MUST include "
+    "a non-empty 'evidence_refs' array (>=1 valid 'ev-...' or 'packet:/target/payload/...' reference; never []): at "
     "experiment_plan stage (unless review_purpose=='plan_design/v1'), 'required_by' MUST ONLY be "
-    "'result_to_synthesis' or 'study_to_writing' (NEVER 'plan_to_execution'); omit 'carried_limits' if none "
-    "belong to result_to_synthesis or study_to_writing."
+    "'result_to_synthesis' or 'study_to_writing' (NEVER 'plan_to_execution'); omit 'carried_limits' or return [] "
+    "if none apply."
 )
 ROLE_BALANCED_ARBITER_CLAUSE = (
     "\nROLE-BALANCED ARBITRATION: Reviewers hold distinct specialized lenses (novelty_advocate, "
@@ -834,7 +836,11 @@ def _same_policy(left: dict, right: dict) -> bool:
 
 
 def _effective_policy(policy: dict) -> dict:
-    result = {key: value for key, value in policy.items() if key not in {"budget_microusd", "execution_context"}}
+    result = {
+        key: value
+        for key, value in policy.items()
+        if key not in {"budget_microusd", "execution_context", "degraded_quorum_transition"}
+    }
     result["reviewers"] = sorted(result["reviewers"], key=lambda item: item["reviewer_id"])
     if "standby_reviewers" in result and isinstance(result["standby_reviewers"], list):
         result["standby_reviewers"] = sorted(result["standby_reviewers"], key=lambda item: item["reviewer_id"])
@@ -1540,11 +1546,26 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
         )
         identity = "rql-" + _sha([bundle_id, PANEL_RESILIENCE_PROTOCOL, failed_desc])[:24]
         if identity not in limit_ids:
+            explicit_transition = bundle["policy"].get("degraded_quorum_transition")
+            degraded_required_by = (
+                str(explicit_transition)
+                if explicit_transition in REQUIREMENT_TRANSITIONS
+                else (
+                    "plan_to_execution"
+                    if bundle["stage"] in {"proposal", "experiment_plan"}
+                    else TRANSITIONS[bundle["stage"]]
+                )
+            )
+            degraded_verification_stage = (
+                "preparation"
+                if (explicit_transition or bundle["stage"] in {"proposal", "experiment_plan"})
+                else "design"
+            )
             limits.append({
                 "requirement_id": identity,
                 "text": f"degraded_panel_quorum ({panel['completed_reviewers']}/{panel['required_reviewers']}): unavailable review seat(s) {failed_desc}",
-                "required_by": "plan_to_execution" if bundle["stage"] in {"proposal", "experiment_plan"} else TRANSITIONS[bundle["stage"]],
-                "verification_stage": "preparation" if bundle["stage"] in {"proposal", "experiment_plan"} else "design",
+                "required_by": degraded_required_by,
+                "verification_stage": degraded_verification_stage,
                 "responsible_version": bundle["packet"]["target"]["version_id"],
                 "source_ref": bundle_id,
             })

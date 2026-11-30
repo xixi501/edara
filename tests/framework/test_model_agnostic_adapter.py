@@ -567,3 +567,145 @@ def test_build_tree_engine_prefers_canonical_four_tier_keys_over_legacy(tmp_path
         assert engine.arbiter.client.profile.model == "canon-arb"
     finally:
         engine.close()
+
+
+def test_degraded_panel_quorum_disclosure_never_poisons_downstream_design_stages(db):
+    """degraded_panel_quorum (2/3) stays transparently in carried_limits (required_by='study_to_writing') and never becomes a blocking Stage 4/5/5b criterion."""
+    from edara.framework.p1a.db import now
+    from edara.framework.research.models import ExecutionContext, VersionRequest
+    from edara.framework.research.service import ResearchService
+    from edara.framework.research.store import canonical, digest
+    from edara.framework.research.store import ensure_schema as ensure_research_schema
+
+    ensure_research_schema(db.conn)
+    svc = ResearchService(db.conn)
+    contract = svc.register_contract(
+        {
+            "topic": "Adaptive structured pruning under fixed memory",
+            "rq_ids": ["rq-1"],
+            "research_questions": ["Does structured pruning preserve accuracy under matched memory?"],
+            "scope_rq_ids": ["rq-1"],
+            "required_rq_ids_by_stage": {s: ["rq-1"] for s in ("idea", "method", "proposal")},
+        }
+    )
+    stamp = now()
+    with db.conn:
+        db.conn.execute(
+            "INSERT OR IGNORE INTO papers(paper_id,title,source_path,raw_sha256,raw_path,mode,status,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            ("p-deg", "Paper Deg", "fixture", "raw-deg", "raw/deg", "fake", "parsed", stamp),
+        )
+        db.conn.execute(
+            "INSERT OR IGNORE INTO sections(section_id,paper_id,ordinal,title,text,text_sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+            ("s-deg", "p-deg", 1, "Results", "Structured pruning improves throughput.", "sec-deg", stamp),
+        )
+        db.conn.execute(
+            "INSERT OR IGNORE INTO evidence(evidence_id,paper_id,section_id,kind,claim,payload,quote,status,review_status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            ("ev-deg-1", "p-deg", "s-deg", "atom", "Structured pruning improves throughput.", "{}", "Structured pruning improves throughput.", "admitted", "accepted", stamp),
+        )
+        gap_data = {
+            "gap_id": "gap-deg-1",
+            "motif": "contradiction_or_open_question",
+            "claim": "Unexplored pruning schedule.",
+            "evidence_ids": ["ev-deg-1"],
+            "mechanism_ids": [],
+            "conditions": [],
+            "reason": "Test gap",
+            "rq_ids": ["rq-1"],
+            "status": "proposed",
+            "created_at": stamp,
+        }
+        db.conn.execute(
+            "INSERT OR IGNORE INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+            ("material:gap:gap-deg-1", digest(gap_data), "research_material", "seed-gap-deg", canonical({"material_kind": "gap", "material_id": "gap-deg-1", "data": gap_data}), stamp),
+        )
+
+    exec_ctx = ExecutionContext(source="system", actor="test")
+    idea = svc.create_version(
+        VersionRequest(
+            kind="idea",
+            artifact_id="art-idea-deg",
+            expected_head=None,
+            topic_contract_version=contract["version_id"],
+            dependency_version_ids=(),
+            payload={
+                "title": "Structured Pruning Hypothesis",
+                "gap_id": "gap-deg-1",
+                "operator": "novel_mechanism",
+                "mechanism": "Layer-balanced pruning preserves variance across blocks.",
+                "prediction": "Improves throughput by >= 15% with < 0.5% accuracy drop.",
+                "falsifier": "Falsified if accuracy drops >= 0.5% or throughput gain < 15%.",
+                "evidence_ids": ["ev-deg-1"],
+                "rq_ids": ["rq-1"],
+            },
+            execution_context=exec_ctx,
+            reason="Stage 3 idea",
+            idempotency_key="deg-idea-1",
+        )
+    )
+
+    # Review Stage 3 Idea with 2/3 degraded_quorum (Seat 3 fails, no standby).
+    idea_pkt = svc.review_packet(idea["version_id"])
+    idea_bind = svc.review_binding(idea["version_id"])
+    r1 = Reviewer("rev-1", "qwen", "1" * 64, FakeStageClient(db))
+    r2 = Reviewer("rev-2", "glm", "2" * 64, FakeStageClient(db))
+    r3_fail = Reviewer("rev-3", "minimax", "3" * 64, _FailingStageClient(db))
+    idea_policy = review_policy(
+        [r1, r2, r3_fail],
+        required_criteria=idea_pkt["required_criteria"],
+        author_id="author-1",
+        carried_limits=idea_pkt["carried_limits"],
+        author_model_family="deepseek",
+        require_cross_family=True,
+        panel_resilience=PANEL_RESILIENCE_PROTOCOL,
+    )
+    assert idea_policy["degraded_quorum_transition"] == "study_to_writing"
+    idea_bundle = create_bundle(db.conn, binding=idea_bind, packet=idea_pkt, stage="idea", policy=idea_policy)
+    idea_res = run_bundle(db, idea_bundle, [r1, r2, r3_fail])
+    assert idea_res["status"] == "pass"
+    deg_limits = [x for x in idea_res["carried_limits"] if str(x.get("text", "")).startswith("degraded_panel_quorum ")]
+    assert len(deg_limits) == 1
+    assert deg_limits[0]["required_by"] == "study_to_writing"
+    assert deg_limits[0]["verification_stage"] == "preparation"
+
+    # Stage 4 Method inherits the degraded_panel_quorum disclosure, keeps it in carried_limits, NOT in required_criteria!
+    method = svc.create_version(
+        VersionRequest(
+            kind="method",
+            artifact_id="art-method-deg",
+            expected_head=None,
+            topic_contract_version=contract["version_id"],
+            dependency_version_ids=(idea["version_id"],),
+            requirements=tuple(idea_res["carried_limits"]),
+            payload={
+                "title": "Structured Pruning Method",
+                "steps": ["Apply balanced block pruning.", "Evaluate matched baseline."],
+                "validation": ["Measure throughput and accuracy on held-out split."],
+                "required_evidence": ["ev-deg-1"],
+            },
+            execution_context=exec_ctx,
+            reason="Stage 4 method",
+            idempotency_key="deg-method-1",
+        )
+    )
+    method_pkt = svc.review_packet(method["version_id"])
+    assert not any(c.startswith("requirement:" + deg_limits[0]["requirement_id"]) for c in method_pkt["required_criteria"])
+    assert any(x["requirement_id"] == deg_limits[0]["requirement_id"] for x in method_pkt["carried_limits"])
+
+    # Stage 4 Method passes cleanly with 3/3 reviewers and achieves full eligibility.
+    r3_ok = Reviewer("rev-3", "minimax", "4" * 64, FakeStageClient(db))
+    method_policy = review_policy(
+        [r1, r2, r3_ok],
+        required_criteria=method_pkt["required_criteria"],
+        author_id="author-1",
+        carried_limits=method_pkt["carried_limits"],
+        author_model_family="deepseek",
+        require_cross_family=True,
+        panel_resilience=PANEL_RESILIENCE_PROTOCOL,
+    )
+    method_bundle = create_bundle(
+        db.conn, binding=svc.review_binding(method["version_id"]), packet=method_pkt, stage="method", policy=method_policy
+    )
+    method_res = run_bundle(db, method_bundle, [r1, r2, r3_ok])
+    assert method_res["status"] == "pass"
+    assert svc.eligibility(method["version_id"])["qualification"] == "eligible"
+

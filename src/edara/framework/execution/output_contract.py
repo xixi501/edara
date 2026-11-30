@@ -423,7 +423,9 @@ def _hoist_unclosed_open_dict(payload, errors, contract):
     or edits values, requires a unique open-dict container holding every missing required root key,
     and succeeds only if the hoisted object passes complete schema validation.
     """
-    if not errors or not contract.max_format_repairs or contract.correction_policy is None:
+    if not errors or not contract.max_format_repairs or (
+        contract.correction_policy is None and contract.role != "output_correction"
+    ):
         return None
     if not any(err.validator == "required" and not err.path for err in errors):
         return None

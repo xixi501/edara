@@ -430,6 +430,44 @@ def test_review_reference_completion_nested_route_const_projection():
     assert route["responsible_version"] == "rv-idea-1"
 
 
+def test_output_correction_hoists_unclosed_open_dict_trailing_keys():
+    """output_correction must still hoist top-level required/optional keys trapped inside an unclosed open dict."""
+    from edara.framework.execution.output_contract import OutputContract, decode_output
+
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["hypothesis", "resource_requirements", "stop_conditions", "decision_rules"],
+        "properties": {
+            "hypothesis": {"type": "string"},
+            "resource_requirements": {"type": "object", "additionalProperties": True},
+            "stop_conditions": {"type": "array", "items": {"type": "string"}},
+            "decision_rules": {"type": "array", "items": {"type": "string"}},
+            "pilot_probe": {"type": ["object", "null"]},
+        },
+    }
+    contract = OutputContract(
+        role="output_correction",
+        schema=schema,
+        semantic_validator="experiment-plan-author/v1",
+    )
+    raw = {
+        "hypothesis": "Dual-signal abstention reduces hallucination.",
+        "resource_requirements": {
+            "compute": {"gpu_hours": 120},
+            "stop_conditions": ["Stop if budget exceeds 160 GPU-hours."],
+            "decision_rules": ["Support if hallucination drops >= 5% with <= 5% over-refusal."],
+            "pilot_probe": None,
+        },
+    }
+    decoded = decode_output(raw, contract)
+    assert decoded["payload"]["stop_conditions"] == ["Stop if budget exceeds 160 GPU-hours."]
+    assert decoded["payload"]["decision_rules"] == ["Support if hallucination drops >= 5% with <= 5% over-refusal."]
+    assert decoded["payload"]["pilot_probe"] is None
+    assert decoded["payload"]["resource_requirements"] == {"compute": {"gpu_hours": 120}}
+    assert any(c.get("rule") == "hoist_unclosed_open_dict" for c in decoded["changes"])
+
+
 def test_world_state_summary_compacts_large_evidence_and_preserves_constraints():
     from edara.framework.policy.tree_engine import WORLD_STATE_MAX_BYTES, build_world_state_summary
     from edara.framework.policy.unified_evidence import compute_evidence_bundle_sha256

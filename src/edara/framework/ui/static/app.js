@@ -35,6 +35,7 @@ function lockWrites(value){
 
 const scope=new RequestScope();
 let timer,capabilities={},polling=false,rendered=null,routeController=new AbortController(),eventStream=null,eventStreamRun=null,lastStreamFp=null;
+state.runsLoaded=false;state.runsLoading=false;state.runsError=null;
 const renders={
   reader:readerView,
   process:processView,
@@ -212,18 +213,33 @@ function matchesTopicFilter(run){
 }
 
 function runPicker(){
+  const list=$('#workspace-list');
+  const countEl=$('#topic-count');
+  if(!state.runsLoaded&&!state.runs.length){
+    if(state.runsLoading){
+      if(countEl)countEl.textContent='…';
+      if(list)replace(list,h('p',{class:'muted small',style:'padding:10px 6px'},'正在加载课题列表…'));
+      return;
+    }
+    if(state.runsError){
+      if(countEl)countEl.textContent='!';
+      if(list)replace(list,h('div',{style:'padding:10px 6px'},
+        h('p',{class:'muted small',style:'margin:0 0 8px'},'课题列表暂时无法加载：'+state.runsError),
+        button('重新加载',()=>{loadRuns().catch(()=>{});},{class:'button small'})
+      ));
+      return;
+    }
+  }
   const filtered=state.runs.filter(matchesTopicFilter);
   const archivedTotal=state.runs.filter(r=>r.archived).length;
   const activeTotal=state.runs.length-archivedTotal;
   const bucketTotal=state.topicFilter==='archived'?archivedTotal:activeTotal;
-  const countEl=$('#topic-count');
   if(countEl){
     countEl.textContent=filtered.length===bucketTotal
       ? String(bucketTotal)
       : `${filtered.length}/${bucketTotal}`;
   }
 
-  const list=$('#workspace-list');
   if(!list)return;
   if(!state.runs.length){
     replace(list,h('p',{class:'muted small',style:'padding:10px 6px'},state.readOnly?'暂无已挂载的研究课题。':'暂无课题，点击上方「＋ 新建研究」开始。'));
@@ -578,10 +594,33 @@ async function route(){
 }
 
 async function loadRuns(){
-  const data=await request('/api/runs');
-  state.runs=data.runs||[];
-  renderTopicFilters();
+  state.runsLoading=true;
+  state.runsError=null;
+  if(!state.runs.length)runPicker();
+  let lastErr=null;
+  for(let attempt=0;attempt<2;attempt++){
+    try{
+      const data=await request('/api/runs');
+      state.runs=data.runs||[];
+      state.runsLoaded=true;
+      state.runsLoading=false;
+      state.runsError=null;
+      renderTopicFilters();
+      runPicker();
+      return;
+    }catch(err){
+      lastErr=err;
+      if(attempt===0&&(!err?.status||err.status>=500)){
+        await new Promise(r=>setTimeout(r,1200));
+        continue;
+      }
+      break;
+    }
+  }
+  state.runsLoading=false;
+  state.runsError=lastErr?.message||'网络请求失败';
   runPicker();
+  throw lastErr;
 }
 state.refreshRuns=loadRuns;
 

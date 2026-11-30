@@ -210,3 +210,26 @@ def test_recent_steps_http_is_bounded_summary_with_original_details_available(re
         detail = client.get(prefix + '/policy/decisions/step-29').json()
         assert detail['observation'] == json.loads(body) and detail['result'] == json.loads(body)
     assert list(db.conn.iterdump()) == before
+
+
+def test_disk_summary_cache_survives_restart_with_zero_sql_and_invalidates_on_write(research, tmp_path, monkeypatch):
+    """Persistent summary cache serves fresh Workspace instances with zero SQLite opens and invalidates immediately on DB mutation."""
+    db, _, _ = research
+    cache_dir = tmp_path / "summary_cache"
+    ws1 = Workspace(db.path.parent, summary_cache_dir=cache_dir)
+    first = ws1.summary()
+    assert (cache_dir / f"{ws1.run_id}.json").is_file()
+
+    # Simulate cold server restart with a brand-new Workspace object: must hit disk cache with ZERO SQLite queries.
+    ws2 = Workspace(db.path.parent, summary_cache_dir=cache_dir)
+    statements = _trace(monkeypatch)
+    second = ws2.summary()
+    assert second == first
+    assert len(statements) == 0
+
+    # Mutate research.db and verify cache invalidates immediately on the next summary() call.
+    db.event("workbench", "summary_cache_invalidation_probe", ws2.run_id, {"reason": "test"})
+    third = ws2.summary()
+    assert len(statements) > 0
+    assert third["run_id"] == first["run_id"]
+

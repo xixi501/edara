@@ -2523,7 +2523,12 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             if d.get("sha256")
         ]
 
-        workspace = Workspace(ws_path, translation_cache_root=cache_root, owner_user_id=owner_uid)
+        workspace = Workspace(
+            ws_path,
+            translation_cache_root=cache_root,
+            owner_user_id=owner_uid,
+            summary_cache_dir=getattr(app.state, "summary_cache_dir", None),
+        )
         registry[workspace.run_id] = workspace
         boot_ready = threading.Event()
 

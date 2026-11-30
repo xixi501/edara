@@ -1,6 +1,7 @@
 """Local workspace views and explicit research commands."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import copy
 from datetime import datetime, timezone
 import hashlib
@@ -183,11 +184,15 @@ class Workspace:
         translation_cache_root: Path | None = None,
         read_only: bool | None = None,
         owner_user_id: str | None = None,
+        summary_cache_dir: Path | None = None,
     ):
         self.path = path.resolve()
         self.db_path = self.path / "research.db"
         self.translation_cache_root = (
             Path(translation_cache_root).resolve() if translation_cache_root is not None else None
+        )
+        self.summary_cache_dir = (
+            Path(summary_cache_dir).resolve() if summary_cache_dir is not None else None
         )
         self._explicit_read_only = read_only
         self.read_only = bool(read_only) if read_only is not None else is_readonly_workspace(self.path)
@@ -370,12 +375,75 @@ class Workspace:
             return f"当前已形成 {stage_names.get(highest_stage, highest_stage)}。"
         return "课题已初始化，等待启动研究。"
 
+    @staticmethod
+    def _serialize_summary_fp(cache_fp: tuple) -> list[Any]:
+        db_fp, sidecar_mtime = cache_fp
+        return [
+            [item.hex() if isinstance(item, (bytes, bytearray)) else item for item in db_fp],
+            sidecar_mtime,
+        ]
+
+    def _summary_cache_path(self) -> Path | None:
+        if self.summary_cache_dir is None:
+            return None
+        return self.summary_cache_dir / f"{self.run_id}.json"
+
+    def _read_disk_summary_cache(self, cache_fp: tuple | None) -> dict | None:
+        if cache_fp is None:
+            return None
+        cpath = self._summary_cache_path()
+        if cpath is None or not cpath.is_file():
+            return None
+        try:
+            doc = json.loads(cpath.read_text(encoding="utf-8"))
+            if (
+                isinstance(doc, dict)
+                and doc.get("schema") == "summary-cache/v1"
+                and doc.get("fp") == self._serialize_summary_fp(cache_fp)
+                and isinstance(doc.get("summary"), dict)
+            ):
+                cached = copy.deepcopy(doc["summary"])
+                cached["read_only"] = self.is_readonly()
+                cached["owner_user_id"] = self.owner_user_id
+                cached["is_public_demo"] = bool(self.owner_user_id is None and self.is_readonly())
+                return cached
+        except (OSError, ValueError, TypeError):
+            return None
+        return None
+
+    def _write_disk_summary_cache(self, cache_fp: tuple | None, summary: dict) -> None:
+        if cache_fp is None:
+            return
+        cpath = self._summary_cache_path()
+        if cpath is None:
+            return
+        try:
+            cpath.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cpath.with_suffix(f".json.{threading.get_ident()}.tmp")
+            payload = {
+                "schema": "summary-cache/v1",
+                "fp": self._serialize_summary_fp(cache_fp),
+                "summary": summary,
+            }
+            tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, cpath)
+        except OSError:
+            return
+
     def summary(self) -> dict:
         with self._cache_lock:
+            fp_fast = self.db_fingerprint()
+            sidecar_mtime, sidecar_meta = self._sidecar_dossier_meta()
+            cache_fp_fast = (fp_fast, sidecar_mtime)
+            if self._summary_cache and self._summary_cache[0] == cache_fp_fast:
+                return copy.deepcopy(self._summary_cache[1])
+            disk_hit = self._read_disk_summary_cache(cache_fp_fast)
+            if disk_hit is not None:
+                self._summary_cache = (cache_fp_fast, copy.deepcopy(disk_hit))
+                return disk_hit
             conn = self.connect()
             try:
                 fp = self.db_fingerprint(conn) if not conn.in_transaction else None
-                sidecar_mtime, sidecar_meta = self._sidecar_dossier_meta()
                 cache_fp = (fp, sidecar_mtime) if fp is not None else None
                 if cache_fp is not None and self._summary_cache and self._summary_cache[0] == cache_fp:
                     return copy.deepcopy(self._summary_cache[1])
@@ -397,6 +465,7 @@ class Workspace:
                 volatile_draining = bool(result.pop("_volatile_draining", False))
                 if not volatile_draining:
                     self._summary_cache = (cache_fp, copy.deepcopy(result))
+                    self._write_disk_summary_cache(cache_fp, result)
                 return result
             finally:
                 conn.close()
@@ -568,20 +637,39 @@ class Workspace:
 
 
 def start_workspace_warmup(registry: dict[str, Workspace]) -> threading.Thread | None:
-    """Sequentially warm summary, workbench snapshot, reader bundle, and human dossier caches."""
+    """Two-phase warmup: warm lightweight summary caches for all workspaces first, then recent reader caches."""
     workspaces = [w for w in list(registry.values()) if w.db_path.is_file()]
     if not workspaces:
         return None
 
+    def _safe_summary(w: Workspace) -> None:
+        try:
+            if w.db_path.is_file():
+                w.summary()
+        except Exception:
+            pass
+
     def _warm() -> None:
         from .reader_and_quickstart import get_cached_human_dossier, get_cached_reader_bundle
-        for w in workspaces:
+        # Phase 1: Warm all summaries first (parallel, hits persistent disk cache in milliseconds on restart).
+        with ThreadPoolExecutor(max_workers=min(4, max(1, len(workspaces)))) as pool:
+            list(pool.map(_safe_summary, workspaces))
+        # Phase 2: Warm reader bundle / human dossier only for the 4 most recently updated workspaces
+        # so startup warmup never starves interactive HTTP requests across dozens of historical runs.
+        def _mtime(w: Workspace) -> float:
+            try:
+                return w.db_path.stat().st_mtime
+            except OSError:
+                return 0.0
+
+        recent = sorted(workspaces, key=_mtime, reverse=True)[:4]
+        for w in recent:
             try:
                 if not w.db_path.is_file():
                     continue
-                w.summary()
                 get_cached_reader_bundle(w, w.run_id, selected_round=None)
                 get_cached_human_dossier(w, w.run_id, selected_round=None)
+                time.sleep(0.02)
             except Exception:
                 continue
 
@@ -650,6 +738,11 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
 
     mounted = [Path(p).resolve() for p in workspaces]
     data_root_exists = data_root is not None and data_root.exists()
+    summary_cache_dir = (
+        (data_root / ".workbench" / "summary_cache").resolve()
+        if (data_root is not None and read_only is not True)
+        else None
+    )
 
     def _build_workspace(ws_path: Path, *, owner_user_id: str | None = None, force_ro: bool | None = None) -> Workspace:
         if force_ro is not None:
@@ -666,6 +759,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
             translation_cache_root=cache_root,
             read_only=effective_ro,
             owner_user_id=owner_user_id,
+            summary_cache_dir=summary_cache_dir,
         )
 
     registry: dict[str, Workspace] = {}
@@ -751,6 +845,7 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
     app.state.profile_store = UserScopedProfileStore(data_root) if (beta_auth and data_root is not None) else ProfileStore(data_root)
     app.state.data_root = data_root
     app.state.translation_cache_root = cache_root
+    app.state.summary_cache_dir = summary_cache_dir
     app.state.read_only = read_only
     archive_store = _ArchiveStore(data_root)
     app.state.archive_store = archive_store
@@ -891,7 +986,12 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
             except Exception as error:
                 raise HTTPException(400, str(error)) from error
         owner_uid = current_beta_user_id() if beta_auth else None
-        workspace = Workspace(Path(result["workspace"]), translation_cache_root=cache_root, owner_user_id=owner_uid)
+        workspace = Workspace(
+            Path(result["workspace"]),
+            translation_cache_root=cache_root,
+            owner_user_id=owner_uid,
+            summary_cache_dir=summary_cache_dir,
+        )
         from ..p1a.db import Database
         db = Database(workspace.db_path)
         try:
@@ -907,11 +1007,29 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
         visible = [w for w in list(registry.values()) if _visible_to_current_user(w)]
         uid = current_beta_user_id() if beta_auth else None
         archived_ids = archive_store.archived_set(uid)
-        items: list[tuple[Workspace, dict[str, Any]]] = []
-        for w in visible:
-            summary = w.summary()
+
+        def _load_one(w: Workspace) -> tuple[Workspace, dict[str, Any]]:
+            try:
+                summary = w.summary()
+            except Exception as exc:
+                summary = {
+                    "run_id": w.run_id,
+                    "label": w.path.name,
+                    "display_title": w.path.name,
+                    "display_status": "failed",
+                    "error": f"summary_unavailable: {exc}",
+                    "read_only": w.is_readonly(),
+                    "owner_user_id": w.owner_user_id,
+                    "is_public_demo": bool(w.owner_user_id is None and w.is_readonly()),
+                }
             summary["archived"] = w.run_id in archived_ids
-            items.append((w, summary))
+            return (w, summary)
+
+        if len(visible) <= 1:
+            items = [_load_one(w) for w in visible]
+        else:
+            with ThreadPoolExecutor(max_workers=min(8, len(visible))) as pool:
+                items = list(pool.map(_load_one, visible))
 
         def _sort_key(pair: tuple[Workspace, dict[str, Any]]):
             ws_obj, s = pair

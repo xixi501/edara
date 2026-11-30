@@ -78,7 +78,7 @@ function syncEventStream(data){
 }
 
 function runStatusLabel(st){
-  return ({delivered:'已交付',running:'研究中',paused:'已暂停',in_progress:'进行中',draft:'待启动'})[st]||'研究课题';
+  return ({delivered:'已交付',running:'研究中',paused:'已暂停',failed:'已失败',in_progress:'进行中',draft:'待启动'})[st]||'研究课题';
 }
 
 function renderTopicFilters(){
@@ -277,7 +277,8 @@ function schedule(){
   if(document.hidden)return;
   const active=(state.data?.runtime?.executions||[]).some(x=>['running','queued','draining'].includes(x.status));
   if(!active)return;
-  timer=setTimeout(()=>{if(!polling)refresh(false);},5000);
+  const delayMs=eventStream?10000:5000;
+  timer=setTimeout(()=>{if(!polling)refresh(false);},delayMs);
 }
 
 const retainedControls=new Set(['预算范围','筛选调用执行','筛选调用阶段','搜索证据','筛选研究问题','筛选证据状态','筛选证据关系','补充资源使用的配置版本','补充资源原因']);
@@ -354,6 +355,11 @@ async function refresh(force=false,{skipInitialFetch=false}={}){
   let previous=core&&rendered?.epoch===epoch?rendered:null;
   const reads=new PageReads(run,signal,routeController.signal,routeCurrent);
   try{
+    if(core&&!skipInitialFetch&&!previous&&page==='reader'){
+      // Prefetch reader payloads in parallel with workbench-state to eliminate an extra RTT.
+      reads.get('/reader-bundle').catch(()=>{});
+      reads.get('/human-dossier?lang=bilingual&format=json').catch(()=>{});
+    }
     const data=(core&&!skipInitialFetch)?await request(root(run)+'/workbench-state',{signal}):state.data;
     if(!current())return;
     if(core&&state.data&&state.round_id===null&&data&&state.data.round_id!==data.round_id){
@@ -968,7 +974,6 @@ async function bootstrapApp(){
     const gate=$('#auth-gate'),appEl=$('#app');
     if(gate)gate.hidden=true;
     if(appEl)appEl.hidden=false;
-    await loadRuns();
     state.readOnly=Boolean(capabilities?.read_only||(capabilities?.data_root_configured&&!capabilities?.profile_writable));
     renderBetaUserBox();
     if(qsBtn){
@@ -982,7 +987,13 @@ async function bootstrapApp(){
     }
     const roBadge=$('#readonly-pill');
     if(roBadge)roBadge.hidden=!state.readOnly;
-    await route();
+    if(parseRoute().run){
+      // URL already identifies target run; load sidebar runs and active view in parallel.
+      await Promise.all([loadRuns().catch(()=>{}),route()]);
+    }else{
+      await loadRuns();
+      await route();
+    }
   }catch(error){replace($('#content'),errorView(error,()=>location.reload()));}
 }
 

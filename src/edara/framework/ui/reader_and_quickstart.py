@@ -1048,6 +1048,11 @@ def _active_chain(research: dict[str, Any], state_snap: dict[str, Any]) -> dict[
         chain["idea"] = idea
         for kind, parent_kind in (("method", "idea"), ("proposal", "method"), ("experiment_plan", "proposal")):
             parent = chain[parent_kind]
+            if parent is None and any(chain[prev] is not None for prev in STAGE_ORDER if prev != kind):
+                # Do not stitch downstream artifacts from an unrelated older branch when
+                # the active branch's immediate upstream stage has not been authored yet.
+                chain[kind] = None
+                continue
             cands = [
                 v for v in all_versions
                 if v["kind"] == kind and (not parent or any(d["version_id"] == parent["version_id"] for d in v.get("dependencies", [])))

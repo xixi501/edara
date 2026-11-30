@@ -2104,6 +2104,49 @@ def test_reader_bundle_marks_completed_tree_with_experiment_plan_delivered(tmp_p
         db.close()
 
 
+def test_active_chain_does_not_mix_older_branch_proposal_when_new_method_pending():
+    from edara.framework.ui.reader_and_quickstart import _active_chain
+
+    research = {
+        "artifacts": [
+            {"version_id": "rv-idea-1", "kind": "idea", "dependencies": []},
+            {"version_id": "rv-method-1", "kind": "method", "dependencies": [{"version_id": "rv-idea-1"}]},
+            {"version_id": "rv-prop-1", "kind": "proposal", "dependencies": [{"version_id": "rv-method-1"}]},
+            {"version_id": "rv-idea-2", "kind": "idea", "dependencies": []},
+        ],
+        "current_selection": None,
+    }
+    chain = _active_chain(research, {"policy": {"research_tree": {"enabled": False}}})
+    assert chain["idea"]["version_id"] == "rv-idea-2"
+    assert chain["method"] is None
+    assert chain["proposal"] is None
+    assert chain["experiment_plan"] is None
+
+
+def test_static_assets_use_importmap_modulepreload_and_immutable_versioned_cache(tmp_path):
+    app = create_app([], data_root=tmp_path)
+    with TestClient(app) as client:
+        idx = client.get("/")
+        assert idx.status_code == 200
+        assert idx.headers.get("cache-control") == "no-cache"
+        html = idx.text
+        assert '<script type="importmap">' in html
+        assert '<link rel="modulepreload" href="/static/reader_view.js?v=' in html
+        import re
+        m = re.search(r"/static/app\.js\?v=([0-9a-f]+)", html)
+        assert m is not None
+        ver = m.group(1)
+
+        r_ver = client.get(f"/static/app.js?v={ver}")
+        assert r_ver.status_code == 200
+        assert "immutable" in (r_ver.headers.get("cache-control") or "")
+
+        r_raw = client.get("/static/app.js")
+        assert r_raw.status_code == 200
+        assert r_raw.headers.get("cache-control") == "no-cache"
+
+
+
 
 
 

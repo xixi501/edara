@@ -1092,7 +1092,11 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
         class _RevalidatingStaticFiles(StaticFiles):
             async def get_response(self, path: str, scope):  # type: ignore[override]
                 response = await super().get_response(path, scope)
-                response.headers["Cache-Control"] = "no-cache"
+                qs = scope.get("query_string") or b""
+                if b"v=" in qs and response.status_code == 200:
+                    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                else:
+                    response.headers["Cache-Control"] = "no-cache"
                 return response
 
         def _static_asset_version() -> str:
@@ -1108,9 +1112,21 @@ def create_app(workspaces: list[Path], policy_defaults: dict | None = None, *,
         @app.get("/")
         def index():
             ver = _static_asset_version()
+            js_files = sorted(p.name for p in STATIC.iterdir() if p.is_file() and p.suffix == ".js")
+            import_map = {f"/static/{name}": f"/static/{name}?v={ver}" for name in js_files}
+            preloads = "\n  ".join(
+                f'<link rel="modulepreload" href="/static/{name}?v={ver}">'
+                for name in js_files
+            )
+            head_inject = (
+                f'  <script type="importmap">{json.dumps({"imports": import_map}, separators=(",", ":"))}</script>\n'
+                f"  {preloads}\n"
+                "</head>"
+            )
             html = (STATIC / "index.html").read_text(encoding="utf-8")
             html = html.replace('href="/static/styles.css"', f'href="/static/styles.css?v={ver}"')
             html = html.replace('src="/static/app.js"', f'src="/static/app.js?v={ver}"')
+            html = html.replace("</head>", head_inject, 1)
             return Response(
                 content=html,
                 media_type="text/html; charset=utf-8",

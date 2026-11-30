@@ -314,8 +314,11 @@ export async function readerView(ctx){
   }
   syncEvMap();
 
-  // Live or Paused human-friendly status banner
-  const runningExec=(bundle.runtime?.executions||[]).find(e=>['running','queued','draining'].includes(e.status));
+  // Live, Paused, or Failed human-friendly status banner
+  const execList=bundle.runtime?.executions||[];
+  const runningExec=execList.find(e=>['running','queued','draining'].includes(e.status));
+  const latestExec=execList.length?execList[execList.length-1]:null;
+  const isDelivered=delivery.status==='delivered'||delivery.status==='plan_delivered'||Boolean((bundle.chain||{}).experiment_plan);
   if(runningExec){
     const latestStep=(bundle.recent_activity||[])[0];
     host.append(h('div',{class:'live-banner','data-testid':'live-run-banner'},
@@ -325,6 +328,20 @@ export async function readerView(ctx){
         h('p',{class:'muted small',style:'margin:2px 0 0'},latestStep?`最近动作：${latestStep.action} (${latestStep.status})`:'正在进行文献检索与方案设计，页面将自动实时更新…')
       ),
       button('查看进度',()=>navigate('process'),{class:'button'})
+    ));
+  }else if(!isDelivered&&latestExec?.status==='failed'){
+    const errText=String(latestExec.error||'执行过程中发生异常，请查看运行日志。');
+    host.append(h('div',{class:'fail-banner','data-testid':'fail-summary-banner'},
+      h('div',{style:'min-width:0;flex:1'},
+        h('strong',{},'本次研究运行异常中止 · 已保留此前全部已通过的文献与阶段成果'),
+        h('p',{},errText.length>260?errText.slice(0,260)+'…':errText)
+      ),
+      h('div',{class:'row',style:'flex-shrink:0'},
+        button('查看详情 / 重新运行',()=>{
+          state.processTab='runtime';
+          navigate('process',{tab:'runtime'});
+        },{class:'button'})
+      )
     ));
   }else if(delivery.status==='paused'){
     host.append(h('div',{class:'pause-banner','data-testid':'pause-summary-banner'},

@@ -485,3 +485,45 @@ def test_output_catalog_defines_scout_abstract_relevance_contract():
     assert contract.role == "scout_abstract_relevance"
     assert "scores" in contract.output_schema.get("properties", {})
     assert contract.output_schema["properties"]["scores"]["type"] == "array"
+
+
+def test_dedupe_works_merges_cross_source_doi_arxiv_and_title_aliases():
+    """OpenAlex DOI hit + arXiv hit for the same paper must merge before concurrent admission."""
+    from edara.framework.policy.unified_evidence import _dedupe_works
+
+    works = [
+        {
+            "source": "openalex",
+            "external_id": "https://openalex.org/W7212086935",
+            "doi": "10.18653/2026.emnlp-main.685",
+            "title": "ObGynLongBench: Revealing the Evidence-to-EHR Gap in Longitudinal EHR Decision-Making",
+            "url": "https://arxiv.org/abs/2609.07601",
+            "abstract": "",
+        },
+        {
+            "source": "arxiv",
+            "external_id": "2609.07601v1",
+            "title": "ObGynLongBench: Revealing the Evidence-to-EHR Gap in Longitudinal EHR Decision-Making",
+            "url": "http://arxiv.org/abs/2609.07601v1",
+            "abstract": "Full abstract from arXiv.",
+        },
+        {
+            "source": "semantic_scholar",
+            "external_id": "s2-999",
+            "title": "ObGynLongBench: Revealing the Evidence-to-EHR Gap in Longitudinal EHR Decision-Making!",
+            "url": "https://semanticscholar.org/paper/999",
+            "citation_count": 42,
+        },
+        {
+            "source": "arxiv",
+            "external_id": "2601.11111v1",
+            "title": "Distinct Unrelated Paper on Medical Retrieval Calibration",
+            "url": "https://arxiv.org/abs/2601.11111",
+        },
+    ]
+    merged = _dedupe_works(works)
+    assert len(merged) == 2
+    assert merged[0]["abstract"] == "Full abstract from arXiv."
+    assert merged[0]["citation_count"] == 42
+    assert merged[0]["is_open_pdf_candidate"] is True
+    assert merged[1]["external_id"] == "2601.11111v1"

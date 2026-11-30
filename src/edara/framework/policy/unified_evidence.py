@@ -188,24 +188,72 @@ def _dedupe_key(work: Mapping[str, Any]) -> str:
     return doi_or_arxiv[0] if doi_or_arxiv else _sha256_json(dict(work))
 
 
+def _dedupe_aliases(work: Mapping[str, Any]) -> list[str]:
+    """Return all canonical identity aliases for a search work (DOI, arXiv ID, normalized title)."""
+    aliases: list[str] = []
+    raw_doi = str(work.get("doi") or "").strip().casefold()
+    if raw_doi:
+        norm_doi = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", raw_doi).strip()
+        if norm_doi:
+            aliases.append(f"doi:{norm_doi}")
+
+    arxiv_candidates = [
+        str(work.get("url") or ""),
+        str(work.get("open_pdf_url") or ""),
+        str(work.get("pdf_url") or ""),
+    ]
+    ext = str(work.get("external_id") or "").strip()
+    if ext:
+        arxiv_candidates.append(ext)
+    for cand in arxiv_candidates:
+        m = re.search(r"(?:arxiv\.org/(?:abs|pdf)/|^|arxiv:)([0-9]{4}\.[0-9]{4,5})(?:v\d+)?(?:\.pdf)?(?:$|[/?#\s])", cand.strip().casefold())
+        if m:
+            key = f"arxiv:{m.group(1)}"
+            if key not in aliases:
+                aliases.append(key)
+
+    title_norm = re.sub(r"[^a-z0-9]+", " ", str(work.get("title") or "").casefold()).strip()
+    if len(title_norm) >= 16:
+        aliases.append(f"title:{title_norm}")
+    return aliases
+
+
 def _dedupe_works(works: Sequence[Any]) -> list[dict[str, Any]]:
     by_key: dict[str, dict[str, Any]] = {}
+    alias_to_primary: dict[str, str] = {}
     order: list[str] = []
     for raw in works:
         item = _work_to_dict(raw)
         key = _dedupe_key(item)
-        if key not in by_key:
+        aliases = _dedupe_aliases(item)
+        existing_primary = None
+        if key in by_key:
+            existing_primary = key
+        else:
+            for alias in aliases:
+                if alias in alias_to_primary:
+                    existing_primary = alias_to_primary[alias]
+                    break
+        if existing_primary is None:
             item.setdefault("dedupe_key", key)
             item.setdefault("hit_id", "sh-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:20])
             by_key[key] = item
             order.append(key)
+            alias_to_primary[key] = key
+            for alias in aliases:
+                alias_to_primary.setdefault(alias, key)
         else:
-            existing = by_key[key]
-            for field in ("abstract", "authors", "year", "publication_date", "citation_count", "cited_by_count", "open_pdf_url", "pdf_url", "document"):
+            existing = by_key[existing_primary]
+            for field in ("abstract", "authors", "year", "publication_date", "citation_count", "cited_by_count", "open_pdf_url", "pdf_url", "document", "doi"):
                 if not existing.get(field) and item.get(field):
                     existing[field] = item[field]
             if not existing.get("is_open_pdf_candidate") and item.get("is_open_pdf_candidate"):
                 existing["is_open_pdf_candidate"] = True
+                if item.get("url"):
+                    existing["url"] = item["url"]
+            alias_to_primary[key] = existing_primary
+            for alias in aliases:
+                alias_to_primary.setdefault(alias, existing_primary)
     return [by_key[k] for k in order]
 
 

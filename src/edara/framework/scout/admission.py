@@ -1104,25 +1104,30 @@ class AdmissionRunner:
         if not target.exists():
             raise FrameworkError("document_missing", "Admission document does not exist")
 
-        runner = SliceRunner(self.workspace, paper_path=target, title=hit["title"], client=None,
-                             parser_config=parser_config, parser_workspace=parser_workspace,
-                             max_sections=max_sections, mode=mode, budget_microusd=budget_microusd,
-                             evidence_target=evidence_target)
-        try:
-            if mode == "fake":
-                client = FakeModelClient(runner.db, atomizer=heuristic_fake_atomizer,
-                                         linker=heuristic_fake_linker)
-            else:
-                if model_config is None:
-                    raise FrameworkError("model_config_required", "live admission requires --model-config")
-                client = LiveModelClient(runner.db, _profile(model_config if isinstance(model_config, dict) else Path(model_config)),
-                                         budget_microusd=runner.budget_microusd)
-            from ..p1a.ingest import triage_query_scope
-            runner.client = client
-            with triage_query_scope(triage_query):
-                result = runner.run()
-        finally:
-            runner.close()
+        from ..execution.parallel import keyed_lock
+        doc_sha = _sha(target.read_bytes())
+        # Serialize concurrent admission of distinct search aliases that resolve to
+        # the exact same PDF bytes so atomize/link work_keys cannot collide mid-flight.
+        with keyed_lock(self.db.conn, "source-admit:" + doc_sha):
+            runner = SliceRunner(self.workspace, paper_path=target, title=hit["title"], client=None,
+                                 parser_config=parser_config, parser_workspace=parser_workspace,
+                                 max_sections=max_sections, mode=mode, budget_microusd=budget_microusd,
+                                 evidence_target=evidence_target)
+            try:
+                if mode == "fake":
+                    client = FakeModelClient(runner.db, atomizer=heuristic_fake_atomizer,
+                                             linker=heuristic_fake_linker)
+                else:
+                    if model_config is None:
+                        raise FrameworkError("model_config_required", "live admission requires --model-config")
+                    client = LiveModelClient(runner.db, _profile(model_config if isinstance(model_config, dict) else Path(model_config)),
+                                             budget_microusd=runner.budget_microusd)
+                from ..p1a.ingest import triage_query_scope
+                runner.client = client
+                with triage_query_scope(triage_query):
+                    result = runner.run()
+            finally:
+                runner.close()
 
         from ..domain.failures import engineering_failure_category
         if engineering_failure_category(result.get('status')) == 'engineering_capacity':

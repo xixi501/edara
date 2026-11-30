@@ -538,7 +538,22 @@ if(topicSearch){
 }
 renderTopicFilters();
 const qsBtn=$('#quick-start-btn');if(qsBtn)qsBtn.onclick=()=>launchQuickStart();
-$('#refresh').onclick=()=>refresh(true);
+const refreshBtn=$('#refresh');
+if(refreshBtn){
+  refreshBtn.onclick=async()=>{
+    if(refreshBtn.disabled)return;
+    const origText=refreshBtn.textContent;
+    refreshBtn.disabled=true;
+    refreshBtn.textContent='↻ 刷新中…';
+    try{
+      await Promise.all([loadRuns().catch(()=>{}),refresh(true)]);
+      toast('已刷新最新状态');
+    }finally{
+      refreshBtn.disabled=false;
+      refreshBtn.textContent=origText||'↻ 刷新';
+    }
+  };
+}
 $('#drawer-close').onclick=closeDrawer;$('#drawer-backdrop').onclick=closeDrawer;
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeDrawer();});
 window.addEventListener('hashchange',route);

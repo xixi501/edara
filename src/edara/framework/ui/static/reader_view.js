@@ -315,7 +315,7 @@ export async function readerView(ctx){
   syncEvMap();
 
   // Live, Paused, or Failed human-friendly status banner
-  const execList=bundle.runtime?.executions||[];
+  const execList=(ctx.data?.runtime?.executions?.length?ctx.data.runtime.executions:bundle.runtime?.executions)||[];
   const runningExec=execList.find(e=>['running','queued','draining'].includes(e.status));
   const latestExec=execList.length?execList[execList.length-1]:null;
   const isDelivered=delivery.status==='delivered'||delivery.status==='plan_delivered'||Boolean((bundle.chain||{}).experiment_plan);

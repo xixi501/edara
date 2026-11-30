@@ -670,22 +670,55 @@ async function openRoleConfigDrawer({onSaved=null}={}){
           field('统一 API Key（可选）',sharedKeyInput)
         ),
         h('div',{class:'row spread',style:'margin-top:4px'},
-          h('span',{class:'muted small'},'支持各角色混用不同平台（如 OpenAI 主笔 + 百炼抽取 + AutoDL 盲审），按各自密钥独立加密保管。'),
+          h('span',{class:'muted small'},'支持混用任意 OpenAI 兼容 HTTPS 接口（GLM 官方、OpenAI gpt-5/o3/gpt-4o、DeepSeek、Kimi、百炼、OpenRouter 等），按角色独立加密保管。'),
           fillAllBtn
         )
       );
+
+      function collectRolePayload(onlyRoleId=null){
+        const items=[];
+        for(const [rid,ref]of rowRefs.entries()){
+          if(onlyRoleId&&rid!==onlyRoleId)continue;
+          items.push({
+            role_id:rid,
+            enabled:ref.role.required?true:Boolean(ref.enabled.checked),
+            base_url:ref.url.value.trim(),
+            model:ref.model.value.trim(),
+            model_family:ref.fam.value.trim(),
+            api_key:ref.key.value.trim()||null,
+          });
+        }
+        return items;
+      }
+
+      function renderRoleTestResult(rid,res){
+        const ref=rowRefs.get(rid);
+        if(!ref||!ref.testBox)return;
+        if(!res){replace(ref.testBox);return;}
+        if(res.pending){
+          replace(ref.testBox,h('div',{class:'role-test-pill pending'},'⏳ 正在探测接口连通性…'));
+          return;
+        }
+        if(res.skipped){
+          replace(ref.testBox,h('div',{class:'role-test-pill skipped'},res.message||'已跳过'));
+          return;
+        }
+        const cls=res.ok?'role-test-pill ok':'role-test-pill err';
+        const prefix=res.ok?'✓ ':'✗ ';
+        replace(ref.testBox,h('div',{class:cls},prefix+(res.message||(res.ok?'连通正常':'连接失败'))));
+      }
 
       // Build all 7 explicit role cards
       const roleCards=roles.map(role=>{
         const urlInput=h('input',{
           value:role.base_url||'',
-          placeholder:'https://.../v1',
+          placeholder:'https://.../v1（如 open.bigmodel.cn/api/paas/v4）',
           'aria-label':`${role.title} API Base URL`,
           'data-testid':`role-url-${role.role_id}`,
         });
         const modelInput=h('input',{
           value:role.model||'',
-          placeholder:'例如 DeepSeek-V4.1-Flash-1017',
+          placeholder:'例如 gpt-5 / glm-5 / DeepSeek-V4.1-Flash-1017',
           'aria-label':`${role.title} 模型名称`,
           'data-testid':`role-model-${role.role_id}`,
         });
@@ -711,6 +744,7 @@ async function openRoleConfigDrawer({onSaved=null}={}){
           'aria-label':`启用 ${role.title}`,
           'data-testid':`role-enabled-${role.role_id}`,
         });
+        const testBox=h('div',{class:'role-test-slot','data-testid':`role-test-result-${role.role_id}`});
 
         modelInput.addEventListener('input',()=>{
           const guessed=_inferFamilyJs(modelInput.value);
@@ -719,11 +753,29 @@ async function openRoleConfigDrawer({onSaved=null}={}){
         famInput.addEventListener('input',updateCrossFamilyHint);
         enabledCheck.addEventListener('change',updateCrossFamilyHint);
 
-        rowRefs.set(role.role_id,{role,url:urlInput,model:modelInput,fam:famInput,key:keyInput,enabled:enabledCheck});
+        rowRefs.set(role.role_id,{role,url:urlInput,model:modelInput,fam:famInput,key:keyInput,enabled:enabledCheck,testBox});
 
         const keyBadge=role.key_configured
           ? h('span',{class:'role-key-badge ok','data-testid':`role-key-badge-${role.role_id}`},`已加密保存${role.key_hint?` · ${role.key_hint}`:''}`)
           : h('span',{class:'role-key-badge missing','data-testid':`role-key-badge-${role.role_id}`},role.required?'待填密钥':'可选');
+
+        const singleTestBtn=button('测试连通',async event=>{
+          const btn=event.currentTarget;
+          btn.disabled=true;
+          renderRoleTestResult(role.role_id,{pending:true});
+          try{
+            const res=await request('/api/role-config/test',{
+              method:'POST',
+              body:{roles:collectRolePayload(role.role_id)},
+            });
+            const item=(res.results||[])[0];
+            renderRoleTestResult(role.role_id,item||{ok:false,message:'未收到测试结果'});
+          }catch(err){
+            renderRoleTestResult(role.role_id,{ok:false,message:err.message});
+          }finally{
+            btn.disabled=false;
+          }
+        },{class:'button role-test-mini-btn','data-testid':`role-test-${role.role_id}`});
 
         return h('div',{class:'card compact role-config-card','data-testid':`role-card-${role.role_id}`},
           h('div',{class:'role-card-head'},
@@ -737,35 +789,49 @@ async function openRoleConfigDrawer({onSaved=null}={}){
                 h('div',{class:'muted small'},`${role.subtitle} · ${role.cross_family_note}`)
               )
             ),
-            keyBadge
+            h('div',{class:'role-card-head-actions'},singleTestBtn,keyBadge)
           ),
           h('div',{class:'role-card-grid'},
             field('接口地址（Base URL）',urlInput),
             field('模型名称（Model）',modelInput),
             field('模型家族（Family）',famInput),
             field('API Key（加密保管）',keyInput)
-          )
+          ),
+          testBox
         );
       });
 
       updateCrossFamilyHint();
+
+      const testAllBtn=button('一键测试全部连通性',async event=>{
+        const btn=event.currentTarget;
+        btn.disabled=true;
+        replace(statusBox);
+        for(const rid of rowRefs.keys())renderRoleTestResult(rid,{pending:true});
+        try{
+          const res=await request('/api/role-config/test',{
+            method:'POST',
+            body:{roles:collectRolePayload()},
+          });
+          for(const item of (res.results||[]))renderRoleTestResult(item.role_id,item);
+          if(res.all_ok){
+            replace(statusBox,h('div',{class:'role-check-ok'},`✓ 全部 ${res.tested_count} 个启用角色连通测试通过，可以直接保存并开始研究！`));
+          }else{
+            replace(statusBox,notice(`${res.passed_count}/${res.tested_count} 个角色连通通过，请检查上方标红角色的接口地址、模型名或 API Key。`,'warning'));
+          }
+        }catch(err){
+          replace(statusBox,notice('连通测试请求失败：'+err.message,'error'));
+        }finally{
+          btn.disabled=false;
+        }
+      },{class:'button',style:'padding:11px 14px;font-size:13.5px;white-space:nowrap','data-testid':'role-config-test-all-btn'});
 
       const saveBtn=button('加密保存并应用全部角色配置',async event=>{
         const btn=event.currentTarget;
         btn.disabled=true;
         replace(statusBox);
         try{
-          const payloadRoles=[];
-          for(const [rid,ref]of rowRefs.entries()){
-            payloadRoles.push({
-              role_id:rid,
-              enabled:ref.role.required?true:Boolean(ref.enabled.checked),
-              base_url:ref.url.value.trim(),
-              model:ref.model.value.trim(),
-              model_family:ref.fam.value.trim(),
-              api_key:ref.key.value.trim()||null,
-            });
-          }
+          const payloadRoles=collectRolePayload();
           const res=await request('/api/role-config/apply',{
             method:'POST',
             body:{
@@ -802,6 +868,7 @@ async function openRoleConfigDrawer({onSaved=null}={}){
         h('div',{class:'stack','data-testid':'role-config-list'},...roleCards),
         statusBox,
         h('div',{class:'role-sticky-bar'},
+          testAllBtn,
           saveBtn,
           goNewBtn
         )

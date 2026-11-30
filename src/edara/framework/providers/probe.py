@@ -17,7 +17,7 @@ import httpx
 
 from ..domain.contracts import FrameworkError
 from ..domain.live import ModelProfile
-from ..providers.live import _endpoint, transport_timeout
+from ..providers.live import _endpoint, omits_custom_temperature, output_token_param_name, transport_timeout
 
 
 PROBE_SCHEMA = {
@@ -83,7 +83,11 @@ async def _default_send(endpoint: str, headers: dict[str, str], body: dict[str, 
 
 def _probe_body(model: str, mode: str, parameters: dict[str, Any]) -> dict[str, Any]:
     opts = {k: deepcopy(v) for k, v in parameters.items() if k not in {"response_format", "tool_choice", "parallel_tool_calls"}}
-    opts["max_tokens"] = min(int(opts.get("max_tokens") or 64), 256)
+    token_param = output_token_param_name(model)
+    raw_limit = opts.pop("max_completion_tokens", opts.pop("max_tokens", None))
+    opts[token_param] = min(int(raw_limit or 64), 256)
+    if omits_custom_temperature(model) and opts.get("temperature") not in {None, 1, 1.0}:
+        opts.pop("temperature", None)
     body: dict[str, Any] = {
         "model": model,
         "messages": _PROBE_MESSAGES,

@@ -63,7 +63,7 @@ def maximum_timeout(output_limit):
     return 900 * ((output_limit + 65535) // 65536)
 
 
-def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_bytes):
+def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_bytes, token_param: str = "max_tokens"):
     """Return body, wire, input bound, Quote and a reproducible decision.
 
     ``body`` already contains the complete protocol-projected messages/tools.
@@ -89,7 +89,7 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
     if (not sources or any(source.scheme != "https" or not source.netloc or source.username or source.password for source in sources)
             or type(profile.reasoning_in_output) is not bool):
         raise FrameworkError("model_not_ready", "Maximum capacity requires explicit capability sources and reasoning-output accounting")
-    if "max_tokens" in body:
+    if "max_tokens" in body or "max_completion_tokens" in body:
         raise FrameworkError("capacity_override", "Maximum capacity cannot inherit a fixed max_tokens allocation")
     if uncounted:
         if estimator != CEILING_ESTIMATOR:
@@ -118,7 +118,7 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
     # are ASCII in the canonical JSON, so the exact v1 byte bound needs one full
     # serialization, not another copy of all messages for every binary probe.
     # v2 retains its declared ceiling; both policies keep the identical wire.
-    fixed_bytes = len(canonical({**body, "max_tokens": 1})) - 1
+    fixed_bytes = len(canonical({**body, token_param: 1})) - 1
 
     def candidate(output):
         inputs = profile.context_window if uncounted else fixed_bytes + len(str(output)) + 1024
@@ -148,7 +148,7 @@ def plan_maximum(profile, body, capacity_budget, *, estimator, max_response_byte
         else:
             low = middle
     inputs, quote = candidate(low)
-    actual = {**body, "max_tokens": low}
+    actual = {**body, token_param: low}
     wire = canonical(actual)
     following = candidate(low + 1)
     decision = {

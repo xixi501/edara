@@ -730,11 +730,22 @@ td small{display:block}
 .role-qs-banner.pending{background:#FFFBEB;border-color:#FDE68A}
 .role-sticky-bar{
   position:sticky;bottom:-22px;z-index:5;
-  display:flex;align-items:center;gap:10px;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
   margin:6px -24px -22px;padding:12px 24px 18px;
   background:var(--surface);border-top:1px solid var(--border);
   box-shadow:0 -8px 20px rgba(15,23,42,.06);
 }
+.role-card-head-actions{display:flex;align-items:center;gap:6px;flex:none}
+.role-test-mini-btn{padding:3px 9px;font-size:11.5px;border-radius:7px;line-height:1.4}
+.role-test-slot:empty{display:none}
+.role-test-pill{
+  font-size:12px;line-height:1.45;padding:6px 10px;border-radius:7px;
+  border:1px solid var(--border);overflow-wrap:anywhere;
+}
+.role-test-pill.ok{background:#ECFDF5;color:#065F46;border-color:#A7F3D0}
+.role-test-pill.err{background:#FEF2F2;color:#991B1B;border-color:#FECACA}
+.role-test-pill.pending{background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE}
+.role-test-pill.skipped{background:#F3F4F6;color:#6B7280;border-color:#E5E7EB}
 
 /* Responsive */
 @media(max-width:1100px){

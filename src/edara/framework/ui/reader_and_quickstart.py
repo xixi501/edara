@@ -855,6 +855,127 @@ class RoleConfigApplyRequest(BaseModel):
     idempotency_key: str = Field(default_factory=lambda: "rc-" + uuid.uuid4().hex[:16], min_length=1, max_length=200)
 
 
+class RoleConfigTestRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    roles: list[RoleSlotInput] = Field(min_length=1, max_length=7)
+
+
+def _infer_custom_model_defaults(
+    model: str,
+    base_url: str,
+    model_family: str,
+    role_id: str,
+) -> dict[str, Any]:
+    """Infer safe wire parameters and output ceilings for custom user-entered models.
+
+    Avoids HTTP 400 errors on popular official endpoints (e.g. OpenAI GPT-5/o-series
+    requiring ``max_completion_tokens`` and rejecting custom ``temperature``, GPT-4o
+    capping output at 16384, DeepSeek ``deepseek-chat`` capping output at 8192,
+    classic GLM-4 capping at 4095, and Qwen-Max/Plus/Turbo capping at 8192).
+    """
+    from ..providers.live import omits_custom_temperature, output_token_param_name
+
+    is_fast = role_id == "fast_extract"
+    is_author = role_id == "author_reasoning"
+    leaf = model.strip().casefold().split("/")[-1]
+    token_param = output_token_param_name(model)
+    no_temp = omits_custom_temperature(model)
+
+    ctx_win = 128000
+    max_out = 32768
+    role_cap = 8192 if is_fast else (16384 if is_author else 12288)
+    smode = "json_object"
+    reasoning_out = model_family in {"glm", "minimax"} or any(
+        tok in leaf for tok in ("r1", "reasoner", "thinking", "qwen3", "o1", "o3", "o4", "gpt-5")
+    )
+
+    if token_param == "max_completion_tokens":
+        # OpenAI GPT-5 / o1 / o3 / o4 series
+        ctx_win = 200000
+        max_out = 32768
+        role_cap = 12288 if is_fast else (24576 if is_author else 16384)
+        smode = "json_schema"
+        reasoning_out = True
+    elif leaf.startswith("gpt-4o"):
+        ctx_win = 128000
+        max_out = 16384
+        role_cap = 8192 if is_fast else (16384 if is_author else 12288)
+        smode = "json_schema"
+    elif leaf.startswith("gpt-4.1"):
+        ctx_win = 1047576
+        max_out = 32768
+        role_cap = 12288 if is_fast else (24576 if is_author else 16384)
+        smode = "json_schema"
+    elif leaf == "deepseek-chat" or leaf.startswith("deepseek-chat-") or (
+        leaf.startswith("deepseek-v3") and "api.deepseek.com" in base_url.casefold()
+    ):
+        ctx_win = 131072
+        max_out = 8192
+        role_cap = 8192
+    elif leaf.startswith("deepseek-reasoner") or "deepseek-r1" in leaf:
+        ctx_win = 131072
+        max_out = 65536
+        role_cap = 8192 if is_fast else (24576 if is_author else 16384)
+        reasoning_out = True
+        no_temp = True
+    elif re.match(r"^glm-(?:4\.[5-9]|5)", leaf):
+        ctx_win = 131072
+        max_out = 65536
+        role_cap = 8192 if is_fast else (24576 if is_author else 16384)
+        reasoning_out = True
+    elif leaf.startswith("glm-4"):
+        ctx_win = 128000
+        max_out = 4095
+        role_cap = 4095
+    elif leaf.startswith("kimi-k2"):
+        ctx_win = 262144
+        max_out = 32768
+        role_cap = 8192 if is_fast else (24576 if is_author else 16384)
+    elif leaf.startswith("moonshot-v1-"):
+        if "8k" in leaf:
+            ctx_win, max_out, role_cap = 8192, 4096, 4096
+        elif "32k" in leaf:
+            ctx_win, max_out, role_cap = 32768, 8192, 8192
+        else:
+            ctx_win, max_out, role_cap = 128000, 8192, 8192
+    elif leaf.startswith(("qwen-turbo", "qwen-plus", "qwen-max")):
+        ctx_win = 131072
+        max_out = 8192
+        role_cap = 8192
+    elif leaf.startswith(("qwen3", "qwen2.5")):
+        ctx_win = 131072
+        max_out = 32768
+        role_cap = 8192 if is_fast else (24576 if is_author else 16384)
+    elif leaf.startswith("gemini-2.0"):
+        ctx_win = 1048576
+        max_out = 8192
+        role_cap = 8192
+    elif leaf.startswith(("gemini-2.5", "gemini-3")):
+        ctx_win = 1048576
+        max_out = 65536
+        role_cap = 8192 if is_fast else (24576 if is_author else 16384)
+        reasoning_out = True
+    elif leaf.startswith(("claude-3-5", "claude-3.5")):
+        ctx_win = 200000
+        max_out = 8192
+        role_cap = 8192
+    elif leaf.startswith(("claude-3-7", "claude-3.7", "claude-4", "claude-sonnet-4", "claude-opus-4")):
+        ctx_win = 200000
+        max_out = 32768
+        role_cap = 8192 if is_fast else 16384
+
+    params: dict[str, Any] = {token_param: min(role_cap, max_out)}
+    if not no_temp:
+        params["temperature"] = 0 if (is_fast or is_author) else 0.1
+    return {
+        "parameters": params,
+        "context_window": ctx_win,
+        "max_output_tokens": max_out,
+        "structured_mode": smode,
+        "reasoning_in_output": reasoning_out,
+    }
+
+
 def _str_or_join(val: Any) -> str:
     if val is None:
         return ""
@@ -2682,7 +2803,9 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 execs = store.list_executions()
                 live_execs = [
                     ep for ep in execs
-                    if isinstance(ep, dict) and (ep.get("payload") or {}).get("mode") == "live"
+                    if isinstance(ep, dict)
+                    and ep.get("current") is not False
+                    and (ep.get("payload") or {}).get("mode") == "live"
                 ]
                 chosen_ep = (
                     next((ep for ep in live_execs if ep.get("profile_id") == "role-config-active"), None)
@@ -2899,21 +3022,15 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 reasoning_out = bool(thinking_on or matched.get("reasoning_in_output") is True)
                 rate_grp = str(matched.get("rate_group") or f"role-{rid}")
             else:
-                params = (
-                    {"max_tokens": 12288, "temperature": 0}
-                    if is_fast
-                    else ({"max_tokens": 24576, "temperature": 0} if is_author else {"max_tokens": 16384, "temperature": 0.1})
-                )
-                ctx_win = 262144
-                max_out = 32768
+                inferred = _infer_custom_model_defaults(cfg["model"], cfg["base_url"], cfg["model_family"], rid)
+                params = dict(inferred["parameters"])
+                ctx_win = int(inferred["context_window"])
+                max_out = int(inferred["max_output_tokens"])
                 in_p = 300_000
                 out_p = 1_200_000
                 cached_p = 150_000
-                smode = "json_object"
-                mlow = cfg["model"].casefold()
-                reasoning_out = cfg["model_family"] in {"glm", "minimax"} or any(
-                    tok in mlow for tok in ("r1", "reasoner", "thinking", "qwen3", "o1", "o3", "o4")
-                )
+                smode = str(inferred["structured_mode"])
+                reasoning_out = bool(inferred["reasoning_in_output"])
                 rate_grp = f"role-{rid}"
 
             payload: dict[str, Any] = {
@@ -2955,12 +3072,12 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             existing_models = {
                 m["profile_id"]: m
                 for m in (store.list_models() or ())
-                if isinstance(m, dict) and m.get("profile_id")
+                if isinstance(m, dict) and m.get("profile_id") and m.get("current") is not False
             }
             existing_execs = {
                 e["profile_id"]: e
                 for e in (store.list_executions() or ())
-                if isinstance(e, dict) and e.get("profile_id")
+                if isinstance(e, dict) and e.get("profile_id") and e.get("current") is not False
             }
             saved_versions: dict[str, str] = {}
             for rid, cfg in normalized.items():
@@ -3024,3 +3141,183 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             with scoped_credentials(fresh_secrets, allow_env_fallback=False):
                 return _save_all()
         return _save_all()
+
+    @app.post("/api/role-config/test")
+    async def test_role_config(req: RoleConfigTestRequest):
+        """Run lightweight live connectivity checks for 1..7 role configurations."""
+        import asyncio
+        import time as _time
+        import httpx
+        from ..providers.credentials import resolve_credential
+        from ..providers.live import _endpoint, output_token_param_name, transport_timeout
+        from ..providers.probe import _extract_error_text
+        from .beta_auth import current_beta_user_id
+
+        beta_store = getattr(app.state, "beta_auth_store", None)
+        uid = current_beta_user_id()
+        vault_secrets: dict[str, str] = {}
+        if beta_store is not None and uid:
+            vault_secrets = beta_store.decrypt_user_secrets(uid)
+        snap = _current_role_config_snapshot()
+        snap_by_id = {r["role_id"]: r for r in snap.get("roles") or ()}
+        slot_by_id = {s["role_id"]: s for s in SYSTEM_ROLE_SLOTS}
+        custom_sender = getattr(app.state, "_role_test_sender", None)
+
+        async def _probe_one(item: RoleSlotInput) -> dict[str, Any]:
+            rid = item.role_id
+            slot = slot_by_id[rid]
+            if not item.enabled and not slot["required"]:
+                return {
+                    "role_id": rid,
+                    "title": slot["title"],
+                    "ok": True,
+                    "skipped": True,
+                    "message": "已关闭（跳过测试）",
+                }
+            burl = item.base_url.strip().rstrip("/")
+            model = item.model.strip()
+            if not burl or not model:
+                return {
+                    "role_id": rid,
+                    "title": slot["title"],
+                    "ok": False,
+                    "message": "请先填写接口地址（Base URL）和模型名称（Model）",
+                }
+            try:
+                endpoint = _endpoint(burl)
+            except FrameworkError as exc:
+                return {
+                    "role_id": rid,
+                    "title": slot["title"],
+                    "ok": False,
+                    "message": f"接口地址无效：{exc}（仅支持公网 HTTPS 接口）",
+                }
+
+            raw_key = (item.api_key or "").strip()
+            if not raw_key:
+                # Fall back to the user's saved encrypted key (never exposed to client).
+                prev_env = str((snap_by_id.get(rid) or {}).get("credential_env") or slot["credential_env"])
+                if beta_store is not None and uid:
+                    raw_key = vault_secrets.get(slot["credential_env"]) or vault_secrets.get(prev_env) or ""
+                else:
+                    raw_key = resolve_credential(slot["credential_env"]) or resolve_credential(prev_env) or ""
+            if not raw_key:
+                return {
+                    "role_id": rid,
+                    "title": slot["title"],
+                    "ok": False,
+                    "message": "未填写 API Key（密钥库中也没有该角色已保存的密钥）",
+                }
+
+            token_param = output_token_param_name(model)
+            body: dict[str, Any] = {
+                "model": model,
+                "messages": [{"role": "user", "content": "Reply with OK."}],
+                "stream": False,
+                token_param: 256,
+            }
+            headers = {
+                "Authorization": f"Bearer {raw_key}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            }
+            t0 = _time.monotonic()
+            try:
+                if custom_sender is not None:
+                    status_code, content_bytes = await custom_sender(endpoint, headers, body, 20.0)
+                else:
+                    async with httpx.AsyncClient(
+                        timeout=transport_timeout(20.0, max_read_seconds=20.0),
+                        trust_env=False,
+                    ) as client:
+                        resp = await client.post(endpoint, headers=headers, json=body)
+                        status_code, content_bytes = resp.status_code, resp.content
+            except httpx.TimeoutException:
+                ms = int((_time.monotonic() - t0) * 1000)
+                return {
+                    "role_id": rid,
+                    "title": slot["title"],
+                    "ok": False,
+                    "latency_ms": ms,
+                    "token_param": token_param,
+                    "message": f"连接超时（{ms}ms），请检查服务器能否访问该接口地址",
+                }
+            except Exception as exc:
+                ms = int((_time.monotonic() - t0) * 1000)
+                return {
+                    "role_id": rid,
+                    "title": slot["title"],
+                    "ok": False,
+                    "latency_ms": ms,
+                    "token_param": token_param,
+                    "message": f"网络错误：{type(exc).__name__}: {str(exc)[:180]}",
+                }
+
+            ms = int((_time.monotonic() - t0) * 1000)
+            if status_code == 200:
+                model_returned = model
+                try:
+                    parsed = json.loads(content_bytes.decode("utf-8", errors="replace"))
+                    if isinstance(parsed, dict) and parsed.get("model"):
+                        model_returned = str(parsed["model"])
+                    choices = parsed.get("choices") if isinstance(parsed, dict) else None
+                    if not isinstance(choices, list) or not choices:
+                        return {
+                            "role_id": rid,
+                            "title": slot["title"],
+                            "ok": False,
+                            "http_status": 200,
+                            "latency_ms": ms,
+                            "token_param": token_param,
+                            "message": "HTTP 200 但响应不含 OpenAI 兼容 choices 字段，请检查 Base URL 是否正确",
+                        }
+                except ValueError:
+                    return {
+                        "role_id": rid,
+                        "title": slot["title"],
+                        "ok": False,
+                        "http_status": 200,
+                        "latency_ms": ms,
+                        "token_param": token_param,
+                        "message": "HTTP 200 但返回内容不是合法 JSON（可能填成了网页地址而非 API Base URL）",
+                    }
+                return {
+                    "role_id": rid,
+                    "title": slot["title"],
+                    "ok": True,
+                    "http_status": 200,
+                    "latency_ms": ms,
+                    "token_param": token_param,
+                    "model_returned": model_returned,
+                    "message": f"连通正常 · {ms}ms",
+                }
+
+            err_detail = _extract_error_text(content_bytes)
+            if status_code in (401, 403):
+                hint = f"密钥无效或无权限（HTTP {status_code}）"
+            elif status_code == 404:
+                hint = f"接口地址或模型名称不存在（HTTP 404）"
+            elif status_code == 429:
+                hint = f"接口限流或账户余额不足（HTTP 429）"
+            else:
+                hint = f"接口返回错误（HTTP {status_code}）"
+            msg = f"{hint}：{err_detail}" if err_detail else hint
+            return {
+                "role_id": rid,
+                "title": slot["title"],
+                "ok": False,
+                "http_status": status_code,
+                "latency_ms": ms,
+                "token_param": token_param,
+                "message": msg[:360],
+            }
+
+        results = await asyncio.gather(*(_probe_one(r) for r in req.roles))
+        active = [r for r in results if not r.get("skipped")]
+        passed = sum(1 for r in active if r.get("ok"))
+        return {
+            "all_ok": bool(active) and passed == len(active),
+            "tested_count": len(active),
+            "passed_count": passed,
+            "results": results,
+        }

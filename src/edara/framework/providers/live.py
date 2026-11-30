@@ -19,11 +19,28 @@ from .capacity import MAXIMUM_POLICIES, UNCOUNTED_POLICY, CEILING_ESTIMATOR
 from .registry import get_provider_registry
 
 
-PARAMETERS = frozenset({"max_tokens", "temperature", "top_p", "reasoning_effort", "thinking",
+PARAMETERS = frozenset({"max_tokens", "max_completion_tokens", "temperature", "top_p", "reasoning_effort", "thinking",
                         "response_format", "tool_choice", "parallel_tool_calls", "stop"})
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_NON_STREAMING_READ_TIMEOUT_SECONDS = 480.0
 ESTIMATOR = "canonical-request-utf8-bytes-plus-1024/v1"
+_MAX_COMPLETION_TOKENS_RE = re.compile(r"^(?:o[134](?:$|[-.])|gpt-5(?:$|[-.]))", re.IGNORECASE)
+
+
+def output_token_param_name(profile_or_model: ModelProfile | str) -> str:
+    """Return the wire output-token parameter name for ``profile_or_model``.
+
+    OpenAI o1/o3/o4 and GPT-5 endpoints require ``max_completion_tokens`` and
+    reject ``max_tokens``; all other OpenAI-compatible endpoints use ``max_tokens``.
+    """
+    model = profile_or_model.model if isinstance(profile_or_model, ModelProfile) else str(profile_or_model or "")
+    leaf = model.strip().split("/")[-1]
+    return "max_completion_tokens" if _MAX_COMPLETION_TOKENS_RE.match(leaf) else "max_tokens"
+
+
+def omits_custom_temperature(profile_or_model: ModelProfile | str) -> bool:
+    """OpenAI o-series and GPT-5 models reject custom temperature values (!= 1)."""
+    return output_token_param_name(profile_or_model) == "max_completion_tokens"
 
 
 def tcp_keepalive_socket_options(
@@ -174,7 +191,9 @@ def upscale_output_limit(
     profile = ModelProfile.model_validate(profile)
     if profile.capacity_policy in MAXIMUM_POLICIES or profile.max_output_tokens is None:
         return None
-    base = current_limit if type(current_limit) is int and current_limit > 0 else int(profile.parameters.get("max_tokens", 4096))
+    token_param = output_token_param_name(profile)
+    raw_base = profile.parameters.get(token_param, profile.parameters.get("max_tokens", 4096))
+    base = current_limit if type(current_limit) is int and current_limit > 0 else int(raw_base)
     ceiling = int(profile.max_output_tokens)
     if profile.context_window is not None:
         ceiling = min(ceiling, max(1, int(profile.context_window) - int(profile.context_margin) - 1024))
@@ -200,16 +219,25 @@ def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, p
     options.update(parameters or {})
     if set(options) - PARAMETERS:
         raise FrameworkError("unsupported_model_parameter", "Model parameters contain unsupported or transport-owned fields")
+    token_param = output_token_param_name(profile)
+    if omits_custom_temperature(profile) and options.get("temperature") not in {None, 1, 1.0}:
+        options.pop("temperature", None)
     if maximum:
-        if output_limit is not None or "max_tokens" in options:
+        if output_limit is not None or "max_tokens" in options or "max_completion_tokens" in options:
             raise FrameworkError("capacity_override", "Maximum capacity does not accept a fixed output_limit or max_tokens")
     else:
         if capacity_budget is not None:
             raise FrameworkError("invalid_capacity_budget", "A budget snapshot requires the explicit maximum-capacity policy")
-        limit = output_limit if output_limit is not None else options.get("max_tokens")
+        limit = (
+            output_limit
+            if output_limit is not None
+            else options.get(token_param, options.get("max_tokens", options.get("max_completion_tokens")))
+        )
         if type(limit) is not int or not 1 <= limit <= profile.max_output_tokens:
             raise FrameworkError("model_capacity", "An explicit output allocation must fit the verified endpoint maximum")
-        options["max_tokens"] = limit
+        options.pop("max_tokens", None)
+        options.pop("max_completion_tokens", None)
+        options[token_param] = limit
     converted = list(tools)
     if converted and any(not isinstance(tool, dict) or tool.get("type") != "function" for tool in converted):
         raise FrameworkError("unsupported_model_tool", "Only typed function tools may cross this model boundary")
@@ -248,7 +276,7 @@ def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, p
     decision = None
     if maximum:
         body, wire, input_bound, quote, decision = plan_maximum(profile, body, capacity_budget,
-            estimator=estimator, max_response_bytes=MAX_RESPONSE_BYTES)
+            estimator=estimator, max_response_bytes=MAX_RESPONSE_BYTES, token_param=token_param)
         limit = decision["output_limit"]
     else:
         wire = _canonical(body)
@@ -288,18 +316,20 @@ def verify_prepared_call(profile: ModelProfile, prepared: PreparedModelCall, *, 
             raise ValueError("Prepared protocol differs from the frozen profile")
         decision = None
         estimator = CEILING_ESTIMATOR if profile.capacity_policy == UNCOUNTED_POLICY else ESTIMATOR
+        token_param = output_token_param_name(profile)
         if profile.capacity_policy in MAXIMUM_POLICIES:
             saved = prepared.capacity_decision
             if not isinstance(saved, dict):
                 raise ValueError("Maximum decision missing")
             body, wire, inputs, quote, decision = plan_maximum(profile,
-                {key:value for key,value in body.items() if key != "max_tokens"}, saved["budget_snapshot"],
-                estimator=estimator, max_response_bytes=MAX_RESPONSE_BYTES)
+                {key: value for key, value in body.items() if key not in {"max_tokens", "max_completion_tokens"}},
+                saved["budget_snapshot"],
+                estimator=estimator, max_response_bytes=MAX_RESPONSE_BYTES, token_param=token_param)
             output = decision["output_limit"]
         elif profile.capacity_policy is None:
             if prepared.capacity_decision is not None:
                 raise ValueError("Fixed request contains a maximum decision")
-            output = body.get("max_tokens")
+            output = body.get(token_param)
             if type(output) is not int or not 1 <= output <= profile.max_output_tokens:
                 raise ValueError("Invalid fixed output allocation")
             wire = _canonical(body)
@@ -321,7 +351,7 @@ def verify_prepared_call(profile: ModelProfile, prepared: PreparedModelCall, *, 
         if (messages is None) != (tools is None) or (messages is None and parameters is not None):
             raise ValueError("Logical verification requires both messages and tools")
         if messages is not None:
-            options = ({key:value for key,value in body.items() if key in PARAMETERS and key != "max_tokens"}
+            options = ({key: value for key, value in body.items() if key in PARAMETERS and key not in {"max_tokens", "max_completion_tokens"}}
                        if parameters is None else parameters)
             logical = prepare_call(profile, messages, tools, parameters=options,
                 output_limit=output if decision is None else None,

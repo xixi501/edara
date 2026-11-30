@@ -393,3 +393,175 @@ def test_unified_role_config_per_role_keys_validation_and_isolation(tmp_path: Pa
     assert bob_cfg["ready"] is False
     assert all(r["key_configured"] is False for r in bob_cfg["roles"])
 
+
+def test_openai_max_completion_tokens_and_safe_custom_defaults():
+    """Verify GPT-5/o-series wire compatibility and official model output caps."""
+    from langchain_core.messages import HumanMessage
+    from edara.framework.domain.live import ModelProfile, PriceProfile
+    from edara.framework.providers.live import prepare_call, verify_prepared_call
+    from edara.framework.ui.reader_and_quickstart import _infer_custom_model_defaults
+
+    # 1. Safe custom defaults for popular official endpoints
+    gpt5 = _infer_custom_model_defaults("gpt-5", "https://api.openai.com/v1", "openai", "author_reasoning")
+    assert "max_completion_tokens" in gpt5["parameters"]
+    assert "max_tokens" not in gpt5["parameters"]
+    assert "temperature" not in gpt5["parameters"]
+
+    gpt4o = _infer_custom_model_defaults("gpt-4o", "https://api.openai.com/v1", "openai", "author_reasoning")
+    assert gpt4o["parameters"]["max_tokens"] <= 16384
+    assert gpt4o["max_output_tokens"] == 16384
+
+    ds_chat = _infer_custom_model_defaults("deepseek-chat", "https://api.deepseek.com/v1", "deepseek", "author_reasoning")
+    assert ds_chat["parameters"]["max_tokens"] <= 8192
+    assert ds_chat["max_output_tokens"] == 8192
+
+    glm4_old = _infer_custom_model_defaults("glm-4-plus", "https://open.bigmodel.cn/api/paas/v4", "glm", "reviewer_1")
+    assert glm4_old["parameters"]["max_tokens"] <= 4095
+
+    glm5 = _infer_custom_model_defaults("glm-5", "https://open.bigmodel.cn/api/paas/v4", "glm", "author_reasoning")
+    assert glm5["parameters"]["max_tokens"] == 24576
+
+    # 2. prepare_call + verify_prepared_call for GPT-5 (fixed + max_available/v1)
+    pricing = PriceProfile(
+        version="test-v1",
+        input_microusd_per_million=500_000,
+        output_microusd_per_million=1_500_000,
+        source_url="https://api.openai.com/v1",
+        checked_on="2026-11-30",
+        verified=True,
+    )
+    gpt5_fixed = ModelProfile(
+        profile_id="test-gpt5-fixed",
+        account_id="acct-1",
+        rate_group="rg-1",
+        base_url="https://api.openai.com/v1",
+        model="gpt-5",
+        credential_env="EDARA_KEY_AUTHOR",
+        model_family="openai",
+        context_window=200000,
+        max_output_tokens=32768,
+        context_margin=4096,
+        capability_source="https://api.openai.com/v1",
+        capability_verified=True,
+        capability_basis="endpoint",
+        capability_checked_on="2026-11-30",
+        reasoning_in_output=True,
+        pricing=pricing,
+        parameters={"max_completion_tokens": 8192, "temperature": 0},
+    )
+    msgs = [HumanMessage(content="Summarize this paper.")]
+    prepared = prepare_call(gpt5_fixed, msgs, [])
+    assert prepared.body["max_completion_tokens"] == 8192
+    assert "max_tokens" not in prepared.body
+    assert "temperature" not in prepared.body
+    verify_prepared_call(gpt5_fixed, prepared, messages=msgs, tools=[])
+
+    gpt5_max = gpt5_fixed.model_copy(update={"capacity_policy": "max_available/v1", "parameters": {}})
+    budget_snap = {
+        "schema_version": "edara.framework-capacity-budget/v1",
+        "operation_id": "op-1",
+        "run_id": "run-1",
+        "task_id": "task-1",
+        "campaign_id": "camp-1",
+        "available_microusd": 5_000_000,
+        "task_calls_remaining": 10,
+    }
+    prepared_max = prepare_call(gpt5_max, msgs, [], capacity_budget=budget_snap)
+    assert "max_completion_tokens" in prepared_max.body
+    assert "max_tokens" not in prepared_max.body
+    verify_prepared_call(gpt5_max, prepared_max, messages=msgs, tools=[])
+
+    # 3. Classic GLM-5 retains max_tokens identically
+    glm_profile = gpt5_fixed.model_copy(update={
+        "profile_id": "test-glm5",
+        "base_url": "https://open.bigmodel.cn/api/paas/v4",
+        "model": "glm-5",
+        "model_family": "glm",
+        "parameters": {"max_tokens": 8192, "temperature": 0.1},
+    })
+    prepared_glm = prepare_call(glm_profile, msgs, [])
+    assert prepared_glm.body["max_tokens"] == 8192
+    assert "max_completion_tokens" not in prepared_glm.body
+    assert prepared_glm.body["temperature"] == 0.1
+    verify_prepared_call(glm_profile, prepared_glm, messages=msgs, tools=[])
+
+
+def test_role_config_connectivity_test_endpoint(tmp_path):
+    """Verify POST /api/role-config/test probes with per-role vault keys, wire format, and SSRF guard."""
+    import json
+
+    data_root = tmp_path / "beta_test_root"
+    data_root.mkdir()
+    app = create_app(
+        [],
+        data_root=data_root,
+        beta_auth=True,
+        invite_codes=["TEST-2026"],
+        secret_master_key=MASTER_KEY,
+    )
+    seen_calls: list[dict] = []
+
+    async def fake_sender(endpoint: str, headers: dict, body: dict, timeout_s: float):
+        seen_calls.append({"endpoint": endpoint, "auth": headers.get("Authorization"), "body": body})
+        if "badkey" in (headers.get("Authorization") or ""):
+            return 401, b'{"error": {"message": "Incorrect API key provided"}}'
+        if body.get("model") == "missing-model":
+            return 404, b'{"error": {"message": "model not found"}}'
+        return 200, json.dumps({"model": body["model"], "choices": [{"message": {"content": "OK"}}]}).encode("utf-8")
+
+    app.state._role_test_sender = fake_sender
+    alice = TestClient(app)
+    assert alice.post(
+        "/api/auth/register",
+        json={"username": "alice", "password": "AlicePass123!", "invite_code": "TEST-2026"},
+    ).status_code == 200
+
+    # Save Alice's role config first so vault has EDARA_KEY_AUTHOR
+    save_roles = [
+        {"role_id": "author_reasoning", "base_url": "https://api.openai.com/v1", "model": "gpt-5", "model_family": "openai", "api_key": "sk-alice-openai-vault"},
+        {"role_id": "fast_extract", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "model_family": "deepseek", "api_key": "sk-alice-ds-vault"},
+        {"role_id": "reviewer_1", "base_url": "https://open.bigmodel.cn/api/paas/v4", "model": "glm-5", "model_family": "glm", "api_key": "sk-alice-glm-vault"},
+        {"role_id": "reviewer_2", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k2.5", "model_family": "moonshot", "api_key": "sk-alice-kimi-vault"},
+        {"role_id": "reviewer_3", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-max", "model_family": "qwen", "api_key": "sk-alice-qwen-vault"},
+        {"role_id": "arbiter", "base_url": "https://open.bigmodel.cn/api/paas/v4", "model": "glm-4.5", "model_family": "glm", "api_key": "sk-alice-glm-vault"},
+        {"role_id": "standby", "enabled": False, "base_url": "", "model": "", "model_family": "", "api_key": None},
+    ]
+    assert alice.post("/api/role-config/apply", json={"execution_profile": "linear_fast", "roles": save_roles}).status_code == 200
+
+    # Test with api_key=None (vault fallback) + mixed error scenarios + SSRF check
+    test_res = alice.post(
+        "/api/role-config/test",
+        json={
+            "roles": [
+                {"role_id": "author_reasoning", "base_url": "https://api.openai.com/v1", "model": "gpt-5", "api_key": None},
+                {"role_id": "reviewer_1", "base_url": "https://open.bigmodel.cn/api/paas/v4", "model": "glm-5", "api_key": None},
+                {"role_id": "reviewer_2", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k2.5", "api_key": "sk-badkey-999"},
+                {"role_id": "reviewer_3", "base_url": "http://127.0.0.1:8000/v1", "model": "local-llm", "api_key": "sk-local"},
+                {"role_id": "standby", "enabled": False, "base_url": "", "model": "", "api_key": None},
+            ]
+        },
+    )
+    assert test_res.status_code == 200, test_res.text
+    payload = test_res.json()
+    assert payload["all_ok"] is False
+    assert payload["tested_count"] == 4
+    assert payload["passed_count"] == 2
+    assert "sk-alice-openai-vault" not in test_res.text
+    by_id = {r["role_id"]: r for r in payload["results"]}
+    assert by_id["author_reasoning"]["ok"] is True
+    assert by_id["author_reasoning"]["token_param"] == "max_completion_tokens"
+    assert by_id["reviewer_1"]["ok"] is True
+    assert by_id["reviewer_1"]["token_param"] == "max_tokens"
+    assert by_id["reviewer_2"]["ok"] is False and by_id["reviewer_2"]["http_status"] == 401
+    assert by_id["reviewer_3"]["ok"] is False and "HTTPS" in by_id["reviewer_3"]["message"]
+    assert by_id["standby"]["skipped"] is True
+
+    # Confirm exact wire payloads sent to fake_sender (and SSRF never reached fake_sender)
+    assert len(seen_calls) == 3
+    by_ep = {c["endpoint"]: c for c in seen_calls}
+    assert by_ep["https://api.openai.com/v1/chat/completions"]["auth"] == "Bearer sk-alice-openai-vault"
+    assert by_ep["https://api.openai.com/v1/chat/completions"]["body"]["max_completion_tokens"] == 256
+    assert "max_tokens" not in by_ep["https://api.openai.com/v1/chat/completions"]["body"]
+    assert by_ep["https://open.bigmodel.cn/api/paas/v4/chat/completions"]["body"]["max_tokens"] == 256
+
+

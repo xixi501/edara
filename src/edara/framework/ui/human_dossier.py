@@ -1546,20 +1546,24 @@ def _call_openai_json(
     base_url = str(profile["base_url"]).rstrip("/")
     cred_env = str(profile.get("credential_env") or "")
     from ..providers.credentials import resolve_credential
+    from ..providers.live import omits_custom_temperature, output_token_param_name
     api_key = profile.get("api_key") or (resolve_credential(cred_env) or "" if cred_env else "")
     if not api_key:
         raise RuntimeError(f"Missing API key in environment variable {cred_env or '<unset>'}")
     params = dict(profile.get("parameters") or {})
+    token_param = output_token_param_name(str(profile["model"]))
+    raw_limit = params.get(token_param) or params.get("max_tokens") or 8192
     body: dict[str, Any] = {
         "model": profile["model"],
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
         ],
-        "temperature": params.get("temperature", 0),
-        "max_tokens": min(int(params.get("max_tokens") or 16384), 16384),
+        token_param: min(int(raw_limit), 16384),
         "response_format": {"type": "json_object"},
     }
+    if not omits_custom_temperature(str(profile["model"])):
+        body["temperature"] = params.get("temperature", 0)
     if "thinking" in params:
         body["thinking"] = params["thinking"]
     if "reasoning_effort" in params:

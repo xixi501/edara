@@ -790,6 +790,8 @@ def format_candidate(raw: dict, contract: OutputContract) -> dict | None:
 _REPAIR_RECOVERY_PROTOCOLS = {
     "packet_list_parent_ref": "output-packet-list-parent-ref/v1",
     "entailment_unique_id_typo": "output-entailment-id-typo/v1",
+    "carried_limit_boundary_advance": "output-carried-limit-boundary/v1",
+    "wrap_top_level_review_items": "output-review-items-envelope/v1",
 }
 
 

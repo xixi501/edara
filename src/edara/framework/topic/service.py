@@ -34,7 +34,8 @@ EVIDENCE_SEARCH_POLICIES = frozenset({
 
 
 def create(root: str | Path, topic: str, *, mode: str, files: list[Path] | None = None,
-           evidence_search_policy: str | None = "idea-first-evidence/v3") -> dict:
+           evidence_search_policy: str | None = "idea-first-evidence/v3",
+           allow_duplicate: bool = False) -> dict:
     if evidence_search_policy is not None and evidence_search_policy not in EVIDENCE_SEARCH_POLICIES:
         raise FrameworkError("evidence_search_policy_invalid", "Unknown frozen evidence search policy")
     if mode not in {"upload", "scout"}:
@@ -42,9 +43,21 @@ def create(root: str | Path, topic: str, *, mode: str, files: list[Path] | None 
     topic = " ".join(str(topic).split())
     if len(topic) < 3:
         raise FrameworkError("invalid_topic", "topic must be at least 3 characters")
-    workspace = Path(root) / slug(topic)
+    base_slug = slug(topic)
+    workspace = Path(root) / base_slug
     if workspace.exists():
-        raise FrameworkError("topic_exists", str(workspace))
+        if not allow_duplicate:
+            raise FrameworkError("topic_exists", str(workspace))
+        picked = None
+        for idx in range(2, 100):
+            cand = Path(root) / f"{base_slug}-r{idx}"
+            if not cand.exists():
+                picked = cand
+                break
+        if picked is None:
+            import secrets
+            picked = Path(root) / f"{base_slug}-{secrets.token_hex(4)}"
+        workspace = picked
     inputs = workspace / "inputs"
     inputs.mkdir(parents=True)
     documents = []

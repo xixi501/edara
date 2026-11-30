@@ -2213,6 +2213,50 @@ def test_reader_bundle_builds_tree_recent_activity_and_retroactive_ideation_expl
         db.close()
 
 
+def test_quickstart_allows_duplicate_topic_name_and_reuses_uploaded_pdf(tmp_path):
+    """Re-running an identical topic prompt must auto-suffix the workspace and support reusing original seed PDFs."""
+    app = create_app([], data_root=tmp_path)
+    with TestClient(app) as client:
+        preset = client.post("/api/quick-setup/apply", json={"preset_id": "offline_demo"})
+        assert preset.status_code == 200
+        prof_ver = preset.json()["execution_profile"]["version_id"]
+
+        pdf_bytes = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
+        topic_text = "Duplicate topic rerun test for preference optimization"
+        r1 = client.post(
+            "/api/quick-start-topic",
+            data={
+                "topic": topic_text,
+                "execution_profile_version": prof_ver,
+                "execution_profile": "linear_fast",
+                "auto_start": "false",
+            },
+            files=[("files", ("seed.pdf", pdf_bytes, "application/pdf"))],
+        )
+        assert r1.status_code in (200, 202), r1.text
+        run1 = r1.json()["run_id"]
+        b1 = client.get(f"/api/runs/{run1}/reader-bundle").json()
+        assert b1["uploaded_input_count"] == 1
+
+        # Second launch with identical topic text and reuse_inputs_from_run_id must succeed without 409
+        r2 = client.post(
+            "/api/quick-start-topic",
+            data={
+                "topic": topic_text,
+                "execution_profile_version": prof_ver,
+                "execution_profile": "tree_research",
+                "auto_start": "false",
+                "reuse_inputs_from_run_id": run1,
+            },
+        )
+        assert r2.status_code in (200, 202), r2.text
+        run2 = r2.json()["run_id"]
+        assert run2 != run1
+        b2 = client.get(f"/api/runs/{run2}/reader-bundle").json()
+        assert b2["uploaded_input_count"] == 1
+
+
+
 
 
 

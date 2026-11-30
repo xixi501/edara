@@ -743,6 +743,7 @@ class QuickStartTopicRequest(BaseModel):
     exclusions: str = ""
     auto_start: bool = True
     idempotency_key: str = ""
+    reuse_inputs_from_run_id: str = ""
 
 
 class HumanDossierTranslateRequest(BaseModel):
@@ -1352,6 +1353,12 @@ def get_cached_reader_bundle(workspace, run_id: str, selected_round: str | None 
             fp = workspace.db_fingerprint(service.conn)
             cache_key = (fp, selected_round, ttl_bucket)
             bundle = build_reader_bundle(service.conn, run_id=run_id, state_snap=snap)
+            inputs_dir = workspace.path / "inputs"
+            bundle["uploaded_input_count"] = (
+                sum(1 for p in inputs_dir.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
+                if inputs_dir.is_dir()
+                else 0
+            )
             workspace._reader_cache = (cache_key, copy.deepcopy(bundle))
             return bundle
     finally:
@@ -2434,11 +2441,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
         user_constraints = tuple(x.strip() for x in parsed.constraints.splitlines() if x.strip())
         out_of_scope = tuple(x.strip() for x in parsed.exclusions.splitlines() if x.strip())
 
-        from ..topic.service import slug as topic_slug
         from .server import Workspace
-        ws_path = (eff_topic_root / topic_slug(clean_topic)).resolve()
-        if ws_path.exists():
-            raise HTTPException(409, {"code": "topic_exists", "message": "同名课题已存在，请直接在左侧课题列表中切换或微调标题"})
 
         eff_topic_root.mkdir(parents=True, exist_ok=True)
         staged_tmp = Path(tempfile.mkdtemp(prefix="edara-qs-"))
@@ -2449,6 +2452,20 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 max_bytes=max_upload_bytes,
                 ignore_non_pdf=True,
             )
+            reuse_run_id = (parsed.reuse_inputs_from_run_id or "").strip()
+            if reuse_run_id and not upload_paths:
+                import shutil as _shutil_reuse
+                src_ws = get_workspace(reuse_run_id)
+                src_owner = getattr(src_ws, "owner_user_id", None)
+                if owner_uid is not None and src_owner is not None and src_owner != owner_uid:
+                    raise HTTPException(403, {"code": "forbidden", "message": "无权复用其他用户的课题附件"})
+                src_inputs = src_ws.path / "inputs"
+                if src_inputs.is_dir():
+                    for pdf_file in sorted(src_inputs.iterdir()):
+                        if pdf_file.is_file() and pdf_file.suffix.lower() == ".pdf":
+                            dst = staged_tmp / pdf_file.name
+                            _shutil_reuse.copy2(pdf_file, dst)
+                            upload_paths.append(dst)
         except Exception:
             import shutil as _shutil_err
             _shutil_err.rmtree(staged_tmp, ignore_errors=True)
@@ -2465,10 +2482,13 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                 mode="upload" if upload_paths else "scout",
                 files=upload_paths,
                 evidence_search_policy=ev_policy,
+                allow_duplicate=True,
             )
         finally:
             import shutil as _shutil_init
             _shutil_init.rmtree(staged_tmp, ignore_errors=True)
+
+        ws_path = Path(created["workspace"]).resolve()
 
         doc_list = [
             {"document_sha256": d["sha256"], "title": d.get("title"), "exists": True}

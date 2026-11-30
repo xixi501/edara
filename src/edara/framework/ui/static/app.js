@@ -467,12 +467,12 @@ async function loadRuns(){
 }
 state.refreshRuns=loadRuns;
 
-function launchQuickStart(){
+function launchQuickStart(prefill=null){
   openQuickStartWizard(async newRunId=>{
     await loadRuns();
     state.data=null;
     navigate('reader',{run:newRunId});
-  });
+  },prefill);
 }
 state.openQuickStart=launchQuickStart;
 

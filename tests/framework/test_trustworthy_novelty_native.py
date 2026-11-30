@@ -502,6 +502,7 @@ def test_reviewer_carried_limit_earlier_stage_boundary_advances_deterministicall
     }
     decoded = decode_output(raw, contract)
     assert decoded["payload"]["carried_limits"][0]["required_by"] == "result_to_synthesis"
+    assert decoded.get("recovery_protocol") == "output-carried-limit-boundary/v1"
     assert any(c.get("rule") == "carried_limit_boundary_advance" for c in decoded["changes"])
 
     # Unknown non-canonical strings must still be strictly rejected.
@@ -564,6 +565,7 @@ def test_reviewer_top_level_criteria_wrapped_into_items_deterministically():
     assert set(decoded["payload"]["items"].keys()) == {"grounding", "alignment"}
     assert decoded["payload"]["items"]["grounding"]["verdict"] == "pass"
     assert len(decoded["payload"]["carried_limits"]) == 1
+    assert decoded.get("recovery_protocol") == "output-review-items-envelope/v1"
     assert any(c.get("rule") == "wrap_top_level_review_items" for c in decoded["changes"])
 
     # Unknown extraneous top-level keys must still be rejected.

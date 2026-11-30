@@ -319,6 +319,20 @@ export async function readerView(ctx){
   const runningExec=execList.find(e=>['running','queued','draining'].includes(e.status));
   const latestExec=execList.length?execList[execList.length-1]:null;
   const isDelivered=delivery.status==='delivered'||delivery.status==='plan_delivered'||Boolean((bundle.chain||{}).experiment_plan);
+  const isFailed=!isDelivered&&(latestExec?.status==='failed'||delivery.tree_status==='exhausted'||delivery.policy_status==='failed');
+  const buildRerunPrefill=()=>{
+    const cp=bundle.topic_contract?.payload||{};
+    const prof=ctx.data?.policy?.research_tree?.execution_profile;
+    return {
+      topic:cp.topic||bundle.topic_title||'',
+      constraints:(cp.constraints||[]).join('\n'),
+      exclusions:(cp.out_of_scope||[]).join('\n'),
+      execution_profile:(prof==='linear_fast'||prof==='tree_research')?prof:'tree_research',
+      reuse_inputs_from_run_id:ctx.run,
+      reuse_pdf_count:bundle.uploaded_input_count||0,
+    };
+  };
+  const canRerun=!isReadOnly(ctx)&&Boolean(state.openQuickStart);
   if(runningExec){
     const latestStep=(bundle.recent_activity||[])[0];
     const stepText=latestStep
@@ -332,15 +346,16 @@ export async function readerView(ctx){
       ),
       button('查看进度',()=>navigate('process'),{class:'button'})
     ));
-  }else if(!isDelivered&&latestExec?.status==='failed'){
-    const errText=String(latestExec.error||'执行过程中发生异常，请查看运行日志。');
+  }else if(isFailed){
+    const errText=String(latestExec?.error||delivery.last_error||'执行过程中发生异常，请查看运行日志。');
     host.append(h('div',{class:'fail-banner','data-testid':'fail-summary-banner'},
       h('div',{style:'min-width:0;flex:1'},
         h('strong',{},'本次研究运行异常中止 · 已保留此前全部已通过的文献与阶段成果'),
         h('p',{},errText.length>260?errText.slice(0,260)+'…':errText)
       ),
-      h('div',{class:'row',style:'flex-shrink:0'},
-        button('查看详情 / 重新运行',()=>{
+      h('div',{class:'row',style:'flex-shrink:0;gap:8px'},
+        canRerun?button('↻ 重跑此课题',()=>state.openQuickStart(buildRerunPrefill()),{class:'button primary','data-testid':'rerun-topic-btn'}):null,
+        button('查看运行详情',()=>{
           state.processTab='runtime';
           navigate('process',{tab:'runtime'});
         },{class:'button'})
@@ -352,7 +367,10 @@ export async function readerView(ctx){
         h('strong',{},'课题已暂停 · 当前展示已形成的阶段成果'),
         h('p',{},delivery.note||'研究已暂停，已保留此前全部入库文献、证据与评审通过的阶段版本。')
       ),
-      button('查看过程与详情',()=>navigate('process'),{class:'button'})
+      h('div',{class:'row',style:'flex-shrink:0;gap:8px'},
+        canRerun?button('↻ 同题重跑',()=>state.openQuickStart(buildRerunPrefill()),{class:'button primary','data-testid':'rerun-topic-btn'}):null,
+        button('查看过程与详情',()=>navigate('process'),{class:'button'})
+      )
     ));
   }
 
@@ -1223,9 +1241,9 @@ export async function readerView(ctx){
   return host;
 }
 
-export async function openQuickStartWizard(onLaunched){
+export async function openQuickStartWizard(onLaunched, prefill=null){
   const host=h('div',{},h('p',{class:'loading'},'正在检查模型通道与工作区状态…'));
-  openDrawer('新建研究',host);
+  openDrawer(prefill?'重新运行研究课题':'新建研究',host);
   try{
     const info=await request('/api/quick-setup/presets');
     if(!info.can_create_topic){
@@ -1237,6 +1255,7 @@ export async function openQuickStartWizard(onLaunched){
 
     // Core human-readable inputs
     const topicInput=h('textarea',{'aria-label':'研究课题描述','data-testid':'quickstart-topic-input',rows:3,placeholder:'用自然语言描述你想研究的问题，例如：面向长上下文大模型推理的自适应 KV-Cache 压缩机制与分布外鲁棒性验证'});
+    if(prefill?.topic)topicInput.value=prefill.topic;
     const filesInput=h('input',{type:'file',accept:'.pdf',multiple:true,'aria-label':'可选种子论文 PDF'});
 
     // Visual 3-card Mode Picker (synced with select for compatibility)
@@ -1245,7 +1264,7 @@ export async function openQuickStartWizard(onLaunched){
       {id:'tree_research',icon:'🌳',title:'深度多分支探索',desc:'支持多路线对比、失败回溯与分叉'},
       {id:'rsi_closed_loop',icon:'🔄',title:'闭环演进',badge:'待开发',disabled:true,desc:'面向长周期多轮自我迭代演进（待接入下游实验执行器）'},
     ];
-    let selectedMode='linear_fast';
+    let selectedMode=(prefill?.execution_profile==='linear_fast'||prefill?.execution_profile==='tree_research')?prefill.execution_profile:'linear_fast';
     const execProfileSelect=h('select',{'aria-label':'研究执行策略','data-testid':'quickstart-execution-profile',hidden:true},
       ...MODE_DEFS.map(m=>h('option',{value:m.id,disabled:Boolean(m.disabled)},m.badge?`${m.title}（${m.badge}）`:m.title))
     );
@@ -1295,7 +1314,9 @@ export async function openQuickStartWizard(onLaunched){
 
     // Advanced options (constraints, exclusions, model channel setup, manual contract) — collapsed by default
     const constraintsInput=h('textarea',{'aria-label':'明确约束（可选）','data-testid':'quickstart-constraints-input',rows:2,placeholder:'每行一条，例如：\n总算力预算 <= 200 GPU-hours\n使用公开可复现基准数据集'});
+    if(prefill?.constraints)constraintsInput.value=prefill.constraints;
     const exclusionsInput=h('textarea',{'aria-label':'排除范围（可选）','data-testid':'quickstart-exclusions-input',rows:2,placeholder:'每行一条，例如：\n仅产出实验方案设计，不执行真实 GPU 训练'});
+    if(prefill?.exclusions)exclusionsInput.value=prefill.exclusions;
     const autoStartCheck=h('input',{type:'checkbox',checked:true});
     const profileSelect=h('select',{'aria-label':'用于本次研究的执行配置'});
 
@@ -1431,10 +1452,13 @@ export async function openQuickStartWizard(onLaunched){
         form.set('exclusions',exclusionsInput.value);
         form.set('auto_start',autoStartCheck.checked?'true':'false');
         form.set('idempotency_key',uid());
+        if(prefill?.reuse_inputs_from_run_id&&!filesInput.files.length){
+          form.set('reuse_inputs_from_run_id',prefill.reuse_inputs_from_run_id);
+        }
         for(const f of filesInput.files)form.append('files',f);
         const res=await post('/api/quick-start-topic',form);
         closeDrawer();
-        toast('新研究已创建！');
+        toast(prefill?'已基于同题创建新的独立重跑！':'新研究已创建！');
         if(onLaunched)await onLaunched(res.run_id);
       }catch(err){
         replace(statusBox,notice(err.message,'error'));
@@ -1442,11 +1466,15 @@ export async function openQuickStartWizard(onLaunched){
       }
     },{class:'button primary',style:'width:100%;padding:11px;font-size:14.5px','data-testid':'quickstart-launch-btn'});
 
+    const reusePdfHint=(prefill?.reuse_inputs_from_run_id&&(prefill.reuse_pdf_count||0)>0)
+      ? `已自动关联原课题上传的 ${prefill.reuse_pdf_count} 篇参考 PDF，直接启动即可复用；如需更换也可重新选择文件。`
+      : '';
     replace(host,h('div',{class:'stack'},
       betaRoleBanner,
+      prefill?notice('将创建一条全新的独立研究记录，原课题历史与已通过的文献/草稿仍完整保留。','info'):null,
       h('div',{class:'card compact'},
         field('你想研究什么问题？',topicInput,'系统会自动检索文献、拆解核心研究问题并完成多家族独立评审。'),
-        field('参考论文 PDF（可选）',filesInput),
+        field('参考论文 PDF（可选）',filesInput,reusePdfHint),
         field('选择研究模式',h('div',{},modeCardsWrap,execProfileSelect)),
         h('div',{class:'field'},
           h('div',{class:'row spread',style:'margin-bottom:6px'},

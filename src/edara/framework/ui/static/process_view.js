@@ -409,6 +409,20 @@ export async function processView(ctx){
   const reading=savedReading||(fallbackVer?{page:'design',version:fallbackVer,scroll:0,title:'当前研究焦点'}:null);
   const statusTone=delivery.status==='delivered'?'good':delivery.status==='running'?'blue':delivery.status==='paused'?'warn':'blue';
 
+  const canRerun=!isReadOnly(ctx)&&Boolean(state.openQuickStart)&&delivery.status!=='running';
+  const openRerun=()=>{
+    const cp=bundle.topic_contract?.payload||{};
+    const prof=ctx.data?.policy?.research_tree?.execution_profile;
+    state.openQuickStart({
+      topic:cp.topic||bundle.topic_title||'',
+      constraints:(cp.constraints||[]).join('\n'),
+      exclusions:(cp.out_of_scope||[]).join('\n'),
+      execution_profile:(prof==='linear_fast'||prof==='tree_research')?prof:'tree_research',
+      reuse_inputs_from_run_id:ctx.run,
+      reuse_pdf_count:bundle.uploaded_input_count||0,
+    });
+  };
+
   // Prominent back-to-reader navigation bar
   host.append(h('div',{class:'process-nav-bar'},
     h('div',{class:'row'},
@@ -418,6 +432,7 @@ export async function processView(ctx){
       delivery.primary_model?h('span',{class:'pill'},`主模型：${delivery.primary_model}`):null
     ),
     h('div',{class:'row'},
+      canRerun?button('↻ 同题重跑',openRerun,{class:'button','data-testid':'process-rerun-btn'}):null,
       reading?button('继续上次阅读',()=>navigate('process',{tab:reading.page==='reviews'?'reviews':'design',version:reading.version,scroll:reading.scroll}),{class:'button','data-testid':'continue-reading'}):null,
       button('⚙ 运行控制',()=>{activeTab='runtime';state.processTab='runtime';renderTab();},{class:'button quiet'})
     )

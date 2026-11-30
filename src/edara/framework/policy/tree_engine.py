@@ -92,7 +92,15 @@ PROXIMITY_THRESHOLD = ideation.DEFAULT_PROXIMITY_THRESHOLD  # 0.82
 DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 30.0
 DEFAULT_LEASE_TTL_SECONDS = 120
 LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS = 64
-LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS = 6
+LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS = 12
+DEFAULT_MAX_LOCAL_STAGE_REVISIONS = 3
+_REVISION_HYGIENE_GUIDANCE = (
+    "\nRevision Hygiene: Preserve every already-passing element, equation, baseline, citation, and constraint "
+    "from previous_draft unless review_feedback explicitly requires replacing it. Every newly introduced "
+    "hyperparameter, mathematical symbol, threshold, or metric abbreviation MUST be defined inline with its "
+    "exact meaning and default value or formula in the same field so no new ambiguity or missing-specification "
+    "finding is introduced."
+)
 
 _DESIGN_ACTIONS = (
     "organize_evidence",
@@ -2388,6 +2396,7 @@ class TreePipelineEngine:
         branch: Mapping[str, Any],
         checkpoint: Mapping[str, Any] | None,
         retry_author_fn: Callable[[dict[str, Any]], Any] | None = None,
+        record_abandoned_on_reject: bool = True,
     ) -> dict[str, Any]:
         origin_bid = str(branch.get("parent_branch_id") or branch["branch_id"])
         trg_id = (checkpoint or {}).get("reopen_trigger_id")
@@ -2402,7 +2411,7 @@ class TreePipelineEngine:
             trigger=trigger,
             origin_payload=origin_payload,
             retry_author_fn=retry_author_fn,
-            record_abandoned_on_reject=True,
+            record_abandoned_on_reject=record_abandoned_on_reject,
         )
 
     def _handle_exhausted_limit(
@@ -2779,9 +2788,20 @@ class TreePipelineEngine:
                 admitted_evidence.append(self.research._evidence(str(eid)))
             except FrameworkError:
                 admitted_evidence.append({"evidence_id": str(eid)})
+        world_state_summary = ctx.get("world_state_summary")
+        ideation_contract: Mapping[str, Any] = contract
+        if isinstance(world_state_summary, Mapping):
+            failed_constraints = [
+                dict(item)
+                for item in (world_state_summary.get("failed_branch_constraints") or ())
+                if isinstance(item, Mapping)
+            ]
+            if failed_constraints:
+                ideation_contract = dict(contract)
+                ideation_contract["failed_branch_constraints"] = failed_constraints[-6:]
         candidates = await ideation.agenerate_divergent_ideas(
             ideation_client,
-            contract,
+            ideation_contract,
             contradictions,
             admitted_evidence,
             num_candidates=num_ideas,
@@ -2929,265 +2949,450 @@ class TreePipelineEngine:
                 "rq_ids": list(validated.get("rq_ids") or ()),
             }
 
-        payload = _build_idea_payload(top_idea)
-        if self._is_reopen_target(branch, checkpoint, "stage_3"):
-            async def _retry_idea(_feedback: dict[str, Any]) -> dict[str, Any]:
-                nonlocal llm_calls
-                evolved_retry = await ideation.aevolve_top_candidates(
-                    ideation_client,
-                    [top_idea],
-                    tournament.get("ratings"),
-                    contradictions,
-                    job_prefix=f"job-evolve-retry-{self.execution_id}-{branch['branch_id']}",
-                )
-                llm_calls += 1
-                cand = evolved_retry[0] if evolved_retry else top_idea
-                return _build_idea_payload(cand)
-
-            nov_res = await self._run_reopen_novelty_gate(
-                payload,
-                branch=branch,
-                checkpoint=checkpoint,
-                retry_author_fn=_retry_idea,
-            )
-            if nov_res.get("abandoned") or not nov_res.get("accepted"):
-                return {
-                    "novelty_rejected": True,
-                    "novelty": nov_res,
-                    "llm_calls": llm_calls,
-                    "_novelty_checked": True,
-                }
-            if isinstance(nov_res.get("candidate"), Mapping):
-                payload = dict(nov_res["candidate"])
-
-        ver = self._create_prospective_version(
-            kind="idea",
-            artifact_id=branch["artifact_id"],
-            contract_version=contract["version_id"],
-            dependencies=(),
-            payload=payload,
-            exec_ctx=exec_ctx,
-            reason="Stage 3 ideation",
-            admitted_evidence_ids=admitted_ids,
-        )
         novelty_client = (
             self.stage_adapters.get("novelty_client")
             or self.search_client
             or (build_default_multi_search_client() if self.mode == "live" else None)
         )
-        if novelty_client is not None:
-            extractor_family = self._resolve_extractor_family()
-            novelty_job_id = f"job-novelty-{self.execution_id}-{branch['branch_id']}"
-            has_verifier_db = self.verifier_client is not None and getattr(self.verifier_client, "db", None) is not None
-            if has_verifier_db:
-                self._ensure_stage_job(
-                    novelty_job_id,
-                    kind="novelty_search",
-                    phase="ideation",
-                    payload={
-                        "branch_id": branch["branch_id"],
-                        "lineage_id": branch["lineage_id"],
-                        "artifact_id": branch["artifact_id"],
-                        "version_id": ver["version_id"],
-                    },
-                )
-            novelty_rel_client = self.fast_extract_client if self.mode == "live" else None
-            novelty_rel_job_id = f"job-novelty-rel-{self.execution_id}-{branch['branch_id']}"
-            has_rel_db = novelty_rel_client is not None and getattr(novelty_rel_client, "db", None) is not None
-            if has_rel_db:
-                self._ensure_stage_job(
-                    novelty_rel_job_id,
-                    kind="scout_abstract_relevance",
-                    phase="ideation",
-                    payload={"branch_id": branch["branch_id"], "version_id": ver["version_id"]},
-                )
-            try:
-                novelty_max_papers = int(
-                    self.config.get(
-                        "novelty_max_papers",
-                        1 if self.execution_profile == "linear_fast" else 2,
-                    )
-                )
-                novelty_res = await arun_targeted_novelty_search(
-                    self.conn,
-                    top_idea,
-                    max_papers=max(1, novelty_max_papers),
-                    search_client=novelty_client,
-                    admission_runner=self.admission_runner,
-                    model_config=self.model_config,
-                    parser_config=self.parser_config,
-                    verifier_client=self.verifier_client,
-                    relevance_client=novelty_rel_client,
-                    relevance_job_id=novelty_rel_job_id,
-                    extractor_family=extractor_family,
-                    mode=self.mode,
-                    budget_microusd=self.budget_microusd,
-                    job_id=novelty_job_id,
-                    workspace=self.workspace if (self.mode == "live" or self.admission_runner is not None) else None,
-                    lineage_id=branch["lineage_id"],
-                    branch_id=branch["branch_id"],
-                    artifact_id=branch["artifact_id"],
-                    version_id=ver["version_id"],
-                )
-            except Exception as exc:
-                if has_rel_db:
-                    self._finish_stage_job(novelty_rel_job_id, status="failed", error=exc)
-                if has_verifier_db:
-                    self._finish_stage_job(novelty_job_id, status="failed", error=exc)
-                raise
-            if has_rel_db:
-                self._finish_stage_job(
-                    novelty_rel_job_id,
-                    status="done",
-                    result={"excluded": len((novelty_res or {}).get("relevance_exclusions") or ())},
-                )
-            if has_verifier_db:
-                self._finish_stage_job(novelty_job_id, status="done", result=novelty_res.get("entailment"))
-            llm_calls += int((novelty_res or {}).get("llm_calls", 0))
-
-        preflight_res = preflight.validate_preflight_v2(
-            "idea",
-            payload,
-            packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence},
-            raise_on_block=False,
-        )
-        preflight_failed = preflight_res.get("status") == "blocked"
         scope_rqs = list(contract["payload"].get("scope_rq_ids") or ())
-        max_revs = max(0, int(self.config.get("max_local_stage_revisions", 1)))
+        max_revs = self._default_max_local_revisions("stage_3")
 
-        async def _revise_idea_once(feedback: Mapping[str, Any], *, job_suffix: str) -> dict[str, Any]:
-            nonlocal llm_calls
-            grounding_ctx = self._authoring_grounding_context(
-                stage_kind="idea",
-                contract=contract,
-                admitted_evidence=admitted_evidence,
-                upstream_version=None,
-            )
-            idea_rev_system = (
-                authoring.GROUNDED_AUTHOR_SYSTEM
-                + "\nStage 3 (Idea Revision): Revise the candidate idea strictly to resolve every item in "
-                "review_feedback (covering all required research questions in questions and respecting "
-                "user_constraints and exclusion) while keeping gap_id and operator fixed, preserving the core "
-                "falsifiable mechanism, and citing only supplied evidence_ids."
-            )
-
-            def _validate_revised_idea(raw_out: Any) -> dict[str, Any]:
-                if not isinstance(raw_out, Mapping):
-                    raise FrameworkError("invalid_scientific_payload", "Idea revision payload must be a JSON object")
-                merged = dict(raw_out)
-                merged["gap_id"] = payload["gap_id"]
-                merged["operator"] = payload["operator"]
-                raw_rqs = list(merged.get("rq_ids") or ())
-                merged["rq_ids"] = [r for r in raw_rqs if r in set(scope_rqs)] or scope_rqs
-                merged["evidence_ids"] = self._admitted_evidence_subset(
-                    list(merged.get("evidence_ids") or ()),
-                    fallback_ids=list(payload.get("evidence_ids") or ()) + list(admitted_ids),
-                    referenced_texts=(
-                        str(merged.get("title") or ""),
-                        str(merged.get("mechanism") or ""),
-                        str(merged.get("prediction") or ""),
-                        str(merged.get("falsifier") or ""),
-                    ),
-                    limit=16,
-                )
-                validated = P2IdeaDraft.model_validate(merged).model_dump(mode="json", exclude_none=True)
+        def _summarize_candidate_lesson(
+            cand_rank: int,
+            cand_payload: Mapping[str, Any],
+            cand_pf_failed: bool,
+            cand_pf_res: Mapping[str, Any],
+            cand_rev: Mapping[str, Any],
+        ) -> dict[str, Any]:
+            if cand_pf_failed:
+                pf_fb = self._format_preflight_feedback(cand_pf_res)
                 return {
-                    "title": validated["title"],
-                    "gap_id": validated["gap_id"],
-                    "operator": validated["operator"],
-                    "mechanism": validated["mechanism"],
-                    "prediction": validated["prediction"],
-                    "falsifier": validated["falsifier"],
-                    "evidence_ids": list(validated.get("evidence_ids") or ()),
-                    "rq_ids": list(validated.get("rq_ids") or ()),
+                    "rank": cand_rank,
+                    "title": str(cand_payload.get("title") or "")[:160],
+                    "outcome": "preflight_blocked",
+                    "blocking_reasons": list(pf_fb.get("blocking_reasons") or ())[:6],
+                    "required_changes": list(pf_fb.get("required_changes") or ())[:6],
                 }
+            rev_fb = self._extract_review_revision_feedback(cand_rev) if isinstance(cand_rev, Mapping) else {}
+            req_changes: list[str] = []
+            for finding in rev_fb.get("non_pass_findings") or ():
+                if not isinstance(finding, Mapping):
+                    continue
+                for ch in finding.get("required_changes") or ():
+                    cs = str(ch or "").strip()
+                    if cs and cs not in req_changes:
+                        req_changes.append(cs[:200])
+            return {
+                "rank": cand_rank,
+                "title": str(cand_payload.get("title") or "")[:160],
+                "outcome": str((cand_rev or {}).get("status") or "failed"),
+                "blocking_reasons": list(rev_fb.get("blocking_reasons") or ())[:6],
+                "required_changes": req_changes[:6],
+            }
 
-            llm_calls += 1
-            return await self._invoke_author_json(
-                idea_client,
-                idea_rev_system,
-                {
+        async def _evaluate_idea_candidate(
+            cand_obj: Any,
+            *,
+            cand_rank: int,
+            prior_lessons: Sequence[Mapping[str, Any]] = (),
+        ) -> dict[str, Any]:
+            nonlocal llm_calls
+            cand_tag = "" if cand_rank == 1 else f"-c{cand_rank}"
+            cand_payload = _build_idea_payload(cand_obj)
+            if self._is_reopen_target(branch, checkpoint, "stage_3"):
+                async def _retry_idea(_feedback: dict[str, Any]) -> dict[str, Any]:
+                    nonlocal llm_calls
+                    evolved_retry = await ideation.aevolve_top_candidates(
+                        ideation_client,
+                        [cand_obj],
+                        tournament.get("ratings"),
+                        contradictions,
+                        job_prefix=f"job-evolve-retry{cand_tag}-{self.execution_id}-{branch['branch_id']}",
+                    )
+                    llm_calls += 1
+                    cand = evolved_retry[0] if evolved_retry else cand_obj
+                    return _build_idea_payload(cand)
+
+                nov_res = await self._run_reopen_novelty_gate(
+                    cand_payload,
+                    branch=branch,
+                    checkpoint=checkpoint,
+                    retry_author_fn=_retry_idea,
+                    record_abandoned_on_reject=(cand_rank == 1),
+                )
+                if nov_res.get("abandoned") or not nov_res.get("accepted"):
+                    return {
+                        "novelty_rejected": True,
+                        "novelty": nov_res,
+                    }
+                if isinstance(nov_res.get("candidate"), Mapping):
+                    cand_payload = dict(nov_res["candidate"])
+
+            cand_ver = self._create_prospective_version(
+                kind="idea",
+                artifact_id=branch["artifact_id"],
+                contract_version=contract["version_id"],
+                dependencies=(),
+                payload=cand_payload,
+                exec_ctx=exec_ctx,
+                reason="Stage 3 ideation" if cand_rank == 1 else f"Stage 3 runner-up candidate #{cand_rank}",
+                admitted_evidence_ids=admitted_ids,
+            )
+            if cand_rank >= 2 and cand_ver.get("unchanged"):
+                return {"skipped_duplicate": True}
+
+            if novelty_client is not None:
+                extractor_family = self._resolve_extractor_family()
+                novelty_job_id = f"job-novelty{cand_tag}-{self.execution_id}-{branch['branch_id']}"
+                has_verifier_db = self.verifier_client is not None and getattr(self.verifier_client, "db", None) is not None
+                if has_verifier_db:
+                    self._ensure_stage_job(
+                        novelty_job_id,
+                        kind="novelty_search",
+                        phase="ideation",
+                        payload={
+                            "branch_id": branch["branch_id"],
+                            "lineage_id": branch["lineage_id"],
+                            "artifact_id": branch["artifact_id"],
+                            "version_id": cand_ver["version_id"],
+                            "candidate_rank": cand_rank,
+                        },
+                    )
+                novelty_rel_client = self.fast_extract_client if self.mode == "live" else None
+                novelty_rel_job_id = f"job-novelty-rel{cand_tag}-{self.execution_id}-{branch['branch_id']}"
+                has_rel_db = novelty_rel_client is not None and getattr(novelty_rel_client, "db", None) is not None
+                if has_rel_db:
+                    self._ensure_stage_job(
+                        novelty_rel_job_id,
+                        kind="scout_abstract_relevance",
+                        phase="ideation",
+                        payload={
+                            "branch_id": branch["branch_id"],
+                            "version_id": cand_ver["version_id"],
+                            "candidate_rank": cand_rank,
+                        },
+                    )
+                try:
+                    novelty_max_papers = int(
+                        self.config.get(
+                            "novelty_max_papers",
+                            1 if self.execution_profile == "linear_fast" else 2,
+                        )
+                    )
+                    novelty_res = await arun_targeted_novelty_search(
+                        self.conn,
+                        cand_obj,
+                        max_papers=max(1, novelty_max_papers),
+                        search_client=novelty_client,
+                        admission_runner=self.admission_runner,
+                        model_config=self.model_config,
+                        parser_config=self.parser_config,
+                        verifier_client=self.verifier_client,
+                        relevance_client=novelty_rel_client,
+                        relevance_job_id=novelty_rel_job_id,
+                        extractor_family=extractor_family,
+                        mode=self.mode,
+                        budget_microusd=self.budget_microusd,
+                        job_id=novelty_job_id,
+                        workspace=self.workspace if (self.mode == "live" or self.admission_runner is not None) else None,
+                        lineage_id=branch["lineage_id"],
+                        branch_id=branch["branch_id"],
+                        artifact_id=branch["artifact_id"],
+                        version_id=cand_ver["version_id"],
+                    )
+                except Exception as exc:
+                    if has_rel_db:
+                        self._finish_stage_job(novelty_rel_job_id, status="failed", error=exc)
+                    if has_verifier_db:
+                        self._finish_stage_job(novelty_job_id, status="failed", error=exc)
+                    raise
+                if has_rel_db:
+                    self._finish_stage_job(
+                        novelty_rel_job_id,
+                        status="done",
+                        result={"excluded": len((novelty_res or {}).get("relevance_exclusions") or ())},
+                    )
+                if has_verifier_db:
+                    self._finish_stage_job(novelty_job_id, status="done", result=novelty_res.get("entailment"))
+                llm_calls += int((novelty_res or {}).get("llm_calls", 0))
+
+            cand_pf_res = preflight.validate_preflight_v2(
+                "idea",
+                cand_payload,
+                packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence},
+                raise_on_block=False,
+            )
+            cand_pf_failed = cand_pf_res.get("status") == "blocked"
+
+            async def _revise_idea_once(feedback: Mapping[str, Any], *, job_suffix: str) -> dict[str, Any]:
+                nonlocal llm_calls
+                grounding_ctx = self._authoring_grounding_context(
+                    stage_kind="idea",
+                    contract=contract,
+                    admitted_evidence=admitted_evidence,
+                    upstream_version=None,
+                    world_state_summary=world_state_summary,
+                )
+                idea_rev_system = (
+                    authoring.GROUNDED_AUTHOR_SYSTEM
+                    + "\nStage 3 (Idea Revision): Revise the candidate idea strictly to resolve every item in "
+                    "review_feedback (covering all required research questions in questions and respecting "
+                    "user_constraints and exclusion) while keeping gap_id and operator fixed, preserving the core "
+                    "falsifiable mechanism, and citing only supplied evidence_ids."
+                    + _REVISION_HYGIENE_GUIDANCE
+                )
+
+                def _validate_revised_idea(raw_out: Any) -> dict[str, Any]:
+                    if not isinstance(raw_out, Mapping):
+                        raise FrameworkError("invalid_scientific_payload", "Idea revision payload must be a JSON object")
+                    merged = dict(raw_out)
+                    merged["gap_id"] = cand_payload["gap_id"]
+                    merged["operator"] = cand_payload["operator"]
+                    raw_rqs = list(merged.get("rq_ids") or ())
+                    merged["rq_ids"] = [r for r in raw_rqs if r in set(scope_rqs)] or scope_rqs
+                    merged["evidence_ids"] = self._admitted_evidence_subset(
+                        list(merged.get("evidence_ids") or ()),
+                        fallback_ids=list(cand_payload.get("evidence_ids") or ()) + list(admitted_ids),
+                        referenced_texts=(
+                            str(merged.get("title") or ""),
+                            str(merged.get("mechanism") or ""),
+                            str(merged.get("prediction") or ""),
+                            str(merged.get("falsifier") or ""),
+                        ),
+                        limit=16,
+                    )
+                    validated = P2IdeaDraft.model_validate(merged).model_dump(mode="json", exclude_none=True)
+                    return {
+                        "title": validated["title"],
+                        "gap_id": validated["gap_id"],
+                        "operator": validated["operator"],
+                        "mechanism": validated["mechanism"],
+                        "prediction": validated["prediction"],
+                        "falsifier": validated["falsifier"],
+                        "evidence_ids": list(validated.get("evidence_ids") or ()),
+                        "rq_ids": list(validated.get("rq_ids") or ()),
+                    }
+
+                user_rev_payload: dict[str, Any] = {
                     "stage": "idea",
                     "topic": contract["payload"]["topic"],
-                    "idea": payload,
-                    "previous_draft": payload,
+                    "idea": cand_payload,
+                    "previous_draft": cand_payload,
                     "review_feedback": dict(feedback),
                     "evidence_ids": admitted_ids,
                     **grounding_ctx,
-                },
-                job_id=f"job-stage3-{job_suffix}-{self.execution_id}-{branch['branch_id']}",
-                kind="p2_idea_revision",
-                phase="ideation",
-                branch_id=branch["branch_id"],
-                validator=_validate_revised_idea,
-                allow_truncation_retry=True,
-            )
-
-        if preflight_failed and self.mode == "live" and max_revs > 0:
-            pf_feedback = self._format_preflight_feedback(preflight_res)
-            if self._can_local_stage_revise(
-                stage="stage_3",
-                rev={"status": "blocked", "blocking_reasons": pf_feedback["blocking_reasons"]},
-                stage_author_calls=llm_calls,
-            ):
-                revised_payload = await _revise_idea_once(pf_feedback, job_suffix="pf-1")
-                ver_pf = self._create_prospective_version(
-                    kind="idea",
-                    artifact_id=branch["artifact_id"],
-                    contract_version=contract["version_id"],
-                    dependencies=(),
-                    payload=revised_payload,
-                    exec_ctx=exec_ctx,
-                    reason="Stage 3 local preflight revision #1",
-                    admitted_evidence_ids=admitted_ids,
+                }
+                if prior_lessons:
+                    user_rev_payload["prior_candidate_lessons"] = [dict(x) for x in prior_lessons[-4:]]
+                llm_calls += 1
+                return await self._invoke_author_json(
+                    idea_client,
+                    idea_rev_system,
+                    user_rev_payload,
+                    job_id=f"job-stage3-{job_suffix}-{self.execution_id}-{branch['branch_id']}",
+                    kind="p2_idea_revision",
+                    phase="ideation",
+                    branch_id=branch["branch_id"],
+                    validator=_validate_revised_idea,
+                    allow_truncation_retry=True,
                 )
-                if not ver_pf.get("unchanged"):
-                    payload = revised_payload
-                    ver = ver_pf
-                    preflight_res = preflight.validate_preflight_v2(
-                        "idea",
-                        payload,
-                        packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence},
-                        raise_on_block=False,
-                    )
-                    preflight_failed = preflight_res.get("status") == "blocked"
 
-        rev: dict[str, Any] = {}
-        if not preflight_failed:
-            rev = await self._areview_version(ver, stage="stage_3", exec_ctx=exec_ctx)
-            if max_revs > 0 and self._can_local_stage_revise(stage="stage_3", rev=rev, stage_author_calls=llm_calls):
-                for rev_idx in range(max_revs):
-                    if not self._can_local_stage_revise(stage="stage_3", rev=rev, stage_author_calls=llm_calls):
-                        break
-                    revised_payload = await _revise_idea_once(
-                        self._extract_review_revision_feedback(rev),
-                        job_suffix=f"rev-{rev_idx + 1}",
-                    )
-                    ver_v2 = self._create_prospective_version(
+            if cand_pf_failed and self.mode == "live" and max_revs > 0:
+                pf_feedback = self._format_preflight_feedback(cand_pf_res)
+                if self._can_local_stage_revise(
+                    stage="stage_3",
+                    rev={"status": "blocked", "blocking_reasons": pf_feedback["blocking_reasons"]},
+                    stage_author_calls=llm_calls,
+                ):
+                    pf_suffix = "pf-1" if cand_rank == 1 else f"c{cand_rank}-pf-1"
+                    revised_payload = await _revise_idea_once(pf_feedback, job_suffix=pf_suffix)
+                    ver_pf = self._create_prospective_version(
                         kind="idea",
                         artifact_id=branch["artifact_id"],
                         contract_version=contract["version_id"],
                         dependencies=(),
                         payload=revised_payload,
                         exec_ctx=exec_ctx,
-                        reason=f"Stage 3 local review revision #{rev_idx + 1}",
+                        reason=(
+                            "Stage 3 local preflight revision #1"
+                            if cand_rank == 1
+                            else f"Stage 3 candidate #{cand_rank} local preflight revision #1"
+                        ),
                         admitted_evidence_ids=admitted_ids,
                     )
-                    if ver_v2.get("unchanged"):
-                        break
-                    payload = revised_payload
-                    ver = ver_v2
-                    preflight_res = preflight.validate_preflight_v2(
-                        "idea",
-                        payload,
-                        packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence},
-                        raise_on_block=False,
+                    if not ver_pf.get("unchanged"):
+                        cand_payload = revised_payload
+                        cand_ver = ver_pf
+                        cand_pf_res = preflight.validate_preflight_v2(
+                            "idea",
+                            cand_payload,
+                            packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence},
+                            raise_on_block=False,
+                        )
+                        cand_pf_failed = cand_pf_res.get("status") == "blocked"
+
+            cand_rev: dict[str, Any] = {}
+            if not cand_pf_failed:
+                cand_rev = await self._areview_version(cand_ver, stage="stage_3", exec_ctx=exec_ctx)
+                if max_revs > 0 and self._can_local_stage_revise(stage="stage_3", rev=cand_rev, stage_author_calls=llm_calls):
+                    prev_sig = self._review_non_pass_signature(cand_rev)
+                    stagnant_streak = 0
+                    for rev_idx in range(max_revs):
+                        if not self._can_local_stage_revise(stage="stage_3", rev=cand_rev, stage_author_calls=llm_calls):
+                            break
+                        rev_suffix = f"rev-{rev_idx + 1}" if cand_rank == 1 else f"c{cand_rank}-rev-{rev_idx + 1}"
+                        revised_payload = await _revise_idea_once(
+                            self._extract_review_revision_feedback(cand_rev),
+                            job_suffix=rev_suffix,
+                        )
+                        ver_v2 = self._create_prospective_version(
+                            kind="idea",
+                            artifact_id=branch["artifact_id"],
+                            contract_version=contract["version_id"],
+                            dependencies=(),
+                            payload=revised_payload,
+                            exec_ctx=exec_ctx,
+                            reason=(
+                                f"Stage 3 local review revision #{rev_idx + 1}"
+                                if cand_rank == 1
+                                else f"Stage 3 candidate #{cand_rank} local review revision #{rev_idx + 1}"
+                            ),
+                            admitted_evidence_ids=admitted_ids,
+                        )
+                        if ver_v2.get("unchanged"):
+                            break
+                        cand_payload = revised_payload
+                        cand_ver = ver_v2
+                        cand_pf_res = preflight.validate_preflight_v2(
+                            "idea",
+                            cand_payload,
+                            packet={"topic": contract.get("payload") or {}, "evidence": admitted_evidence},
+                            raise_on_block=False,
+                        )
+                        cand_pf_failed = cand_pf_res.get("status") == "blocked"
+                        if cand_pf_failed:
+                            cand_rev = {}
+                            break
+                        cand_rev = await self._areview_version(cand_ver, stage="stage_3", exec_ctx=exec_ctx)
+                        curr_sig = self._review_non_pass_signature(cand_rev)
+                        is_stagnant, stagnant_streak = self._is_local_revision_stagnant(
+                            prev_sig, curr_sig, stagnant_streak
+                        )
+                        prev_sig = curr_sig
+                        if is_stagnant:
+                            break
+            return {
+                "version": cand_ver,
+                "payload": cand_payload,
+                "preflight": cand_pf_res,
+                "preflight_failed": cand_pf_failed,
+                "review": cand_rev,
+            }
+
+        first_eval = await _evaluate_idea_candidate(top_idea, cand_rank=1)
+        if first_eval.get("novelty_rejected"):
+            return {
+                "novelty_rejected": True,
+                "novelty": first_eval["novelty"],
+                "llm_calls": llm_calls,
+                "_novelty_checked": True,
+            }
+
+        ver = first_eval["version"]
+        payload = first_eval["payload"]
+        preflight_res = first_eval["preflight"]
+        preflight_failed = bool(first_eval["preflight_failed"])
+        rev: dict[str, Any] = dict(first_eval.get("review") or {})
+        selected_rank = 1
+        candidate_attempts: list[dict[str, Any]] = [
+            {
+                "rank": 1,
+                "title": str(payload.get("title") or "")[:160],
+                "outcome": "preflight_blocked" if preflight_failed else str(rev.get("status") or "unknown"),
+            }
+        ]
+
+        # Tier 2: Automatic runner-up candidate fallback from the Stage 3 Elo pool when Rank #1 fails scientifically.
+        should_try_runner_ups = (
+            (preflight_failed or rev.get("status") not in {"pass", "unavailable"})
+            and len(ranked) > 1
+            and not self._should_stop()
+        )
+        if should_try_runner_ups:
+            default_fallbacks = 1 if self.execution_profile == "linear_fast" else 2
+            max_fallbacks = max(0, int(self.config.get("stage3_runner_up_fallbacks", default_fallbacks)))
+            prior_lessons: list[dict[str, Any]] = [
+                _summarize_candidate_lesson(1, payload, preflight_failed, preflight_res, rev)
+            ]
+            review_seats = (
+                research_policy.reviewer_count("idea", research_policy.LEGACY_POLICY)
+                if self.reviewers
+                else 1
+            )
+            runner_up_est = (1 if novelty_client is not None else 0) + review_seats
+            for cand_rank, runner_up in enumerate(ranked[1 : 1 + max_fallbacks], start=2):
+                if self._should_stop():
+                    break
+                if not self._linear_fast_can_afford(
+                    stage="stage_3",
+                    stage_author_calls=llm_calls,
+                    extra_calls=runner_up_est,
+                ):
+                    break
+                next_eval = await _evaluate_idea_candidate(
+                    runner_up,
+                    cand_rank=cand_rank,
+                    prior_lessons=prior_lessons,
+                )
+                if next_eval.get("skipped_duplicate") or next_eval.get("novelty_rejected"):
+                    candidate_attempts.append(
+                        {
+                            "rank": cand_rank,
+                            "title": str(getattr(runner_up, "title", "") if hasattr(runner_up, "title") else (runner_up.get("title") if isinstance(runner_up, Mapping) else ""))[:160],
+                            "outcome": "skipped_duplicate" if next_eval.get("skipped_duplicate") else "novelty_rejected",
+                        }
                     )
-                    preflight_failed = preflight_res.get("status") == "blocked"
-                    if preflight_failed:
-                        rev = {}
-                        break
-                    rev = await self._areview_version(ver, stage="stage_3", exec_ctx=exec_ctx)
+                    continue
+                cand_ver = next_eval["version"]
+                cand_payload = next_eval["payload"]
+                cand_pf_res = next_eval["preflight"]
+                cand_pf_failed = bool(next_eval["preflight_failed"])
+                cand_rev = dict(next_eval.get("review") or {})
+                cand_outcome = "preflight_blocked" if cand_pf_failed else str(cand_rev.get("status") or "unknown")
+                candidate_attempts.append(
+                    {
+                        "rank": cand_rank,
+                        "title": str(cand_payload.get("title") or "")[:160],
+                        "outcome": cand_outcome,
+                    }
+                )
+                if not cand_pf_failed and cand_rev.get("status") == "pass":
+                    ver = cand_ver
+                    payload = cand_payload
+                    preflight_res = cand_pf_res
+                    preflight_failed = False
+                    rev = cand_rev
+                    selected_rank = cand_rank
+                    break
+                if cand_rev.get("status") == "unavailable":
+                    ver = cand_ver
+                    payload = cand_payload
+                    preflight_res = cand_pf_res
+                    preflight_failed = cand_pf_failed
+                    rev = cand_rev
+                    selected_rank = cand_rank
+                    break
+                if preflight_failed and not cand_pf_failed:
+                    ver = cand_ver
+                    payload = cand_payload
+                    preflight_res = cand_pf_res
+                    preflight_failed = False
+                    rev = cand_rev
+                    selected_rank = cand_rank
+                prior_lessons.append(
+                    _summarize_candidate_lesson(cand_rank, cand_payload, cand_pf_failed, cand_pf_res, cand_rev)
+                )
+
         grounding = design_oversight.novelty_grounding_status(
             self.conn,
             {**ver, "lineage_id": branch["lineage_id"]},
@@ -3199,9 +3404,10 @@ class TreePipelineEngine:
         if rev:
             score_metrics["review_score"] = 5.0 if rev.get("status") == "pass" else 0.0
         if tournament.get("rankings"):
-            top_elo = tournament["rankings"][0].get("elo")
-            if top_elo is not None:
-                score_metrics["elo_score"] = float(top_elo)
+            rank_idx = min(max(0, selected_rank - 1), len(tournament["rankings"]) - 1)
+            sel_elo = tournament["rankings"][rank_idx].get("elo")
+            if sel_elo is not None:
+                score_metrics["elo_score"] = float(sel_elo)
         if pool:
             _elo_by_idx = dict(tournament.get("scores_by_index") or {})
             _wins: dict[int, int] = {}
@@ -3234,7 +3440,7 @@ class TreePipelineEngine:
                 _cd = _c.model_dump(mode="json") if hasattr(_c, "model_dump") else dict(_c)
                 _cand_summaries.append({
                     "rank": _rank,
-                    "selected": _rank == 1,
+                    "selected": _rank == selected_rank,
                     "title": str(_cd.get("title") or "")[:200],
                     "operator": str(_cd.get("operator") or ""),
                     "mechanism": str(_cd.get("mechanism") or "")[:500],
@@ -3250,6 +3456,8 @@ class TreePipelineEngine:
                 "dedup_kept_count": len(pool),
                 "matches_count": len(tournament.get("matches") or ()),
                 "evolved": bool(self.config.get("enable_evolution", True)),
+                "selected_rank": selected_rank,
+                "candidate_attempts": candidate_attempts,
                 "promoted_title": str(payload.get("title") or "")[:200],
                 "candidates": _cand_summaries,
                 "matches": _match_notes[:12],
@@ -3271,6 +3479,7 @@ class TreePipelineEngine:
         contract: Mapping[str, Any],
         admitted_evidence: Sequence[Mapping[str, Any]],
         upstream_version: Mapping[str, Any] | None = None,
+        world_state_summary: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Project contract scope, constraints, evidence summaries, and inherited due requirements for stage authors."""
         cp = contract.get("payload") or {}
@@ -3428,6 +3637,14 @@ class TreePipelineEngine:
             out["due_requirements"] = due_requirements
         if upcoming_requirements:
             out["upcoming_requirements"] = upcoming_requirements
+        if isinstance(world_state_summary, Mapping):
+            failed_constraints = [
+                dict(item)
+                for item in (world_state_summary.get("failed_branch_constraints") or ())
+                if isinstance(item, Mapping)
+            ]
+            if failed_constraints:
+                out["failed_branch_constraints"] = failed_constraints[-6:]
         return out
 
     @staticmethod
@@ -3493,6 +3710,68 @@ class TreePipelineEngine:
             "non_pass_findings": findings,
         }
 
+    def _default_max_local_revisions(self, stage: str) -> int:
+        if "max_local_stage_revisions" in self.config and self.config["max_local_stage_revisions"] is not None:
+            return max(0, int(self.config["max_local_stage_revisions"]))
+        return DEFAULT_MAX_LOCAL_STAGE_REVISIONS
+
+    @staticmethod
+    def _review_non_pass_signature(rev: Mapping[str, Any] | None) -> tuple[str, tuple[str, ...]]:
+        if not isinstance(rev, Mapping):
+            return ("", ())
+        status = str(rev.get("status") or "")
+        failed: list[str] = []
+        items = rev.get("items")
+        if isinstance(items, Mapping):
+            for crit, entry in items.items():
+                if isinstance(entry, Mapping) and entry.get("passed") is not True:
+                    failed.append(str(crit))
+        if not failed:
+            for br in rev.get("blocking_reasons") or ():
+                s = str(br or "").strip()
+                if s:
+                    failed.append(s)
+        return (status, tuple(sorted(set(failed))))
+
+    @staticmethod
+    def _is_local_revision_stagnant(
+        prev_sig: tuple[str, tuple[str, ...]],
+        curr_sig: tuple[str, tuple[str, ...]],
+        stagnant_streak: int,
+    ) -> tuple[bool, int]:
+        if curr_sig[0] in {"", "pass", "unavailable"}:
+            return False, 0
+        if curr_sig == prev_sig and curr_sig[1]:
+            next_streak = stagnant_streak + 1
+            return next_streak >= 2, next_streak
+        return False, 0
+
+    def _linear_fast_can_afford(self, *, stage: str, stage_author_calls: int, extra_calls: int) -> bool:
+        if self.execution_profile != "linear_fast":
+            return True
+        projected = self.total_llm_calls + stage_author_calls + max(0, int(extra_calls))
+        if stage == "stage_3":
+            # Reserve minimum 4 calls each for Stage 4 and Stage 5 inside Stage 0->5 cap.
+            reserve_s4_s5 = 2 * (1 + (
+                research_policy.reviewer_count("method", research_policy.LEGACY_POLICY)
+                if self.reviewers
+                else 1
+            ))
+            return (projected + reserve_s4_s5) <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS
+        if stage == "stage_4":
+            # Reserve minimum 1 author + 3 review calls for Stage 5 inside Stage 0->5 cap.
+            reserve_s5 = 1 + (
+                research_policy.reviewer_count("proposal", research_policy.LEGACY_POLICY)
+                if self.reviewers
+                else 1
+            )
+            return (projected + reserve_s5) <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS
+        if stage == "stage_5":
+            return projected <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS
+        if stage == "stage_5b":
+            return projected <= (LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS + LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS)
+        return True
+
     def _can_local_stage_revise(
         self,
         *,
@@ -3500,7 +3779,7 @@ class TreePipelineEngine:
         rev: Mapping[str, Any],
         stage_author_calls: int,
     ) -> bool:
-        if int(self.config.get("max_local_stage_revisions", 1)) <= 0:
+        if self._default_max_local_revisions(stage) <= 0:
             return False
         if self._should_stop():
             return False
@@ -3517,28 +3796,11 @@ class TreePipelineEngine:
                 if self.reviewers
                 else 1
             )
-            extra_calls = 1 + review_seats
-            projected = self.total_llm_calls + stage_author_calls + extra_calls
-            if stage == "stage_3":
-                # Reserve minimum 4 calls each for Stage 4 and Stage 5 inside Stage 0->5 cap.
-                reserve_s4_s5 = 2 * (1 + (
-                    research_policy.reviewer_count("method", research_policy.LEGACY_POLICY)
-                    if self.reviewers
-                    else 1
-                ))
-                return (projected + reserve_s4_s5) <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS
-            if stage == "stage_4":
-                # Reserve minimum 1 author + 3 review calls for Stage 5 inside Stage 0->5 cap.
-                reserve_s5 = 1 + (
-                    research_policy.reviewer_count("proposal", research_policy.LEGACY_POLICY)
-                    if self.reviewers
-                    else 1
-                )
-                return (projected + reserve_s5) <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS
-            if stage == "stage_5":
-                return projected <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS
-            if stage == "stage_5b":
-                return projected <= (LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS + LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS)
+            return self._linear_fast_can_afford(
+                stage=stage,
+                stage_author_calls=stage_author_calls,
+                extra_calls=1 + review_seats,
+            )
         return True
 
     async def _default_stage_4(self, _engine: "TreePipelineEngine", ctx: Mapping[str, Any]) -> dict[str, Any]:
@@ -3560,6 +3822,7 @@ class TreePipelineEngine:
             contract=contract,
             admitted_evidence=admitted_evidence,
             upstream_version=idea,
+            world_state_summary=ctx.get("world_state_summary"),
         )
         method_system = (
             authoring.GROUNDED_AUTHOR_SYSTEM
@@ -3614,9 +3877,10 @@ class TreePipelineEngine:
                 user_payload["review_feedback"] = review_feedback
             if previous_draft is not None:
                 user_payload["previous_draft"] = dict(previous_draft)
+            sys_prompt = method_system + (_REVISION_HYGIENE_GUIDANCE if review_feedback else "")
             return await self._invoke_author_json(
                 method_client,
-                method_system,
+                sys_prompt,
                 user_payload,
                 job_id=f"job-stage4-{self.execution_id}-{branch['branch_id']}-{suffix}",
                 kind="policy_author_method",
@@ -3663,7 +3927,8 @@ class TreePipelineEngine:
             enforce_inline_citations=bool(self.config.get("enforce_inline_citations", False)),
         )
         preflight_failed = preflight_res.get("status") == "blocked"
-        if preflight_failed and self.mode == "live" and int(self.config.get("max_local_stage_revisions", 2)) > 0:
+        max_revs = self._default_max_local_revisions("stage_4")
+        if preflight_failed and self.mode == "live" and max_revs > 0:
             pf_feedback = self._format_preflight_feedback(preflight_res)
             if self._can_local_stage_revise(
                 stage="stage_4",
@@ -3695,7 +3960,8 @@ class TreePipelineEngine:
         rev: dict[str, Any] = {}
         if not preflight_failed:
             rev = await self._areview_version(ver, stage="stage_4", exec_ctx=exec_ctx)
-            max_revs = max(0, int(self.config.get("max_local_stage_revisions", 2)))
+            prev_sig = self._review_non_pass_signature(rev)
+            stagnant_streak = 0
             for rev_idx in range(max_revs):
                 if not self._can_local_stage_revise(stage="stage_4", rev=rev, stage_author_calls=llm_calls):
                     break
@@ -3729,6 +3995,13 @@ class TreePipelineEngine:
                     rev = {}
                     break
                 rev = await self._areview_version(ver, stage="stage_4", exec_ctx=exec_ctx)
+                curr_sig = self._review_non_pass_signature(rev)
+                is_stagnant, stagnant_streak = self._is_local_revision_stagnant(
+                    prev_sig, curr_sig, stagnant_streak
+                )
+                prev_sig = curr_sig
+                if is_stagnant:
+                    break
         score_metrics: dict[str, Any] = {
             "preflight_score": 0.0 if preflight_failed else 1.0,
         }
@@ -3771,6 +4044,7 @@ class TreePipelineEngine:
             contract=contract,
             admitted_evidence=admitted_evidence,
             upstream_version=method,
+            world_state_summary=ctx.get("world_state_summary"),
         )
         upstream_list = [u for u in (idea, method) if isinstance(u, Mapping)]
         proposal_system = (
@@ -3830,9 +4104,10 @@ class TreePipelineEngine:
                 user_payload["review_feedback"] = review_feedback
             if previous_draft is not None:
                 user_payload["previous_draft"] = dict(previous_draft)
+            sys_prompt = proposal_system + (_REVISION_HYGIENE_GUIDANCE if review_feedback else "")
             return await self._invoke_author_json(
                 proposal_client,
-                proposal_system,
+                sys_prompt,
                 user_payload,
                 job_id=f"job-stage5-{self.execution_id}-{branch['branch_id']}-{suffix}",
                 kind="policy_author_proposal",
@@ -3879,7 +4154,8 @@ class TreePipelineEngine:
             enforce_inline_citations=bool(self.config.get("enforce_inline_citations", False)),
         )
         preflight_failed = preflight_res.get("status") == "blocked"
-        if preflight_failed and self.mode == "live" and int(self.config.get("max_local_stage_revisions", 2)) > 0:
+        max_revs = self._default_max_local_revisions("stage_5")
+        if preflight_failed and self.mode == "live" and max_revs > 0:
             pf_feedback = self._format_preflight_feedback(preflight_res)
             if self._can_local_stage_revise(
                 stage="stage_5",
@@ -3911,7 +4187,8 @@ class TreePipelineEngine:
         rev: dict[str, Any] = {}
         if not preflight_failed:
             rev = await self._areview_version(ver, stage="stage_5", exec_ctx=exec_ctx)
-            max_revs = max(0, int(self.config.get("max_local_stage_revisions", 2)))
+            prev_sig = self._review_non_pass_signature(rev)
+            stagnant_streak = 0
             for rev_idx in range(max_revs):
                 if not self._can_local_stage_revise(stage="stage_5", rev=rev, stage_author_calls=llm_calls):
                     break
@@ -3945,6 +4222,13 @@ class TreePipelineEngine:
                     rev = {}
                     break
                 rev = await self._areview_version(ver, stage="stage_5", exec_ctx=exec_ctx)
+                curr_sig = self._review_non_pass_signature(rev)
+                is_stagnant, stagnant_streak = self._is_local_revision_stagnant(
+                    prev_sig, curr_sig, stagnant_streak
+                )
+                prev_sig = curr_sig
+                if is_stagnant:
+                    break
         score_metrics: dict[str, Any] = {
             "preflight_score": 0.0 if preflight_failed else 1.0,
         }
@@ -3997,6 +4281,7 @@ class TreePipelineEngine:
             contract=contract,
             admitted_evidence=admitted_evidence,
             upstream_version=proposal,
+            world_state_summary=ctx.get("world_state_summary"),
         )
         upstream_list = [u for u in (idea, method, proposal) if isinstance(u, Mapping)]
         plan_system = (
@@ -4100,9 +4385,10 @@ class TreePipelineEngine:
                 user_payload["review_feedback"] = review_feedback
             if previous_draft is not None:
                 user_payload["previous_draft"] = dict(previous_draft)
+            sys_prompt = plan_system + (_REVISION_HYGIENE_GUIDANCE if review_feedback else "")
             built = await self._invoke_author_json(
                 plan_client,
-                plan_system,
+                sys_prompt,
                 user_payload,
                 job_id=f"job-stage5b-{self.execution_id}-{branch['branch_id']}-{suffix}",
                 kind="policy_author_experiment_plan",
@@ -4180,7 +4466,8 @@ class TreePipelineEngine:
             raise_on_block=False,
         )
         preflight_failed = preflight_res.get("status") == "blocked"
-        if preflight_failed and self.mode == "live" and int(self.config.get("max_local_stage_revisions", 2)) > 0:
+        max_revs = self._default_max_local_revisions("stage_5b")
+        if preflight_failed and self.mode == "live" and max_revs > 0:
             pf_feedback = self._format_preflight_feedback(preflight_res)
             if self._can_local_stage_revise(
                 stage="stage_5b",
@@ -4214,7 +4501,8 @@ class TreePipelineEngine:
         rev: dict[str, Any] = {}
         if not preflight_failed:
             rev = await self._areview_version(ver, stage="stage_5b", exec_ctx=exec_ctx)
-            max_revs = max(0, int(self.config.get("max_local_stage_revisions", 2)))
+            prev_sig = self._review_non_pass_signature(rev)
+            stagnant_streak = 0
             for rev_idx in range(max_revs):
                 if not self._can_local_stage_revise(stage="stage_5b", rev=rev, stage_author_calls=llm_calls):
                     break
@@ -4247,6 +4535,13 @@ class TreePipelineEngine:
                     rev = {}
                     break
                 rev = await self._areview_version(ver, stage="stage_5b", exec_ctx=exec_ctx)
+                curr_sig = self._review_non_pass_signature(rev)
+                is_stagnant, stagnant_streak = self._is_local_revision_stagnant(
+                    prev_sig, curr_sig, stagnant_streak
+                )
+                prev_sig = curr_sig
+                if is_stagnant:
+                    break
         score_metrics: dict[str, Any] = {
             "preflight_score": 0.0 if preflight_failed else 1.0,
         }
@@ -4944,6 +5239,150 @@ class TreePipelineEngine:
             )
         return None
 
+    async def _try_exhaustion_upstream_backtrack(
+        self,
+        *,
+        stage: str,
+        reason_code: str,
+        err_msg: str,
+        review: Mapping[str, Any] | None,
+        failed_version: Mapping[str, Any] | None,
+        current_branch: Mapping[str, Any],
+        current_ckpt: Mapping[str, Any] | None,
+        versions_by_kind: Mapping[str, Mapping[str, Any]],
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Tier 3: Fork one stage upstream on genuine scientific review exhaustion when backtracking is enabled."""
+        if self.limits.max_backtrack_depth <= 0:
+            return None
+        if not bool(self.config.get("auto_backtrack_on_stage_exhaustion", True)):
+            return None
+        if reason_code not in {"review_needs_revision", "review_insufficient", "review_blocked"}:
+            return None
+        if self._should_stop():
+            return None
+
+        upstream_map = {
+            "stage_4": ("stage_3", "idea", "core_hypothesis"),
+            "stage_5": ("stage_4", "method", "method_design"),
+            "stage_5b": ("stage_5", "proposal", "method_design"),
+        }
+        spec = upstream_map.get(stage)
+        if spec is None:
+            return None
+        target_stage, target_kind, failure_attr = spec
+        target_ver = versions_by_kind.get(target_kind)
+        if not isinstance(target_ver, Mapping) or not target_ver.get("version_id"):
+            return None
+        target_version_id = str(target_ver["version_id"])
+
+        # Pre-check 4D circuit breakers before inserting a reopen_trigger so exhausted runs leave zero orphan triggers.
+        branch_total = tree_store.total_branches(self.conn, self.execution_id, self.round_id)
+        if branch_total >= self.limits.max_branches_per_run:
+            return None
+        orig_bid, orig_ckid = self._resolve_origin_branch_and_ckpt(
+            fallback_branch=current_branch,
+            fallback_ckpt=current_ckpt,
+            target_version_id=target_version_id,
+        )
+        orig_branch = tree_store.get_branch(self.conn, orig_bid)
+        if not orig_branch:
+            return None
+        orig_lineage_id = str(orig_branch["lineage_id"])
+        depth = tree_store.lineage_backtrack_depth(
+            self.conn,
+            orig_lineage_id,
+            execution_id=self.execution_id,
+            round_id=self.round_id,
+            branch_id=orig_bid,
+        )
+        if depth >= self.limits.max_backtrack_depth:
+            return None
+        reopen_count = tree_store.lineage_reopen_count(
+            self.conn,
+            orig_lineage_id,
+            execution_id=self.execution_id,
+            round_id=self.round_id,
+        )
+        if reopen_count >= self.limits.per_lineage_reopen_limit:
+            return None
+        if self.runtime.budget("topic")["initialized"]:
+            try:
+                self.runtime.check_budget(self.execution_id, f"run:{self.execution_id}", 0)
+            except FrameworkError:
+                return None
+
+        fb = self._extract_review_revision_feedback(review) if isinstance(review, Mapping) else {}
+        blocking = [str(b) for b in (fb.get("blocking_reasons") or ()) if str(b).strip()][:4]
+        req_changes: list[str] = []
+        for item in fb.get("non_pass_findings") or ():
+            if not isinstance(item, Mapping):
+                continue
+            for ch in item.get("required_changes") or ():
+                cs = str(ch or "").strip()
+                if cs and cs not in req_changes:
+                    req_changes.append(cs[:180])
+        detail_parts = [f"{stage} exhausted ({reason_code})"]
+        if blocking:
+            detail_parts.append("blocking=" + ", ".join(blocking))
+        if req_changes:
+            detail_parts.append("changes=" + "; ".join(req_changes[:3]))
+        elif err_msg:
+            detail_parts.append(str(err_msg)[:200])
+        constraint_summary = " | ".join(detail_parts)[:500]
+
+        trg = tree_store.insert_reopen_trigger(
+            self.conn,
+            execution_id=self.execution_id,
+            round_id=self.round_id,
+            source_version_id=str((failed_version or {}).get("version_id") or target_version_id),
+            target_version_id=target_version_id,
+            target_kind=target_kind,
+            trigger_kind="review_finding",
+            trigger_ref=str((review or {}).get("bundle_id") or (failed_version or {}).get("version_id") or target_version_id),
+            source_sha256=digest(
+                {
+                    "stage": stage,
+                    "reason_code": reason_code,
+                    "branch_id": current_branch["branch_id"],
+                    "version_id": (failed_version or {}).get("version_id"),
+                    "review": dict(review) if isinstance(review, Mapping) else {},
+                }
+            ),
+            affected_fields=(),
+            failure_attribution=failure_attr,
+            empirically_validated=True,
+            payload={
+                "summary": constraint_summary,
+                "stage": stage,
+                "reason_code": reason_code,
+                "auto_backtrack_on_stage_exhaustion": True,
+            },
+            actor="review_panel",
+        )
+        try:
+            forked = await self.afork_branch(
+                origin_branch_id=orig_bid,
+                origin_checkpoint_id=orig_ckid,
+                origin_version_id=target_version_id,
+                target_stage=target_stage,
+                target_kind=target_kind,
+                fork_reason="review_finding",
+                reopen_trigger_id=trg["trigger_id"],
+                failure_attribution=failure_attr,
+                constraint_summary=constraint_summary,
+            )
+        except FrameworkError as exc:
+            if exc.code in {
+                "tree_branch_limit_exceeded",
+                "tree_backtrack_depth_exceeded",
+                "tree_lineage_reopen_limit_exceeded",
+                "budget_exceeded",
+                "qualified_plan_reopen_consumed",
+            }:
+                return None
+            raise
+        return target_stage, forked
+
     async def _run_pipeline_from(
         self,
         *,
@@ -5370,6 +5809,24 @@ class TreePipelineEngine:
                     rev_fail = self._review_failure(res, stage_label="Stage 4")
                     if rev_fail is not None:
                         reason_code, err_msg = rev_fail
+                        auto_bt = await self._try_exhaustion_upstream_backtrack(
+                            stage="stage_4",
+                            reason_code=reason_code,
+                            err_msg=err_msg,
+                            review=review,
+                            failed_version=ver,
+                            current_branch=current_branch,
+                            current_ckpt=current_ckpt,
+                            versions_by_kind=versions_by_kind,
+                        )
+                        if auto_bt is not None:
+                            bt_target_stage, forked = auto_bt
+                            current_branch = forked["branch"]
+                            current_ckpt = forked["checkpoint"]
+                            summary = forked["world_state_summary"]
+                            versions_by_kind = self._reconstruct_versions_by_kind(current_branch, current_ckpt, summary)
+                            stage_idx = STAGE_ORDER.index(bt_target_stage)
+                            continue
                         chosen, term_res = self._handle_exhausted_limit(
                             current_branch=current_branch,
                             current_ckpt=current_ckpt,
@@ -5546,6 +6003,24 @@ class TreePipelineEngine:
                     rev_fail = self._review_failure(res, stage_label="Stage 5")
                     if rev_fail is not None:
                         reason_code, err_msg = rev_fail
+                        auto_bt = await self._try_exhaustion_upstream_backtrack(
+                            stage="stage_5",
+                            reason_code=reason_code,
+                            err_msg=err_msg,
+                            review=review,
+                            failed_version=ver,
+                            current_branch=current_branch,
+                            current_ckpt=current_ckpt,
+                            versions_by_kind=versions_by_kind,
+                        )
+                        if auto_bt is not None:
+                            bt_target_stage, forked = auto_bt
+                            current_branch = forked["branch"]
+                            current_ckpt = forked["checkpoint"]
+                            summary = forked["world_state_summary"]
+                            versions_by_kind = self._reconstruct_versions_by_kind(current_branch, current_ckpt, summary)
+                            stage_idx = STAGE_ORDER.index(bt_target_stage)
+                            continue
                         chosen, term_res = self._handle_exhausted_limit(
                             current_branch=current_branch,
                             current_ckpt=current_ckpt,
@@ -5755,6 +6230,24 @@ class TreePipelineEngine:
                     rev_fail = self._review_failure(res, stage_label="Stage 5b")
                     if rev_fail is not None:
                         reason_code, err_msg = rev_fail
+                        auto_bt = await self._try_exhaustion_upstream_backtrack(
+                            stage="stage_5b",
+                            reason_code=reason_code,
+                            err_msg=err_msg,
+                            review=review,
+                            failed_version=ver,
+                            current_branch=current_branch,
+                            current_ckpt=current_ckpt,
+                            versions_by_kind=versions_by_kind,
+                        )
+                        if auto_bt is not None:
+                            bt_target_stage, forked = auto_bt
+                            current_branch = forked["branch"]
+                            current_ckpt = forked["checkpoint"]
+                            summary = forked["world_state_summary"]
+                            versions_by_kind = self._reconstruct_versions_by_kind(current_branch, current_ckpt, summary)
+                            stage_idx = STAGE_ORDER.index(bt_target_stage)
+                            continue
                         chosen, term_res = self._handle_exhausted_limit(
                             current_branch=current_branch,
                             current_ckpt=current_ckpt,

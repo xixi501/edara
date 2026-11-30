@@ -1728,8 +1728,8 @@ _CONDITIONAL_CLAUSE_RE = re.compile(
 
 _FALSIFIER_ENUM_RE = re.compile(
     r"(?:\b(?:falsification|failure|stop(?:ping)?|rejection|refutation|disconfirmation)\s+"
-    r"(?:condition|conditions|criteria|criterion|mode|modes|rule|rules|test|tests|check|checks)\s+"
-    r"(?:covering|including|such\s+as|for|testing|checking|spanning|with|:)|"
+    r"(?:condition|conditions|criteria|criterion|mode|modes|rule|rules|test|tests|check|checks)"
+    r"(?:\s+(?:covering|including|such\s+as|for|testing|checking|spanning|with|that|where)\b|\s*[:(])|"
     r"\b(?:test|tests|testing|check|checks|checking|detect|detects|detecting|evaluate|evaluates|evaluating|"
     r"determine|determines|determining|assess|assesses|assessing|probe|probes|probing|diagnose|diagnoses|diagnosing)\s+"
     r"(?:if|whether)\b)",

@@ -5104,4 +5104,576 @@ def test_experiment_plan_without_design_contract_pops_classifications_and_render
     assert states["rql-1"]["design_status"] == "satisfied"
 
 
+def test_stage3_three_local_revisions_and_stagnation_early_exit(tmp_path):
+    """Tier 1: Stage 3 defaults to 3 local revisions (v1->v2->v3->v4), injects revision hygiene, and exits early on stagnation."""
+    # Part A: Passing on v3 (rev #2) when v1 fails consistency+grounding and v2 fixes those but has a minor falsifiability note.
+    ws_a, db_a = _setup_workspace(tmp_path / "stage3_three_revs_pass")
+    try:
+        svc = ResearchService(db_a.conn)
+        contract, ev1 = _seed_stage0_2_data(db_a, svc)
+        exec_ctx = ExecutionContext(source="system", actor="test")
+        rev_systems: list[str] = []
+        rev_counter = [0]
+
+        class ProgressiveIdeaAuthor:
+            model_family = "author-family"
+
+            async def acomplete_json(self, system: str, user: str, *, job_id: str = "", kind: str = "", **_kw):
+                payload = json.loads(user)
+                if kind == "p2_idea_revision":
+                    rev_systems.append(system)
+                    rev_counter[0] += 1
+                    n = rev_counter[0] + 1
+                    return {
+                        "title": f"Progressive Idea v{n}",
+                        "gap_id": payload["idea"]["gap_id"],
+                        "operator": payload["idea"]["operator"],
+                        "mechanism": f"Mechanism v{n} defines all thresholds inline (alpha=0.25) across workloads.",
+                        "prediction": f"Prediction v{n} improves accuracy by >= 3% over matched baseline.",
+                        "falsifier": f"Falsifier v{n} rejects if gain < 3% or CI includes zero.",
+                        "evidence_ids": [ev1],
+                        "rq_ids": ["rq-1"],
+                    }
+                return {
+                    "title": "Progressive Idea v1",
+                    "gap_id": "gap-prog-1",
+                    "operator": "novel_mechanism",
+                    "mechanism": "Initial draft v1 mechanism.",
+                    "prediction": "Improves accuracy by >= 2%.",
+                    "falsifier": "Falsified if gain < 2%.",
+                    "evidence_ids": [ev1],
+                    "rq_ids": ["rq-1"],
+                }
+
+        review_calls_a: list[str] = []
+
+        async def progressive_review(_eng, ver, stage, _ctx):
+            review_calls_a.append(ver["version_id"])
+            idx = len(review_calls_a)
+            if idx == 1:
+                return {
+                    "status": "needs_revision",
+                    "blocking_reasons": ["consistency", "grounding"],
+                    "open_requirements": [],
+                    "items": {
+                        "consistency": {"passed": False, "votes": [{"reviewer_id": "r1", "verdict": "partial", "reason": "Formula mismatch.", "required_changes": ["Fix formula."]}]},
+                        "grounding": {"passed": False, "votes": [{"reviewer_id": "r1", "verdict": "partial", "reason": "Add citation.", "required_changes": ["Cite evidence."]}]},
+                    },
+                    "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                    "llm_calls": 3,
+                }
+            if idx == 2:
+                return {
+                    "status": "needs_revision",
+                    "blocking_reasons": ["falsifiability"],
+                    "open_requirements": [],
+                    "items": {
+                        "falsifiability": {"passed": False, "votes": [{"reviewer_id": "r1", "verdict": "partial", "reason": "Define threshold inline.", "required_changes": ["Define threshold alpha."]}]},
+                    },
+                    "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                    "llm_calls": 3,
+                }
+            return {
+                "status": "pass",
+                "blocking_reasons": [],
+                "open_requirements": [],
+                "items": {},
+                "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                "llm_calls": 3,
+            }
+
+        eng_a = TreePipelineEngine(
+            ws_a,
+            db=db_a,
+            mode="fake",
+            config={
+                "execution_profile": "tree_research",
+                "authorization_scope": "research_plan",
+                "initial_ideas": 1,
+                "enable_evolution": False,
+            },
+            author_client=ProgressiveIdeaAuthor(),
+            reviewers=_cross_family_reviewers(db_a, []),
+            stage_adapters={"review": progressive_review},
+        )
+        branch_a = {
+            "branch_id": "br-s3-prog",
+            "artifact_id": "research-idea-s3-prog",
+            "kind": "idea",
+            "fork_reason": "initial",
+            "lineage_id": "br-s3-prog",
+        }
+        res_a = asyncio.run(eng_a._default_stage_3(eng_a, {
+            "contract": contract,
+            "branch": branch_a,
+            "checkpoint": None,
+            "contradictions": [],
+            "admitted_evidence_ids": [ev1],
+            "execution_context": exec_ctx,
+        }))
+        assert res_a["review"]["status"] == "pass"
+        assert res_a["version"]["revision_number"] == 3
+        assert len(review_calls_a) == 3
+        assert rev_systems and all("Revision Hygiene:" in s for s in rev_systems)
+    finally:
+        db_a.close()
+
+    # Part B: Stagnation guard breaks early after 2 consecutive identical non-pass signatures (stops at v3 instead of v4).
+    ws_b, db_b = _setup_workspace(tmp_path / "stage3_stagnation_guard")
+    try:
+        svc_b = ResearchService(db_b.conn)
+        contract_b, ev_b = _seed_stage0_2_data(db_b, svc_b)
+        exec_ctx_b = ExecutionContext(source="system", actor="test")
+        rev_n = [0]
+
+        class StagnantIdeaAuthor:
+            model_family = "author-family"
+
+            async def acomplete_json(self, system: str, user: str, *, job_id: str = "", kind: str = "", **_kw):
+                payload = json.loads(user)
+                if kind == "p2_idea_revision":
+                    rev_n[0] += 1
+                    n = rev_n[0] + 1
+                    return {
+                        "title": f"Stagnant Idea v{n}",
+                        "gap_id": payload["idea"]["gap_id"],
+                        "operator": payload["idea"]["operator"],
+                        "mechanism": f"Still unfixed mechanism variant {n}.",
+                        "prediction": f"Prediction variant {n}.",
+                        "falsifier": f"Falsifier variant {n}.",
+                        "evidence_ids": [ev_b],
+                        "rq_ids": ["rq-1"],
+                    }
+                return {
+                    "title": "Stagnant Idea v1",
+                    "gap_id": "gap-stag-1",
+                    "operator": "novel_mechanism",
+                    "mechanism": "Initial unfixed mechanism.",
+                    "prediction": "Initial prediction.",
+                    "falsifier": "Initial falsifier.",
+                    "evidence_ids": [ev_b],
+                    "rq_ids": ["rq-1"],
+                }
+
+        review_calls_b: list[str] = []
+
+        async def always_same_fail(_eng, ver, stage, _ctx):
+            review_calls_b.append(ver["version_id"])
+            return {
+                "status": "needs_revision",
+                "blocking_reasons": ["grounding"],
+                "open_requirements": [],
+                "items": {
+                    "grounding": {"passed": False, "votes": [{"reviewer_id": "r1", "verdict": "partial", "reason": "Still ungrounded.", "required_changes": ["Ground mechanism."]}]},
+                },
+                "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                "llm_calls": 3,
+            }
+
+        eng_b = TreePipelineEngine(
+            ws_b,
+            db=db_b,
+            mode="fake",
+            config={
+                "execution_profile": "tree_research",
+                "authorization_scope": "research_plan",
+                "initial_ideas": 1,
+                "enable_evolution": False,
+            },
+            author_client=StagnantIdeaAuthor(),
+            reviewers=_cross_family_reviewers(db_b, []),
+            stage_adapters={"review": always_same_fail},
+        )
+        branch_b = {
+            "branch_id": "br-s3-stag",
+            "artifact_id": "research-idea-s3-stag",
+            "kind": "idea",
+            "fork_reason": "initial",
+            "lineage_id": "br-s3-stag",
+        }
+        res_b = asyncio.run(eng_b._default_stage_3(eng_b, {
+            "contract": contract_b,
+            "branch": branch_b,
+            "checkpoint": None,
+            "contradictions": [],
+            "admitted_evidence_ids": [ev_b],
+            "execution_context": exec_ctx_b,
+        }))
+        assert res_b["review"]["status"] == "needs_revision"
+        # v1 (initial) + rev#1 (v2, streak=1) + rev#2 (v3, streak=2 -> stagnation break before v4)
+        assert len(review_calls_b) == 3
+        assert rev_n[0] == 2
+    finally:
+        db_b.close()
+
+
+def test_stage3_runner_up_candidate_fallback_promotes_rank2(tmp_path):
+    """Tier 2: When Stage 3 Elo Rank #1 fails scientific review, runner-up Rank #2 is promoted and reviewed cleanly."""
+    ws, db = _setup_workspace(tmp_path / "stage3_runner_up")
+    try:
+        svc = ResearchService(db.conn)
+        contract, ev1 = _seed_stage0_2_data(db, svc)
+        exec_ctx = ExecutionContext(source="system", actor="test")
+        seen_lessons: list[list[dict]] = []
+        idea_idx = [0]
+
+        class TwoCandidateAuthor:
+            model_family = "author-family"
+
+            async def acomplete_json(self, system: str, user: str, *, job_id: str = "", kind: str = "", **_kw):
+                payload = json.loads(user)
+                if kind == "p2_pairwise_elo" or ("candidate_A" in payload and "candidate_B" in payload):
+                    return {"winner": "A", "rationale": "Candidate A has higher initial novelty."}
+                if kind == "p2_idea_revision":
+                    if payload.get("prior_candidate_lessons"):
+                        seen_lessons.append(payload["prior_candidate_lessons"])
+                    base = payload["idea"]
+                    return {
+                        "title": base["title"] + " (rev)",
+                        "gap_id": base["gap_id"],
+                        "operator": base["operator"],
+                        "mechanism": base["mechanism"] + " Revised detail.",
+                        "prediction": base["prediction"],
+                        "falsifier": base["falsifier"],
+                        "evidence_ids": [ev1],
+                        "rq_ids": ["rq-1"],
+                    }
+                idea_idx[0] += 1
+                if idea_idx[0] == 1:
+                    return {
+                        "title": "Alpha Fragile Hypothesis",
+                        "gap_id": "gap-alpha",
+                        "operator": "novel_mechanism",
+                        "mechanism": "Alpha fragile route relying on uncalibrated heuristic scaling across sparse layers.",
+                        "prediction": "Alpha predicts 5% latency reduction under narrow conditions.",
+                        "falsifier": "Falsified if alpha latency reduction < 5%.",
+                        "evidence_ids": [ev1],
+                        "rq_ids": ["rq-1"],
+                    }
+                return {
+                    "title": "Beta Grounded Architecture",
+                    "gap_id": "gap-beta",
+                    "operator": "structural_decomposition",
+                    "mechanism": "Beta uses deterministic variance-bounded factorization grounded directly in admitted evidence.",
+                    "prediction": "Beta predicts >= 4% accuracy gain across matched compute budgets.",
+                    "falsifier": "Falsified if beta accuracy gain < 4% or CI spans zero.",
+                    "evidence_ids": [ev1],
+                    "rq_ids": ["rq-1"],
+                }
+
+        reviewed_titles: list[str] = []
+
+        async def rank2_passes_review(_eng, ver, stage, _ctx):
+            title = str(ver["payload"]["title"])
+            reviewed_titles.append(title)
+            if title.startswith("Alpha"):
+                return {
+                    "status": "needs_revision",
+                    "blocking_reasons": ["consistency"],
+                    "open_requirements": [],
+                    "items": {
+                        "consistency": {
+                            "passed": False,
+                            "votes": [{"reviewer_id": "r1", "verdict": "partial", "reason": "Alpha mechanism is contradictory.", "required_changes": ["Eliminate heuristic scaling contradiction."]}],
+                        }
+                    },
+                    "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                    "llm_calls": 3,
+                }
+            if title == "Beta Grounded Architecture":
+                # Trigger 1 revision on Beta so we also assert prior_candidate_lessons propagation!
+                return {
+                    "status": "needs_revision",
+                    "blocking_reasons": ["falsifiability"],
+                    "open_requirements": [],
+                    "items": {
+                        "falsifiability": {
+                            "passed": False,
+                            "votes": [{"reviewer_id": "r1", "verdict": "partial", "reason": "Add explicit CI rule.", "required_changes": ["Specify CI rule."]}],
+                        }
+                    },
+                    "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                    "llm_calls": 3,
+                }
+            return {
+                "status": "pass",
+                "blocking_reasons": [],
+                "open_requirements": [],
+                "items": {},
+                "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                "llm_calls": 3,
+            }
+
+        eng = TreePipelineEngine(
+            ws,
+            db=db,
+            mode="fake",
+            config={
+                "execution_profile": "tree_research",
+                "authorization_scope": "research_plan",
+                "initial_ideas": 2,
+                "enable_evolution": False,
+                "max_local_stage_revisions": 1,
+            },
+            author_client=TwoCandidateAuthor(),
+            reviewers=_cross_family_reviewers(db, []),
+            stage_adapters={"review": rank2_passes_review},
+        )
+        branch = {
+            "branch_id": "br-s3-ru",
+            "artifact_id": "research-idea-s3-ru",
+            "kind": "idea",
+            "fork_reason": "initial",
+            "lineage_id": "br-s3-ru",
+        }
+        res = asyncio.run(eng._default_stage_3(eng, {
+            "contract": contract,
+            "branch": branch,
+            "checkpoint": None,
+            "contradictions": [],
+            "admitted_evidence_ids": [ev1],
+            "execution_context": exec_ctx,
+        }))
+        assert res["review"]["status"] == "pass"
+        assert res["version"]["payload"]["title"].startswith("Beta Grounded Architecture")
+        summary = res["score_metrics"]["ideation_summary"]
+        assert summary["selected_rank"] == 2
+        assert any(c["rank"] == 2 and c["selected"] is True for c in summary["candidates"])
+        assert any(c["rank"] == 1 and c["selected"] is False for c in summary["candidates"])
+        assert len(summary["candidate_attempts"]) == 2
+        assert summary["candidate_attempts"][0]["outcome"] == "needs_revision"
+        assert summary["candidate_attempts"][1]["outcome"] == "pass"
+        assert seen_lessons and seen_lessons[0][0]["title"].startswith("Alpha")
+    finally:
+        db.close()
+
+
+def test_tree_research_auto_backtracks_upstream_on_stage4_exhaustion(tmp_path, monkeypatch):
+    """Tier 3: tree_research automatically forks upstream on Stage 4 scientific review exhaustion and delivers on branch #2."""
+    ws, db = _setup_workspace(tmp_path / "tree_auto_bt_s4")
+    try:
+        contract, ev1 = _seed_stage0_2_data(db, ResearchService(db.conn))
+        author = CountingAuthorClient(model_family="author-family")
+
+        async def s0(eng: TreePipelineEngine, _ctx: ExecutionContext):
+            return {"contract": contract, "llm_calls": 1}
+
+        async def s12(eng: TreePipelineEngine, _c: dict, _ctx: ExecutionContext):
+            return {
+                "evidence_bundle_sha256": digest(["auto-bt-s4"]),
+                "admitted_evidence_ids": [ev1],
+                "contradictions": [],
+                "llm_calls": 2,
+            }
+
+        s3_calls: list[dict] = []
+        s4_calls: list[str] = []
+
+        async def s3_adapter(eng: TreePipelineEngine, ctx: dict):
+            s3_calls.append(dict(ctx.get("world_state_summary") or {}))
+            idx = len(s3_calls)
+            branch = ctx["branch"]
+            gap_id = f"gap-bt-{idx}"
+            gap_data = {
+                "gap_id": gap_id,
+                "motif": "contradiction_or_open_question",
+                "claim": f"Gap claim for branch {idx}.",
+                "evidence_ids": [ev1],
+                "mechanism_ids": [],
+                "conditions": [],
+                "reason": "Seed gap for backtrack test",
+                "rq_ids": ["rq-1"],
+                "status": "proposed",
+                "created_at": now(),
+            }
+            with transaction(db.conn):
+                db.conn.execute(
+                    "INSERT OR IGNORE INTO research_commands(idempotency_key, request_hash, kind, job_id, result_json, created_at) VALUES(?,?,?,?,?,?)",
+                    (f"material:gap:{gap_id}", digest(gap_data), "research_material", f"seed-{gap_id}", canonical({"material_kind": "gap", "material_id": gap_id, "data": gap_data}), now()),
+                )
+            ver = eng._create_prospective_version(
+                kind="idea",
+                artifact_id=branch["artifact_id"],
+                contract_version=contract["version_id"],
+                dependencies=(),
+                payload={
+                    "title": f"Orthogonal Hypothesis Branch {idx}",
+                    "gap_id": gap_id,
+                    "operator": "novel_mechanism" if idx == 1 else "structural_decomposition",
+                    "mechanism": (
+                        "Branch 1 uses single-stage heuristic pruning."
+                        if idx == 1
+                        else "Branch 2 uses spectral low-rank projection with provable variance bounds."
+                    ),
+                    "prediction": f"Branch {idx} improves accuracy by >= 3%.",
+                    "falsifier": f"Branch {idx} falsified if gain < 3%.",
+                    "evidence_ids": [ev1],
+                    "rq_ids": ["rq-1"],
+                },
+                exec_ctx=ctx["execution_context"],
+                reason=f"Stage 3 branch {idx}",
+                admitted_evidence_ids=[ev1],
+            )
+            rev = await eng._areview_version(ver, stage="stage_3", exec_ctx=ctx["execution_context"])
+            return {
+                "version": ver,
+                "preflight": {"status": "pass"},
+                "preflight_failed": False,
+                "review": rev,
+                "llm_calls": 2,
+                "_novelty_checked": True,
+            }
+
+        async def s4_adapter(eng: TreePipelineEngine, ctx: dict):
+            branch = ctx["branch"]
+            idea = ctx["idea"]
+            s4_calls.append(branch["branch_id"])
+            is_first = len(s4_calls) == 1
+            ver = eng._create_prospective_version(
+                kind="method",
+                artifact_id=f"research-method-{branch['branch_id']}",
+                contract_version=contract["version_id"],
+                dependencies=(idea["version_id"],),
+                payload={
+                    "title": f"Method for {branch['branch_id']}",
+                    "steps": ["Step 1 grounded.", "Step 2 controlled baseline."],
+                    "validation": ["Compare on matched compute budget."],
+                    "required_evidence": [ev1],
+                },
+                exec_ctx=ctx["execution_context"],
+                reason="Stage 4 test",
+                admitted_evidence_ids=[ev1],
+            )
+            if is_first:
+                # Exhausted with needs_revision and NO explicit upstream_change routing!
+                return {
+                    "version": ver,
+                    "preflight": {"status": "pass"},
+                    "preflight_failed": False,
+                    "review": {
+                        "bundle_id": "rrb-s4-exh-1",
+                        "status": "needs_revision",
+                        "blocking_reasons": ["consistency"],
+                        "items": {
+                            "consistency": {
+                                "passed": False,
+                                "votes": [{"reviewer_id": "r1", "verdict": "partial", "reason": "Pruning conflicts with memory bound.", "required_changes": ["Replace pruning with low-rank factorization."]}],
+                            }
+                        },
+                        "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                    },
+                    "llm_calls": 2,
+                    "_novelty_checked": True,
+                }
+            rev = await eng._areview_version(ver, stage="stage_4", exec_ctx=ctx["execution_context"])
+            return {
+                "version": ver,
+                "preflight": {"status": "pass"},
+                "preflight_failed": False,
+                "review": rev,
+                "llm_calls": 2,
+                "_novelty_checked": True,
+            }
+
+        eng = TreePipelineEngine(
+            ws,
+            db=db,
+            mode="fake",
+            config={
+                "execution_profile": "tree_research",
+                "authorization_scope": "research_plan",
+                "research_tree": {
+                    "protocol": PROTOCOL,
+                    "execution_profile": "tree_research",
+                    "completion_target": "proposal_reviewed",
+                },
+            },
+            author_client=author,
+            reviewers=_cross_family_reviewers(db, []),
+            stage_adapters={"stage_0": s0, "stage_1_2": s12, "stage_3": s3_adapter, "stage_4": s4_adapter},
+        )
+        res = asyncio.run(eng.arun(idempotency_key="auto-bt-s4-run"))
+        assert res["status"] == "proposal_reviewed"
+        assert len(s3_calls) == 2
+        assert len(s4_calls) == 2
+        assert s4_calls[0] != s4_calls[1]
+        # Branch #2's Stage 3 world_state_summary must carry the failed Stage 4 constraint!
+        b2_constraints = s3_calls[1].get("failed_branch_constraints") or []
+        assert any("stage_4 exhausted" in str(c.get("falsified_mechanism_or_constraint") or "") for c in b2_constraints)
+        triggers = tree_store.list_reopen_triggers(db.conn, eng.execution_id, round_id=eng.round_id)
+        assert len(triggers) == 1
+        assert triggers[0]["trigger_kind"] == "review_finding"
+        assert triggers[0]["target_kind"] == "idea"
+    finally:
+        db.close()
+
+    # Negative check: linear_fast (max_backtrack_depth=0) MUST NOT auto-backtrack and must leave 0 reopen_triggers.
+    ws2, db2 = _setup_workspace(tmp_path / "linear_fast_no_auto_bt")
+    try:
+        contract2, ev2 = _seed_stage0_2_data(db2, ResearchService(db2.conn))
+        author2 = CountingAuthorClient(model_family="author-family")
+
+        async def s0_lf(eng: TreePipelineEngine, _ctx: ExecutionContext):
+            return {"contract": contract2, "llm_calls": 1}
+
+        async def s12_lf(eng: TreePipelineEngine, _c: dict, _ctx: ExecutionContext):
+            return {
+                "evidence_bundle_sha256": digest(["lf-no-bt"]),
+                "admitted_evidence_ids": [ev2],
+                "contradictions": [],
+                "llm_calls": 2,
+            }
+
+        async def s4_fail_lf(eng: TreePipelineEngine, ctx: dict):
+            ver = eng._create_prospective_version(
+                kind="method",
+                artifact_id=f"research-method-{ctx['branch']['branch_id']}",
+                contract_version=contract2["version_id"],
+                dependencies=(ctx["idea"]["version_id"],),
+                payload={"title": "LF Method", "steps": ["S1"], "validation": ["V1"], "required_evidence": [ev2]},
+                exec_ctx=ctx["execution_context"],
+                reason="LF Stage 4 fail",
+                admitted_evidence_ids=[ev2],
+            )
+            return {
+                "version": ver,
+                "preflight": {"status": "pass"},
+                "preflight_failed": False,
+                "review": {
+                    "status": "needs_revision",
+                    "blocking_reasons": ["consistency"],
+                    "routing_summary": {"actions": [], "priority_action": None, "blockers": []},
+                },
+                "llm_calls": 2,
+                "_novelty_checked": True,
+            }
+
+        eng2 = TreePipelineEngine(
+            ws2,
+            db=db2,
+            mode="fake",
+            config={
+                "execution_profile": "linear_fast",
+                "authorization_scope": "research_plan",
+                "initial_ideas": 1,
+                "enable_evolution": False,
+                "research_tree": {
+                    "protocol": PROTOCOL,
+                    "execution_profile": "linear_fast",
+                    "completion_target": "proposal_reviewed",
+                },
+            },
+            author_client=author2,
+            reviewers=_cross_family_reviewers(db2, []),
+            stage_adapters={"stage_0": s0_lf, "stage_1_2": s12_lf, "stage_4": s4_fail_lf},
+        )
+        res2 = asyncio.run(eng2.arun(idempotency_key="lf-no-bt-run"))
+        assert res2["status"] == "exhausted"
+        assert res2["reason"] == "review_needs_revision"
+        assert tree_store.list_reopen_triggers(db2.conn, eng2.execution_id, round_id=eng2.round_id) == []
+    finally:
+        db2.close()
+
+
+
 

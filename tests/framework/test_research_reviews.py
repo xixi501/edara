@@ -446,3 +446,145 @@ def test_evaluation_is_read_only_including_absent_schema(tmp_path, db):
     db.conn.execute("PRAGMA query_only=ON")
     assert evaluate_bundle(db.conn, bundle)["status"] == "pass"
     assert db.conn.total_changes == before
+
+
+def test_falsifier_enumeration_with_colon_does_not_false_positive_conflict():
+    """Colon-delimited falsifier enumerations on a pass vote must not falsely trip concern-acceptance conflict."""
+    from edara.framework.research.reviews import _vote_concern_acceptance_conflict
+
+    passing_falsifier_vote = {
+        "verdict": "pass",
+        "evidence_ids": [],
+        "required_changes": [],
+        "reason": (
+            "The falsifier provides multiple specific, operational rejection conditions: "
+            "(1) primary 12% relative metric reduction not met or 95% CI including zero, "
+            "(2) matched random control retaining >=50% of the gain, and "
+            "(3) gains disappearing after equal-compute matching. These are quantitative and testable."
+        ),
+    }
+    assert _vote_concern_acceptance_conflict(passing_falsifier_vote) is None
+
+    # A genuine defect after a contrastive pivot MUST still be flagged!
+    real_conflict_vote = {
+        "verdict": "pass",
+        "evidence_ids": [],
+        "required_changes": [],
+        "reason": (
+            "The falsifier provides rejection conditions: (1) primary 12% gain not met. "
+            "However, the baseline comparison is not grounded and omits a required control."
+        ),
+    }
+    assert _vote_concern_acceptance_conflict(real_conflict_vote) == "insufficient"
+
+
+def test_output_contract_drops_topic_meta_and_requirement_alias_refs_safely():
+    """Bounded review ref normalization recovers topic metadata and real requirement aliases while keeping strict rejection of fabricated IDs."""
+    from edara.framework.execution.output_contract import OutputContract, OutputIssue, decode_output
+
+    rql_key = "requirement:rql-0b7f0f24fdc6b4c1ee254acf"
+    allowed_refs = [
+        "ev-aaaaaaaaaaaaaaaaaaaaaaaa",
+        "packet:/target/payload/mechanism",
+        "packet:/target/payload/falsifier",
+    ]
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["items"],
+        "properties": {
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["constraints", "grounding", rql_key],
+                "properties": {
+                    "constraints": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["verdict", "reason", "evidence_ids", "required_changes"],
+                        "properties": {
+                            "verdict": {"type": "string", "enum": ["pass", "partial", "insufficient", "misaligned"]},
+                            "reason": {"type": "string"},
+                            "evidence_ids": {"type": "array", "items": {"type": "string", "enum": allowed_refs}},
+                            "required_changes": {"type": "array", "items": {"type": "string"}},
+                        },
+                    },
+                    "grounding": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["verdict", "reason", "evidence_ids", "required_changes"],
+                        "properties": {
+                            "verdict": {"type": "string", "enum": ["pass", "partial", "insufficient", "misaligned"]},
+                            "reason": {"type": "string"},
+                            "evidence_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": allowed_refs}},
+                            "required_changes": {"type": "array", "items": {"type": "string"}},
+                        },
+                    },
+                    rql_key: {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["verdict", "reason", "evidence_ids", "required_changes"],
+                        "properties": {
+                            "verdict": {"type": "string", "enum": ["pass", "partial", "insufficient", "misaligned"]},
+                            "reason": {"type": "string"},
+                            "evidence_ids": {"type": "array", "items": {"type": "string", "enum": allowed_refs}},
+                            "required_changes": {"type": "array", "items": {"type": "string"}},
+                        },
+                    },
+                },
+            }
+        },
+    }
+    contract = OutputContract(
+        role="research_reviewer",
+        output_schema=schema,
+        semantic_validator="research_review",
+        max_format_repairs=1,
+    )
+
+    # 1) Topic metadata pointer on passing constraints item drops cleanly to [].
+    raw_meta = {
+        "items": {
+            "constraints": {"verdict": "pass", "reason": "No constraints violated.", "evidence_ids": ["packet:/topic/constraint_policy_version"], "required_changes": []},
+            "grounding": {"verdict": "pass", "reason": "Grounded.", "evidence_ids": ["ev-aaaaaaaaaaaaaaaaaaaaaaaa"], "required_changes": []},
+            rql_key: {"verdict": "pass", "reason": "Met.", "evidence_ids": ["packet:/target/payload/mechanism"], "required_changes": []},
+        }
+    }
+    dec_meta = decode_output(raw_meta, contract)
+    assert dec_meta["payload"]["items"]["constraints"]["evidence_ids"] == []
+    assert dec_meta["recovery_protocol"] == "output-review-topic-root-ref/v1"
+
+    # 2) In-scope requirement:rql-* alias alongside >=1 valid ref drops cleanly.
+    raw_rql = {
+        "items": {
+            "constraints": {"verdict": "pass", "reason": "Adheres to requirement.", "evidence_ids": ["packet:/target/payload/mechanism", rql_key], "required_changes": []},
+            "grounding": {"verdict": "pass", "reason": "Grounded.", "evidence_ids": ["ev-aaaaaaaaaaaaaaaaaaaaaaaa"], "required_changes": []},
+            rql_key: {"verdict": "pass", "reason": "Met.", "evidence_ids": ["packet:/target/payload/mechanism"], "required_changes": []},
+        }
+    }
+    dec_rql = decode_output(raw_rql, contract)
+    assert dec_rql["payload"]["items"]["constraints"]["evidence_ids"] == ["packet:/target/payload/mechanism"]
+    assert dec_rql["recovery_protocol"] == "output-review-requirement-alias-ref/v1"
+
+    # 3) Negative guard: fabricated ev-* ID or unknown requirement:rql-* MUST still fail strictly!
+    raw_fab = {
+        "items": {
+            "constraints": {"verdict": "pass", "reason": "Bad ref.", "evidence_ids": ["packet:/target/payload/mechanism", "requirement:rql-ffffffffffffffffffffffff"], "required_changes": []},
+            "grounding": {"verdict": "pass", "reason": "Grounded.", "evidence_ids": ["ev-aaaaaaaaaaaaaaaaaaaaaaaa"], "required_changes": []},
+            rql_key: {"verdict": "pass", "reason": "Met.", "evidence_ids": ["packet:/target/payload/mechanism"], "required_changes": []},
+        }
+    }
+    with pytest.raises(OutputIssue):
+        decode_output(raw_fab, contract)
+
+    # 4) Negative guard: dropping topic metadata ref on grounding (minItems=1) MUST still fail strictly!
+    raw_grounding_empty = {
+        "items": {
+            "constraints": {"verdict": "pass", "reason": "Ok.", "evidence_ids": [], "required_changes": []},
+            "grounding": {"verdict": "pass", "reason": "No source.", "evidence_ids": ["packet:/topic/constraint_policy_version"], "required_changes": []},
+            rql_key: {"verdict": "pass", "reason": "Met.", "evidence_ids": ["packet:/target/payload/mechanism"], "required_changes": []},
+        }
+    }
+    with pytest.raises(OutputIssue):
+        decode_output(raw_grounding_empty, contract)
+

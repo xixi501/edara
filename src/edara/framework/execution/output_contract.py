@@ -577,12 +577,24 @@ def _normalize_entailment_unique_id_typo(payload, errors, contract):
     return candidate, changes
 
 
+_REVIEW_TOPIC_META_REFS = frozenset({
+    "packet:/topic/topic",
+    "packet:/topic/constraint_policy_version",
+    "packet:/topic/contract_version",
+    "packet:/topic/version_id",
+})
+
+
 def _normalize_review_ref_errors(payload, errors, contract):
     """Apply strictly bounded, content-preserving reference fixes in review reference fields:
     1. Out-of-range numeric list pointer (e.g. steps/8) -> already-allowed parent list pointer (steps).
     2. Unique 1-2 char typo on long hash evidence_id (`ev-...`, len >= 16) when exactly one allowed
        `ev-...` is within edit distance <= 2 and every other allowed `ev-...` is at distance > 5.
-    3. Drop uncataloged `packet:/topic/topic` root alias ONLY when at least one other valid ref remains.
+    3. Drop uncataloged `packet:/topic/<meta>` root/metadata aliases (e.g. `packet:/topic/topic`,
+       `packet:/topic/constraint_policy_version`) when another valid ref remains or on a `pass` item
+       whose schema allows empty `evidence_ids` (full schema validation still enforces any `minItems >= 1`).
+    4. Drop an in-scope `requirement:rql-...` criterion key accidentally listed inside `evidence_ids`
+       ONLY when it matches a real required criterion key in this review schema AND >=1 other valid ref remains.
     """
     if not errors or not contract.max_format_repairs or contract.role not in {"research_reviewer", "research_arbiter", "output_correction"}:
         return None
@@ -596,10 +608,12 @@ def _normalize_review_ref_errors(payload, errors, contract):
     ]
     if not ref_errors:
         return None
+    items_schema = ((contract.output_schema.get("properties") or {}).get("items") or {}) if isinstance(contract.output_schema, dict) else {}
+    required_criteria = set(items_schema.get("required") or ()) if isinstance(items_schema, dict) else set()
     candidate = deepcopy(payload)
     changes: list[dict[str, Any]] = []
     touched_lists: list[tuple[dict[str, Any], str]] = []
-    removals: dict[int, tuple[dict[str, Any], str, set[int]]] = {}
+    removals: dict[int, tuple[dict[str, Any], str, set[int], bool]] = {}
 
     for err in ref_errors:
         path = list(err.path)
@@ -638,18 +652,33 @@ def _normalize_review_ref_errors(payload, errors, contract):
                     changes.append({"rule": "review_unique_evidence_id_typo", "path": path, "before": val, "after": target})
                     continue
 
-        if val == "packet:/topic/topic":
+        if val in _REVIEW_TOPIC_META_REFS:
+            other_valid = sum(
+                1 for j, item in enumerate(lst) if j != idx and isinstance(item, str) and item in allowed
+            )
+            allow_empty_pass = (
+                list_key == "evidence_ids"
+                and isinstance(parent_obj, dict)
+                and parent_obj.get("verdict") == "pass"
+            )
+            if other_valid >= 1 or allow_empty_pass:
+                bucket = removals.setdefault(id(lst), (parent_obj, list_key, set(), allow_empty_pass))
+                bucket[2].add(idx)
+                changes.append({"rule": "drop_noncatalog_topic_root_ref", "path": path, "before": val, "after": None})
+                continue
+
+        if val.startswith("requirement:rql-") and val in required_criteria and list_key == "evidence_ids":
             other_valid = sum(
                 1 for j, item in enumerate(lst) if j != idx and isinstance(item, str) and item in allowed
             )
             if other_valid >= 1:
-                bucket = removals.setdefault(id(lst), (parent_obj, list_key, set()))
+                bucket = removals.setdefault(id(lst), (parent_obj, list_key, set(), False))
                 bucket[2].add(idx)
-                changes.append({"rule": "drop_noncatalog_topic_root_ref", "path": path, "before": val, "after": None})
+                changes.append({"rule": "drop_noncatalog_requirement_alias_ref", "path": path, "before": val, "after": None})
 
-    for _, (parent_obj, list_key, idxs) in removals.items():
+    for _, (parent_obj, list_key, idxs, allow_empty) in removals.items():
         kept = [item for i, item in enumerate(parent_obj[list_key]) if i not in idxs]
-        if not kept:
+        if not kept and not allow_empty:
             return None
         parent_obj[list_key] = kept
         touched_lists.append((parent_obj, list_key))
@@ -989,6 +1018,7 @@ _REPAIR_RECOVERY_PROTOCOLS = {
     "drop_noncatalog_topic_root_ref": "output-review-topic-root-ref/v1",
     "review_pass_empty_lists": "output-review-pass-empty-lists/v1",
     "review_unique_requirement_key_typo": "output-review-rql-key-typo/v1",
+    "drop_noncatalog_requirement_alias_ref": "output-review-requirement-alias-ref/v1",
 }
 
 

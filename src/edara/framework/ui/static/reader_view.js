@@ -1240,11 +1240,11 @@ export async function openQuickStartWizard(onLaunched){
     const MODE_DEFS=[
       {id:'linear_fast',icon:'⚡',title:'快速出方案',desc:'推荐默认 · 约 15–20 分钟 · ~$0.25–$0.35'},
       {id:'tree_research',icon:'🌳',title:'深度多分支探索',desc:'支持多路线对比、失败回溯与分叉'},
-      {id:'rsi_closed_loop',icon:'🔄',title:'闭环演进',desc:'面向长周期多轮自我迭代演进'},
+      {id:'rsi_closed_loop',icon:'🔄',title:'闭环演进',badge:'待开发',disabled:true,desc:'面向长周期多轮自我迭代演进（待接入下游实验执行器）'},
     ];
     let selectedMode='linear_fast';
     const execProfileSelect=h('select',{'aria-label':'研究执行策略','data-testid':'quickstart-execution-profile',hidden:true},
-      ...MODE_DEFS.map(m=>h('option',{value:m.id},m.title))
+      ...MODE_DEFS.map(m=>h('option',{value:m.id,disabled:Boolean(m.disabled)},m.badge?`${m.title}（${m.badge}）`:m.title))
     );
     execProfileSelect.value=selectedMode;
 
@@ -1252,16 +1252,24 @@ export async function openQuickStartWizard(onLaunched){
     function renderModeCards(){
       replace(modeCardsWrap,...MODE_DEFS.map(m=>h('button',{
         type:'button',
-        class:'mode-pick-card'+(selectedMode===m.id?' active':''),
+        class:'mode-pick-card'+(selectedMode===m.id?' active':'')+(m.disabled?' disabled':''),
+        disabled:Boolean(m.disabled),
+        'aria-disabled':m.disabled?'true':'false',
         'data-testid':'mode-card-'+m.id,
         'aria-pressed':selectedMode===m.id?'true':'false',
+        title:m.disabled?'该模式正在开发中，当前版本请使用「快速出方案」或「深度多分支探索」':'',
         onclick:()=>{
+          if(m.disabled)return;
           selectedMode=m.id;
           execProfileSelect.value=m.id;
           renderModeCards();
         }
       },
-        h('div',{class:'mode-pick-top'},h('span',{class:'mode-pick-icon'},m.icon),h('strong',{},m.title)),
+        h('div',{class:'mode-pick-top'},
+          h('span',{class:'mode-pick-icon'},m.icon),
+          h('strong',{},m.title),
+          m.badge?h('span',{class:'pill subtle-pill mode-pick-badge'},m.badge):null
+        ),
         h('small',{class:'muted'},m.desc)
       )));
     }

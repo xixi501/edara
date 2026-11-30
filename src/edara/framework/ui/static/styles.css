@@ -496,9 +496,11 @@ code{background:#F3F4F6;color:#1F2937;padding:1.5px 5px;border-radius:5px;border
   padding:11px 13px;border:1px solid var(--border-strong);border-radius:10px;
   background:var(--surface);color:var(--text);transition:border-color .12s ease,background .12s ease;
 }
-.mode-pick-card:hover{border-color:#9CA3AF;background:var(--surface-soft)}
+.mode-pick-card:hover:not(:disabled){border-color:#9CA3AF;background:var(--surface-soft)}
 .mode-pick-card.active{border-color:var(--accent);background:#F9FAFB;box-shadow:0 0 0 1px var(--accent)}
+.mode-pick-card.disabled,.mode-pick-card:disabled{opacity:.68;cursor:not-allowed;background:var(--surface-soft);border-style:dashed}
 .mode-pick-top{display:flex;align-items:center;gap:7px;font-size:14px}
+.mode-pick-badge{margin-left:auto;font-size:11px;padding:1px 7px;line-height:1.5}
 .mode-pick-icon{font-size:15px}
 .budget-slider{flex:1;accent-color:var(--accent)}
 .budget-slider-val{font-size:16px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}

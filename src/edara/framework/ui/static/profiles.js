@@ -53,7 +53,7 @@ function editExecution(record,models,writable,onSaved){
     const execProfile=h('select',{'aria-label':'执行流配置','data-testid':'profile-execution-profile'},
       h('option',{value:'tree_research'},'tree_research · 树形回溯研究（推荐）'),
       h('option',{value:'linear_fast'},'linear_fast · 线性快速通道'),
-      h('option',{value:'rsi_closed_loop'},'rsi_closed_loop · 闭环自进化研究'));
+      h('option',{value:'rsi_closed_loop'},'rsi_closed_loop · 闭环自进化研究（待开发）'));
     execProfile.value=payload.execution_profile||payload.research_tree?.execution_profile||'tree_research';
     execProfile.onchange=()=>{
       payload.execution_profile=execProfile.value;

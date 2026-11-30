@@ -1385,6 +1385,8 @@ def test_browser_reader_view_and_quickstart_wizard(page, workbench):
     # 2. Launch a brand-new research topic through the simplified New Research Wizard UI
     page.locator("#quick-start-btn").click()
     expect(page.get_by_test_id("mode-card-linear_fast")).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_test_id("mode-card-rsi_closed_loop")).to_be_disabled()
+    expect(page.get_by_test_id("mode-card-rsi_closed_loop")).to_contain_text("待开发")
     page.get_by_test_id("mode-card-tree_research").click()
     expect(page.get_by_test_id("mode-card-tree_research")).to_have_attribute("aria-pressed", "true")
     page.get_by_test_id("mode-card-linear_fast").click()

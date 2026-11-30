@@ -510,6 +510,68 @@ def test_reviewer_carried_limit_earlier_stage_boundary_advances_deterministicall
         decode_output(bad, contract)
 
 
+def test_reviewer_top_level_criteria_wrapped_into_items_deterministically():
+    """Review payloads placing exact required criteria at top level (omitting 'items') wrap cleanly without altering verdicts."""
+    import pytest
+    from edara.framework.execution.output_contract import OutputContract, OutputIssue, decode_output
+
+    item_schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["verdict", "reason", "evidence_ids", "required_changes"],
+        "properties": {
+            "verdict": {"enum": ["pass", "revise", "reject"]},
+            "reason": {"type": "string"},
+            "evidence_ids": {"type": "array", "items": {"type": "string"}},
+            "required_changes": {"type": "array", "items": {"type": "string"}},
+        },
+    }
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["items"],
+        "properties": {
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["grounding", "alignment"],
+                "properties": {
+                    "grounding": item_schema,
+                    "alignment": item_schema,
+                },
+            },
+            "carried_limits": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["text", "required_by"],
+                    "properties": {
+                        "text": {"type": "string"},
+                        "required_by": {"enum": ["result_to_synthesis", "study_to_writing"]},
+                    },
+                },
+            },
+        },
+    }
+    contract = OutputContract(role="research_reviewer", schema=schema, semantic_validator="review/v1")
+    unwrapped = {
+        "grounding": {"verdict": "pass", "reason": "Grounded.", "evidence_ids": ["ev-1"], "required_changes": []},
+        "alignment": {"verdict": "pass", "reason": "Aligned.", "evidence_ids": [], "required_changes": []},
+        "carried_limits": [{"text": "Check license.", "required_by": "result_to_synthesis"}],
+    }
+    decoded = decode_output(unwrapped, contract)
+    assert set(decoded["payload"]["items"].keys()) == {"grounding", "alignment"}
+    assert decoded["payload"]["items"]["grounding"]["verdict"] == "pass"
+    assert len(decoded["payload"]["carried_limits"]) == 1
+    assert any(c.get("rule") == "wrap_top_level_review_items" for c in decoded["changes"])
+
+    # Unknown extraneous top-level keys must still be rejected.
+    bad = {**unwrapped, "unexpected_hallucinated_key": {"verdict": "pass"}}
+    with pytest.raises(OutputIssue):
+        decode_output(bad, contract)
+
+
 def test_world_state_summary_compacts_large_evidence_and_preserves_constraints():
     from edara.framework.policy.tree_engine import WORLD_STATE_MAX_BYTES, build_world_state_summary
     from edara.framework.policy.unified_evidence import compute_evidence_bundle_sha256

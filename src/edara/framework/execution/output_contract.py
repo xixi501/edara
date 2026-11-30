@@ -677,10 +677,66 @@ def _normalize_carried_limit_required_by(payload, errors, contract):
     return candidate, changes
 
 
+def _wrap_top_level_review_items(payload, errors, contract):
+    """Wrap top-level criterion dicts into {'items': {...}} when a reviewer omits the outer 'items' envelope.
+
+    Only moves keys that explicitly match schema.properties['items'].properties (or required) and have dict values,
+    preserves valid top-level keys (such as 'carried_limits'), never invents or alters verdicts/reasons/evidence IDs,
+    and succeeds only when the resulting payload passes complete schema validation (optionally chaining carried_limits
+    boundary normalization if needed).
+    """
+    if (
+        not errors
+        or not contract.max_format_repairs
+        or contract.role not in {"research_reviewer", "research_arbiter", "output_correction"}
+        or not isinstance(payload, dict)
+        or "items" in payload
+    ):
+        return None
+    schema = contract.output_schema if isinstance(contract.output_schema, dict) else {}
+    top_props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    top_required = schema.get("required") if isinstance(schema.get("required"), list) else []
+    if "items" not in top_required or "items" not in top_props:
+        return None
+    items_schema = top_props.get("items")
+    if not isinstance(items_schema, dict) or items_schema.get("type") != "object":
+        return None
+    item_props = items_schema.get("properties") if isinstance(items_schema.get("properties"), dict) else {}
+    item_req = set(items_schema.get("required") or ()) if isinstance(items_schema.get("required"), list) else set()
+    allowed_item_keys = set(item_props.keys()) | item_req
+    if not allowed_item_keys:
+        return None
+    allowed_top_keys = set(top_props.keys()) - {"items"}
+    moved_items: dict = {}
+    remaining_top: dict = {}
+    for k, v in payload.items():
+        if k in allowed_item_keys and isinstance(v, dict):
+            moved_items[k] = deepcopy(v)
+        elif k in allowed_top_keys:
+            remaining_top[k] = deepcopy(v)
+        else:
+            return None
+    if not moved_items:
+        return None
+    candidate = {"items": moved_items, **remaining_top}
+    changes = [{"rule": "wrap_top_level_review_items", "wrapped_keys": sorted(moved_items.keys())}]
+    rem_errors = _errors(candidate, contract)
+    if rem_errors:
+        chained = _normalize_carried_limit_required_by(candidate, rem_errors, contract)
+        if chained is None:
+            return None
+        candidate, extra_changes = chained
+        changes.extend(extra_changes)
+    return candidate, changes
+
+
 def _candidate(payload, errors, contract):
     hoisted = _hoist_unclosed_open_dict(payload, errors, contract)
     if hoisted is not None:
         return hoisted
+    wrapped_items = _wrap_top_level_review_items(payload, errors, contract)
+    if wrapped_items is not None:
+        return wrapped_items
     list_refs = _normalize_packet_list_parent_refs(payload, errors, contract)
     if list_refs is not None:
         return list_refs

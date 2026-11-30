@@ -85,7 +85,7 @@ def _probe_body(model: str, mode: str, parameters: dict[str, Any]) -> dict[str, 
     opts = {k: deepcopy(v) for k, v in parameters.items() if k not in {"response_format", "tool_choice", "parallel_tool_calls"}}
     token_param = output_token_param_name(model)
     raw_limit = opts.pop("max_completion_tokens", opts.pop("max_tokens", None))
-    opts[token_param] = min(int(raw_limit or 64), 256)
+    opts[token_param] = min(int(raw_limit or 64), 512)
     if omits_custom_temperature(model) and opts.get("temperature") not in {None, 1, 1.0}:
         opts.pop("temperature", None)
     body: dict[str, Any] = {
@@ -111,19 +111,40 @@ def _adapt_parameters_on_400(params: dict[str, Any], err_text: str) -> tuple[dic
     if "temperature" in lower and updated.get("temperature") == 0:
         updated["temperature"] = 0.1
         notes.append("temperature_adjusted_to_0.1")
+    adaptive_required = (
+        "adaptive thinking" in lower
+        or ("thinking" in lower and ("disabled" in lower or "not allowed" in lower or "required" in lower))
+        or ("reasoning" in lower and "none" in lower and ("not allowed" in lower or "invalid" in lower))
+    )
+    if adaptive_required and ("thinking" in updated or updated.get("reasoning_effort") == "none"):
+        # Models requiring adaptive thinking (e.g. MiniMax-M3.1-Flash) reject thinking=disabled / reasoning_effort=none.
+        # Step down to bounded reasoning_effort="low" instead of omitting it (which can trigger unbounded 16k+ thinking).
+        updated.pop("thinking", None)
+        updated["reasoning_effort"] = "low"
+        notes.append("stepped_thinking_to_low")
+        return updated, notes
     if "thinking" in lower and "thinking" in updated:
         updated.pop("thinking", None)
         notes.append("stripped_thinking")
     if "reasoning_effort" in lower and "reasoning_effort" in updated:
-        updated.pop("reasoning_effort", None)
-        notes.append("stripped_reasoning_effort")
+        if updated.get("reasoning_effort") == "none":
+            updated["reasoning_effort"] = "low"
+            notes.append("stepped_reasoning_effort_to_low")
+        else:
+            updated.pop("reasoning_effort", None)
+            notes.append("stripped_reasoning_effort")
     if not notes:
         # Many gateways return generic/localized HTTP 400 messages (e.g. "[invalid_params]: 请求参数不合法")
         # without naming the rejected field. Strip vendor-specific extensions first, then relax temperature.
         if "thinking" in updated:
+            was_disabled = isinstance(updated.get("thinking"), dict) and updated["thinking"].get("type") == "disabled"
             updated.pop("thinking", None)
-            notes.append("stripped_thinking_generic_400")
-        if "reasoning_effort" in updated:
+            if was_disabled and updated.get("reasoning_effort") in {None, "none"}:
+                updated["reasoning_effort"] = "low"
+                notes.append("stripped_thinking_stepped_low_generic_400")
+            else:
+                notes.append("stripped_thinking_generic_400")
+        elif "reasoning_effort" in updated:
             updated.pop("reasoning_effort", None)
             notes.append("stripped_reasoning_effort_generic_400")
         if not notes and updated.get("temperature") == 0:

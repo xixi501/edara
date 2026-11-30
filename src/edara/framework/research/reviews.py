@@ -1319,14 +1319,22 @@ def _panel_resilience_state(bundle: dict, attempts: list[dict]) -> dict | None:
         return None
     if required < 3 and not standby_cfg:
         return None
+    primary_ids = {item["reviewer_id"] for item in policy.get("reviewers", [])}
     reviewer_attempts = [row for row in attempts if row["role"] == "reviewer"]
     complete = [row for row in reviewer_attempts if row["status"] == "complete"]
-    unsettled = [row for row in attempts if row["status"] in {"reserved", "unknown"}]
+    unsettled_blocking = [
+        row for row in attempts
+        if row["status"] == "reserved"
+        or (row["status"] == "unknown" and (row["role"] != "reviewer" or row["reviewer_id"] in primary_ids))
+    ]
+    standby_unknown = [
+        row for row in reviewer_attempts
+        if row["status"] == "unknown" and row["reviewer_id"] not in primary_ids
+    ]
     arbiter_failures = [row for row in attempts if row["role"] == "arbiter" and row["status"] not in {"complete", "reserved"}]
     failed = [row for row in reviewer_attempts if row["status"] not in {"complete", "reserved", "unknown"}]
-    if not failed or arbiter_failures or unsettled:
+    if (not failed and not standby_unknown) or arbiter_failures or unsettled_blocking:
         return None
-    primary_ids = {item["reviewer_id"] for item in policy.get("reviewers", [])}
     attempted_ids = {row["reviewer_id"] for row in reviewer_attempts}
     all_primary_attempted = primary_ids <= attempted_ids
     norm_author = normalize_model_family(policy.get("author_model_family"))
@@ -1335,7 +1343,7 @@ def _panel_resilience_state(bundle: dict, attempts: list[dict]) -> dict | None:
         {"attempt_id": row["attempt_id"], "reviewer_id": row["reviewer_id"],
          "model_family": row["model_family"], "status": row["status"],
          "error_code": row["error_code"]}
-        for row in failed
+        for row in [*failed, *standby_unknown]
     ]
     if len(complete) == required and cross_ok:
         standby_seats = [

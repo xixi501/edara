@@ -667,6 +667,64 @@ def test_stage2_breadth_search_discovers_and_prioritizes_uploaded_seed_pdfs(tmp_
     assert len(res["admitted_papers"]) >= 2
 
 
+def test_probe_400_steps_adaptive_thinking_down_to_low_instead_of_unbounded():
+    """Endpoints rejecting thinking=disabled/reasoning_effort=none must step to reasoning_effort='low' first."""
+    from edara.framework.providers.probe import _adapt_parameters_on_400
+
+    params = {"max_tokens": 16384, "temperature": 0.1, "thinking": {"type": "disabled"}, "reasoning_effort": "none"}
+    err = 'invalid params, model "MiniMax-M3.1-Flash" requires adaptive thinking; thinking.type="disabled" (including reasoning.effort=none) is not allowed (2013)'
+    p1, notes1 = _adapt_parameters_on_400(params, err)
+    assert "thinking" not in p1
+    assert p1["reasoning_effort"] == "low"
+    assert "stepped_thinking_to_low" in notes1
+
+    # If a gateway does not recognize reasoning_effort at all on the subsequent attempt, drop it cleanly.
+    p2, notes2 = _adapt_parameters_on_400(p1, "unknown field: reasoning_effort")
+    assert "reasoning_effort" not in p2
+    assert "stripped_reasoning_effort" in notes2
+
+
+def test_panel_resilience_falls_back_to_degraded_quorum_if_optional_standby_times_out():
+    """An optional standby timeout (unknown) must not break an already-valid 2/3 primary panel, while primary unknown still blocks."""
+    from edara.framework.research.reviews import PANEL_RESILIENCE_PROTOCOL, _panel_resilience_state
+
+    bundle = {
+        "stage": "method",
+        "policy": {
+            "policy_version": "research-stage/v1",
+            "panel_resilience": PANEL_RESILIENCE_PROTOCOL,
+            "author_model_family": "deepseek",
+            "reviewers": [
+                {"reviewer_id": "rev-1", "model_family": "glm", "config_hash": "h1"},
+                {"reviewer_id": "rev-2", "model_family": "moonshot", "config_hash": "h2"},
+                {"reviewer_id": "rev-3", "model_family": "qwen", "config_hash": "h3"},
+            ],
+            "standby_reviewers": [
+                {"reviewer_id": "standby-1", "model_family": "minimax", "config_hash": "h4"},
+            ],
+        },
+    }
+    standby_timeout_attempts = [
+        {"attempt_id": "a1", "role": "reviewer", "reviewer_id": "rev-1", "model_family": "glm", "status": "complete", "error_code": None},
+        {"attempt_id": "a2", "role": "reviewer", "reviewer_id": "rev-2", "model_family": "moonshot", "status": "invalid_output", "error_code": "output_contract_blocked"},
+        {"attempt_id": "a3", "role": "reviewer", "reviewer_id": "rev-3", "model_family": "qwen", "status": "complete", "error_code": None},
+        {"attempt_id": "a4", "role": "reviewer", "reviewer_id": "standby-1", "model_family": "minimax", "status": "unknown", "error_code": "review_call_unsettled"},
+    ]
+    res = _panel_resilience_state(bundle, standby_timeout_attempts)
+    assert res is not None
+    assert res["mode"] == "degraded_quorum"
+    assert res["completed_reviewers"] == 2
+    assert {s["reviewer_id"] for s in res["failed_seats"]} == {"rev-2", "standby-1"}
+
+    # Primary seat unknown MUST still return None (strictly preserving Hard Invariant #3 on primary seats).
+    primary_timeout_attempts = [
+        {"attempt_id": "a1", "role": "reviewer", "reviewer_id": "rev-1", "model_family": "glm", "status": "unknown", "error_code": "review_call_unsettled"},
+        {"attempt_id": "a2", "role": "reviewer", "reviewer_id": "rev-2", "model_family": "moonshot", "status": "complete", "error_code": None},
+        {"attempt_id": "a3", "role": "reviewer", "reviewer_id": "rev-3", "model_family": "qwen", "status": "complete", "error_code": None},
+    ]
+    assert _panel_resilience_state(bundle, primary_timeout_attempts) is None
+
+
 def test_world_state_summary_compacts_large_evidence_and_preserves_constraints():
     from edara.framework.policy.tree_engine import WORLD_STATE_MAX_BYTES, build_world_state_summary
     from edara.framework.policy.unified_evidence import compute_evidence_bundle_sha256

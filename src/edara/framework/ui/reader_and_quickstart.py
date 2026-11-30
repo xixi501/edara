@@ -141,7 +141,7 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "cached_input_microusd": 15_000,
                 "structured_mode": "json_object",
                 "reasoning_in_output": True,
-                "parameters": {"max_tokens": 16384, "temperature": 0.1},
+                "parameters": {"max_tokens": 32768, "temperature": 0.1, "reasoning_effort": "low"},
             },
         ],
     },
@@ -966,10 +966,17 @@ def _infer_custom_model_defaults(
         ctx_win = 200000
         max_out = 32768
         role_cap = 8192 if is_fast else 16384
+    elif leaf.startswith("minimax"):
+        ctx_win = 1000000 if "m3" in leaf else 200000
+        max_out = 131072 if "m3" in leaf else 32768
+        role_cap = 16384 if is_fast else 32768
+        reasoning_out = True
 
     params: dict[str, Any] = {token_param: min(role_cap, max_out)}
     if not no_temp:
         params["temperature"] = 0 if (is_fast or is_author) else 0.1
+    if leaf.startswith("minimax"):
+        params["reasoning_effort"] = "low"
     return {
         "parameters": params,
         "context_window": ctx_win,

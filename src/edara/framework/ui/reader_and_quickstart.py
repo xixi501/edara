@@ -92,9 +92,8 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "input_microusd": 118_961,
                 "output_microusd": 416_364,
                 "cached_input_microusd": 34_202,
-                "structured_mode": "json_object",
-                "reasoning_in_output": True,
-                "parameters": {"max_tokens": 32768, "reasoning_effort": "low", "temperature": 1, "thinking": {"clear_thinking": False, "type": "enabled"}},
+                "structured_mode": "json_schema",
+                "parameters": {"max_tokens": 16384, "reasoning_effort": "none", "temperature": 0.1, "thinking": {"type": "disabled"}},
                 "fast_parameters": {"max_tokens": 16384, "reasoning_effort": "none", "temperature": 0.1, "thinking": {"type": "disabled"}},
             },
             {
@@ -110,9 +109,8 @@ QUICK_PRESETS: tuple[dict[str, Any], ...] = (
                 "input_microusd": 300_000,
                 "output_microusd": 1_200_000,
                 "cached_input_microusd": 75_000,
-                "structured_mode": "json_object",
-                "reasoning_in_output": True,
-                "parameters": {"max_tokens": 32768, "reasoning_effort": "low", "temperature": 1.0, "thinking": {"type": "enabled"}},
+                "structured_mode": "json_schema",
+                "parameters": {"max_tokens": 16384, "temperature": 0.6, "thinking": {"type": "disabled"}},
                 "fast_parameters": {"max_tokens": 16384, "temperature": 0.6, "thinking": {"type": "disabled"}},
             },
             {
@@ -2779,6 +2777,7 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
             author_m = models[0]
             rev_ms = models[1:4]
             standby_m = models[4] if len(models) > 4 else rev_ms[0]
+            arbiter_m = rev_ms[2] if pid == "autodl_single_key" else rev_ms[0]
             role_map = {
                 "author_reasoning": {
                     "base_url": author_m["base_url"],
@@ -2806,9 +2805,9 @@ def register_reader_and_quickstart_routes(app, registry: dict[str, Any], get_wor
                     "model_family": rev_ms[2]["model_family"],
                 },
                 "arbiter": {
-                    "base_url": rev_ms[0]["base_url"],
-                    "model": rev_ms[0]["model"],
-                    "model_family": rev_ms[0]["model_family"],
+                    "base_url": arbiter_m["base_url"],
+                    "model": arbiter_m["model"],
+                    "model_family": arbiter_m["model_family"],
                 },
                 "standby": {
                     "base_url": standby_m["base_url"],

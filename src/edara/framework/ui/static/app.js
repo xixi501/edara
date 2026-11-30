@@ -484,7 +484,13 @@ async function refresh(force=false,{skipInitialFetch=false}={}){
     if(previous&&(previous.data.round_id!==data.round_id||previous.data.historical!==data.historical))previous=null;
     if(previous)await reads.preload(previous.reads);
     if(!current())return;
+    const prevActive=(previous?.data?.runtime?.executions||[]).some(isExecActivelyRunning);
+    const nowActive=(data?.runtime?.executions||[]).some(isExecActivelyRunning);
     state.data=data;state.stale=false;state.lastLoadedAt=new Date().toLocaleTimeString();header(data);
+    const sidebarRun=state.runs.find(r=>r.run_id===run);
+    if(core&&((prevActive&&!nowActive)||(sidebarRun&&sidebarRun.display_status==='running'&&!nowActive))){
+      loadRuns().catch(()=>{});
+    }
     if(page==='batches')$('#topic-title').textContent='显式清单、固定预算与独立研究路径';
     if(page==='resources')$('#topic-title').textContent='可在创建课题前登记；使用资源仍需阶段授权。';
     if(page==='profiles')$('#topic-title').textContent='管理四层能力路由（fast_extract / author_reasoning / review_panel / arbiter）与执行策略。';

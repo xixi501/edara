@@ -589,6 +589,156 @@ def test_reviewer_top_level_criteria_wrapped_into_items_deterministically():
         decode_output({**enveloped, "extra_junk": 1}, contract)
 
 
+def test_review_output_contract_recovers_unique_ev_typo_topic_root_and_pass_empty_lists():
+    """Verify strict 1-to-1 ev-hash typo recovery, non-catalog topic root drop, and pass empty list fill without weakening grounding."""
+    from edara.framework.execution.output_contract import OutputContract, OutputIssue, decode_output
+
+    allowed_refs = [
+        "ev-afecf7508a3bfaf3f0011ed6",
+        "ev-17d3501a98619b715d99d0b8",
+        "ev-09a534475067f9de10e71a77",
+        "packet:/target/payload/mechanism",
+        "packet:/topic/questions/0",
+    ]
+    item_grounding = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["verdict", "reason", "evidence_ids", "required_changes"],
+        "properties": {
+            "verdict": {"enum": ["pass", "partial", "insufficient", "misaligned"]},
+            "reason": {"type": "string"},
+            "evidence_ids": {"type": "array", "minItems": 1, "uniqueItems": True, "items": {"enum": allowed_refs}},
+            "required_changes": {"type": "array", "items": {"type": "string"}},
+        },
+    }
+    item_consistency = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["verdict", "reason", "evidence_ids", "required_changes"],
+        "properties": {
+            "verdict": {"enum": ["pass", "partial", "insufficient", "misaligned"]},
+            "reason": {"type": "string"},
+            "evidence_ids": {"type": "array", "uniqueItems": True, "items": {"enum": allowed_refs}},
+            "required_changes": {"type": "array", "items": {"type": "string"}},
+        },
+    }
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["items"],
+        "properties": {
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["grounding", "consistency"],
+                "properties": {"grounding": item_grounding, "consistency": item_consistency},
+            }
+        },
+    }
+    contract = OutputContract(role="research_reviewer", schema=schema, semantic_validator="review/v1")
+
+    # 1. Exact real-world 2-char typo (GLM) + 1-char typo (Kimi) + packet:/topic/topic + omitted consistency evidence_ids on pass
+    payload = {
+        "items": {
+            "grounding": {
+                "verdict": "pass",
+                "reason": "Grounded.",
+                "evidence_ids": [
+                    "ev-afecf7508a3bf3f0011ed6",  # 2-char drop ('af')
+                    "ev-17d3501a98619b71599d0b8",  # 1-char drop ('d')
+                    "packet:/topic/topic",         # non-catalog root alias alongside valid refs
+                ],
+                "required_changes": [],
+            },
+            "consistency": {
+                "verdict": "pass",
+                "reason": "Consistent.",
+                "required_changes": [],
+                # evidence_ids omitted on passing non-grounding criterion
+            },
+        }
+    }
+    decoded = decode_output(payload, contract)
+    assert decoded["payload"]["items"]["grounding"]["evidence_ids"] == [
+        "ev-afecf7508a3bfaf3f0011ed6",
+        "ev-17d3501a98619b715d99d0b8",
+    ]
+    assert decoded["payload"]["items"]["consistency"]["evidence_ids"] == []
+    rules = {c["rule"] for c in decoded["changes"]}
+    assert {"review_unique_evidence_id_typo", "drop_noncatalog_topic_root_ref", "review_pass_empty_lists"} <= rules
+
+    # 2. Grounding omitting evidence_ids MUST STILL FAIL because minItems=1 is enforced!
+    missing_grounding_ev = {
+        "items": {
+            "grounding": {"verdict": "pass", "reason": "No ev.", "required_changes": []},
+            "consistency": {"verdict": "pass", "reason": "Ok.", "evidence_ids": [], "required_changes": []},
+        }
+    }
+    with pytest.raises(OutputIssue):
+        decode_output(missing_grounding_ev, contract)
+
+    # 3. Fabricated/hallucinated evidence_id (far edit distance) MUST STILL FAIL!
+    fabricated = {
+        "items": {
+            "grounding": {
+                "verdict": "pass",
+                "reason": "Fake.",
+                "evidence_ids": ["ev-deadbeefdeadbeefdeadbeef"],
+                "required_changes": [],
+            },
+            "consistency": {"verdict": "pass", "reason": "Ok.", "evidence_ids": [], "required_changes": []},
+        }
+    }
+    with pytest.raises(OutputIssue):
+        decode_output(fabricated, contract)
+
+    # 4. Non-pass verdict omitting evidence_ids MUST STILL FAIL!
+    non_pass_missing = {
+        "items": {
+            "grounding": {
+                "verdict": "pass",
+                "reason": "Ok.",
+                "evidence_ids": ["ev-09a534475067f9de10e71a77"],
+                "required_changes": [],
+            },
+            "consistency": {"verdict": "partial", "reason": "Needs work.", "required_changes": ["Fix X"]},
+        }
+    }
+    with pytest.raises(OutputIssue):
+        decode_output(non_pass_missing, contract)
+
+    # 5. packet:/topic/topic as the ONLY reference in grounding MUST STILL FAIL (never empties required refs)!
+    only_topic_root = {
+        "items": {
+            "grounding": {
+                "verdict": "pass",
+                "reason": "Only topic.",
+                "evidence_ids": ["packet:/topic/topic"],
+                "required_changes": [],
+            },
+            "consistency": {"verdict": "pass", "reason": "Ok.", "evidence_ids": [], "required_changes": []},
+        }
+    }
+    with pytest.raises(OutputIssue):
+        decode_output(only_topic_root, contract)
+
+
+def test_autodl_single_key_defaults_avoid_glm_kimi_unbounded_thinking():
+    """GLM-5.3-flash and Kimi-K2.6 must default to non-thinking json_schema on AutoDL while DeepSeek author & Qwen/MiniMax stay bounded."""
+    from edara.framework.ui.reader_and_quickstart import QUICK_PRESETS
+
+    preset = next(p for p in QUICK_PRESETS if p["preset_id"] == "autodl_single_key")
+    by_slug = {m["slug"]: m for m in preset["models"]}
+    assert by_slug["qs-autodl-deepseek"]["deep_parameters"]["reasoning_effort"] == "medium"
+    assert by_slug["qs-autodl-glm"]["parameters"]["thinking"] == {"type": "disabled"}
+    assert by_slug["qs-autodl-glm"]["structured_mode"] == "json_schema"
+    assert by_slug["qs-autodl-kimi"]["parameters"]["thinking"] == {"type": "disabled"}
+    assert by_slug["qs-autodl-kimi"]["parameters"]["temperature"] == 0.6
+    assert by_slug["qs-autodl-kimi"]["structured_mode"] == "json_schema"
+    assert by_slug["qs-autodl-qwen"]["parameters"]["reasoning_effort"] == "low"
+    assert by_slug["qs-autodl-minimax-standby"]["parameters"]["reasoning_effort"] == "low"
+
+
 def test_review_gate_does_not_false_positive_on_defined_blocking_failure_condition():
     """Praising a plan for defining a blocking failure condition / stop rule must not override a pass vote."""
     from edara.framework.research.reviews import _vote_concern_acceptance_conflict

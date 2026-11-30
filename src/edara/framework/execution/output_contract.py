@@ -577,48 +577,83 @@ def _normalize_entailment_unique_id_typo(payload, errors, contract):
     return candidate, changes
 
 
-def _normalize_packet_list_parent_refs(payload, errors, contract):
-    """Map off-by-one/out-of-range numeric list pointers (e.g. steps/8 on an 8-item list)
-    to their already-allowed parent list pointer (e.g. steps) in review reference fields.
-
-    Strictly forbids inventing evidence IDs, non-existent fields, empty lists, or out-of-scope paths:
-    both `parent_ref` and `f"{parent_ref}/0"` MUST already exist in the frozen enum for that field.
+def _normalize_review_ref_errors(payload, errors, contract):
+    """Apply strictly bounded, content-preserving reference fixes in review reference fields:
+    1. Out-of-range numeric list pointer (e.g. steps/8) -> already-allowed parent list pointer (steps).
+    2. Unique 1-2 char typo on long hash evidence_id (`ev-...`, len >= 16) when exactly one allowed
+       `ev-...` is within edit distance <= 2 and every other allowed `ev-...` is at distance > 5.
+    3. Drop uncataloged `packet:/topic/topic` root alias ONLY when at least one other valid ref remains.
     """
-    if not errors or not contract.max_format_repairs or contract.role not in {"research_reviewer", "research_arbiter"}:
+    if not errors or not contract.max_format_repairs or contract.role not in {"research_reviewer", "research_arbiter", "output_correction"}:
         return None
-    if not all(
-        err.validator == "enum"
+    ref_errors = [
+        err for err in errors
+        if err.validator == "enum"
         and len(err.path) >= 2
         and isinstance(err.path[-1], int)
         and str(err.path[-2]) in _REVIEW_REF_FIELD_KEYS
         and isinstance(err.validator_value, list)
-        for err in errors
-    ):
+    ]
+    if not ref_errors:
         return None
     candidate = deepcopy(payload)
     changes: list[dict[str, Any]] = []
     touched_lists: list[tuple[dict[str, Any], str]] = []
-    for err in errors:
+    removals: dict[int, tuple[dict[str, Any], str, set[int]]] = {}
+
+    for err in ref_errors:
         path = list(err.path)
         parent_obj = candidate
-        for step in path[:-2]:
-            parent_obj = parent_obj[step]
-        list_key = path[-2]
-        idx = path[-1]
-        val = parent_obj[list_key][idx]
+        try:
+            for step in path[:-2]:
+                parent_obj = parent_obj[step]
+            list_key = path[-2]
+            idx = path[-1]
+            lst = parent_obj[list_key]
+            val = lst[idx]
+        except (KeyError, IndexError, TypeError):
+            continue
         if not isinstance(val, str):
-            return None
+            continue
+        allowed_list = [a for a in err.validator_value if isinstance(a, str)]
+        allowed = set(allowed_list)
+
         match = _PACKET_LIST_INDEX_RE.match(val)
-        if not match:
+        if match:
+            parent_ref = match.group(1)
+            if parent_ref in allowed and f"{parent_ref}/0" in allowed:
+                lst[idx] = parent_ref
+                touched_lists.append((parent_obj, list_key))
+                changes.append({"rule": "packet_list_parent_ref", "path": path, "before": val, "after": parent_ref})
+                continue
+
+        if val.startswith("ev-") and len(val) >= 16:
+            ev_allowed = [a for a in allowed_list if a.startswith("ev-") and len(a) >= 16]
+            close = [a for a in ev_allowed if _edit_distance_at_most(val, a, 2) <= 2]
+            if len(close) == 1:
+                target = close[0]
+                if all(other == target or _edit_distance_at_most(val, other, 5) > 5 for other in ev_allowed):
+                    lst[idx] = target
+                    touched_lists.append((parent_obj, list_key))
+                    changes.append({"rule": "review_unique_evidence_id_typo", "path": path, "before": val, "after": target})
+                    continue
+
+        if val == "packet:/topic/topic":
+            other_valid = sum(
+                1 for j, item in enumerate(lst) if j != idx and isinstance(item, str) and item in allowed
+            )
+            if other_valid >= 1:
+                bucket = removals.setdefault(id(lst), (parent_obj, list_key, set()))
+                bucket[2].add(idx)
+                changes.append({"rule": "drop_noncatalog_topic_root_ref", "path": path, "before": val, "after": None})
+
+    for _, (parent_obj, list_key, idxs) in removals.items():
+        kept = [item for i, item in enumerate(parent_obj[list_key]) if i not in idxs]
+        if not kept:
             return None
-        parent_ref = match.group(1)
-        allowed = set(err.validator_value)
-        if parent_ref not in allowed or f"{parent_ref}/0" not in allowed:
-            return None
-        parent_obj[list_key][idx] = parent_ref
+        parent_obj[list_key] = kept
         touched_lists.append((parent_obj, list_key))
-        changes.append({"rule": "packet_list_parent_ref", "path": path, "before": val, "after": parent_ref})
-    # Preserve uniqueItems if parent_ref was already cited in the same list.
+
     seen_ids: set[int] = set()
     for parent_obj, list_key in touched_lists:
         lst = parent_obj[list_key]
@@ -626,9 +661,52 @@ def _normalize_packet_list_parent_refs(payload, errors, contract):
             continue
         seen_ids.add(id(lst))
         parent_obj[list_key] = list(dict.fromkeys(lst))
-    if not changes or _errors(candidate, contract):
+    if not changes:
         return None
     return candidate, changes
+
+
+def _fill_pass_empty_review_lists(payload, errors, contract):
+    """Populate omitted empty arrays (`evidence_ids`, `required_changes`) ONLY on passing review items.
+
+    Full schema validation still runs afterward and enforces any `minItems >= 1` requirement
+    (e.g. `grounding`), so evidence obligations are never weakened.
+    """
+    if not errors or not contract.max_format_repairs or contract.role not in {"research_reviewer", "output_correction"}:
+        return None
+    candidate = deepcopy(payload)
+    changes: list[dict[str, Any]] = []
+    for err in errors:
+        if err.validator != "required" or len(err.path) != 2 or err.path[0] != "items":
+            continue
+        crit = err.path[1]
+        items_obj = candidate.get("items")
+        if not isinstance(items_obj, dict) or not isinstance(items_obj.get(crit), dict):
+            continue
+        entry = items_obj[crit]
+        if entry.get("verdict") != "pass":
+            continue
+        m = re.match(r"^'(evidence_ids|required_changes)' is a required property$", str(err.message))
+        if not m:
+            continue
+        missing_key = m.group(1)
+        if missing_key not in entry:
+            entry[missing_key] = []
+            changes.append({"rule": "review_pass_empty_lists", "path": ["items", crit, missing_key], "value": []})
+    if not changes:
+        return None
+    return candidate, changes
+
+
+def _normalize_packet_list_parent_refs(payload, errors, contract):
+    """Map off-by-one/out-of-range numeric list pointers to their already-allowed parent list pointer."""
+    res = _normalize_review_ref_errors(payload, errors, contract)
+    if res is None:
+        return None
+    cand, ch = res
+    if _errors(cand, contract):
+        return None
+    return cand, ch
 
 
 def _normalize_carried_limit_required_by(payload, errors, contract):
@@ -641,19 +719,20 @@ def _normalize_carried_limit_required_by(payload, errors, contract):
     """
     if not errors or not contract.max_format_repairs or contract.role not in {"research_reviewer", "research_arbiter", "output_correction"}:
         return None
-    if not all(
-        err.validator == "enum"
+    limit_errors = [
+        err for err in errors
+        if err.validator == "enum"
         and len(err.path) == 3
         and err.path[0] == "carried_limits"
         and isinstance(err.path[1], int)
         and err.path[2] == "required_by"
         and isinstance(err.validator_value, list)
-        for err in errors
-    ):
+    ]
+    if not limit_errors:
         return None
     candidate = deepcopy(payload)
     changes: list[dict[str, Any]] = []
-    for err in errors:
+    for err in limit_errors:
         idx = err.path[1]
         entry = candidate["carried_limits"][idx]
         val = entry.get("required_by")
@@ -672,7 +751,7 @@ def _normalize_carried_limit_required_by(payload, errors, contract):
             return None
         entry["required_by"] = next_allowed
         changes.append({"rule": "carried_limit_boundary_advance", "path": list(err.path), "before": val, "after": next_allowed})
-    if not changes or _errors(candidate, contract):
+    if not changes:
         return None
     return candidate, changes
 
@@ -699,16 +778,6 @@ def _unwrap_payload_envelope(payload, errors, contract):
         return None
     candidate = deepcopy(payload["payload"])
     changes = [{"rule": "unwrap_payload_envelope", "dropped_envelope_keys": sorted(extra_keys)}]
-    rem_errors = _errors(candidate, contract)
-    if rem_errors:
-        chained = (
-            _wrap_top_level_review_items(candidate, rem_errors, contract)
-            or _normalize_carried_limit_required_by(candidate, rem_errors, contract)
-        )
-        if chained is None:
-            return None
-        candidate, extra_changes = chained
-        changes.extend(extra_changes)
     return candidate, changes
 
 
@@ -716,9 +785,7 @@ def _wrap_top_level_review_items(payload, errors, contract):
     """Wrap top-level criterion dicts into {'items': {...}} when a reviewer omits the outer 'items' envelope.
 
     Only moves keys that explicitly match schema.properties['items'].properties (or required) and have dict values,
-    preserves valid top-level keys (such as 'carried_limits'), never invents or alters verdicts/reasons/evidence IDs,
-    and succeeds only when the resulting payload passes complete schema validation (optionally chaining carried_limits
-    boundary normalization if needed).
+    preserves valid top-level keys (such as 'carried_limits'), never invents or alters verdicts/reasons/evidence IDs.
     """
     if (
         not errors
@@ -755,13 +822,6 @@ def _wrap_top_level_review_items(payload, errors, contract):
         return None
     candidate = {"items": moved_items, **remaining_top}
     changes = [{"rule": "wrap_top_level_review_items", "wrapped_keys": sorted(moved_items.keys())}]
-    rem_errors = _errors(candidate, contract)
-    if rem_errors:
-        chained = _normalize_carried_limit_required_by(candidate, rem_errors, contract)
-        if chained is None:
-            return None
-        candidate, extra_changes = chained
-        changes.extend(extra_changes)
     return candidate, changes
 
 
@@ -769,18 +829,26 @@ def _candidate(payload, errors, contract):
     hoisted = _hoist_unclosed_open_dict(payload, errors, contract)
     if hoisted is not None:
         return hoisted
-    unwrapped_env = _unwrap_payload_envelope(payload, errors, contract)
-    if unwrapped_env is not None:
-        return unwrapped_env
-    wrapped_items = _wrap_top_level_review_items(payload, errors, contract)
-    if wrapped_items is not None:
-        return wrapped_items
-    list_refs = _normalize_packet_list_parent_refs(payload, errors, contract)
-    if list_refs is not None:
-        return list_refs
-    limit_bounds = _normalize_carried_limit_required_by(payload, errors, contract)
-    if limit_bounds is not None:
-        return limit_bounds
+    if errors and contract.max_format_repairs and contract.role in {"research_reviewer", "research_arbiter", "output_correction"}:
+        cur = deepcopy(payload)
+        cur_errors = errors
+        accum_changes: list[dict[str, Any]] = []
+        for step_fn in (
+            _unwrap_payload_envelope,
+            _wrap_top_level_review_items,
+            _fill_pass_empty_review_lists,
+            _normalize_review_ref_errors,
+            _normalize_carried_limit_required_by,
+        ):
+            if not cur_errors:
+                break
+            step_res = step_fn(cur, cur_errors, contract)
+            if step_res is not None:
+                cur, step_changes = step_res
+                accum_changes.extend(step_changes)
+                cur_errors = _errors(cur, contract)
+        if accum_changes and not cur_errors:
+            return cur, accum_changes
     entailment_ids = _normalize_entailment_unique_id_typo(payload, errors, contract)
     if entailment_ids is not None:
         return entailment_ids
@@ -831,6 +899,9 @@ _REPAIR_RECOVERY_PROTOCOLS = {
     "carried_limit_boundary_advance": "output-carried-limit-boundary/v1",
     "wrap_top_level_review_items": "output-review-items-envelope/v1",
     "unwrap_payload_envelope": "output-payload-envelope/v1",
+    "review_unique_evidence_id_typo": "output-review-id-typo/v1",
+    "drop_noncatalog_topic_root_ref": "output-review-topic-root-ref/v1",
+    "review_pass_empty_lists": "output-review-pass-empty-lists/v1",
 }
 
 

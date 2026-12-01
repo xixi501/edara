@@ -222,10 +222,11 @@ function renderIdeationExplorer(ideation){
       h('div',{class:'stack',style:'margin-top:8px;gap:6px'},...matches.map((m,i)=>h('div',{class:'ideation-match-item'},
         h('div',{class:'small'},
           h('strong',{},`第 ${i+1} 场：`),
-          `${m.a_title||'候选 A'} `,
+          `[A] ${m.a_title||'候选 A'} `,
           h('span',{class:'muted'},'vs'),
-          ` ${m.b_title||'候选 B'} `,
-          h('span',{class:'pill blue',style:'margin-left:4px;font-size:11px;padding:1px 6px'},m.winner==='A'?'A 胜':m.winner==='B'?'B 胜':'平局')
+          ` [B] ${m.b_title||'候选 B'} `,
+          h('span',{class:'pill '+(m.winner==='A'||m.winner==='B'?'good':'blue'),style:'margin-left:4px;font-size:11px;padding:1px 6px'},
+            m.winner==='A'?'A 胜':m.winner==='B'?'B 胜':m.winner==='tie'?'平局':'未记录')
         ),
         m.rationale?h('p',{class:'muted small',style:'margin:4px 0 0'},m.rationale):null
       )))

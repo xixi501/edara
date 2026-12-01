@@ -5456,6 +5456,11 @@ def test_stage3_runner_up_candidate_fallback_promotes_rank2(tmp_path):
         assert summary["selected_rank"] == 2
         assert any(c["rank"] == 2 and c["selected"] is True for c in summary["candidates"])
         assert any(c["rank"] == 1 and c["selected"] is False for c in summary["candidates"])
+        assert summary["matches"]
+        for m in summary["matches"]:
+            assert m["a_title"] and m["b_title"]
+            assert m["winner"] in {"A", "B", "tie"}
+        assert sum(c["wins"] + c["losses"] + c["ties"] for c in summary["candidates"]) == 2 * len(summary["matches"])
         assert len(summary["candidate_attempts"]) == 2
         assert summary["candidate_attempts"][0]["outcome"] == "needs_revision"
         assert summary["candidate_attempts"][1]["outcome"] == "pass"

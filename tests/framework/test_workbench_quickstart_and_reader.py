@@ -2209,6 +2209,38 @@ def test_reader_bundle_builds_tree_recent_activity_and_retroactive_ideation_expl
         assert ie["candidates"][1]["title"] == "Direction Beta"
         assert ie["candidates"][1]["losses"] == 1
         assert ie["matches"][0]["rationale"] == "Alpha is sharper."
+
+        # Verify read-only backfill when a pre-fix checkpoint stored null winner / empty titles
+        legacy_sm = json.dumps({
+            "elo_score": 1516.0,
+            "ideation_summary": {
+                "generated_count": 2,
+                "dedup_kept_count": 2,
+                "matches_count": 1,
+                "evolved": False,
+                "candidates": [
+                    {"rank": 1, "selected": True, "title": "Direction Alpha", "elo": 1516.0, "wins": 0, "losses": 0, "ties": 0},
+                    {"rank": 2, "selected": False, "title": "Direction Beta", "elo": 1484.0, "wins": 0, "losses": 0, "ties": 0},
+                ],
+                "matches": [
+                    {"a_title": "", "b_title": "", "winner": None, "rationale": "Alpha is sharper."}
+                ],
+            },
+        })
+        with db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO research_tree_checkpoints VALUES "
+                "('cp-s3-legacy', 'br-1', 'stage_3', 'active', NULL, ?, '2026-11-30T06:04:00+00:00')",
+                (legacy_sm,),
+            )
+        db.conn.execute("PRAGMA query_only=ON")
+        bundle_bf = LegacyReadOnlyAdapter(db.conn).reader_bundle_projection("run-ideation", state_snap={})
+        ie_bf = bundle_bf["ideation_explorer"]
+        assert ie_bf["matches"][0]["a_title"] == "Direction Alpha"
+        assert ie_bf["matches"][0]["b_title"] == "Direction Beta"
+        assert ie_bf["matches"][0]["winner"] == "A"
+        assert ie_bf["candidates"][0]["wins"] == 1 and ie_bf["candidates"][0]["losses"] == 0
+        assert ie_bf["candidates"][1]["wins"] == 0 and ie_bf["candidates"][1]["losses"] == 1
     finally:
         db.close()
 

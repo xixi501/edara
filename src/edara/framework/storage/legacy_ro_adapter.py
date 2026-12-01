@@ -2838,6 +2838,123 @@ def _decode_raw_llm_json(raw_json_text: str | None) -> dict[str, Any] | None:
     return None
 
 
+def _backfill_ideation_summary_matches_readonly(
+    conn: sqlite3.Connection,
+    summary: dict[str, Any],
+) -> dict[str, Any]:
+    """Read-only recovery of Elo match titles, winners, and W-L-T counts for historical checkpoints."""
+    matches = summary.get("matches") or []
+    candidates = summary.get("candidates") or []
+    if not matches or not isinstance(matches, list) or not candidates:
+        return summary
+    needs_backfill = any(
+        isinstance(m, dict) and (not m.get("winner") or not m.get("a_title") or not m.get("b_title"))
+        for m in matches
+    )
+    if not needs_backfill:
+        return summary
+    if not (has_table(conn, "execution_operations") and has_table(conn, "execution_raw_responses")):
+        return summary
+    op_cols = {c[1] for c in conn.execute("PRAGMA table_info(execution_operations)")}
+    raw_cols = {c[1] for c in conn.execute("PRAGMA table_info(execution_raw_responses)")}
+    if not {"operation_id", "kind", "request_json"}.issubset(op_cols) or "raw_json" not in raw_cols:
+        return summary
+
+    elo_ops = rows(
+        conn,
+        "SELECT o.operation_id, o.request_json, r.raw_json "
+        "FROM execution_operations o "
+        "JOIN execution_raw_responses r ON r.operation_id = o.operation_id "
+        "WHERE o.kind IN ('pairwise_elo', 'p2_pairwise_elo') "
+        "ORDER BY o.rowid ASC",
+    )
+    if not elo_ops:
+        return summary
+
+    cand_by_title: dict[str, int] = {}
+    for idx, c in enumerate(candidates):
+        if isinstance(c, dict):
+            t = str(c.get("title") or "").strip().lower()
+            if t and t not in cand_by_title:
+                cand_by_title[t] = idx
+
+    def _match_cand_idx(cand_obj: Any) -> int | None:
+        if not isinstance(cand_obj, dict):
+            return None
+        t = str(cand_obj.get("title") or "").strip().lower()
+        if not t:
+            return None
+        if t in cand_by_title:
+            return cand_by_title[t]
+        for key, idx in cand_by_title.items():
+            if t in key or key in t:
+                return idx
+        return None
+
+    recovered: list[dict[str, Any]] = []
+    seen_ops: set[str] = set()
+    wins: dict[int, int] = {}
+    losses: dict[int, int] = {}
+    ties: dict[int, int] = {}
+    for op in elo_ops:
+        oid = str(op["operation_id"])
+        if oid in seen_ops:
+            continue
+        seen_ops.add(oid)
+        parsed = _decode_raw_llm_json(op["raw_json"])
+        if not isinstance(parsed, dict):
+            continue
+        winner = str(parsed.get("winner") or "").strip()
+        if winner not in ("A", "B", "tie"):
+            continue
+        try:
+            req = json.loads(op["request_json"]) if isinstance(op["request_json"], str) else {}
+            user_obj = json.loads(req.get("user") or "{}") if isinstance(req.get("user"), str) else {}
+        except Exception:
+            user_obj = {}
+        ca = user_obj.get("candidate_A") if isinstance(user_obj, dict) else None
+        cb = user_obj.get("candidate_B") if isinstance(user_obj, dict) else None
+        ia = _match_cand_idx(ca)
+        ib = _match_cand_idx(cb)
+        if ia is None or ib is None or ia == ib:
+            continue
+        if winner == "A":
+            wins[ia] = wins.get(ia, 0) + 1
+            losses[ib] = losses.get(ib, 0) + 1
+        elif winner == "B":
+            wins[ib] = wins.get(ib, 0) + 1
+            losses[ia] = losses.get(ia, 0) + 1
+        else:
+            ties[ia] = ties.get(ia, 0) + 1
+            ties[ib] = ties.get(ib, 0) + 1
+        recovered.append({
+            "a_title": str(candidates[ia].get("title") or "")[:140],
+            "b_title": str(candidates[ib].get("title") or "")[:140],
+            "winner": winner,
+            "rationale": str(parsed.get("rationale") or "")[:360],
+        })
+
+    if not recovered:
+        return summary
+    updated_cands = []
+    for idx, c in enumerate(candidates):
+        if isinstance(c, dict):
+            c_copy = dict(c)
+            if (c_copy.get("wins") or 0) + (c_copy.get("losses") or 0) + (c_copy.get("ties") or 0) == 0:
+                c_copy["wins"] = wins.get(idx, 0)
+                c_copy["losses"] = losses.get(idx, 0)
+                c_copy["ties"] = ties.get(idx, 0)
+            updated_cands.append(c_copy)
+        else:
+            updated_cands.append(c)
+    return {
+        **summary,
+        "candidates": updated_cands,
+        "matches": recovered[:12],
+        "matches_count": max(int(summary.get("matches_count") or 0), len(recovered)),
+    }
+
+
 def _extract_ideation_explorer(
     conn: sqlite3.Connection,
     hydrated_chain: dict[str, Any],
@@ -2870,7 +2987,7 @@ def _extract_ideation_explorer(
                 if promoted_title and not summary.get("promoted_title"):
                     summary["promoted_title"] = promoted_title
                 if summary.get("candidates"):
-                    return summary
+                    return _backfill_ideation_summary_matches_readonly(conn, summary)
 
     if not (has_table(conn, "execution_operations") and has_table(conn, "execution_raw_responses")):
         return None

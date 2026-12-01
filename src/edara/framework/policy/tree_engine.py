@@ -3414,10 +3414,21 @@ class TreePipelineEngine:
             _losses: dict[int, int] = {}
             _ties: dict[int, int] = {}
             _match_notes: list[dict[str, Any]] = []
+            def _pool_title(idx: Any) -> str:
+                if isinstance(idx, int) and 0 <= idx < len(pool):
+                    item = pool[idx]
+                    return str(item.get("title", "") if isinstance(item, Mapping) else getattr(item, "title", ""))[:140]
+                return ""
+
             for _m in (tournament.get("matches") or ()):
+                _presented = _m.get("presented_order") or _m.get("pair")
                 _ai = _m.get("a_index")
                 _bi = _m.get("b_index")
-                _w = _m.get("winner")
+                if _ai is None and isinstance(_presented, (list, tuple)) and len(_presented) == 2:
+                    _ai = _presented[0]
+                if _bi is None and isinstance(_presented, (list, tuple)) and len(_presented) == 2:
+                    _bi = _presented[1]
+                _w = _m.get("winner") if _m.get("winner") is not None else _m.get("presented_winner")
                 if _w == "A" and _ai is not None and _bi is not None:
                     _wins[_ai] = _wins.get(_ai, 0) + 1
                     _losses[_bi] = _losses.get(_bi, 0) + 1
@@ -3428,8 +3439,8 @@ class TreePipelineEngine:
                     _ties[_ai] = _ties.get(_ai, 0) + 1
                     _ties[_bi] = _ties.get(_bi, 0) + 1
                 _match_notes.append({
-                    "a_title": str(getattr(pool[_ai], "title", "") if _ai is not None and _ai < len(pool) else "")[:140],
-                    "b_title": str(getattr(pool[_bi], "title", "") if _bi is not None and _bi < len(pool) else "")[:140],
+                    "a_title": _pool_title(_ai),
+                    "b_title": _pool_title(_bi),
                     "winner": _w,
                     "rationale": str(_m.get("rationale") or "")[:360],
                 })

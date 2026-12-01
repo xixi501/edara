@@ -2,7 +2,18 @@
 
 本文记录 E-DARA 面向使用者的稳定版本发布说明与核心公开能力。详细的提交级记录可通过 `git log` 查看。
 
-## v2.3.0（2026-11-30 · 当前稳定闭环与封闭内测版）
+## v2.3.1（2026-12-01 · 稳定交付与封闭内测基线）
+
+在 `v2.3.0` 基础上，结合连续多轮真实长程课题实弹验证完成 4 项关键可靠性与性能升级：
+
+- **三层科学韧性与自动回溯（`policy/tree_engine.py`）**：将单阶段局部修订上限收敛为 3 轮（附带 `Revision Hygiene` 防回归约束与同阻塞签停滞早退保护）；Stage 3 新增 Elo 亚军候选自动回退；`tree_research` / `rsi_closed_loop` 在 Stage 4/5/5b 局部修订耗尽后支持携带 `failed_branch_constraints` 自动上游分叉回溯。
+- **评审闸门 1A + 1B 与 `linear_fast` `100 + 20` 上限（`research/reviews.py`, `research/rubrics.py`, `execution/output_catalog.py`, `policy/tree_engine.py`）**：评审/仲裁输出契约与提示词改为 **Rationale-First** 字段顺序（先输出 `evidence_ids`/`reason`/`required_changes`/`rubric`，最后落定 `verdict`/`decision`）；删除高误杀的自由文本关键词正则，保留 100% 确定性结构冲突硬闸门，并将极窄显式第一人称元结论反转升级交由跨家族 `arbiter` 语义裁决（实测 30 个内测库 3,566 条真实 `pass` 票零误杀）；`linear_fast` 调用硬顶由 `64 + 12` 提升至 `100 + 20 = 120`（支持配置覆写）。
+- **降级法定人数下游零死锁（`research/reviews.py`）**：`panel-resilience/v1` 触发 2/3 `degraded_panel_quorum` 时将其审计披露绑定至 `study_to_writing` / `preparation`（并在 `_effective_policy` 中兼容旧库幂等恢复），不再错误阻断后续阶段推进；同时强化 `carried_limits[*].evidence_refs` 与有界引用纠错恢复。
+- **工作台磁盘持久化摘要缓存（`ui/server.py`, `ui/static/app.js`）**：新增按 `(db_fingerprint, sidecar_mtime)` 键控的 `.workbench/summary_cache/*.json` 持久化缓存、两阶段启动预热、`/api/runs` 并发读与单工作区故障隔离，冷启动列表响应从 `~38s` 降至 `~60ms`，并完善侧边栏加载/错误重试状态呈现。
+
+---
+
+## v2.3.0（2026-11-30 · 封闭内测首版）
 
 - **检索相关性过滤与巨型 PDF 守卫（B1）**：新增词法重叠底线（`scout/rerank.py:filter_by_lexical_floor`）、入库前单次批量 `fast_extract` 摘要相关性评分（`policy/unified_evidence.py:arun_batch_abstract_relevance_screen`）以及检索 PDF `25MB / 55 页` 预解析守卫（`p1a/pdf_guard.py`，用户上传种子 PDF 豁免，零改动 `docling_child.py`）。
 - **核心验证精简与预实验触发校准（B2 / B3）**：`audit_tiered_budget` 新增 `core_too_many_conditions`（`Core Decisive Test` 收敛至 `2–4` 个决定性对照臂），并对称校准 Stage 5b 与 `feasibility_pilot_auditor` 对可选有界 `pilot_probe` 的触发灵敏度。

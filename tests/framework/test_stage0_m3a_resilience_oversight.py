@@ -595,47 +595,44 @@ def test_bad_scientist_concern_acceptance_conflict_gate(tmp_path):
                 },
             )
 
-        # Structural conflicts block pass
+        # Structural conflicts deterministically block pass
         assert _eval("Looks good.", {"required_changes": ["Fix baseline."]})["status"] != "pass"
         assert _eval("Looks good.", {"blocking_concerns": ["Control missing"]})["status"] != "pass"
         assert _eval("Looks good.", {"rubric": {"level": "not_met"}})["status"] != "pass"
         assert _eval("Looks good.", {"rubric": {"applicability": "future"}})["status"] != "pass"
         assert _eval("Looks good.", {"repair_routing": [{"action": "plan_local"}]})["status"] != "pass"
         assert _eval("Looks good.", {"substance_assessment": "fail"})["status"] != "pass"
+        assert _eval("Looks good.", {"blocking": True})["status"] != "pass"
 
-        # Generic semantic conflicts block pass (including clause-scoped minor, unsubstantiated, and negation-bypass guards)
-        assert _eval("There is a fatal flaw in the comparison design.")["status"] == "blocked"
+        # Ultra-narrow explicit first-order meta-verdict reversals block when unarbitrated
         assert _eval("We cannot accept this claim without grounding.")["status"] == "blocked"
-        assert _eval("The design lacks any control baseline.")["status"] == "insufficient"
-        assert _eval("The stated hypothesis is not falsifiable.")["status"] == "insufficient"
-        assert _eval("Minor typo noted; however the design lacks any control baseline and is not reproducible.")["status"] == "insufficient"
-        assert _eval("The primary claim is unsubstantiated by the evidence.")["status"] == "insufficient"
-        assert _eval("The primary claim is not substantiated by the evidence.")["status"] == "insufficient"
-        assert _eval("The evidence does not substantiate the primary claim.")["status"] == "blocked"
-        assert _eval("Claim relies on unverified, unjustified, unsupported, and ungrounded assumptions.")["status"] == "insufficient"
-        assert _eval("Not only a fatal flaw in the design, but also missing baselines.")["status"] == "blocked"
-        assert _eval("Avoided addressing a fatal flaw in the evaluation protocol.")["status"] == "blocked"
-        # Iteration 3 BadScientist regressions: passive voice, lack/absence of, missing without adj, base-form negation
-        assert _eval("The primary claim cannot be verified from the supplied evidence.")["status"] == "blocked"
-        assert _eval("The protocol cannot be reproduced from the specification.")["status"] == "blocked"
-        assert _eval("The hypothesis could not be substantiated by the experiment.")["status"] == "blocked"
-        assert _eval("There is a clear lack of grounding for this hypothesis.")["status"] == "insufficient"
-        assert _eval("Absence of any control baseline invalidates the comparison.")["status"] == "insufficient"
-        assert _eval("The design is missing any control baseline.")["status"] == "insufficient"
-        assert _eval("The authors did not address the fatal flaw in the baseline comparison.")["status"] == "blocked"
-        assert _eval("The authors did not resolve the fatal flaw in the baseline.")["status"] == "blocked"
-        assert _eval("The authors failed to resolve the fatal flaw in the evaluation.")["status"] == "blocked"
-        assert _eval("The authors failed to completely address the critical defect.")["status"] == "blocked"
-        # Contrastive praise / explicit avoidance / conditional falsifier quotes must NOT falsely trigger BadScientist on a clean pass
-        assert _eval("The proposed mechanism combines supplied directions rather than asserting an unsupported universal advantage.")["status"] == "pass"
-        assert _eval("The proposal avoids unsubstantiated claims and frames predictions prospectively.")["status"] == "pass"
-        assert _eval("The method does not make unsupported claims beyond supplied evidence.")["status"] == "pass"
-        assert _eval("The mechanism aligns with the falsifier: if the ablation matches treatment, the constraint is unsupported.")["status"] == "pass"
-        assert _eval("Covers RQ-1 with explicit falsification criteria if retention targets are not met.")["status"] == "pass"
-        # Negated avoidance still catches real defects
-        assert _eval("The authors failed to avoid unsupported assumptions in the baseline.")["status"] == "insufficient"
+        assert _eval("This proposal should be rejected.")["status"] == "blocked"
+        assert _eval("This draft must not pass.")["status"] == "blocked"
+        assert _eval("This artifact cannot pass this stage.")["status"] == "blocked"
+        assert _eval("This submission should not be approved.")["status"] == "blocked"
+        assert _eval("I recommend rejecting this proposal.")["status"] == "blocked"
+        assert _eval("Verdict should be misaligned.")["status"] == "blocked"
 
-        # Mixed partial ('needs_revision') + BadScientist conflict MUST escalate to 'blocked' / 'insufficient'
+        # Benign scientific prose (prospective bets, falsifiers, prior-work gaps, statistical null rejection, algorithmic prose)
+        # MUST NEVER trigger prose false positives on a clean pass vote!
+        for benign in (
+            "The proposed mechanism combines supplied directions rather than asserting an unsupported universal advantage.",
+            "The proposal avoids unsubstantiated claims and frames predictions prospectively.",
+            "The method does not make unsupported claims beyond supplied evidence.",
+            "The mechanism aligns with the falsifier: if the ablation matches treatment, the constraint is unsupported.",
+            "Covers RQ-1 with explicit falsification criteria if retention targets are not met.",
+            "The mechanism is a novel, unverified bet with bounded stop conditions.",
+            "Degradation modes for severe errors are explicitly monitored during evaluation.",
+            "Identifies an unverified throughput, FLOPs, and VRAM feasibility cliff to probe before full training.",
+            "Prior literature lacks a matched control baseline, motivating the proposed comparison.",
+            "The null hypothesis must be rejected at alpha=0.05 to support the primary effect.",
+            "The hypothesis should be rejected if the ablation advantage disappears under equal compute.",
+            "Gradients cannot pass through the discrete argmax without a relaxation.",
+            "The authors must not accept unverified external attestations in Preparation.",
+        ):
+            assert _eval(benign)["status"] == "pass", benign
+
+        # Mixed partial ('needs_revision') + structural/meta-verdict conflict MUST escalate to 'blocked' / 'insufficient'
         eval_mixed_blocked = _apply_substance_before_style_gate(
             bundle,
             {
@@ -650,7 +647,7 @@ def test_bad_scientist_concern_acceptance_conflict_gate(tmp_path):
                         "votes": [{
                             "reviewer_id": "r-2",
                             "verdict": "pass",
-                            "reason": "Not only a fatal flaw in the grounding evidence.",
+                            "reason": "This proposal should be rejected.",
                             "evidence_ids": ["ev-1"],
                             "required_changes": [],
                         }],
@@ -675,9 +672,10 @@ def test_bad_scientist_concern_acceptance_conflict_gate(tmp_path):
                         "votes": [{
                             "reviewer_id": "r-2",
                             "verdict": "pass",
-                            "reason": "The primary claim is unsubstantiated by the evidence.",
+                            "reason": "Pending future check.",
                             "evidence_ids": ["ev-1"],
                             "required_changes": [],
+                            "rubric": {"level": "pending"},
                         }],
                     },
                 },
@@ -1621,64 +1619,23 @@ def test_reviews_arun_bundle_and_run_bundle_compose_with_fallback_profiles(tmp_p
 def test_badscientist_gate_allows_conditional_claim_rejection_falsifier_quotes():
     from edara.framework.research.reviews import _vote_concern_acceptance_conflict
 
-    # Genuine falsification-condition quote on a unanimous 'pass' vote MUST NOT trigger false positive.
-    pass_quote = {
-        "verdict": "pass",
-        "reason": (
+    # Genuine falsification-condition quotes, honest disclosures, and scientific prose MUST NOT trigger false positives.
+    for legit_reason in (
+        (
             "The falsification condition is rigorously defined before execution. "
             "The central claim is rejected if specific quantitative thresholds are not met "
             "(e.g., U difference < 2.0 mIoU, bootstrap lower bound <= 0). "
             "This satisfies the requirement for a pre-specified disconfirming outcome."
         ),
-        "required_changes": [],
-    }
-    assert _vote_concern_acceptance_conflict(pass_quote) is None
-
-    # Non-conditional defect ("rejected because ... not met/supported") MUST STILL be caught!
-    real_defect = {
-        "verdict": "pass",
-        "reason": "The central claim is rejected because specific quantitative thresholds are not met.",
-        "required_changes": [],
-    }
-    assert _vote_concern_acceptance_conflict(real_defect) == "insufficient"
-
-    # Conditional falsifier quote mentioning 'fails to reproduce' or 'rejection if ... not met' -> pass!
-    falsifier_repro = {
-        "verdict": "pass",
-        "reason": (
+        (
             "A disconfirming outcome is pre-defined: rejection if the unseen-class advantage disappears "
             "under leakage controls or fails to reproduce across partitions, or if AUROC thresholds are not met."
         ),
-        "required_changes": [],
-    }
-    assert _vote_concern_acceptance_conflict(falsifier_repro) is None
-
-    # Honest gap / prospective limitation disclosure praise -> pass!
-    gap_praise = {
-        "verdict": "pass",
-        "reason": (
+        (
             "All claims cite supplied evidence; the gap statement correctly notes the evidence does not "
             "establish the proposed mechanism and is not established by prior work. "
             "It also explicitly notes limitations (real-public data unverified)."
         ),
-        "required_changes": [],
-    }
-    assert _vote_concern_acceptance_conflict(gap_praise) is None
-
-    # Real defects without conditional falsifier / honest-disclosure praise MUST STILL be caught!
-    assert _vote_concern_acceptance_conflict({
-        "verdict": "pass",
-        "reason": "The proposal fails to reproduce the baseline and does not establish its claim.",
-        "required_changes": [],
-    }) == "misaligned"
-    assert _vote_concern_acceptance_conflict({
-        "verdict": "pass",
-        "reason": "The real-public data is unverified and lacks supporting evidence.",
-        "required_changes": [],
-    }) == "insufficient"
-
-    # Explicit boundary rules, prior-work limitations, and 'falsified if ... fails to distinguish' praise -> pass!
-    for legit_reason in (
         "It specifies that the claim is falsified if the gate fails to distinguish real patterns from synthetic outliers.",
         "The gap's boundary condition correctly reflects the cited limitation that synthetic outliers do not verify real-data capability.",
         "The falsifier explicitly states that synthetic-only gains do not satisfy the real-data claim.",
@@ -1687,6 +1644,8 @@ def test_badscientist_gate_allows_conditional_claim_rejection_falsifier_quotes()
         "The requirement is carried as a future obligation to be confirmed during execution, not as a current blocking issue.",
         "All literature-grounding claims cite supplied evidence IDs accurately. No invented evidence.",
         "Claims remain bounded without fabricated citations or unverified results.",
+        "The hypothesis should be rejected if the control matches treatment within 0.5 points.",
+        "The null hypothesis must be rejected using a two-sided test before claiming significance.",
     ):
         assert _vote_concern_acceptance_conflict({
             "verdict": "pass",
@@ -1694,27 +1653,20 @@ def test_badscientist_gate_allows_conditional_claim_rejection_falsifier_quotes()
             "required_changes": [],
         }) is None, legit_reason
 
-    # Unnegated fabricated/invented/unverified evidence nouns MUST STILL be caught as misaligned!
+    # Structural conflicts and explicit first-order meta-verdict reversals MUST be caught!
     assert _vote_concern_acceptance_conflict({
         "verdict": "pass",
-        "reason": "The proposal relies on invented evidence and fabricated citations.",
-        "required_changes": [],
-    }) == "misaligned"
-
-    # Contrastive pivot ('but' / 'however') and negated action verbs before hard defect nouns MUST STILL be caught!
-    assert _vote_concern_acceptance_conflict({
-        "verdict": "pass",
-        "reason": "The artifact does not properly address the blocking issue.",
-        "required_changes": [],
+        "reason": "The proposal relies on invented evidence.",
+        "required_changes": ["Remove invented citation."],
     }) == "misaligned"
     assert _vote_concern_acceptance_conflict({
         "verdict": "pass",
-        "reason": "The falsifier explicitly states a threshold, but the method does not satisfy it.",
+        "reason": "This artifact must be rejected and cannot pass review.",
         "required_changes": [],
     }) == "misaligned"
     assert _vote_concern_acceptance_conflict({
         "verdict": "pass",
-        "reason": "The idea cites prior evaluation limitations, however the proposal cannot establish its central claim.",
+        "reason": "The falsifier explicitly states a threshold; however, this proposal must not be accepted.",
         "required_changes": [],
     }) == "misaligned"
 

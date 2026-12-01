@@ -26,6 +26,7 @@ from edara.framework.policy import cli as policy_cli
 from edara.framework.policy import runtime as policy_runtime, tree_store, verify_ledger
 from edara.framework.policy.tree_engine import (
     LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS,
+    LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS,
     PROTOCOL,
     WORLD_STATE_MAX_BYTES,
     ExecutionProfileLimits,
@@ -710,7 +711,22 @@ def test_linear_fast_stage0_to_stage5_end_to_end_llm_budget(tmp_path):
         )
         assert len(review_calls) == 9
         assert engine.total_llm_calls == genuine_total_calls
-        assert engine.total_llm_calls <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS == 64
+        assert engine.total_llm_calls <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS == 100
+        assert LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS == 20
+        assert engine._linear_fast_can_afford(stage="stage_5", stage_author_calls=1, extra_calls=60) is True
+        assert engine._linear_fast_can_afford(stage="stage_5b", stage_author_calls=1, extra_calls=80) is True
+        engine_override = TreePipelineEngine(
+            ws,
+            db=db,
+            mode="fake",
+            config={
+                "execution_profile": "linear_fast",
+                "linear_fast_stage_0_to_5_max_calls": 110,
+                "linear_fast_stage_5b_extra_max_calls": 25,
+            },
+        )
+        assert engine_override._linear_fast_stage_0_to_5_max_calls() == 110
+        assert engine_override._linear_fast_stage_5b_extra_max_calls() == 25
 
         # Offline read-only verify-ledger passes on the produced DB.
         ledger = verify_ledger.verify_ledger(ws, full=True)

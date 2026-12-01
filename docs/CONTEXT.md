@@ -36,7 +36,7 @@
 
 ### ADR-008：有界 `fork`-Only `TreePipelineEngine`、三档配置与 `RuntimeService` 长程生命周期
 - **决策**：`TreePipelineEngine`（`tree-pipeline/v2`）提供 `linear_fast`（`1/0/0`）、`tree_research`（`6/2/2`）与 `rsi_closed_loop`（`6/2/2`，显式高预算 `10/3/2`）三档配置、4 维硬熔断、DGM/LATS 分支选择、ShinkaEvolve 2-Stage 新颖性拒绝采样（豁免 `PLAN_PROTOCOL_EXEMPT_FIELDS`），并集成 `RuntimeService`（`claim_owner(ttl=120)`、30s 异步 `heartbeat()`、`draining`/`draining_backtrack` 排空、`waiting_design`/`waiting_downstream` 租约释放、启动前置 `reconcile()`、`superseded_by_upstream` 解除死锁与分支级 `outcome_unknown` 隔离）。
-- **依据**：默认 `linear_fast` 在全阶段 3 席跨家族盲审 + Stage 3 定向查新下将单题调用锁定在可控范围内（典型 `28–36` 次，Stage 0–5 硬顶 `64`，含 Stage 5b 额外 `6` 次全流程硬顶 `70`），同时为复杂探索与跨阶段实验闭环提供无死锁、可崩溃恢复的有界回溯能力。
+- **依据**：默认 `linear_fast` 在全阶段 3 席跨家族盲审 + Stage 3 定向查新下将单题调用锁定在可控范围内（典型 `28–36` 次，Stage 0–5 硬顶 `100`，含 Stage 5b 额外 `20` 次全流程硬顶 `120`），同时为复杂探索与跨阶段实验闭环提供无死锁、可崩溃恢复的有界回溯能力。
 
 ### ADR-009：32 表 `research.db` 收敛与只读兼容层
 - **决策**：新建 `research.db` 严格保持 **32 张物理核心表**（含 3 张树与触发器表 `research_tree_branches`、`research_tree_checkpoints`、`reopen_triggers`，以及 2 张实验表 `experiment_facts`、`experiment_resources`）；`storage/legacy_ro_adapter.py` 提供 `LegacyReadOnlyAdapter` 零写入兼容历史格式工作区，拦截全部写入口并返回 `409 Conflict`。

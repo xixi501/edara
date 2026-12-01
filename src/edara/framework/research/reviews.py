@@ -65,11 +65,13 @@ ON research_review_attempts(bundle_id) WHERE role='arbiter';
 
 REVIEW_SYSTEM = """You independently review one immutable research artifact at its stated stage.
 You are blind to other reviewers and prior votes. Use only the supplied packet.
-Return a JSON object shaped {"items":{"criterion_id":{"verdict":"pass|partial|insufficient|misaligned",
-"reason":"...","evidence_ids":[],"required_changes":[]}}}.
-Cover every required_criteria key exactly once and no others. pass means the item is met at this
-stage and has no required changes. partial means a substantive part is missing; insufficient
-means supplied information cannot support judgment; misaligned means a demonstrated mismatch.
+Return a JSON object shaped {"items":{"criterion_id":{"evidence_ids":[],"reason":"...",
+"required_changes":[],"verdict":"pass|partial|insufficient|misaligned"}}}.
+Cover every required_criteria key exactly once and no others. Cite evidence, write your rationale,
+and list any concrete required_changes BEFORE choosing verdict. Emit pass ONLY when
+required_changes is empty and no substantive defect remains at this stage. partial means a
+substantive part is missing; insufficient means supplied information cannot support judgment;
+misaligned means a demonstrated mismatch.
 For rq:<id>, pass means direct coverage of that question. Respect constraints and exclusion.
 For validation:<id>, pass means the artifact commits to the generic validation duty at this stage; at Method it must
 define the comparison/control, and at Proposal it must integrate it. Do not require observed results.
@@ -115,13 +117,16 @@ evidence readiness, not proof that a hypothesis is true or that a journal will p
 
 ARBITER_SYSTEM = """Adjudicate only the listed disputed criteria in this immutable review packet.
 You receive all three independent reviews. Do not rewrite the artifact or add evidence.
-For each disputed criterion evaluate every non-pass objection. Return exactly
-{"items":{"criterion_id":{"decision":"upheld|dismissed|unresolved","reason":"...",
-"evidence_refs":["packet:/target/payload/field"]}}}.
-dismissed means all non-pass objections on this criterion are demonstrably mistaken from the
-supplied packet. It requires a substantive reason and at least one existing evidence ID or
-packet JSON pointer. upheld means a substantive objection remains; unresolved means the
-packet cannot settle it. A vote count alone is not grounds for dismissal. No other criteria.
+For each disputed criterion evaluate every non-pass objection and any escalated verdict-rationale
+contradiction. Return exactly {"items":{"criterion_id":{"evidence_refs":["packet:/target/payload/field"],
+"reason":"...","decision":"upheld|dismissed|unresolved"}}}.
+Cite evidence_refs and explain your reason BEFORE choosing decision. dismissed means all non-pass
+objections on this criterion are demonstrably mistaken from the supplied packet (or, for an escalated
+pass vote whose rationale appeared to contradict pass, that the full rationale actually supports passing
+in context, such as quoting prospective falsifiers, boundary rules, or non-blocking notes). It requires
+a substantive reason and at least one existing evidence ID or packet JSON pointer. upheld means a
+substantive objection remains or a reviewer genuinely concluded the artifact must not pass; unresolved
+means the packet cannot settle it. A vote count alone is not grounds for dismissal. No other criteria.
 Apply only the stated stage requirements, not complete execution readiness to an idea.
 At prospective design stages (idea, method, proposal, experiment_plan), dismiss objections demanding unperformable external acquisition receipts (such as live dataset/checkpoint availability confirmation, exact release tags, SHA256 checksums, verified DUA/license files, or hardware profiling) whenever the artifact specifies the target resource and commits to verifying those receipts in Preparation (plan_to_execution) without fabricating unverified attestations.
 """
@@ -645,7 +650,9 @@ REVIEWER_ROLE_DIRECTIVES: dict[str, str] = {
 ROLE_PANEL_SCHEMA_GUARD = (
     "STRICT JSON SCHEMA GUARD: "
     "(1) Return one raw JSON object with top-level key 'items' as a JSON OBJECT (never a list) mapping every "
-    "exact required_criteria string to {verdict, reason, evidence_ids, required_changes}. "
+    "exact required_criteria string to {evidence_ids, reason, required_changes, verdict} (plus artifact_refs "
+    "and rubric when required). Write evidence_ids, reason, and required_changes BEFORE choosing verdict; emit "
+    "verdict='pass' ONLY when required_changes is empty and no substantive defect remains. "
     "(2) Inside items[*].evidence_ids, include ONLY admitted 'ev-...' IDs present in packet.evidence (NEVER "
     "'packet:/...' pointers; use [] if none apply). "
     "(3) Optional 'carried_limits' items must set 'required_by' strictly AFTER packet.target.kind and MUST include "
@@ -1430,8 +1437,17 @@ def _findings(bundle: dict, attempts: list[dict]) -> tuple[dict, list[str], list
                 ]
             votes.append(vote)
         verdicts = {vote["verdict"] for vote in votes}
-        items[criterion] = {"votes": votes, "passed": verdicts == {"pass"}}
-        if len(verdicts) > 1:
+        meta_escalation = (
+            verdicts == {"pass"}
+            and not any(_vote_structural_conflict(vote) for vote in votes)
+            and any(_vote_meta_verdict_contradiction(vote) for vote in votes)
+        )
+        items[criterion] = {
+            "votes": votes,
+            "passed": verdicts == {"pass"} and not meta_escalation,
+            **({"meta_verdict_escalation": True} if meta_escalation else {}),
+        }
+        if len(verdicts) > 1 or meta_escalation:
             conflicts.append(criterion)
         elif verdicts != {"pass"}:
             consensus_blockers.append(criterion)
@@ -1646,219 +1662,43 @@ def evaluate_bundle(conn: sqlite3.Connection, bundle_id: str) -> dict:
     return _apply_substance_before_style_gate(bundle, {**result, "status": status})
 
 
-_NEGATION_LOOKBACK_RE = re.compile(
-    r"(?:^|[.;:!?]\s*|\b)(?:"
-    r"(?:no|not(?!\s+(?:only|just|merely|simply)\b)|without|zero|never|neither|nor)"
-    r"(?!\s+(?:address|addressed|addressing|resolve|resolved|resolving|mitigate|mitigated|mitigating|"
-    r"fix|fixed|fixing|check|checked|checking|evaluate|evaluated|evaluating|"
-    r"verify|verified|verifying|validate|validated|validating|test|tested|testing|"
-    r"control|controlled|controlling|correct|corrected|correcting|"
-    r"eliminate|eliminated|eliminating|remove|removed|removing|"
-    r"handle|handled|handling|remedy|remedied|remedying)\b)|"
-    r"free\s+of|absence\s+of|lack\s+of|"
-    r"(?<!\bnot\s)(?<!\bnever\s)(?<!\bwithout\s)(?<!\bcannot\s)"
-    r"(?<!\bdidn't\s)(?<!\bdoesn't\s)(?<!\bdon't\s)(?<!\bshould\s)(?<!\bmust\s)"
-    r"(?<!\bfailed\sto\s)(?<!\bfails\sto\s)(?<!\bfail\sto\s)(?<!\bunable\sto\s)"
-    r"(?:resolves?|resolved|addresses?|addressed|mitigates?|mitigated)|"
-    r"(?:avoids?|avoided)(?!\s+(?:addressing|checking|evaluating|fixing|handling|resolving|mitigating|testing|discussing|mentioning|considering|explaining|correcting|investigating|verifying|validating|acknowledging|confronting|assessing|examining|measuring|controlling)\b)"
-    r")\s+(?:(?!(?:only|just|merely|simply|address\w*|resolv\w*|mitigat\w*|fix\w*|check\w*|evaluat\w*|verif\w*|validat\w*|test\w*|control\w*|correct\w*|eliminat\w*|remov\w*|handl\w*|remed\w*)\b)[a-z]+\s+){0,4}$",
+_CLAUSE_SPLIT_RE = re.compile(r"[.;!?\n]+")
+
+_META_VERDICT_REVERSAL_RE = re.compile(
+    r"(?:\b(?:should|must|needs?\s+to|ought\s+to)\s+be\s+(?:rejected|blocked|failed)\b|"
+    r"\b(?:should\s+not|must\s+not|cannot|can\s+not|ought\s+not\s+to)\s+"
+    r"(?:be\s+(?:passed|accepted|approved)|"
+    r"pass(?:\s+(?:this|the)\s+(?:stage|gate|criterion|review|audit|check)\b|\s+review\b|\s*(?:$|[,;:.!?]))|"
+    r"(?:accept|approve)\s+(?:this|the)\s+(?:artifact|idea|method|proposal|plan|draft|submission|criterion|claim|design)\b)|"
+    r"\b(?:recommend(?:s|ing)?|vote(?:s|d|ing)?)\s+(?:to\s+)?(?:reject|rejecting|rejection|block|blocking|fail|failing)\b|"
+    r"\bverdict\s+(?:is|should\s+be|must\s+be)\s+(?:reject(?:ed)?|partial|insufficient|misaligned|fail(?:ed)?|block(?:ed)?)\b)",
     re.IGNORECASE,
 )
 
-_NEGATED_RESOLUTION_PREFIX_RE = re.compile(
-    r"\b(?:not|never|cannot|can't|couldn't|didn't|doesn't|don't|without|fail(?:s|ed)?\s+to|unable\s+to|should|must|need(?:s)?\s+to)\s+(?:[a-z]+\s+){0,2}$",
-    re.IGNORECASE,
-)
-
-_HARD_DEFECT_NOUN_RE = re.compile(
-    r"(?:\b(?:fatal|critical|major|severe|fundamental|serious|unresolvable|blocking|disqualifying|unsound)\s+"
-    r"(?:flaw|flaws|defect|defects|gap|gaps|error|errors|contradiction|contradictions|omission|omissions|"
-    r"mismatch|mismatches|confound|confounds|leakage|bias|failure|failures|shortcoming|shortcomings|"
-    r"weakness|weaknesses|issue|issues|concern|concerns|limitation|limitations|problem|problems)\b|"
-    r"\b(?:fabricated|hallucinated|invented|unverified)\s+"
-    r"(?:claim|claims|citation|citations|result|results|evidence|data|metric|metrics|reference|references)\b)",
-    re.IGNORECASE,
-)
-
-_HARD_DEFECT_ACTION_RE = re.compile(
-    r"(?:\b(?:cannot|can\s+not|could\s+not|unable\s+to|impossible\s+to|fail(?:s|ed)?\s+to)\s+"
-    r"(?:(?:be\s+)?(?:verified|substantiated|supported|justified|reproduced|falsified|validated|"
-    r"established|grounded|accepted|approved|passed)|"
-    r"pass|accept|approve|substantiate|support|justify|verify|reproduce|falsify|distinguish|meet|satisfy|"
-    r"address|define|control|ground|validate|establish)\b|"
-    r"\b(?:(?:does|do|did)\s+not|(?:doesn't|don't|didn't))\s+"
-    r"(?:substantiate|support|justify|verify|reproduce|falsify|validate|establish|ground|"
-    r"pass|satisfy|meet)\b|"
-    r"\b(?:should|must)\s+(?:be\s+rejected|not\s+(?:be\s+)?(?:pass|accept|approve|accepted|approved|passed))\b)",
-    re.IGNORECASE,
-)
-
-_SOFT_DEFECT_LACK_RE = re.compile(
-    r"(?:\b(?:lack|lacks|lacking|absence)\s+(?:of\s+)?(?:a\s+|an\s+|any\s+|the\s+)?"
-    r"(?:evidence|grounding|control|controls|baseline|baselines|comparison|comparisons|"
-    r"falsification|definition|definitions|metric|metrics|validity|justification|support|validation|ablation|ablations)\b|"
-    r"\b(?:missing|absent|omits|omitted|without)\s+(?:a\s+|an\s+|any\s+|the\s+)?"
-    r"(?:(?:required|essential|critical|core|primary|key|valid|necessary)\s+)?"
-    r"(?:control|controls|baseline|baselines|comparison|comparisons|evidence|grounding|"
-    r"justification|support|validation|ablation|ablations)\b|"
-    r"\b(?:missing|absent|omits|omitted|without)\s+(?:a\s+|an\s+|any\s+|the\s+)?"
-    r"(?:required|essential|critical|core|primary|key|valid|necessary)\s+"
-    r"(?:metric|metrics|definition|definitions|component|components)\b|"
-    r"\bnot\s+(?:falsifiable|identifiable|grounded|reproducible|verifiable|verified|reproduced|validated|established|valid|supported|justified|met|satisfied|coherent|substantiated)\b|"
-    r"\b(?:unsubstantiated|unverified|unjustified|unsupported|ungrounded)\b)",
-    re.IGNORECASE,
-)
-
-_MINOR_SUGGESTION_RE = re.compile(
-    r"\b(?:minor|cosmetic|stylistic|editorial|optional|non-blocking|nonblocking|would\s+strengthen|nice\s+to\s+have)\b",
-    re.IGNORECASE,
-)
-
-_SOFT_CLAUSE_SPLIT_RE = re.compile(
-    r"(?:[.;!?]+|\b(?:however|but|although|though|while|whereas|yet)\b)",
-    re.IGNORECASE,
-)
-
-_CONTRASTIVE_AVOIDANCE_RE = re.compile(
-    r"\b(?:rather\s+than|instead\s+of|without|avoids?|avoiding|refrains?\s+from|"
-    r"(?:does|do|did)\s+not|(?:doesn't|don't|didn't)|not|never|no)\s+"
-    r"(?:(?:making|asserting|claiming|relying\s+on|rely\s+on|introducing|using|inventing|"
-    r"fabricating|assuming|including|leaving|having|exhibiting|suffering\s+from|"
-    r"citing|referencing|adding|admitting|presenting|reporting|providing|supplying|"
-    r"emitting|outputting|generating|submitting|showing|"
-    r"assert|claim|make|assume|invent|fabricate|introduce|cite|reference|present|report|provide|supply|emit|generate)\s+)?"
-    r"(?:(?:[a-z-]+\s+){1,4}(?:or|nor)\s+)?"
-    r"(?:(?:a|an|any|the|newer|new|future|external|additional|other|extra)\s+){0,2}$",
-    re.IGNORECASE,
-)
-
-_FALSIFIER_CONTEXT_RE = re.compile(
-    r"\b(?:falsif(?:ier|ication|ying|ied|y)|refut(?:e|es|ed|ation)|disconfirm(?:s|ed|ing|ation)?|"
-    r"rejection|"
-    r"(?:claim|hypothesis|mechanism|method|idea)\s+(?:is|will\s+be|would\s+be|to\s+be|gets?)\s+(?:[a-z]+\s+)?rejected|"
-    r"reject(?:s|ed|ing)?\s+(?:the\s+)?(?:(?:central|primary|main|proposed|core|null)\s+)?(?:claim|hypothesis|mechanism|method|idea)|"
+_META_VERDICT_CONDITIONAL_OR_FALSIFIER_RE = re.compile(
+    r"\b(?:if|when|whenever|unless|whether|falsif(?:ier|ication|ying|ied|y)|"
+    r"refut(?:e|es|ed|ation)|disconfirm(?:s|ed|ing|ation)?|"
     r"stop(?:ping)?\s+(?:rule|rules|condition|conditions|criteria|criterion)|"
-    r"decision\s+(?:rule|rules)|trigger(?:s|ed)?\s+when)\b",
+    r"rejection\s+(?:rule|rules|condition|conditions|criteria|criterion)|"
+    r"decision\s+(?:rule|rules)|trigger(?:s|ed)?\s+when|hypothetically)\b",
     re.IGNORECASE,
 )
 
-_CONDITIONAL_CLAUSE_RE = re.compile(
-    r"\b(?:if|when|whenever|unless|whether)\b",
+_META_VERDICT_STATISTICAL_NULL_RE = re.compile(
+    r"\b(?:null(?:\s+hypothesis)?|h_?0|alternative\s+hypothesis|h_?1|baseline\s+hypothesis)\s+"
+    r"(?:should|must|needs?\s+to|ought\s+to)\s+be\s+rejected\b",
     re.IGNORECASE,
 )
 
-_FALSIFIER_ENUM_RE = re.compile(
-    r"(?:\b(?:falsification|failure|stop(?:ping)?|rejection|refutation|disconfirmation)\s+"
-    r"(?:condition|conditions|criteria|criterion|mode|modes|rule|rules|test|tests|check|checks)"
-    r"(?:\s+(?:covering|including|such\s+as|for|testing|checking|spanning|with|that|where)\b|\s*[:(])|"
-    r"\b(?:test|tests|testing|check|checks|checking|detect|detects|detecting|evaluate|evaluates|evaluating|"
-    r"determine|determines|determining|assess|assesses|assessing|probe|probes|probing|diagnose|diagnoses|diagnosing)\s+"
-    r"(?:if|whether)\b)",
-    re.IGNORECASE,
-)
-
-_CONTRASTIVE_PIVOT_RE = re.compile(
-    r"\b(?:however|but|yet|although|though)\b",
-    re.IGNORECASE,
-)
-
-_HONEST_DISCLOSURE_CONTEXT_RE = re.compile(
-    r"(?:\b(?:gap(?:'s)?(?:\s+statement|\s+boundary(?:\s+condition)?)?|boundary(?:\s+condition|\s+rule)?|falsifier|limitations?|unknowns?)\b[^.;!?]{0,60}"
-    r"\b(?:correctly|accurately|explicitly|honestly|appropriately|transparently|clearly)\s+"
-    r"(?:notes?|acknowledges?|characterizes?|discloses?|states?|reflects?|preserves?|distinguishes?|documents?|lists?|identifies?|specifies?)\b|"
-    r"\b(?:explicit(?:ly)?)\s+(?:boundary|rule|condition|caveat|qualification|limitation|statement|note)\s+that\b|"
-    r"\b(?:correctly|accurately|explicitly|honestly|appropriately|transparently|also)\s+"
-    r"(?:notes?|acknowledges?|characterizes?|discloses?|states?|specifies?|documents?|lists?|warns?)\s+"
-    r"(?:that\b|(?:its\s+|the\s+|that\s+)?(?:limitations?|unknowns?|gaps?|what\s+(?:the\s+)?evidence\s+(?:does\s+and\s+)?does\s+not)\b)|"
-    r"\b(?:cited|documented|reported|known|supplied|admitted)\s+(?:limitation|limitations|gap|gaps|caveat|caveats)\s+that\b|"
-    r"\b(?:grounded\s+in|motivated\s+by|evidence\s+that|shows?\s+that|notes?\s+that|acknowledges?\s+that)\b[^.;!?]{0,200}"
-    r"\b(?:prior|existing|previous|earlier)\s+(?:[a-z0-9_-]+\s+){0,2}"
-    r"(?:work|works|studies|study|literature|methods?|baselines?|evaluations?|approaches?|experiments?)\b|"
-    r"\b(?:offline\s+(?:prose|text|design|plan|review|stage)|prospective\s+(?:design|stage|stages|plan)|"
-    r"external\s+(?:acquisition|access|execution|runtime|verification)\s+(?:receipt|check|checks|attestation|requirement|step)s?)\b)",
+_META_VERDICT_NEGATED_PREFIX_RE = re.compile(
+    r"\b(?:not|never|no|without|neither|nor|rather\s+than|instead\s+of|does\s+not|do\s+not|did\s+not)\s+"
+    r"(?:(?:[a-z'-]+\s+){0,3})?$",
     re.IGNORECASE,
 )
 
 
-def _in_conditional_falsifier_or_disclosure(clause_before: str) -> bool:
-    subclauses = _CONTRASTIVE_PIVOT_RE.split(clause_before)
-    tail = subclauses[-1] if subclauses else clause_before
-    if _CONDITIONAL_CLAUSE_RE.search(tail) and _FALSIFIER_CONTEXT_RE.search(tail):
-        return True
-    if _FALSIFIER_ENUM_RE.search(tail):
-        return True
-    if _HONEST_DISCLOSURE_CONTEXT_RE.search(tail):
-        return True
-    return False
-
-
-def _has_unnegated_soft_defect(clause: str) -> bool:
-    for match in _SOFT_DEFECT_LACK_RE.finditer(clause):
-        before = clause[: match.start()]
-        if _in_conditional_falsifier_or_disclosure(before):
-            continue
-        prefix = before[-80:]
-        avoid_match = _CONTRASTIVE_AVOIDANCE_RE.search(prefix)
-        if avoid_match:
-            matched_prefix = avoid_match.group(0).lstrip().casefold()
-            if matched_prefix.startswith(("avoid", "refrain")) and _NEGATED_RESOLUTION_PREFIX_RE.search(
-                prefix[: avoid_match.start()]
-            ):
-                return True
-            continue
-        return True
-    return False
-
-
-_STOP_CONDITION_SUFFIX_RE = re.compile(
-    r"^\s+(?:condition|conditions|mode|modes|rule|rules|criterion|criteria|"
-    r"trigger|triggers|gate|gates|threshold|thresholds|fallback|fallbacks|"
-    r"protocol|handling|policy|policies)\b",
-    re.IGNORECASE,
-)
-
-_POSITIVE_SPEC_PREFIX_RE = re.compile(
-    r"\b(?:defines?|specifies?|sets?|enforces?|includes?|commits?\s+to|"
-    r"provides?|establishes?|incorporates?|reports?|triggers?|flags?)\b",
-    re.IGNORECASE,
-)
-
-
-def _has_unnegated_match(
-    pattern: re.Pattern[str],
-    text: str,
-    *,
-    allow_negation_lookback: bool,
-    allow_falsifier_or_disclosure: bool = False,
-    allow_stop_condition_spec: bool = False,
-) -> bool:
-    for match in pattern.finditer(text):
-        clause_start = max(
-            text.rfind(".", 0, match.start()),
-            text.rfind(";", 0, match.start()),
-            text.rfind("!", 0, match.start()),
-            text.rfind("?", 0, match.start()),
-        )
-        prefix = text[clause_start + 1 : match.start()]
-        suffix = text[match.end() :]
-        if allow_stop_condition_spec and _STOP_CONDITION_SUFFIX_RE.match(suffix) and _POSITIVE_SPEC_PREFIX_RE.search(prefix):
-            continue
-        if allow_falsifier_or_disclosure and _in_conditional_falsifier_or_disclosure(prefix):
-            continue
-        if allow_negation_lookback:
-            tail = prefix[-60:]
-            neg_match = _NEGATION_LOOKBACK_RE.search(tail)
-            if neg_match:
-                matched_text = neg_match.group(0).lstrip(".;:!? ").casefold()
-                if matched_text.startswith(("resolve", "address", "mitigate")) and _NEGATED_RESOLUTION_PREFIX_RE.search(tail[:neg_match.start()]):
-                    return True
-                continue
-        return True
-    return False
-
-
-def _vote_concern_acceptance_conflict(vote: dict) -> str | None:
-    """Detect domain-agnostic structural or semantic concern-acceptance conflicts on a 'pass' vote."""
+def _vote_structural_conflict(vote: dict) -> str | None:
+    """Detect deterministic structural field conflicts on a 'pass' vote (zero prose regex)."""
     if not isinstance(vote, dict) or vote.get("verdict") != "pass":
         return None
     if vote.get("required_changes"):
@@ -1876,24 +1716,39 @@ def _vote_concern_acceptance_conflict(vote: dict) -> str | None:
     sub_assess = str(vote.get("substance_assessment") or "").strip().casefold()
     if sub_assess in {"not_met", "major_gap", "fail", "failed", "blocked", "insufficient", "misaligned"}:
         return "insufficient" if sub_assess == "insufficient" else "misaligned"
+    return None
 
+
+def _vote_meta_verdict_contradiction(vote: dict) -> bool:
+    """Detect only explicit first-order meta-verdict reversals on a 'pass' vote for Arbiter escalation."""
+    if not isinstance(vote, dict) or vote.get("verdict") != "pass":
+        return False
     reason = str(vote.get("reason") or "").strip()
     if not reason:
-        return None
-    hard_match = _has_unnegated_match(
-        _HARD_DEFECT_NOUN_RE,
-        reason,
-        allow_negation_lookback=True,
-        allow_falsifier_or_disclosure=True,
-        allow_stop_condition_spec=True,
-    ) or _has_unnegated_match(
-        _HARD_DEFECT_ACTION_RE, reason, allow_negation_lookback=False, allow_falsifier_or_disclosure=True
-    )
-    if hard_match:
+        return False
+    for clause in _CLAUSE_SPLIT_RE.split(reason):
+        clause = clause.strip()
+        if not clause:
+            continue
+        if _META_VERDICT_CONDITIONAL_OR_FALSIFIER_RE.search(clause):
+            continue
+        if _META_VERDICT_STATISTICAL_NULL_RE.search(clause):
+            continue
+        for match in _META_VERDICT_REVERSAL_RE.finditer(clause):
+            prefix = clause[: match.start()]
+            if _META_VERDICT_NEGATED_PREFIX_RE.search(prefix[-60:]):
+                continue
+            return True
+    return False
+
+
+def _vote_concern_acceptance_conflict(vote: dict) -> str | None:
+    """Detect deterministic structural conflicts or explicit meta-verdict reversals on a 'pass' vote."""
+    structural = _vote_structural_conflict(vote)
+    if structural is not None:
+        return structural
+    if _vote_meta_verdict_contradiction(vote):
         return "misaligned"
-    for clause in _SOFT_CLAUSE_SPLIT_RE.split(reason):
-        if _has_unnegated_soft_defect(clause) and not _MINOR_SUGGESTION_RE.search(clause):
-            return "insufficient"
     return None
 
 
@@ -1918,7 +1773,8 @@ def _apply_substance_before_style_gate(bundle: dict, evaluated: dict) -> dict:
 
     for criterion, item in items.items():
         votes = item.get("votes") or []
-        dismissed = (item.get("arbitration") or {}).get("decision") == "dismissed"
+        arb_decision = (item.get("arbitration") or {}).get("decision")
+        dismissed = arb_decision == "dismissed"
         if criterion in substantive and not dismissed:
             nonpass = [v for v in votes if v.get("verdict") in {"partial", "insufficient", "misaligned"}]
             if nonpass or not item.get("passed", True):
@@ -1927,15 +1783,20 @@ def _apply_substance_before_style_gate(bundle: dict, evaluated: dict) -> dict:
                 if criterion not in blockers:
                     blockers.append(criterion)
                 new_verdicts.update(v.get("verdict", "partial") for v in nonpass)
-        if not dismissed:
-            for vote in votes:
-                conflict_verdict = _vote_concern_acceptance_conflict(vote)
-                if conflict_verdict:
-                    item["passed"] = False
-                    item["blocking"] = True
-                    if criterion not in blockers:
-                        blockers.append(criterion)
-                    new_verdicts.add(conflict_verdict)
+        for vote in votes:
+            structural = _vote_structural_conflict(vote)
+            if structural:
+                item["passed"] = False
+                item["blocking"] = True
+                if criterion not in blockers:
+                    blockers.append(criterion)
+                new_verdicts.add(structural)
+            elif not dismissed and _vote_meta_verdict_contradiction(vote):
+                item["passed"] = False
+                item["blocking"] = True
+                if criterion not in blockers:
+                    blockers.append(criterion)
+                new_verdicts.add("insufficient" if arb_decision == "unresolved" else "misaligned")
         if criterion.startswith("rubric:") and not dismissed:
             for vote in votes:
                 if vote.get("verdict") == "pass":

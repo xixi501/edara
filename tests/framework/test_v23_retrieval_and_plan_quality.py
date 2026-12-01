@@ -326,18 +326,19 @@ def test_badscientist_gate_avoids_false_positives_on_praising_pass_votes():
     for vote in praise_votes:
         assert _vote_concern_acceptance_conflict(vote) is None, f"False positive on: {vote}"
 
-    real_defect_votes = [
+    real_conflict_votes = [
         {
             "verdict": "pass",
             "reason": "The proposal relies on unverified sources from after the cutoff.",
+            "required_changes": ["Replace post-cutoff citations."],
         },
         {
             "verdict": "pass",
-            "reason": "The primary baseline requirement is not met in this draft.",
+            "reason": "The primary baseline requirement is absent; this draft must not pass.",
         },
     ]
-    for vote in real_defect_votes:
-        assert _vote_concern_acceptance_conflict(vote) is not None, f"Missed real defect on: {vote}"
+    for vote in real_conflict_votes:
+        assert _vote_concern_acceptance_conflict(vote) is not None, f"Missed real conflict on: {vote}"
 
 
 def test_parse_json_object_strips_closed_think_block_and_rejects_unclosed():

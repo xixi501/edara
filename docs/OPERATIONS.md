@@ -81,7 +81,7 @@ edara-ui \
 
 1. **一键装配与开题向导（Quick Setup & Quickstart）**：
    点击侧边栏顶部 **「＋ 新建研究」**，选择预设模板或 `quickstart_live.py` 导入的 `edara-v22-verified-live` 组合，并选择 `execution_profile`：
-   - **`linear_fast`**（`1/0/0` 上限）：日常单假设默认档位，全阶段锁定 3 席独立盲审 + `arbiter` 与 Stage 3 定向查新（Stage 0–5 硬顶 `LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS = 64`，含 Stage 5b 额外 `6` 次总上限 `70`）；
+   - **`linear_fast`**（`1/0/0` 上限）：日常单假设默认档位，全阶段锁定 3 席独立盲审 + `arbiter` 与 Stage 3 定向查新（Stage 0–5 硬顶 `LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS = 100`，含 Stage 5b 额外 `20` 次总上限 `120`）；
    - **`tree_research`**（`6/2/2` 上限）：开启受控跨阶段 `fork` 回溯与人工设计等待（`waiting_design`）；
    - **`rsi_closed_loop`**（默认 `6/2/2`，显式授权高预算时 `10/3/2`）：开启下游实验闭环长程等待（`waiting_downstream`）。
    *(临时会话 API Key 仅驻留当前服务进程内存，绝不落盘；译文侧车缓存写往 `<data_root>/.workbench/translation_cache/`，绝不污染 `<workspace>/deliveries/`。)*

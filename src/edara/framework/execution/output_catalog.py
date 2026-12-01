@@ -166,32 +166,33 @@ def _review(packet, arbiter, *, field_references=True):
     items = {}
     for criterion in criteria:
         if arbiter:
-            item = _object({"decision": {"enum": ["upheld", "dismissed", "unresolved"]},
+            item = _object({"evidence_refs": _strings(sorted(refs)),
                             "reason": {"type": "string", "minLength": 1},
-                            "evidence_refs": _strings(sorted(refs))})
+                            "decision": {"enum": ["upheld", "dismissed", "unresolved"]}})
         else:
-            item = _object({"verdict": {"enum": ["pass", "partial", "insufficient", "misaligned"]},
-                            "reason": {"type": "string", "minLength": 1},
-                            "evidence_ids": _strings(evidence), "required_changes": _strings()})
+            props = {
+                "evidence_ids": _strings(evidence),
+                "reason": {"type": "string", "minLength": 1},
+                "required_changes": _strings(),
+            }
             if field_references:
                 from ..research.references import finding_reference_domains
                 allowed, _ = finding_reference_domains(material, criterion,
                     evidence_ids=evidence_set, packet_refs=refs)
-                item['properties']['evidence_ids'] = _strings(sorted(allowed))
+                props["evidence_ids"] = _strings(sorted(allowed))
             if criterion.startswith("review_output:"):
-                item["properties"]["review_refs"] = _strings([key for key in material["required_criteria"] if not key.startswith("review_output:")])
-                item["properties"]["artifact_refs"] = _strings(sorted(ref for ref in refs if ref.startswith("packet:/target/payload/")))
-                item["required"].extend(["review_refs", "artifact_refs"])
+                props["review_refs"] = _strings([key for key in material["required_criteria"] if not key.startswith("review_output:")])
+                props["artifact_refs"] = _strings(sorted(ref for ref in refs if ref.startswith("packet:/target/payload/")))
             if (material.get('change_context') or {}).get('protocol') == 'review-field-changes/v1':
-                item['properties']['artifact_refs'] = _strings(sorted(ref for ref in refs if ref.startswith('packet:/target/payload/')))
-                if 'artifact_refs' not in item['required']:
-                    item['required'].append('artifact_refs')
+                props['artifact_refs'] = _strings(sorted(ref for ref in refs if ref.startswith('packet:/target/payload/')))
             from ..research.rubrics import check_for as rubric_for, properties as rubric_properties
             if rubric_for(material, criterion):
-                item['properties']['rubric'] = rubric_properties(material, criterion=criterion)
-                item['properties']['artifact_refs'] = _strings(sorted(ref for ref in refs
+                props['artifact_refs'] = _strings(sorted(ref for ref in refs
                     if ref.startswith(('packet:/target/payload/', 'packet:/upstream/'))), minimum=1)
-                item['required'] = list(dict.fromkeys([*item['required'], 'rubric', 'artifact_refs']))
+                props['rubric'] = rubric_properties(material, criterion=criterion)
+            # Rationale-First order: emit verdict last after evidence, rationale, required_changes, and rubric fields.
+            props["verdict"] = {"enum": ["pass", "partial", "insufficient", "misaligned"]}
+            item = _object(props)
         items[criterion] = item
     properties = {"items": _object(items)}
     if not arbiter:

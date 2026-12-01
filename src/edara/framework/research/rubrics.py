@@ -59,8 +59,10 @@ LEVELS = [*SPEC['rating_policy']['levels'], *SPEC['rating_policy']['additional']
 
 STAGE_SYSTEM = """You independently review one immutable research artifact at its stated stage.
 You are blind to other reviewers, sibling drafts, and prior votes. Use only the system-projected packet.
-Return {"items":{"criterion_id":{"verdict":"pass|partial|insufficient|misaligned",
-"reason":"...","evidence_ids":[],"required_changes":[]}}} covering exactly required_criteria.
+Return {"items":{"criterion_id":{"evidence_ids":[],"reason":"...","required_changes":[],
+"verdict":"pass|partial|insufficient|misaligned"}}} covering exactly required_criteria.
+Cite evidence, write your analytical reason, list any required_changes, and fill rubric fields BEFORE
+choosing verdict; emit verdict="pass" ONLY when required_changes is empty and no substantive defect remains.
 Use canonical_rubrics.spec.stage_policy.acceptance_questions for this exact stage; do not compensate
 one substantive gap with prose quality or another item's score (Substance-before-Style).
 Each rubric item needs artifact_refs pointing ONLY to exact packet:/target/payload/... or packet:/upstream/...

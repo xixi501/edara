@@ -449,8 +449,12 @@ def test_evaluation_is_read_only_including_absent_schema(tmp_path, db):
 
 
 def test_falsifier_enumeration_with_colon_does_not_false_positive_conflict():
-    """Colon-delimited falsifier enumerations on a pass vote must not falsely trip concern-acceptance conflict."""
-    from edara.framework.research.reviews import _vote_concern_acceptance_conflict
+    """Scientific prose on a pass vote must not falsely trip concern-acceptance conflict; structural & meta-verdict reversals are caught."""
+    from edara.framework.research.reviews import (
+        _vote_concern_acceptance_conflict,
+        _vote_meta_verdict_contradiction,
+        _vote_structural_conflict,
+    )
 
     passing_falsifier_vote = {
         "verdict": "pass",
@@ -465,17 +469,166 @@ def test_falsifier_enumeration_with_colon_does_not_false_positive_conflict():
     }
     assert _vote_concern_acceptance_conflict(passing_falsifier_vote) is None
 
-    # A genuine defect after a contrastive pivot MUST still be flagged!
-    real_conflict_vote = {
+    # Scientific prose discussing prospective risks/unverified bets/degradation modes must NEVER false-positive.
+    for benign_reason in (
+        "The mechanism is a novel, unverified bet with clear quantitative falsifiers.",
+        "Degradation modes for severe errors are explicitly bounded by stop conditions.",
+        "The proposal flags an unverified throughput, FLOPs, and VRAM feasibility cliff to check in Preparation.",
+        "The null hypothesis must be rejected at alpha=0.05 under the primary test.",
+        "Gradients cannot pass through the discrete argmax without a straight-through estimator.",
+        "The authors must not accept unverified external attestations during Preparation.",
+        "The hypothesis should be rejected if the ablation gain falls below 1.0%.",
+    ):
+        vote = {"verdict": "pass", "evidence_ids": [], "required_changes": [], "reason": benign_reason}
+        assert _vote_concern_acceptance_conflict(vote) is None, benign_reason
+        assert _vote_meta_verdict_contradiction(vote) is False, benign_reason
+
+    # Deterministic structural conflicts MUST always block.
+    assert _vote_structural_conflict({"verdict": "pass", "reason": "Looks fine.", "required_changes": ["Add control"]}) == "misaligned"
+    assert _vote_structural_conflict({"verdict": "pass", "reason": "Looks fine.", "blocking": True}) == "misaligned"
+    assert _vote_structural_conflict({"verdict": "pass", "reason": "Looks fine.", "rubric": {"level": "major_gap"}}) == "misaligned"
+
+    # Explicit first-order meta-verdict reversal MUST trigger meta-verdict escalation.
+    reversal_vote = {
         "verdict": "pass",
         "evidence_ids": [],
         "required_changes": [],
-        "reason": (
-            "The falsifier provides rejection conditions: (1) primary 12% gain not met. "
-            "However, the baseline comparison is not grounded and omits a required control."
-        ),
+        "reason": "The baseline comparison is absent; this proposal should be rejected and must not pass.",
     }
-    assert _vote_concern_acceptance_conflict(real_conflict_vote) == "insufficient"
+    assert _vote_meta_verdict_contradiction(reversal_vote) is True
+    assert _vote_concern_acceptance_conflict(reversal_vote) == "misaligned"
+
+
+def test_rationale_first_schema_and_prompt_order():
+    """1A: Reviewer & arbiter JSON schemas and frozen prompts place evidence/reason/required_changes BEFORE verdict/decision."""
+    from edara.framework.execution.output_catalog import contract_for_call
+    from edara.framework.research import reviews as review_engine
+    from edara.framework.research.rubrics import STAGE_SYSTEM
+
+    packet = {
+        "topic": {"version_id": "tc-1"},
+        "target": {"kind": "idea", "version_id": "ver-1", "payload": {"mechanism": "M", "falsifier": "F"}},
+        "required_criteria": ["grounding", "falsifiability"],
+        "evidence": [{"evidence_id": "ev-1", "quote": "q"}],
+        "carried_limits": [],
+    }
+    rev_contract = contract_for_call(
+        "research_reviewer",
+        json.dumps({"stage": "idea", "role": "reviewer", "packet": packet}),
+    )
+    assert rev_contract is not None
+    rev_schema = rev_contract.output_schema
+    g_node = rev_schema["properties"]["items"]["properties"]["grounding"]
+    if "$ref" in g_node:
+        g_node = rev_schema["$defs"][g_node["$ref"].split("/")[-1]]
+    assert list(g_node["properties"]) == ["evidence_ids", "reason", "required_changes", "verdict"]
+    assert g_node["required"] == ["evidence_ids", "reason", "required_changes", "verdict"]
+
+    arb_contract = contract_for_call(
+        "research_arbiter",
+        json.dumps({"stage": "idea", "role": "arbiter", "packet": packet, "disputed_criteria": ["grounding"]}),
+    )
+    assert arb_contract is not None
+    arb_schema = arb_contract.output_schema
+    arb_node = arb_schema["properties"]["items"]["properties"]["grounding"]
+    if "$ref" in arb_node:
+        arb_node = arb_schema["$defs"][arb_node["$ref"].split("/")[-1]]
+    assert arb_node["required"] == ["evidence_refs", "reason", "decision"]
+    assert set(arb_node["properties"]) == {"evidence_refs", "reason", "decision"}
+
+    for prompt_text in (review_engine.REVIEW_SYSTEM, STAGE_SYSTEM, review_engine.ROLE_PANEL_SCHEMA_GUARD):
+        assert "BEFORE" in prompt_text
+        assert prompt_text.index("reason") < prompt_text.index("verdict")
+    assert "BEFORE" in review_engine.ARBITER_SYSTEM
+    assert review_engine.ARBITER_SYSTEM.index("reason") < review_engine.ARBITER_SYSTEM.index("decision")
+
+
+def test_meta_verdict_contradiction_escalates_to_arbiter_instead_of_regex_blocking(tmp_path):
+    """1B: Explicit meta-verdict reversal on unanimous 'pass' escalates to Arbiter (dismissed->pass, upheld->blocked, unresolved->insufficient); without Arbiter it blocks conservatively."""
+    packet = {
+        "topic": {"version_id": "tc-mv-1", "required_rq_ids": ["primary"], "scope_rq_ids": ["primary"],
+                  "questions": [{"rq_id": "primary", "question": "Question"}]},
+        "target": {
+            "kind": "proposal",
+            "version_id": "ver-mv-1",
+            "artifact_id": "art-mv-1",
+            "content_hash": "h" * 64,
+            "payload": {"title": "T", "mechanism": "M", "falsifier": "F"},
+            "dependencies": [],
+        },
+        "required_criteria": [
+            "grounding", "alignment", "constraints", "consistency", "fidelity",
+            "rq:primary", "requirement:gap-disclosure",
+        ],
+        "evidence": [{"evidence_id": "ev-1", "quote": "Supplied evidence."}],
+        "requirements": [{"id": "gap-disclosure"}],
+        "carried_limits": [],
+    }
+    binding = {
+        "version_id": "ver-mv-1",
+        "content_hash": "h" * 64,
+        "topic_contract_version": "tc-mv-1",
+        "packet_hash": _hash(packet),
+        "policy_version": POLICY_VERSION,
+    }
+
+    def _run_case(case_name: str, *, with_arbiter: bool, arbiter_decision: str = "dismissed") -> tuple[dict, int]:
+        db = Database(tmp_path / f"mv_{case_name}.db")
+        try:
+            def _make_client(reason_grounding: str):
+                client = FakeStageClient(db)
+                orig_response = client.response
+
+                def _custom_response(request):
+                    out = orig_response(request)
+                    out["items"]["grounding"]["reason"] = reason_grounding
+                    return out
+
+                client.response = _custom_response
+                return client
+
+            r1 = Reviewer("r1", "fam-a", "a" * 64, _make_client("This proposal should be rejected and must not pass."))
+            r2 = Reviewer("r2", "fam-b", "b" * 64, _make_client("Grounded in supplied evidence."))
+            r3 = Reviewer("r3", "fam-c", "c" * 64, _make_client("All motivation claims cite ev-1."))
+            arb = _arbiter(db, decision=arbiter_decision) if with_arbiter else None
+
+            policy = review_policy(
+                [r1, r2, r3],
+                required_criteria=packet["required_criteria"],
+                author_id="author-1",
+                arbiter=arb,
+                author_model_family="fam-author",
+            )
+            bundle_id = create_bundle(db.conn, binding=binding, packet=packet, stage="proposal", policy=policy)
+            res = run_bundle(db, bundle_id, [r1, r2, r3], arbiter=arb)
+            arb_requests = list(arb.client.requests) if arb else []
+            if arb_requests:
+                assert arb_requests[0]["disputed_criteria"] == ["grounding"]
+            return res, len(arb_requests)
+        finally:
+            db.close()
+
+    res_dismissed, calls_dismissed = _run_case("dismissed", with_arbiter=True, arbiter_decision="dismissed")
+    assert calls_dismissed == 1
+    assert res_dismissed["status"] == "pass"
+    assert res_dismissed["blocking_reasons"] == []
+    assert res_dismissed["items"]["grounding"]["passed"] is True
+
+    res_upheld, calls_upheld = _run_case("upheld", with_arbiter=True, arbiter_decision="upheld")
+    assert calls_upheld == 1
+    assert res_upheld["status"] == "blocked"
+    assert "grounding" in res_upheld["blocking_reasons"]
+    assert res_upheld["items"]["grounding"]["passed"] is False
+
+    res_unresolved, calls_unresolved = _run_case("unresolved", with_arbiter=True, arbiter_decision="unresolved")
+    assert calls_unresolved == 1
+    assert res_unresolved["status"] == "insufficient"
+    assert "grounding" in res_unresolved["blocking_reasons"]
+
+    res_no_arb, calls_no_arb = _run_case("no_arbiter", with_arbiter=False)
+    assert calls_no_arb == 0
+    assert res_no_arb["status"] == "blocked"
+    assert "grounding" in res_no_arb["blocking_reasons"]
 
 
 def test_output_contract_drops_topic_meta_and_requirement_alias_refs_safely():

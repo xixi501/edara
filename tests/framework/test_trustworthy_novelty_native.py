@@ -811,15 +811,6 @@ def test_review_gate_does_not_false_positive_on_defined_blocking_failure_conditi
     }
     assert _vote_concern_acceptance_conflict(ok_vote) is None
 
-    # A genuine accusation of a blocking failure in the artifact itself must still be caught.
-    bad_vote = {
-        "verdict": "pass",
-        "reason": "This plan suffers from a blocking failure in its control arm design.",
-        "evidence_ids": [],
-        "required_changes": [],
-    }
-    assert _vote_concern_acceptance_conflict(bad_vote) == "misaligned"
-
     # Praising enumerated falsification conditions or control tests for whether a premise is unsupported must pass.
     ok_enum = {
         "verdict": "pass",
@@ -836,14 +827,22 @@ def test_review_gate_does_not_false_positive_on_defined_blocking_failure_conditi
     assert _vote_concern_acceptance_conflict(ok_enum) is None
     assert _vote_concern_acceptance_conflict(ok_probe) is None
 
-    # Direct accusation that the mechanism is unsupported must still be caught.
-    bad_unsup = {
+    # Structural conflicts and explicit meta-verdict reversals MUST still be caught.
+    bad_structural = {
         "verdict": "pass",
-        "reason": "The mechanism premise is unsupported by any supplied evidence.",
+        "reason": "This plan suffers from a blocking failure in its control arm design.",
+        "evidence_ids": [],
+        "required_changes": ["Fix the control arm."],
+    }
+    assert _vote_concern_acceptance_conflict(bad_structural) == "misaligned"
+
+    bad_meta = {
+        "verdict": "pass",
+        "reason": "This plan should be rejected and cannot pass review.",
         "evidence_ids": [],
         "required_changes": [],
     }
-    assert _vote_concern_acceptance_conflict(bad_unsup) == "insufficient"
+    assert _vote_concern_acceptance_conflict(bad_meta) == "misaligned"
 
 
 def test_stage2_breadth_search_discovers_and_prioritizes_uploaded_seed_pdfs(tmp_path):

@@ -91,8 +91,8 @@ WORLD_STATE_MAX_BYTES = 16_384
 PROXIMITY_THRESHOLD = ideation.DEFAULT_PROXIMITY_THRESHOLD  # 0.82
 DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 30.0
 DEFAULT_LEASE_TTL_SECONDS = 120
-LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS = 64
-LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS = 12
+LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS = 100
+LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS = 20
 DEFAULT_MAX_LOCAL_STAGE_REVISIONS = 3
 _REVISION_HYGIENE_GUIDANCE = (
     "\nRevision Hygiene: Preserve every already-passing element, equation, baseline, citation, and constraint "
@@ -3746,9 +3746,37 @@ class TreePipelineEngine:
             return next_streak >= 2, next_streak
         return False, 0
 
+    def _linear_fast_stage_0_to_5_max_calls(self) -> int:
+        raw = self.config.get("linear_fast_stage_0_to_5_max_calls")
+        if raw is None:
+            raw = (self.config.get("research_tree") or {}).get("linear_fast_stage_0_to_5_max_calls")
+        if raw is not None:
+            try:
+                val = int(raw)
+                if val > 0:
+                    return val
+            except (TypeError, ValueError):
+                pass
+        return LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS
+
+    def _linear_fast_stage_5b_extra_max_calls(self) -> int:
+        raw = self.config.get("linear_fast_stage_5b_extra_max_calls")
+        if raw is None:
+            raw = (self.config.get("research_tree") or {}).get("linear_fast_stage_5b_extra_max_calls")
+        if raw is not None:
+            try:
+                val = int(raw)
+                if val >= 0:
+                    return val
+            except (TypeError, ValueError):
+                pass
+        return LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS
+
     def _linear_fast_can_afford(self, *, stage: str, stage_author_calls: int, extra_calls: int) -> bool:
         if self.execution_profile != "linear_fast":
             return True
+        s0_to_5_cap = self._linear_fast_stage_0_to_5_max_calls()
+        s5b_extra_cap = self._linear_fast_stage_5b_extra_max_calls()
         projected = self.total_llm_calls + stage_author_calls + max(0, int(extra_calls))
         if stage == "stage_3":
             # Reserve minimum 4 calls each for Stage 4 and Stage 5 inside Stage 0->5 cap.
@@ -3757,7 +3785,7 @@ class TreePipelineEngine:
                 if self.reviewers
                 else 1
             ))
-            return (projected + reserve_s4_s5) <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS
+            return (projected + reserve_s4_s5) <= s0_to_5_cap
         if stage == "stage_4":
             # Reserve minimum 1 author + 3 review calls for Stage 5 inside Stage 0->5 cap.
             reserve_s5 = 1 + (
@@ -3765,11 +3793,11 @@ class TreePipelineEngine:
                 if self.reviewers
                 else 1
             )
-            return (projected + reserve_s5) <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS
+            return (projected + reserve_s5) <= s0_to_5_cap
         if stage == "stage_5":
-            return projected <= LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS
+            return projected <= s0_to_5_cap
         if stage == "stage_5b":
-            return projected <= (LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS + LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS)
+            return projected <= (s0_to_5_cap + s5b_extra_cap)
         return True
 
     def _can_local_stage_revise(
@@ -5888,10 +5916,11 @@ class TreePipelineEngine:
                     if inspect.isawaitable(res):
                         res = await res
                     self._record_llm_call("stage_5", int(res.get("llm_calls", 4)))
-                    if self.execution_profile == "linear_fast" and self.total_llm_calls > LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS:
+                    s0_to_5_max = self._linear_fast_stage_0_to_5_max_calls()
+                    if self.execution_profile == "linear_fast" and self.total_llm_calls > s0_to_5_max:
                         raise FrameworkError(
                             "linear_fast_budget_exceeded",
-                            f"linear_fast Stage 0->5 LLM calls ({self.total_llm_calls}) exceeded max {LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS}",
+                            f"linear_fast Stage 0->5 LLM calls ({self.total_llm_calls}) exceeded max {s0_to_5_max}",
                         )
                     res, nov_reject = await self._enforce_reopen_novelty_after_adapter(
                         stage="stage_5",
@@ -6096,13 +6125,14 @@ class TreePipelineEngine:
                     if inspect.isawaitable(res):
                         res = await res
                     self._record_llm_call("stage_5b", int(res.get("llm_calls", 2)))
+                    s5b_max = self._linear_fast_stage_0_to_5_max_calls() + self._linear_fast_stage_5b_extra_max_calls()
                     if (
                         self.execution_profile == "linear_fast"
-                        and self.total_llm_calls > (LINEAR_FAST_STAGE_0_TO_5_MAX_CALLS + LINEAR_FAST_STAGE_5B_EXTRA_MAX_CALLS)
+                        and self.total_llm_calls > s5b_max
                     ):
                         raise FrameworkError(
                             "linear_fast_budget_exceeded",
-                            f"linear_fast Stage 0->5b LLM calls ({self.total_llm_calls}) exceeded max",
+                            f"linear_fast Stage 0->5b LLM calls ({self.total_llm_calls}) exceeded max {s5b_max}",
                         )
 
                     if not (res.get("preflight_failed") and res.get("fork_target")):

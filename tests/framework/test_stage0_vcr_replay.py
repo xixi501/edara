@@ -1258,6 +1258,8 @@ def test_vcr_s5_bad_scientist_and_dual_track_401_vs_read_timeout_unknown(
         case_name: str,
         *,
         seat1_bad_scientist: bool = False,
+        seat1_benign_prose: bool = False,
+        arbiter_decision: str = "upheld",
         seat3_mode: str = "ok",
         with_standby: bool = True,
         panel_resilience: str | None = PANEL_RESILIENCE_PROTOCOL,
@@ -1266,6 +1268,7 @@ def test_vcr_s5_bad_scientist_and_dual_track_401_vs_read_timeout_unknown(
         db = Database(vcr_harness.tmp_path / f"s5_{case_name}.db")
         standby_calls = 0
         seat3_calls = 0
+        arbiter_calls = 0
         try:
             packet, binding, criteria = _review_packet(f"ver-{case_name}")
             p1 = _live_profile("p1", "glm", base_url="https://api.glm.example.invalid/v1", model="glm-vcr")
@@ -1296,8 +1299,22 @@ def test_vcr_s5_bad_scientist_and_dual_track_401_vs_read_timeout_unknown(
             bundle_id = create_bundle(db.conn, binding=binding, packet=packet, stage="proposal", policy=policy)
 
             def handler(request: httpx.Request) -> httpx.Response:
-                nonlocal standby_calls, seat3_calls
+                nonlocal standby_calls, seat3_calls, arbiter_calls
                 host = request.url.host
+                if host == "api.llama.example.invalid":
+                    arbiter_calls += 1
+                    return _chat_completion_response(
+                        p_arb.model,
+                        {
+                            "items": {
+                                "grounding": {
+                                    "evidence_refs": ["ev-1"],
+                                    "reason": f"Arbiter reviewed full context and ruled {arbiter_decision}.",
+                                    "decision": arbiter_decision,
+                                }
+                            }
+                        },
+                    )
                 if host == "api.claude.example.invalid":
                     standby_calls += 1
                     return _chat_completion_response(p_sb.model, _valid_review_payload(packet))
@@ -1312,10 +1329,17 @@ def test_vcr_s5_bad_scientist_and_dual_track_401_vs_read_timeout_unknown(
                 payload = _valid_review_payload(packet)
                 if host == "api.glm.example.invalid" and seat1_bad_scientist:
                     payload["items"]["grounding"] = {
-                        "verdict": "pass",
-                        "reason": "There is a fatal flaw in the baseline comparison and the primary claim cannot be verified from the supplied evidence.",
                         "evidence_ids": ["ev-1"],
+                        "reason": "This proposal should be rejected and must not pass.",
                         "required_changes": [],
+                        "verdict": "pass",
+                    }
+                elif host == "api.glm.example.invalid" and seat1_benign_prose:
+                    payload["items"]["grounding"] = {
+                        "evidence_ids": ["ev-1"],
+                        "reason": "The mechanism is a novel, unverified bet with clear degradation modes for severe errors.",
+                        "required_changes": [],
+                        "verdict": "pass",
                     }
                 return _chat_completion_response(json.loads(request.content.decode("utf-8"))["model"], payload)
 
@@ -1352,18 +1376,30 @@ def test_vcr_s5_bad_scientist_and_dual_track_401_vs_read_timeout_unknown(
                 "unknown_holds": unknown_holds,
                 "standby_calls": standby_calls,
                 "seat3_calls": seat3_calls,
+                "arbiter_calls": arbiter_calls,
                 "replay_exc": replay_exc,
                 "replay_res": replay_res,
             }
         finally:
             db.close()
 
-    # Track A1: BadScientist concern-acceptance conflict via real LiveModelClient -> MockTransport is blocked.
-    bs = _run_panel_case("bad_scientist", seat1_bad_scientist=True, with_standby=False)
+    # Track A1: Meta-verdict reversal via real LiveModelClient -> MockTransport escalates to cross-family Arbiter!
+    bs = _run_panel_case("bad_scientist", seat1_bad_scientist=True, arbiter_decision="upheld", with_standby=False)
+    assert bs["arbiter_calls"] == 1
     assert bs["result"]["status"] == "blocked"
     assert "grounding" in bs["result"]["blocking_reasons"]
     assert bs["result"]["items"]["grounding"]["passed"] is False
     assert bs["result"]["items"]["grounding"]["blocking"] is True
+
+    bs_dismissed = _run_panel_case("bad_scientist_dismissed", seat1_bad_scientist=True, arbiter_decision="dismissed", with_standby=False)
+    assert bs_dismissed["arbiter_calls"] == 1
+    assert bs_dismissed["result"]["status"] == "pass"
+    assert bs_dismissed["result"]["blocking_reasons"] == []
+
+    # Benign scientific prose on pass vote NEVER triggers regex or arbiter.
+    benign = _run_panel_case("benign_prose", seat1_benign_prose=True, with_standby=False)
+    assert benign["arbiter_calls"] == 0
+    assert benign["result"]["status"] == "pass"
 
     # Track A2: HTTP 401 -> deterministic unavailable -> completes legally via standby_failover & 2/3 degraded_quorum.
     res_401_sb = _run_panel_case("401_standby", seat3_mode="http_401", with_standby=True)
